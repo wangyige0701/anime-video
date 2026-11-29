@@ -60,7 +60,11 @@ export function buildAiPatch(
 	assignIfChanged(patch, 'model', form.model, current.ai.model);
 	assignIfChanged(patch, 'proxy', form.proxy, current.ai.proxy);
 	assignIfChanged(patch, 'timeout', form.timeout, current.ai.timeout);
-	assignIfChanged(patch, 'concurrency', form.concurrency, current.ai.concurrency);
+	// 数字输入被清空时 v-model 可能是 undefined / null，不能当成「改成空值」提交——
+	// 服务端只接受 1–16 的整数，提交非法值会整单被拒
+	if (Number.isFinite(form.concurrency)) {
+		assignIfChanged(patch, 'concurrency', form.concurrency, current.ai.concurrency);
+	}
 
 	if (apiKey.type === 'clear') {
 		patch.apiKey = '';
@@ -86,7 +90,9 @@ export function buildBangumiPatch(
 	assignIfChanged(patch, 'userAgent', form.userAgent, current.bangumi.userAgent);
 	assignIfChanged(patch, 'proxy', form.proxy, current.bangumi.proxy);
 	assignIfChanged(patch, 'timeout', form.timeout, current.bangumi.timeout);
-	assignIfChanged(patch, 'concurrency', form.concurrency, current.bangumi.concurrency);
+	if (Number.isFinite(form.concurrency)) {
+		assignIfChanged(patch, 'concurrency', form.concurrency, current.bangumi.concurrency);
+	}
 	return patch;
 }
 

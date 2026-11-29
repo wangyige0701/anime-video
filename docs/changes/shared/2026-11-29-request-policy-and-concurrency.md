@@ -42,6 +42,13 @@
 - `searchCandidates()`：关键词之间并行，结果仍按关键词顺序拼接，`normalizeCandidates()` 的「先搜到的排在前面」不变。
 - `runPreview()` 的逐季对齐：季之间并行（这一步会调模型，是最耗时的环节）。告警先在各自任务内收集，再按季顺序并回 `warnings`，界面提示顺序与季列表一致。
 
+## 复核修复
+
+实现完成后又逐项过了一遍失败路径，修掉两处：
+
+1. **并发失败后仍在消耗上游**：`mapWithConcurrency()` 原来在 `Promise.all` 首次 reject 后，其他协程仍会继续领取下标，把剩下的条目光拉完。现在加了失败标记，任一任务抛错后其余协程跑完当前任务即退出。对 `loadSubjects()` 直接有效——并发拉 3 个条目时其中一个 404，不会再白白请求后面所有条目。
+2. **数字输入清空会提交非法值**：`el-input-number` 被清空时 `v-model` 可能是 `undefined` / `null`，直接进补丁会让服务端整单 400。现在 `buildAiPatch()` / `buildBangumiPatch()` 用 `Number.isFinite()` 过滤掉非数字，清空等于「不修改」。
+
 ## 验证
 
 - `pnpm exec tsc -p server/tsconfig.build.json --noEmit --skipLibCheck`、`pnpm --filter web type-check` 通过。

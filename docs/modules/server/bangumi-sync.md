@@ -32,7 +32,7 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 两个模块都只读**用户设置**（`settings.json`，位于应用数据目录——与目录白名单同规则：桌面端是系统用户目录，开发态是服务目录，由设置页维护），`config.yaml` 与 `.env` 不再参与：
 
 - 解析是纯函数：`resolveBangumiConfig(settings.bangumi)` / `resolveAiConfig(settings.ai)`，字符串 trim、地址去尾部斜杠、非法超时回退默认值、并发数按 `normalizeConcurrency()` 夹到 1–16；`getBangumiConfig()` / `getAiConfig()` 只是「读设置再解析」的薄封装。
-- **并发**：`bangumi.concurrency` / `ai.concurrency` 是同时发往上游的请求数上限，默认 3 / 2。使用点是 `loadSubjects()`（条目之间）、`searchCandidates()`（关键词之间）与 `runPreview()` 的逐季对齐，都走 `src/utils/concurrency.ts` 的 `mapWithConcurrency()`。单个条目内部仍串行（详情 → 剧集分页，后者依赖 offset），不要在那里再开一层并发。
+- **并发**：`bangumi.concurrency` / `ai.concurrency` 是同时发往上游的请求数上限，默认 3 / 2。使用点是 `loadSubjects()`（条目之间）、`searchCandidates()`（关键词之间）与 `runPreview()` 的逐季对齐，都走 `src/utils/concurrency.ts` 的 `mapWithConcurrency()`。单个条目内部仍串行（详情 → 剧集分页，后者依赖 offset），不要在那里再开一层并发。`mapWithConcurrency()` 失败即停止领取新任务：并发拉取多个条目时，其中一个 404 后其余不会继续跑，避免错误已经返回还在消耗 Bangumi 配额。
 - 这里**不自建缓存**：`readSettings()` 已持有进程内快照并在写入后更新，多一层缓存只会制造「设置页改完不生效」的问题。
 - 未配置时客户端直接抛 503 并提示去设置页填写，不发出必然失败的请求（AI 缺地址/密钥/模型任一项，Bangumi 缺地址）。
 - 旧 `.env` 里的 `AI_*` / `BANGUMI_*` / `BGM_*` 可用 `pnpm --filter server exec tsx ../scripts/migrate-env.ts` 一次性写入 `settings.json`，脚本只补空字段，不覆盖设置页里已有的值。

@@ -121,6 +121,13 @@ describe('并发数补丁', () => {
 		expect(bangumiPatch({})).not.toHaveProperty('concurrency');
 	});
 
+	it('并发被清空或非法时不提交，避免整单被服务端拒绝', () => {
+		expect(aiPatch({ concurrency: undefined as unknown as number })).not.toHaveProperty('concurrency');
+		expect(aiPatch({ concurrency: Number.NaN })).not.toHaveProperty('concurrency');
+		expect(bangumiPatch({ concurrency: undefined as unknown as number })).not.toHaveProperty('concurrency');
+		expect(bangumiPatch({ concurrency: Number.NaN })).not.toHaveProperty('concurrency');
+	});
+
 	it('视图缺失时表单回退默认并发', () => {
 		expect(aiFormFrom(null).concurrency).toBe(2);
 		expect(bangumiFormFrom(null).concurrency).toBe(3);

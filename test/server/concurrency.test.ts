@@ -57,4 +57,26 @@ describe('mapWithConcurrency', () => {
 		// 串行上限 1 时，第 3 个任务抛出后不会再执行第 4 个
 		expect(started).toBe(3);
 	});
+
+	it('并发上限大于 1 时，出错后其他协程不再领取新任务', async () => {
+		let started = 0;
+		await expect(
+			mapWithConcurrency([1, 2, 3, 4, 5, 6], 3, async (value) => {
+				started++;
+				if (value === 1) {
+					throw new Error('boom');
+				}
+				// 故意拉长，给出错的协程留出置位时间，避免它们抢到下一个下标
+				await delayResolve(null, 20);
+				return value;
+			}),
+		).rejects.toThrow('boom');
+		// 初始 3 个同时启动；出错后另外两个跑完当前任务即退出，不会领第 4 个
+		await delayResolve(null, 40);
+		expect(started).toBe(3);
+	});
+
+	it('所有任务成功时不受失败标记影响', async () => {
+		expect(await mapWithConcurrency([1, 2, 3], 2, async (value) => value + 1)).toEqual([2, 3, 4]);
+	});
 });

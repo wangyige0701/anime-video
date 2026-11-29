@@ -252,6 +252,36 @@ pnpm --dir hls run build:q
 - 例外只有一种：某个主要功能必须与 `dev` 上的在途改动隔离处理（例如需要长期验证、需要单独交付）时，才从 `dev` 切出 `feature/<主题>` 临时分支；该功能处理完必须合回 `dev` 并删除分支，不得长期并存多个开发分支。
 - 判断依据是「是否必须隔离」，不是「改动大不大」。普通功能即使涉及多个子项目，也继续在 `dev` 上按批次提交。
 
+### 合并到 master（强制）
+
+`master` 只接受来自 `dev` 的**快进合并**：合并只移动分支指针，`dev` 上每个提交的哈希、作者与提交时间都不改变。
+
+顺序固定，不允许跳步：
+
+1. `git fetch origin`：先同步远程。本地 `master` 落后时直接合并会把旧历史推上去，`push` 也会被拒。
+2. `git checkout dev` → `git rebase master`：把 `dev` 的提交重放到最新 `master` 之上。冲突在 `dev` 上解决，禁止在 `master` 上解冲突。
+3. 在 `dev` 上按「提交时机」跑完整验证，全部通过才进入下一步。
+4. `git checkout master` → `git merge --ff-only dev`：只允许快进。无法快进时 `--ff-only` 会直接报错，说明第 1、2 步没做完——回到第 2 步，不得改成普通 `merge` 或 `--no-ff` 绕开。
+5. `git push origin master`。
+
+为什么用 `--ff-only` 而不是 `--no-ff`：
+
+- `--no-ff` 会额外生成合并提交，`dev` 的提交多出一层父节点，`git log --oneline` 里出现一条不携带改动信息的节点。
+- 快进合并不产生新的提交对象，合并前后 `git rev-parse dev` 与 `git rev-parse master` 相等、`git log master..dev` 为空。「某个改动在 `master` 上对应哪个提交」始终没有歧义，`git bisect` 也不会落在合并节点上。
+
+禁止：
+
+- 向 `master` 执行 `git push --force` 或 `--force-with-lease`。
+- 在 `master` 上直接提交，包括文档、配置与格式化修正，一律回 `dev` 提交。
+- 用普通 `git merge`、`--no-ff`，或 rebase 已合入 `master` 的提交来「修正」历史。
+
+合并后核对：
+
+```sh
+git rev-parse dev master      # 两者应输出同一个哈希
+git log --oneline master..dev # 应为空
+```
+
 ## Git 提交说明规范
 
 - 所有 Git 提交说明必须使用中文，不得使用英文标题、英文前缀或英文描述。

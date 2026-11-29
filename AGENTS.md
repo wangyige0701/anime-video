@@ -264,6 +264,12 @@ pnpm --dir hls run build:q
 4. `git checkout master` → `git merge --ff-only dev`：只允许快进。无法快进时 `--ff-only` 会直接报错，说明第 1、2 步没做完——回到第 2 步，不得改成普通 `merge` 或 `--no-ff` 绕开。
 5. `git push origin master`。
 
+远程不可达时（无网络、凭据失效或被拒）：
+
+- 第 1 步 `git fetch origin` 失败时不得直接合并：先在本地确认 `git rev-parse master origin/master` 相同、且没有理由相信远程有新提交，才能在本地完成第 2–4 步；否则等凭据恢复后从第 1 步重做。
+- 第 5 步 `push` 失败不影响第 2–4 步的结果：`master` 指针已在本地前进且历史仍是线性的，凭据恢复后直接 `git push origin master` 即可，不要重新合并或改写提交。
+- 这两种情况都必须向用户明确说明「远程未同步」。本地合并成功不等于已发布。
+
 为什么用 `--ff-only` 而不是 `--no-ff`：
 
 - `--no-ff` 会额外生成合并提交，`dev` 的提交多出一层父节点，`git log --oneline` 里出现一条不携带改动信息的节点。

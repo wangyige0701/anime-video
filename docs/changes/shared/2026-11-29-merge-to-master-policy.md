@@ -36,3 +36,13 @@
 - `git log --oneline master..dev` 在合并前非空、合并后为空。
 - `git rev-parse dev master` 在合并后输出同一哈希，确认五个功能提交与本次文档提交的哈希全部未变。
 - 合并为快进，`master` 上没有新增合并提交。
+
+## 补充：远程不可达时怎么处理
+
+按本规范第一次执行合并时，`git fetch origin` 与 `git push origin master` 都因 `Permission denied (publickey)` 失败，说明规范漏了「凭据不可用」这条路径，补进同一小节：
+
+- `fetch` 失败时不直接合并：先确认本地 `master` 与 `origin/master` 是同一提交、且没有理由相信远程有新提交，才允许在本地走完第 2–4 步；否则等凭据恢复后从第 1 步重做。
+- `push` 失败不回退本地结果：`master` 已在本地快进，历史仍然线性，凭据恢复后直接推送即可，不需要重新合并。
+- 两种情况都要明确告知用户「远程未同步」，避免把本地合并误当成已发布。
+
+本次实际情况：本地 `master` 与 `origin/master` 均为 `84277e9`，`dev` 已完整包含它，因此合并在本地完成；`master` 已快进到 `10299a9`，等待推送。

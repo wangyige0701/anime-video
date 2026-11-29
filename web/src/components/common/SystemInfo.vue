@@ -51,9 +51,22 @@ const memoryUsage = computed(() => normalizePercentage(systemInfo.value?.memory.
 .system-info {
 	display: flex;
 	align-items: flex-end;
-	gap: 22px;
-	padding: 0 20px;
+	gap: 18px;
+	padding: 0 8px 0 22px;
 	color: map.get(token.$theme, 'l-8');
+	position: relative;
+
+	// 与中间的搜索框之间拉一条竖线，右侧信息不再「飘」在 header 上
+	&::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		top: 50%;
+		translate: 0 -50%;
+		width: 1px;
+		height: 22px;
+		background: rgba(#fff, 0.12);
+	}
 }
 
 .system-info-label {
@@ -68,7 +81,7 @@ const memoryUsage = computed(() => normalizePercentage(systemInfo.value?.memory.
 }
 
 .metric {
-	width: 155px;
+	width: 128px;
 	display: grid;
 	gap: 4px;
 	font-size: 0.75rem;

@@ -1,7 +1,7 @@
 <template>
 	<el-config-provider :locale="zhCn">
 		<el-container class="container" :class="useDeviceStore().className">
-			<el-header class="header">
+			<el-header class="header" :class="{ 'is-scrolled': headerScrolled }">
 				<div class="header-left">
 					<GlobalActions />
 				</div>
@@ -52,12 +52,22 @@ const videoStore = useVideoStore();
 /** 滚过这个距离才显示回到顶部按钮：顶部附近没有可回的位置，出现反而碍事 */
 const BACK_TO_TOP_THRESHOLD = 400;
 
+/**
+ * 滚过这么多像素后加强 header 的分隔。
+ *
+ * 取小值而不是 0：触控板上滚一点点就会有 1~2px 的抖动，0 会让边框反复闪烁。
+ */
+const HEADER_SCROLLED_THRESHOLD = 8;
+
 const scrollbarRef = useTemplateRef('scrollbar');
 const scrolled = ref(0);
 
 function onScroll({ scrollTop }: { scrollTop: number }) {
 	scrolled.value = scrollTop;
 }
+
+/** 内容已经滑到 header 下方，需要更明确的分层 */
+const headerScrolled = computed(() => scrolled.value > HEADER_SCROLLED_THRESHOLD);
 
 /** 平滑回到顶部；滚动容器是 el-scrollbar 的 wrap，`window` 不参与 */
 function backToTop() {
@@ -142,8 +152,21 @@ onBeforeUnmount(() => {
 	top: 0;
 	left: 0;
 	background: map.get(token.$theme, 'header-bg');
-	backdrop-filter: blur(5px);
+	// 与页面共用同一片渐变，只靠一条底边亮线和投影划分层次。
+	// 换底色会和渐变硬切，看起来像顶部贴了一块深色板。
+	backdrop-filter: blur(14px) saturate(1.15);
 	z-index: 100;
+	box-shadow:
+		inset 0 -1px 0 rgba(#fff, 0.3),
+		0 6px 20px rgba(#000, 0.2);
+	transition: box-shadow 0.24s ease;
+
+	// 内容滑到 header 下方后线更亮、投影更远，强调它压在内容之上
+	&.is-scrolled {
+		box-shadow:
+			inset 0 -1px 0 rgba(#fff, 0.38),
+			0 10px 28px rgba(#000, 0.28);
+	}
 	.header-left,
 	.header-right {
 		height: 100%;

@@ -1,0 +1,55 @@
+# 请求策略复核与上游并发配置
+
+## 背景
+
+两件事一起做：
+
+1. 复核前端接口层的 `single` 配置。`axios-useful` 的三种策略里，`PREV` 的语义是「同一路径已有请求未完成时，**新的直接拒绝**」，所以它只适合写操作——用于列表获取会让重复请求莫名失败。
+2. Bangumi 与 AI 的上游请求原本完全串行：一个系列常映射到多季、每季再对应多个条目，总耗时是「条目数 × 单次请求延迟」。需要把并发做成可配置项，并允许在设置页调整。
+
+## 请求策略
+
+`web/src/api.ts` 的注释现在就是约定，改动集中在这几个文件：
+
+| 策略                       | 范围                                           | 文件                                              |
+| -------------------------- | ---------------------------------------------- | ------------------------------------------------- |
+| `AxiosRequest.Single.PREV` | 所有写操作                                     | `api/{series,season,episode,bangumi,settings}.ts` |
+| 不设置                     | 列表获取、详情读取、检索、预览、探测、系统订阅 | 同上                                              |
+
+具体清单：
+
+- **PREV**：`refreshSeries`、`refreshSeriesById`、`mergeSeries`、`detachSeries`、`updateMergedSeasonOrder`、`updateMergedImageOrder`、`updateSeries*`、`removeSeries{Date,Status}`、`updateSeason*`、`updateEpisode*`、`applyBangumi`、`saveSettings`。
+- **不设置**：`getSeries`、`getSeriesDetail`、`getSeasons`、`getSeasonById`、`getEpisodes`、`getEpisodeById`、`getSettings`、`matchBangumi`、`previewBangumi`、`probeAiSettings`、`probeBangumiSettings`、`subscribeSystemInfo`。
+
+两个此前漏掉的写操作（`updateMergedSeasonOrder` / `updateMergedImageOrder`）原来走默认 `QUEUE`，本次补上 `PREV`：连续拖拽时前一次没落盘就拒绝下一次，避免两批完整顺序互相覆盖。
+
+`NEXT` 与显式 `QUEUE` 目前没有使用点。两者都保留在约定里：将来做「切换筛选条件后只保留最新结果」的列表时用 `NEXT`，需要「每一次都依次执行」的批量写入时用 `QUEUE`。
+
+## 上游并发
+
+设置项新增两个字段，默认值与边界：
+
+| 字段                  | 默认 | 范围 | 作用                         |
+| --------------------- | ---- | ---- | ---------------------------- |
+| `ai.concurrency`      | 2    | 1–16 | 逐季 AI 对齐的并行数         |
+| `bangumi.concurrency` | 3    | 1–16 | 条目拉取与关键词搜索的并行数 |
+
+边界只有一处实现：`server/src/settings/store.ts` 的 `normalizeConcurrency()`。`src/schema/settings.ts` 的 zod 校验与设置页的 `el-input-number` 都对齐它，手改 `settings.json` 写出 0、负数、小数时按同一规则夹取。
+
+使用点全在 `server/src/integrations/bangumi/sync.ts`，都走已有的 `src/utils/concurrency.ts` 的 `mapWithConcurrency()`：
+
+- `loadSubjects()`：条目之间并行。单个条目内部仍串行——详情 → 剧集，剧集分页依赖 offset，并行没有意义。
+- `searchCandidates()`：关键词之间并行，结果仍按关键词顺序拼接，`normalizeCandidates()` 的「先搜到的排在前面」不变。
+- `runPreview()` 的逐季对齐：季之间并行（这一步会调模型，是最耗时的环节）。告警先在各自任务内收集，再按季顺序并回 `warnings`，界面提示顺序与季列表一致。
+
+## 验证
+
+- `pnpm exec tsc -p server/tsconfig.build.json --noEmit --skipLibCheck`、`pnpm --filter web type-check` 通过。
+- `pnpm exec vitest run`：49 文件 / 520 例通过。
+- 新增/更新用例：两个配置的并发夹取与默认值、设置补丁的并发字段、`settingsUpdateSchema` 的并发校验文案。
+- 未做真实上游联调：并发上限是否触发 Bangumi 429 需要按实际网络环境观察，建议先从默认值 3 开始。
+
+## 已知限制
+
+- 并发是**服务端全局**的，按请求读取设置，不区分是哪个浏览器标签页发起的。
+- 调高后没有内置退避以外的保护：Bangumi 返回 429 时仍走 `requestJsonWithRetry()` 的 0.8s / 1.6s / 2.4s 退避，只是把失败推迟，不会自动降低并发。

@@ -23,6 +23,12 @@ describe('formatValidationMessage', () => {
 		expect(messageOf({ ai: { timeout: 300001 } })).toBe('ai.timeout：超时不能大于 300000 毫秒');
 	});
 
+	it('并发数越界与小数都给出中文提示', () => {
+		expect(messageOf({ ai: { concurrency: 0 } })).toBe('ai.concurrency：并发数不能小于 1');
+		expect(messageOf({ bangumi: { concurrency: 17 } })).toBe('bangumi.concurrency：并发数不能大于 16');
+		expect(messageOf({ bangumi: { concurrency: 2.5 } })).toBe('bangumi.concurrency：并发数必须是整数');
+	});
+
 	it('不再把整段 issues 的 JSON 当作消息', () => {
 		expect(messageOf({ ai: { timeout: '60000' } })).not.toContain('"code"');
 	});

@@ -12,6 +12,7 @@ describe('AI 服务配置', () => {
 			model: '',
 			proxy: '',
 			timeout: 60000,
+			concurrency: 2,
 		});
 	});
 
@@ -22,6 +23,7 @@ describe('AI 服务配置', () => {
 			model: ' deepseek-chat ',
 			proxy: ' http://127.0.0.1:7891 ',
 			timeout: 30000,
+			concurrency: 4,
 		});
 		expect(config).toEqual({
 			baseUrl: 'https://api.deepseek.com/v1',
@@ -29,6 +31,7 @@ describe('AI 服务配置', () => {
 			model: 'deepseek-chat',
 			proxy: 'http://127.0.0.1:7891',
 			timeout: 30000,
+			concurrency: 4,
 		});
 	});
 
@@ -36,6 +39,13 @@ describe('AI 服务配置', () => {
 		expect(resolveAiConfig({ ...base, timeout: 0 }).timeout).toBe(60000);
 		expect(resolveAiConfig({ ...base, timeout: -5 }).timeout).toBe(60000);
 		expect(resolveAiConfig({ ...base, timeout: Number.NaN }).timeout).toBe(60000);
+	});
+
+	it('并发数越界或非法时回退默认值', () => {
+		expect(resolveAiConfig({ ...base, concurrency: 0 }).concurrency).toBe(1);
+		expect(resolveAiConfig({ ...base, concurrency: 99 }).concurrency).toBe(16);
+		expect(resolveAiConfig({ ...base, concurrency: 3.6 }).concurrency).toBe(3);
+		expect(resolveAiConfig({ ...base, concurrency: Number.NaN }).concurrency).toBe(2);
 	});
 
 	it('代理只取 AI 自己的设置，不继承 Bangumi', () => {

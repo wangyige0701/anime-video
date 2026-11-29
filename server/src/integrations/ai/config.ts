@@ -8,7 +8,7 @@
  * 与 Bangumi 配置完全独立：两边的代理、超时、密钥互不继承。有些模型服务本身不需要走代理，
  * 复用 Bangumi 的代理只会让请求绕一圈再失败。
  */
-import { DEFAULT_SETTINGS, readSettings } from '~server/src/settings/store';
+import { DEFAULT_SETTINGS, normalizeConcurrency, readSettings } from '~server/src/settings/store';
 import type { AiSettings } from '~server/src/settings/store';
 
 export interface AiConfig {
@@ -17,6 +17,8 @@ export interface AiConfig {
 	model: string;
 	proxy: string;
 	timeout: number;
+	/** 同时发给模型服务的请求数上限 */
+	concurrency: number;
 }
 
 /** 纯函数：把用户设置归一化成请求参数，便于直接以普通对象测试 */
@@ -28,6 +30,7 @@ export function resolveAiConfig(settings: AiSettings): AiConfig {
 		model: settings.model.trim(),
 		proxy: settings.proxy.trim(),
 		timeout: normalizeTimeout(settings.timeout, DEFAULT_SETTINGS.ai.timeout),
+		concurrency: normalizeConcurrency(settings.concurrency, DEFAULT_SETTINGS.ai.concurrency),
 	};
 }
 

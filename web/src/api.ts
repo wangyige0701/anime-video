@@ -6,6 +6,15 @@ import { isBoolean, isNumber } from '@wang-yige/utils';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { getCsrfToken, isSafeMethod } from '@/utils/csrf';
 
+/**
+ * 全局请求实例。
+ *
+ * `single` 只给写操作用：核心是**限制同一个更新被多次发出**。前一个请求还没结束就
+ * 拒绝新的，避免连点、连拖把同一份数据写多遍（只是前端限制，但足以挡住绝大多数重复提交）。
+ *
+ * 列表获取、详情读取、检索、探测一律不设置 `single`：它们没有写入副作用，
+ * 也不需要「取消旧请求」的语义，交给默认行为即可。
+ */
 export const API = new AxiosRequest(SERVER_URL);
 
 /**

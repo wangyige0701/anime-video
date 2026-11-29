@@ -14,6 +14,7 @@ const view: SettingsView = {
 		model: 'deepseek-chat',
 		proxy: '',
 		timeout: 60000,
+		concurrency: 2,
 		hasApiKey: true,
 		apiKeyMasked: '****abcd',
 		configured: true,
@@ -23,6 +24,7 @@ const view: SettingsView = {
 		userAgent: 'anime-video/1.0',
 		proxy: '',
 		timeout: 15000,
+		concurrency: 3,
 		configured: true,
 	},
 	syncAvailable: true,
@@ -102,5 +104,25 @@ describe('Bangumi 设置补丁', () => {
 
 	it('视图为空时不产生补丁', () => {
 		expect(buildBangumiPatch(null, bangumiFormFrom(null))).toEqual({});
+	});
+});
+
+describe('并发数补丁', () => {
+	it('AI 并发改动进入补丁', () => {
+		expect(aiPatch({ concurrency: 5 })).toEqual({ concurrency: 5 });
+	});
+
+	it('Bangumi 并发改动进入补丁', () => {
+		expect(bangumiPatch({ concurrency: 8 })).toEqual({ concurrency: 8 });
+	});
+
+	it('并发未改动时不提交', () => {
+		expect(aiPatch({})).not.toHaveProperty('concurrency');
+		expect(bangumiPatch({})).not.toHaveProperty('concurrency');
+	});
+
+	it('视图缺失时表单回退默认并发', () => {
+		expect(aiFormFrom(null).concurrency).toBe(2);
+		expect(bangumiFormFrom(null).concurrency).toBe(3);
 	});
 });

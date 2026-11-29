@@ -25,6 +25,9 @@ const timeout = z
 	.min(1000, '超时不能小于 1000 毫秒')
 	.max(300000, '超时不能大于 300000 毫秒');
 
+/** 与 `normalizeConcurrency()` 的边界一致：过小等于串行，过大会把上游一次打满 */
+const concurrency = z.number().int('并发数必须是整数').min(1, '并发数不能小于 1').max(16, '并发数不能大于 16');
+
 export const settingsUpdateSchema = z
 	.object({
 		ai: z
@@ -34,6 +37,7 @@ export const settingsUpdateSchema = z
 				model: z.string().trim().max(200).optional(),
 				proxy: proxy.optional(),
 				timeout: timeout.optional(),
+				concurrency: concurrency.optional(),
 			})
 			.strict()
 			.optional(),
@@ -43,6 +47,7 @@ export const settingsUpdateSchema = z
 				userAgent: z.string().trim().min(1, 'User-Agent 不能为空').max(300).optional(),
 				proxy: proxy.optional(),
 				timeout: timeout.optional(),
+				concurrency: concurrency.optional(),
 			})
 			.strict()
 			.optional(),

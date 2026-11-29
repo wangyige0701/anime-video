@@ -73,7 +73,15 @@ export function detachSeries(mainId: string, memberId: string) {
  * 返回落库后的顺序（漏传的季会被追加在末尾），调用方用它纠正本地值。
  */
 export function updateMergedSeasonOrder(seriesId: string, seasonIds: string[]) {
-	return API.put<any, string[]>(`${ServerRoot.DATA}/series/${seriesId}/merge/seasons`, { seasonIds });
+	return API.put<any, string[]>(
+		`${ServerRoot.DATA}/series/${seriesId}/merge/seasons`,
+		{ seasonIds },
+		{
+			single: {
+				type: AxiosRequest.Single.PREV,
+			},
+		},
+	);
 }
 
 /**
@@ -82,7 +90,15 @@ export function updateMergedSeasonOrder(seriesId: string, seasonIds: string[]) {
  * 入参为图片绝对路径（与 `series.images` 一致），同上返回落库后的顺序。
  */
 export function updateMergedImageOrder(seriesId: string, images: string[]) {
-	return API.put<any, string[]>(`${ServerRoot.DATA}/series/${seriesId}/merge/images`, { images });
+	return API.put<any, string[]>(
+		`${ServerRoot.DATA}/series/${seriesId}/merge/images`,
+		{ images },
+		{
+			single: {
+				type: AxiosRequest.Single.PREV,
+			},
+		},
+	);
 }
 
 // region 更新系列具体信息

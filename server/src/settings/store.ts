@@ -21,6 +21,8 @@ export interface AiSettings {
 	model: string;
 	proxy: string;
 	timeout: number;
+	/** 同时发给模型服务的请求数上限 */
+	concurrency: number;
 }
 
 export interface BangumiSettings {
@@ -28,6 +30,8 @@ export interface BangumiSettings {
 	userAgent: string;
 	proxy: string;
 	timeout: number;
+	/** 同时发给 Bangumi 的请求数上限 */
+	concurrency: number;
 }
 
 export interface AppSettings {
@@ -57,14 +61,33 @@ export const DEFAULT_SETTINGS: AppSettings = {
 		model: '',
 		proxy: '',
 		timeout: 60000,
+		concurrency: 2,
 	},
 	bangumi: {
 		baseUrl: 'https://api.bgm.tv',
 		userAgent: 'anime-video/1.0',
 		proxy: '',
 		timeout: 15000,
+		concurrency: 3,
 	},
 };
+
+/** 并发数的上下界：下界保证能顺序执行，上界避免把上游一次打满 */
+export const CONCURRENCY_MIN = 1;
+export const CONCURRENCY_MAX = 16;
+
+/**
+ * 并发数归一化。
+ *
+ * 手改 `settings.json` 可能写出 0、负数或小数，配置解析与设置页必须用同一套边界，
+ * 否则会出现「页面显示 3、实际按 0 跑」的错位。
+ */
+export function normalizeConcurrency(value: unknown, fallback: number) {
+	if (typeof value !== 'number' || !Number.isFinite(value)) {
+		return fallback;
+	}
+	return Math.min(CONCURRENCY_MAX, Math.max(CONCURRENCY_MIN, Math.floor(value)));
+}
 
 const SETTINGS_FILE_NAME = 'settings.json';
 
@@ -131,6 +154,7 @@ export function toSettingsView(settings: AppSettings): SettingsView {
 			model: settings.ai.model,
 			proxy: settings.ai.proxy,
 			timeout: settings.ai.timeout,
+			concurrency: settings.ai.concurrency,
 			hasApiKey: Boolean(settings.ai.apiKey),
 			apiKeyMasked: maskSecret(settings.ai.apiKey),
 			configured: aiConfigured,
@@ -173,11 +197,11 @@ function applyPatch<T extends object>(target: T, patch: Partial<T> | undefined) 
 
 function normalize(raw: unknown): AppSettings {
 	const source = (raw ?? {}) as Partial<AppSettings>;
-	return {
-		version: DEFAULT_SETTINGS.version,
-		ai: { ...DEFAULT_SETTINGS.ai, ...pickKnownFields(source.ai, DEFAULT_SETTINGS.ai) },
-		bangumi: { ...DEFAULT_SETTINGS.bangumi, ...pickKnownFields(source.bangumi, DEFAULT_SETTINGS.bangumi) },
-	};
+	const ai = { ...DEFAULT_SETTINGS.ai, ...pickKnownFields(source.ai, DEFAULT_SETTINGS.ai) };
+	const bangumi = { ...DEFAULT_SETTINGS.bangumi, ...pickKnownFields(source.bangumi, DEFAULT_SETTINGS.bangumi) };
+	ai.concurrency = normalizeConcurrency(ai.concurrency, DEFAULT_SETTINGS.ai.concurrency);
+	bangumi.concurrency = normalizeConcurrency(bangumi.concurrency, DEFAULT_SETTINGS.bangumi.concurrency);
+	return { version: DEFAULT_SETTINGS.version, ai, bangumi };
 }
 
 /** 只接受与默认值同类型的字段，避免手改文件把数字写成字符串后带崩请求 */

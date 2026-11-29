@@ -15,7 +15,7 @@
 			<el-input v-model="form.userAgent" class="el-input--panel" placeholder="anime-video/1.0" clearable />
 		</SettingField>
 
-		<SettingAdvanced summary="代理 · 超时">
+		<SettingAdvanced summary="代理 · 超时 · 并发">
 			<SettingField label="代理" hint="留空直连，只作用于 Bangumi 请求">
 				<el-input v-model="form.proxy" class="el-input--panel" placeholder="http://127.0.0.1:7890" clearable />
 			</SettingField>
@@ -30,6 +30,18 @@
 					align="left"
 				/>
 				<span class="unit">毫秒</span>
+			</SettingField>
+			<SettingField label="并发数" hint="同时拉取的条目数，1 – 16；过高容易触发 Bangumi 限流">
+				<el-input-number
+					v-model="form.concurrency"
+					class="el-input-number--panel"
+					:min="1"
+					:max="16"
+					:step="1"
+					controls-position="right"
+					align="left"
+				/>
+				<span class="unit">个</span>
 			</SettingField>
 		</SettingAdvanced>
 
@@ -77,6 +89,7 @@ const meta = computed(() => [
 	{ label: '接口地址', value: props.view?.bangumi.baseUrl || '未填写' },
 	{ label: 'User-Agent', value: props.view?.bangumi.userAgent || '未填写' },
 	{ label: '超时', value: props.view?.bangumi.timeout ? `${props.view.bangumi.timeout} ms` : '—' },
+	{ label: '并发', value: props.view ? `${props.view.bangumi.concurrency} 路` : '—' },
 ]);
 
 /** 只在首次拿到设置时回填，避免保存 AI 分组后覆盖本组未保存的编辑 */

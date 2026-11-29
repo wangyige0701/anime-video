@@ -13,6 +13,7 @@ export interface AiFormValues {
 	model: string;
 	proxy: string;
 	timeout: number;
+	concurrency: number;
 }
 
 export interface BangumiFormValues {
@@ -20,6 +21,7 @@ export interface BangumiFormValues {
 	userAgent: string;
 	proxy: string;
 	timeout: number;
+	concurrency: number;
 }
 
 /** `keep` 不改；`replace` 提交新值；`clear` 显式清空 */
@@ -31,6 +33,7 @@ export function aiFormFrom(view: SettingsView | null): AiFormValues {
 		model: view?.ai.model ?? '',
 		proxy: view?.ai.proxy ?? '',
 		timeout: view?.ai.timeout ?? 60000,
+		concurrency: view?.ai.concurrency ?? 2,
 	};
 }
 
@@ -40,6 +43,7 @@ export function bangumiFormFrom(view: SettingsView | null): BangumiFormValues {
 		userAgent: view?.bangumi.userAgent ?? '',
 		proxy: view?.bangumi.proxy ?? '',
 		timeout: view?.bangumi.timeout ?? 15000,
+		concurrency: view?.bangumi.concurrency ?? 3,
 	};
 }
 
@@ -56,6 +60,7 @@ export function buildAiPatch(
 	assignIfChanged(patch, 'model', form.model, current.ai.model);
 	assignIfChanged(patch, 'proxy', form.proxy, current.ai.proxy);
 	assignIfChanged(patch, 'timeout', form.timeout, current.ai.timeout);
+	assignIfChanged(patch, 'concurrency', form.concurrency, current.ai.concurrency);
 
 	if (apiKey.type === 'clear') {
 		patch.apiKey = '';
@@ -81,6 +86,7 @@ export function buildBangumiPatch(
 	assignIfChanged(patch, 'userAgent', form.userAgent, current.bangumi.userAgent);
 	assignIfChanged(patch, 'proxy', form.proxy, current.bangumi.proxy);
 	assignIfChanged(patch, 'timeout', form.timeout, current.bangumi.timeout);
+	assignIfChanged(patch, 'concurrency', form.concurrency, current.bangumi.concurrency);
 	return patch;
 }
 

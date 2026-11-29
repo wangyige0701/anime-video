@@ -111,7 +111,7 @@
 
 合并组的顺序不能走 `updateSort()`：`updateMergedSeasonOrder()` / `updateMergedImageOrder()` 接收**完整顺序**（季 id、图片绝对路径），服务端会把各系列自己的 `sort` 重编为子序并用返回值纠正本地值；它们同样走 `patchField()` 的乐观更新与失败回滚。仅用于本地对齐的方法只有 `syncSort()`、`syncImages()`，两者都不发请求。`useDraggable` 必须显式传 `clone: (item) => item`：库默认用 JSON 深拷贝被拖拽项，而领域对象内部持有 `Ref`（循环引用）会在 `onStart` 抛错并让失败快照失效。实现细节见 `docs/modules/web/detail-episode-sort.md` 与 `docs/modules/web/detail-season-sort.md`。
 
-读取 API 当前配置失败重试 2 次、间隔 500ms；刷新和字段写入 API 使用 `AxiosRequest.Single.PREV` 单请求策略。变更重试或并发策略时应在 API 层统一处理，领域对象继续负责响应式状态、乐观更新和回滚。
+读取 API 当前配置失败重试 2 次、间隔 500ms。`single` 只加在写操作上，用 `AxiosRequest.Single.PREV` 限制同一个更新重复发出：前一个请求没结束就拒绝新的，连点、连拖不会把同一份数据写多遍。列表获取、详情读取、检索、预览、探测一律不设置 `single`——它们没有写入副作用，不需要这层限制。变更重试或请求策略时在 API 层统一处理，领域对象继续负责响应式状态、乐观更新和回滚。
 
 ### 数据层修改约束
 

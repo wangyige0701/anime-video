@@ -13,6 +13,8 @@ export interface AiSettingsView {
 	model: string;
 	proxy: string;
 	timeout: number;
+	/** 同时发给模型服务的请求数上限 */
+	concurrency: number;
 	hasApiKey: boolean;
 	apiKeyMasked: string;
 	configured: boolean;
@@ -23,6 +25,8 @@ export interface BangumiSettingsView {
 	userAgent: string;
 	proxy: string;
 	timeout: number;
+	/** 同时发给 Bangumi 的请求数上限 */
+	concurrency: number;
 	configured: boolean;
 }
 
@@ -41,12 +45,14 @@ export interface SettingsPatch {
 		model?: string;
 		proxy?: string;
 		timeout?: number;
+		concurrency?: number;
 	};
 	bangumi?: {
 		baseUrl?: string;
 		userAgent?: string;
 		proxy?: string;
 		timeout?: number;
+		concurrency?: number;
 	};
 }
 
@@ -77,17 +83,9 @@ export function saveSettings(patch: SettingsPatch) {
 
 /** 探测当前已保存的 AI 配置；页面上的未保存改动不参与 */
 export function probeAiSettings() {
-	return API.post<any, ProbeResult>(`${SETTINGS_URL}/ai/probe`, null, {
-		single: {
-			type: AxiosRequest.Single.PREV,
-		},
-	});
+	return API.post<any, ProbeResult>(`${SETTINGS_URL}/ai/probe`, null, {});
 }
 
 export function probeBangumiSettings() {
-	return API.post<any, ProbeResult>(`${SETTINGS_URL}/bangumi/probe`, null, {
-		single: {
-			type: AxiosRequest.Single.PREV,
-		},
-	});
+	return API.post<any, ProbeResult>(`${SETTINGS_URL}/bangumi/probe`, null, {});
 }

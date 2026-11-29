@@ -5,7 +5,7 @@
  * 仓库根 `.env`，现在统一由设置页维护；旧值可用 `scripts/migrate-env.ts` 一次性迁移。
  * 不要在运行时再加环境变量回退，否则「设置页填了却没生效」会变成难以解释的现象。
  */
-import { DEFAULT_SETTINGS, readSettings } from '~server/src/settings/store';
+import { DEFAULT_SETTINGS, normalizeConcurrency, readSettings } from '~server/src/settings/store';
 import type { BangumiSettings } from '~server/src/settings/store';
 
 export interface BangumiConfig {
@@ -13,6 +13,8 @@ export interface BangumiConfig {
 	userAgent: string;
 	proxy: string;
 	timeout: number;
+	/** 同时进行的上游请求数上限 */
+	concurrency: number;
 }
 
 /** 纯函数：把用户设置归一化成请求参数，便于直接以普通对象测试 */
@@ -23,6 +25,7 @@ export function resolveBangumiConfig(settings: BangumiSettings): BangumiConfig {
 		userAgent: settings.userAgent.trim() || DEFAULT_SETTINGS.bangumi.userAgent,
 		proxy: settings.proxy.trim(),
 		timeout: normalizeTimeout(settings.timeout, DEFAULT_SETTINGS.bangumi.timeout),
+		concurrency: normalizeConcurrency(settings.concurrency, DEFAULT_SETTINGS.bangumi.concurrency),
 	};
 }
 

@@ -11,6 +11,7 @@ describe('Bangumi 服务配置', () => {
 			userAgent: 'anime-video/1.0',
 			proxy: '',
 			timeout: 15000,
+			concurrency: 3,
 		});
 	});
 
@@ -20,13 +21,22 @@ describe('Bangumi 服务配置', () => {
 			userAgent: ' custom-agent ',
 			proxy: ' http://127.0.0.1:7890 ',
 			timeout: 3000,
+			concurrency: 3,
 		});
 		expect(config).toEqual({
 			baseUrl: 'https://api.bgm.tv',
 			userAgent: 'custom-agent',
 			proxy: 'http://127.0.0.1:7890',
 			timeout: 3000,
+			concurrency: 3,
 		});
+	});
+
+	it('并发数越界或非法时回退默认值', () => {
+		expect(resolveBangumiConfig({ ...base, concurrency: 0 }).concurrency).toBe(1);
+		expect(resolveBangumiConfig({ ...base, concurrency: 99 }).concurrency).toBe(16);
+		expect(resolveBangumiConfig({ ...base, concurrency: 2.8 }).concurrency).toBe(2);
+		expect(resolveBangumiConfig({ ...base, concurrency: Number.NaN }).concurrency).toBe(3);
 	});
 
 	it('User-Agent 为空时回退内置标识', () => {

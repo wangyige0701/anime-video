@@ -246,6 +246,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 
 - **三段接口**：`POST /data/series/:seriesId/bangumi/{match,preview,apply}`，前两段只读、最后一段才写库。`BangumiController` 只做「取实体 → 调编排 → 记日志」，参数模式在 `src/schema/bangumi-sync.ts`，归属校验在编排层。
 - **模块边界**：`bangumi/` 与 `ai/` 互不引用，只共用 `http.ts`。新增外部服务时按同样方式拆目录，不要把第三个服务塞进现有模块。
+- **并发可配**：`loadSubjects()`、`searchCandidates()` 与 `runPreview()` 的逐季对齐都走 `mapWithConcurrency()`，上限取设置里的 `bangumi.concurrency` / `ai.concurrency`（1–16，默认 3 / 2）。条目之间可并行，单个条目内部保持串行（剧集分页依赖 offset）；逐季对齐的告警先在各任务内收集再按季顺序并回，提示顺序不受并发影响。
 - **配置来源**：只读用户设置（`src/settings/store.ts`），`config.yaml` 与 `.env` 都不参与。`resolveBangumiConfig()` / `resolveAiConfig()` 是纯函数，客户端每次从 `readSettings()` 快照解析，不自建缓存；未配置时抛 503 并提示去设置页，不要发出必然失败的请求。旧 `.env` 用 `scripts/migrate-env.ts` 一次性迁移（经 tsx 运行，复用同一套目录规则）。
 - **顺序只由本地文件名决定**：Bangumi 的 `ep` 完全不用（跨条目重复、SP 恒为 0），`sort` 只用于核对，落库的排序是 1..N 的位置号，统一走 `Season.rewriteEpisodeOrder(ids)`。不要用字符串排序，混排目录会整季错位。
 - **规则优先**：`alignByRules()` 能形成唯一映射就不调模型，模型只负责「文件 → 官方集」的对应关系与季映射，返回结果必须再做一次双射校验。模型不参与决定播放顺序。
@@ -259,6 +260,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - **存储位置**：应用数据目录下的 `settings.json`，与全局目录白名单（`<prefix>.video.json`）同一个目录、同一套规则，由 `src/utils/user-data-dir.ts` 的 `getDataDirectory()` 统一解析，不要另写一份。桌面端（`ANIME_VIDEO_DESKTOP=1`）是系统用户目录（Windows `%LOCALAPPDATA%\Anime Video`）；直接运行 server 项目时是服务目录，因此开发态不会覆盖已安装应用的凭据。`ANIME_VIDEO_DATA_DIR` 两种模式都优先，用于测试、多套配置隔离与迁移脚本。
 - **接口**：`GET/PUT /data/settings`、`POST /data/settings/{ai,bangumi}/probe`，参数模式在 `src/schema/settings.ts`。GET 只返回脱敏视图，密钥仅回显尾部四位，明文不出服务端，也不进日志。
 - **密钥三态**：字段缺省表示不修改，空字符串表示清空，有值表示替换。不要套用「空值恢复默认」的字段约定，否则清空输入框会误删凭据。
+- **并发字段**：`ai.concurrency` 与 `bangumi.concurrency` 控制同时发往上游的请求数，默认 2 / 3。边界只在 `normalizeConcurrency()`（1–16，取整）里定义，`src/schema/settings.ts` 的校验与设置页的输入范围都对齐它；手改 `settings.json` 写出 0、负数或小数时按该函数夹取，不要在调用方各写一套。
 - **生效方式**：`readSettings()` 持有进程内快照，`updateSettings()` 写盘后自行更新，读取方不需要清缓存；手工编辑 `settings.json` 不会热加载，需重启服务。
 - **唯一配置来源**：`src/integrations/` 的 AI 与 Bangumi 配置只从这里读取，`config.yaml` 不再声明这些字段，运行时也不读 `.env`；不要再加环境变量回退，否则设置页的修改会被静默压住。
 

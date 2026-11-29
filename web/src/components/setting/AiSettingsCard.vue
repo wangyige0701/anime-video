@@ -56,7 +56,7 @@
 			</div>
 		</SettingField>
 
-		<SettingAdvanced summary="代理 · 超时">
+		<SettingAdvanced summary="代理 · 超时 · 并发">
 			<SettingField label="代理" hint="留空直连，只作用于 AI 请求">
 				<el-input v-model="form.proxy" class="el-input--panel" placeholder="http://127.0.0.1:7890" clearable />
 			</SettingField>
@@ -71,6 +71,18 @@
 					align="left"
 				/>
 				<span class="unit">毫秒</span>
+			</SettingField>
+			<SettingField label="并发数" hint="同时对齐的季数，1 – 16；过高可能被模型服务限流">
+				<el-input-number
+					v-model="form.concurrency"
+					class="el-input-number--panel"
+					:min="1"
+					:max="16"
+					:step="1"
+					controls-position="right"
+					align="left"
+				/>
+				<span class="unit">个</span>
 			</SettingField>
 		</SettingAdvanced>
 
@@ -121,6 +133,7 @@ const meta = computed(() => [
 	{ label: '接口地址', value: props.view?.ai.baseUrl || '未填写' },
 	{ label: '模型', value: props.view?.ai.model || '未填写' },
 	{ label: '超时', value: props.view?.ai.timeout ? `${props.view.ai.timeout} ms` : '—' },
+	{ label: '并发', value: props.view ? `${props.view.ai.concurrency} 路` : '—' },
 ]);
 
 /**

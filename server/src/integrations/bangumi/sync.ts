@@ -19,6 +19,9 @@ import { seriesTypes } from '~shared/series-types';
 import { isWritableSeriesStatus } from '~shared/series-status';
 import { ApiError } from '~server/src/error';
 import { chatJson, extractJsonObject } from '../ai/client';
+import { getAiConfig } from '../ai/config';
+import { mapWithConcurrency } from '~server/src/utils/concurrency';
+import { getBangumiConfig } from './config';
 import { getSubject, getSubjectEpisodes, searchSubjects } from './client';
 import { alignByRules, collectOfficialEpisodes, orderLocalFiles } from './align';
 import type { OfficialEpisode, OfficialPart } from './align';
@@ -379,9 +382,10 @@ export function buildOfficial(orderedIds: number[], episodesBySubject: Map<numbe
 
 /** 拉取条目详情与剧集；任一条目失败时明确报错，不生成半套映射 */
 export async function loadSubjects(subjectIds: number[]) {
-	const details = new Map<number, BangumiSubjectSummary>();
-	const episodes = new Map<number, BangumiEpisode[]>();
-	for (const id of subjectIds) {
+	const { concurrency } = await getBangumiConfig();
+	// 条目之间并行：一个系列常映射到多季，每季又是「详情 + 剧集（可能翻页）」两次以上请求，
+	// 串行时总耗时是条目数 × 单次延迟。单个条目内部仍串行——剧集分页依赖 offset，并行无意义。
+	const entries = await mapWithConcurrency(subjectIds, concurrency, async (id) => {
 		const detail = await getSubject(id);
 		if (!detail) {
 			throw new ApiError(Status.NotFound, `Bangumi 条目 ${id} 不存在`);
@@ -389,8 +393,14 @@ export async function loadSubjects(subjectIds: number[]) {
 		if (detail.type !== 2) {
 			throw new ApiError(Status.Failed, `Bangumi 条目 ${id} 不是动画（type=${detail.type}）`);
 		}
-		details.set(id, detail);
-		episodes.set(id, await getSubjectEpisodes(id));
+		return { id, detail, episodes: await getSubjectEpisodes(id) };
+	});
+
+	const details = new Map<number, BangumiSubjectSummary>();
+	const episodes = new Map<number, BangumiEpisode[]>();
+	for (const entry of entries) {
+		details.set(entry.id, entry.detail);
+		episodes.set(entry.id, entry.episodes);
 	}
 	return { details, episodes };
 }
@@ -407,11 +417,10 @@ export function buildKeywords(seriesName: string, seriesTitle: string, extraTitl
 }
 
 export async function searchCandidates(keywords: string[]) {
-	const rows: BangumiSubjectSummary[] = [];
-	for (const keyword of keywords) {
-		rows.push(...(await searchSubjects(keyword)));
-	}
-	return normalizeCandidates(rows);
+	const { concurrency } = await getBangumiConfig();
+	// 结果按关键词顺序拼接：`normalizeCandidates()` 依赖「先搜到的排在前面」
+	const lists = await mapWithConcurrency(keywords, concurrency, (keyword) => searchSubjects(keyword));
+	return normalizeCandidates(lists.flat());
 }
 
 /** 季映射：只调一次模型；候选为空时不调用，直接返回告警 */
@@ -510,10 +519,12 @@ export async function runPreview(mapping: SeasonMappingInput[], seasons: LocalSe
 	}
 
 	const types = await resolveTypes(firstDetail.meta_tags ?? []);
-	const previewSeasons: PreviewSeason[] = [];
-
-	for (const item of matchedSeasons) {
+	const aiConfig = await getAiConfig();
+	// 逐季对齐互不依赖，按 AI 设置里的并发数并行。告警先在各自任务内收集，再按季顺序
+	// 并回 `warnings`，保证界面上的提示顺序与季列表一致。
+	const aligned = await mapWithConcurrency(matchedSeasons, aiConfig.concurrency, async (item) => {
 		const season = seasonById.get(item.seasonId)!;
+		const seasonWarnings: string[] = [];
 		const orderedIds = orderSubjects(item.subjectIds, details);
 		const official = collectOfficialEpisodes(buildOfficial(orderedIds, episodes));
 		let aiAlign: Map<string, OfficialEpisode | null> | undefined;
@@ -538,14 +549,14 @@ export async function runPreview(mapping: SeasonMappingInput[], seasons: LocalSe
 				aiAlign = parsed.map;
 				aiMerged = parsed.merged;
 				aiTitles = parsed.titles;
-				warnings.push(...parsed.warnings.map((warning) => `${season.path}：${warning}`));
+				seasonWarnings.push(...parsed.warnings.map((warning) => `${season.path}：${warning}`));
 				if (parsed.reason) {
-					warnings.push(`${season.path}：AI 备注 ${parsed.reason}`);
+					seasonWarnings.push(`${season.path}：AI 备注 ${parsed.reason}`);
 				}
 			} catch (error) {
 				// 模型不可用不该让整季作废：保留规则已确证的部分，其余留空等人工确认
 				const message = error instanceof Error ? error.message : String(error);
-				warnings.push(`${season.path}：AI 对齐失败（${message}），仅保留能确证的文件，其余请手动确认`);
+				seasonWarnings.push(`${season.path}：AI 对齐失败（${message}），仅保留能确证的文件，其余请手动确认`);
 			}
 		}
 
@@ -553,8 +564,12 @@ export async function runPreview(mapping: SeasonMappingInput[], seasons: LocalSe
 		preview.title = normalizeSeasonTitle(
 			orderedIds.map((id) => details.get(id)?.name_cn || details.get(id)?.name || ''),
 		);
-		previewSeasons.push(preview);
-		warnings.push(...preview.warnings, ...preview.notes);
+		return { preview, warnings: [...seasonWarnings, ...preview.warnings, ...preview.notes] };
+	});
+
+	const previewSeasons: PreviewSeason[] = aligned.map((item) => item.preview);
+	for (const item of aligned) {
+		warnings.push(...item.warnings);
 	}
 
 	const status = deriveStatus(allSubjectIds.flatMap((id) => episodes.get(id) ?? []));

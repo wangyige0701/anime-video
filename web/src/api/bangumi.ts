@@ -17,24 +17,12 @@ import { API } from '@/api';
 
 /** 搜索并生成季与条目的匹配建议 */
 export function matchBangumi(seriesId: string) {
-	return API.post<any, BangumiMatchResult>(`${ServerRoot.DATA}/series/${seriesId}/bangumi/match`, null, {
-		single: {
-			type: AxiosRequest.Single.PREV,
-		},
-	});
+	return API.post<any, BangumiMatchResult>(`${ServerRoot.DATA}/series/${seriesId}/bangumi/match`, null, {});
 }
 
 /** 按确认的季映射拉取详情，生成待确认的变更 */
 export function previewBangumi(seriesId: string, seasons: Array<{ seasonId: string; subjectIds: number[] }>) {
-	return API.post<any, BangumiPreviewResult>(
-		`${ServerRoot.DATA}/series/${seriesId}/bangumi/preview`,
-		{ seasons },
-		{
-			single: {
-				type: AxiosRequest.Single.PREV,
-			},
-		},
-	);
+	return API.post<any, BangumiPreviewResult>(`${ServerRoot.DATA}/series/${seriesId}/bangumi/preview`, { seasons });
 }
 
 /** 写入勾选的字段、标题与排序 */

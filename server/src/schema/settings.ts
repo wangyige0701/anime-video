@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CONCURRENCY_MAX, CONCURRENCY_MIN, TIMEOUT_MAX, TIMEOUT_MIN } from '~shared/settings-limits';
 
 /**
  * 用户设置接口参数。
@@ -18,15 +19,19 @@ const proxy = z
 	.max(500)
 	.refine((value) => value === '' || /^https?:\/\//i.test(value), '代理必须是 http(s) 地址');
 
-// 上下界带中文提示：装饰器只回传第一条问题，默认文案是英文的 "Too small"
+// 边界取自 `shared/settings-limits`：与配置归一化、设置页输入框共用同一份数字。
+// 提示里带上具体数值——装饰器只回传第一条问题，默认文案是英文的 "Too small"。
 const timeout = z
 	.number()
 	.int('超时必须是整数毫秒数')
-	.min(1000, '超时不能小于 1000 毫秒')
-	.max(300000, '超时不能大于 300000 毫秒');
+	.min(TIMEOUT_MIN, `超时不能小于 ${TIMEOUT_MIN} 毫秒`)
+	.max(TIMEOUT_MAX, `超时不能大于 ${TIMEOUT_MAX} 毫秒`);
 
-/** 与 `normalizeConcurrency()` 的边界一致：过小等于串行，过大会把上游一次打满 */
-const concurrency = z.number().int('并发数必须是整数').min(1, '并发数不能小于 1').max(16, '并发数不能大于 16');
+const concurrency = z
+	.number()
+	.int('并发数必须是整数')
+	.min(CONCURRENCY_MIN, `并发数不能小于 ${CONCURRENCY_MIN}`)
+	.max(CONCURRENCY_MAX, `并发数不能大于 ${CONCURRENCY_MAX}`);
 
 export const settingsUpdateSchema = z
 	.object({

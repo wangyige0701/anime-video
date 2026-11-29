@@ -251,6 +251,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - **顺序只由本地文件名决定**：Bangumi 的 `ep` 完全不用（跨条目重复、SP 恒为 0），`sort` 只用于核对，落库的排序是 1..N 的位置号，统一走 `Season.rewriteEpisodeOrder(ids)`。不要用字符串排序，混排目录会整季错位。
 - **规则优先**：`alignByRules()` 能形成唯一映射就不调模型，模型只负责「文件 → 官方集」的对应关系与季映射，返回结果必须再做一次双射校验。模型不参与决定播放顺序。
 - **错误映射**：上游非 2xx 抛 502；拿到响应之前的失败（超时、代理不可用）由 `http.ts` 转成 504/502 并把主机名写进消息——不能让未知异常回落成无消息的 500。状态码一律通过 `Status` 枚举引用。
+- **连接复用**：`http.ts` 用模块级 keep-alive agent（`maxSockets: 16`，与并发上界对齐）。串行请求也复用连接，省掉每次 DNS + TCP + TLS 握手；有 CONNECT 隧道时必须 `agent: false`，否则 agent 会另建连接把隧道晾在一边。空闲连接已被 unref，不阻止进程退出。
 - **测试**：内联构造数据，不把真实响应或密钥写入仓库；需要真实响应回归时用 `describe.skipIf()` 读 `.cache`，缺失自动跳过。
 
 ## 用户设置
@@ -260,7 +261,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - **存储位置**：应用数据目录下的 `settings.json`，与全局目录白名单（`<prefix>.video.json`）同一个目录、同一套规则，由 `src/utils/user-data-dir.ts` 的 `getDataDirectory()` 统一解析，不要另写一份。桌面端（`ANIME_VIDEO_DESKTOP=1`）是系统用户目录（Windows `%LOCALAPPDATA%\Anime Video`）；直接运行 server 项目时是服务目录，因此开发态不会覆盖已安装应用的凭据。`ANIME_VIDEO_DATA_DIR` 两种模式都优先，用于测试、多套配置隔离与迁移脚本。
 - **接口**：`GET/PUT /data/settings`、`POST /data/settings/{ai,bangumi}/probe`，参数模式在 `src/schema/settings.ts`。GET 只返回脱敏视图，密钥仅回显尾部四位，明文不出服务端，也不进日志。
 - **密钥三态**：字段缺省表示不修改，空字符串表示清空，有值表示替换。不要套用「空值恢复默认」的字段约定，否则清空输入框会误删凭据。
-- **并发字段**：`ai.concurrency` 与 `bangumi.concurrency` 控制同时发往上游的请求数，默认 2 / 3。边界只在 `normalizeConcurrency()`（1–16，取整）里定义，`src/schema/settings.ts` 的校验与设置页的输入范围都对齐它；手改 `settings.json` 写出 0、负数或小数时按该函数夹取，不要在调用方各写一套。
+- **并发字段**：`ai.concurrency` 与 `bangumi.concurrency` 控制同时发往上游的请求数，默认 2 / 3。边界与默认值只有一份定义：`shared/settings-limits.ts`；服务端由 `normalizeConcurrency()` 夹取并取整，`src/schema/settings.ts` 的校验与设置页的 `el-input-number` 都引用同一组常量。手改 `settings.json` 写出 0、负数或小数时按该函数兜底，不要在调用方各写一套。
 - **生效方式**：`readSettings()` 持有进程内快照，`updateSettings()` 写盘后自行更新，读取方不需要清缓存；手工编辑 `settings.json` 不会热加载，需重启服务。
 - **唯一配置来源**：`src/integrations/` 的 AI 与 Bangumi 配置只从这里读取，`config.yaml` 不再声明这些字段，运行时也不读 `.env`；不要再加环境变量回退，否则设置页的修改会被静默压住。
 

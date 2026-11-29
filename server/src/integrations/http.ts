@@ -12,6 +12,7 @@ import { isUndefined } from '@wang-yige/utils';
 import http from 'node:http';
 import https from 'node:https';
 import { Status } from '~shared/http-status';
+import { CONCURRENCY_MAX } from '~shared/settings-limits';
 import { ApiError } from '~server/src/error';
 
 export interface JsonRequestOptions {
@@ -30,6 +31,26 @@ export interface JsonResponse<T> {
 	data: T | undefined;
 }
 
+/**
+ * 复用的连接池。
+ *
+ * 即使请求是串行的，复用也省掉了每次 DNS + TCP + TLS 握手——对 `api.bgm.tv` 这类
+ * 跨洋地址，握手能占掉单次耗时的相当一部分。上限与设置里的并发上界（16）对齐，
+ * 超出时 Node 自动排队，不会丢请求；空闲连接会被 unref，不阻止进程退出。
+ *
+ * 走代理时不复用：每条隧道是 `openTunnel()` 单独 CONNECT 出来的 socket，与目标主机的
+ * 生命周期绑定，交给默认行为更简单。
+ */
+const AGENT_OPTIONS = {
+	keepAlive: true,
+	keepAliveMsecs: 10000,
+	// 与设置里的并发上界一致：并发调到上限时每个请求仍能拿到独立连接
+	maxSockets: CONCURRENCY_MAX,
+	maxFreeSockets: 8,
+};
+const httpAgent = new http.Agent(AGENT_OPTIONS);
+const httpsAgent = new https.Agent(AGENT_OPTIONS);
+
 function openTunnel(proxy: string, target: URL) {
 	const proxyUrl = new URL(proxy);
 	return new Promise<import('node:net').Socket>((resolve, reject) => {
@@ -39,7 +60,7 @@ function openTunnel(proxy: string, target: URL) {
 			method: 'CONNECT',
 			path: `${target.hostname}:${target.port || 443}`,
 			headers: { Host: `${target.hostname}:${target.port || 443}` },
-			// 代理本身通常不走二次代理，也不需要长连接复用
+			// 代理本身不走二次代理；隧道与目标主机绑定，不复用
 			agent: false,
 		});
 		request.once('connect', (response, socket) => {
@@ -84,7 +105,8 @@ export async function requestJson<T>(url: string, options: JsonRequestOptions = 
 				method: options.method ?? 'GET',
 				headers,
 				timeout,
-				agent: false,
+				// 有隧道 socket 时必须关掉 agent，否则它会另建连接把隧道晾在一边
+				agent: socket ? false : isHttps ? httpsAgent : httpAgent,
 				...(socket ? { socket, servername: target.hostname } : {}),
 			},
 			(response) => {

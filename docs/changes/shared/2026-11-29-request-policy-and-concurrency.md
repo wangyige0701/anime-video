@@ -49,6 +49,14 @@
 1. **并发失败后仍在消耗上游**：`mapWithConcurrency()` 原来在 `Promise.all` 首次 reject 后，其他协程仍会继续领取下标，把剩下的条目光拉完。现在加了失败标记，任一任务抛错后其余协程跑完当前任务即退出。对 `loadSubjects()` 直接有效——并发拉 3 个条目时其中一个 404，不会再白白请求后面所有条目。
 2. **数字输入清空会提交非法值**：`el-input-number` 被清空时 `v-model` 可能是 `undefined` / `null`，直接进补丁会让服务端整单 400。现在 `buildAiPatch()` / `buildBangumiPatch()` 用 `Number.isFinite()` 过滤掉非数字，清空等于「不修改」。
 
+## 三项收尾修复
+
+复核后列出的三个已知问题一并处理：
+
+1. **剧集分页多翻一倍**：`getSubjectEpisodes()` 原来传 `limit=200`，而 Bangumi v0 单页上限是 100——传 200 只会拿到 100，代码按实际返回条数累加 offset 虽然不会出错，但请求数比预期多。改为常量 `EPISODES_PAGE_SIZE = 100`，长番的请求数减半。
+2. **每次请求都重建连接**：`http.ts` 原来固定 `agent: false`，串行请求也要重新 DNS + TCP + TLS 握手。改为模块级 keep-alive agent（`maxSockets: 16` 对齐并发上界）。有 CONNECT 隧道时仍强制 `agent: false`，否则 agent 会另建连接把隧道晾在一边。新增用例用本地服务数 TCP 连接数，连续三次请求只建立一条连接。
+3. **边界值三处硬编码**：`1` / `16` 原来分别写在 `store.ts`、`schema/settings.ts` 和两个 Vue 卡片里，`1000` / `300000` 同样。新增 `shared/settings-limits.ts`，三端共用；默认值也一并收拢，`web/src/utils/settings.ts` 的回退值不再是裸数字。
+
 ## 验证
 
 - `pnpm exec tsc -p server/tsconfig.build.json --noEmit --skipLibCheck`、`pnpm --filter web type-check` 通过。

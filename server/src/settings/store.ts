@@ -14,6 +14,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Data } from '~server/data/data';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
+import {
+	CONCURRENCY_MAX,
+	CONCURRENCY_MIN,
+	DEFAULT_AI_CONCURRENCY,
+	DEFAULT_AI_TIMEOUT,
+	DEFAULT_BANGUMI_CONCURRENCY,
+	DEFAULT_BANGUMI_TIMEOUT,
+} from '~shared/settings-limits';
 
 export interface AiSettings {
 	baseUrl: string;
@@ -60,21 +68,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
 		apiKey: '',
 		model: '',
 		proxy: '',
-		timeout: 60000,
-		concurrency: 2,
+		timeout: DEFAULT_AI_TIMEOUT,
+		concurrency: DEFAULT_AI_CONCURRENCY,
 	},
 	bangumi: {
 		baseUrl: 'https://api.bgm.tv',
 		userAgent: 'anime-video/1.0',
 		proxy: '',
-		timeout: 15000,
-		concurrency: 3,
+		timeout: DEFAULT_BANGUMI_TIMEOUT,
+		concurrency: DEFAULT_BANGUMI_CONCURRENCY,
 	},
 };
-
-/** 并发数的上下界：下界保证能顺序执行，上界避免把上游一次打满 */
-export const CONCURRENCY_MIN = 1;
-export const CONCURRENCY_MAX = 16;
 
 /**
  * 并发数归一化。

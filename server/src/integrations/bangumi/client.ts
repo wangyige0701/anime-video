@@ -84,18 +84,22 @@ export async function getSubject(subjectId: number): Promise<BangumiSubjectSumma
 	return response.data;
 }
 
+/** Bangumi v0 的分页上限；传更大的值不会返回更多，只会多一次空翻页 */
+const EPISODES_PAGE_SIZE = 100;
+
 /**
  * 取条目的全部剧集。
  *
- * 单页上限 200 已覆盖常见季番；仍按返回的 total 判断是否翻页，
- * 避免长篇条目被截断后静默产出错误的集映射。
+ * 单页取 100：这是 Bangumi v0 的上限，传更大也只按 100 返回，只会让代码误以为
+ * 一页能取 200 而多翻一轮。仍按返回的 total 判断是否翻页，避免长篇条目被截断后
+ * 静默产出错误的集映射。
  */
 export async function getSubjectEpisodes(subjectId: number): Promise<BangumiEpisodePage['data']> {
 	const episodes: BangumiEpisodePage['data'] = [];
 	let offset = 0;
 	for (;;) {
 		const { url, headers, timeout, proxy } = await endpoint(
-			`/v0/episodes?subject_id=${subjectId}&limit=200&offset=${offset}`,
+			`/v0/episodes?subject_id=${subjectId}&limit=${EPISODES_PAGE_SIZE}&offset=${offset}`,
 		);
 		const response = await requestJsonWithRetry<BangumiEpisodePage>(url, {
 			headers,

@@ -64,8 +64,8 @@
 				<el-input-number
 					v-model="form.timeout"
 					class="el-input-number--panel"
-					:min="1000"
-					:max="300000"
+					:min="TIMEOUT_MIN"
+					:max="TIMEOUT_MAX"
 					:step="1000"
 					controls-position="right"
 					align="left"
@@ -76,8 +76,8 @@
 				<el-input-number
 					v-model="form.concurrency"
 					class="el-input-number--panel"
-					:min="1"
-					:max="16"
+					:min="CONCURRENCY_MIN"
+					:max="CONCURRENCY_MAX"
 					:step="1"
 					controls-position="right"
 					align="left"
@@ -110,6 +110,7 @@ import type { SettingsView } from '@/api/settings';
 import { probeAiSettings } from '@/api/settings';
 import { useSettingsStore } from '@/stores/settings';
 import { aiFormFrom, buildAiPatch, type AiFormValues, type ApiKeyIntent } from '@/utils/settings';
+import { CONCURRENCY_MAX, CONCURRENCY_MIN, TIMEOUT_MAX, TIMEOUT_MIN } from '~shared/settings-limits';
 import SettingAdvanced from './SettingAdvanced.vue';
 import SettingField from './SettingField.vue';
 import SettingSection from './SettingSection.vue';

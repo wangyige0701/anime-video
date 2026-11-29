@@ -1,4 +1,10 @@
 import type { SettingsPatch, SettingsView } from '@/api/settings';
+import {
+	DEFAULT_AI_CONCURRENCY,
+	DEFAULT_AI_TIMEOUT,
+	DEFAULT_BANGUMI_CONCURRENCY,
+	DEFAULT_BANGUMI_TIMEOUT,
+} from '~shared/settings-limits';
 
 /**
  * 设置页的表单状态与提交补丁。
@@ -32,8 +38,8 @@ export function aiFormFrom(view: SettingsView | null): AiFormValues {
 		baseUrl: view?.ai.baseUrl ?? '',
 		model: view?.ai.model ?? '',
 		proxy: view?.ai.proxy ?? '',
-		timeout: view?.ai.timeout ?? 60000,
-		concurrency: view?.ai.concurrency ?? 2,
+		timeout: view?.ai.timeout ?? DEFAULT_AI_TIMEOUT,
+		concurrency: view?.ai.concurrency ?? DEFAULT_AI_CONCURRENCY,
 	};
 }
 
@@ -42,8 +48,8 @@ export function bangumiFormFrom(view: SettingsView | null): BangumiFormValues {
 		baseUrl: view?.bangumi.baseUrl ?? '',
 		userAgent: view?.bangumi.userAgent ?? '',
 		proxy: view?.bangumi.proxy ?? '',
-		timeout: view?.bangumi.timeout ?? 15000,
-		concurrency: view?.bangumi.concurrency ?? 3,
+		timeout: view?.bangumi.timeout ?? DEFAULT_BANGUMI_TIMEOUT,
+		concurrency: view?.bangumi.concurrency ?? DEFAULT_BANGUMI_CONCURRENCY,
 	};
 }
 

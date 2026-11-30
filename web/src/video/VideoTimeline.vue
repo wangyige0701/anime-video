@@ -1,13 +1,13 @@
 <template>
-	<div ref="videoTimelineRef" class="video-timeline">
-		<div
-			ref="track"
-			class="track"
-			:class="{ 'in-track': status.mouseEnter || status.dragging }"
-			@mouseenter="handleTrackMouseEnter"
-			@mouseleave="handleTrackMouseLeave"
-			@click.stop="handleTrackClick"
-		>
+	<div
+		ref="videoTimelineRef"
+		class="video-timeline"
+		@mouseenter="handleTrackMouseEnter"
+		@mouseleave="handleTrackMouseLeave"
+		@mousemove="handleTrackMouseMove"
+		@click.stop="handleTrackClick"
+	>
+		<div ref="track" class="track" :class="{ 'in-track': status.mouseEnter || status.dragging }">
 			<div class="line">
 				<div
 					v-for="item in bufferRatios"
@@ -36,11 +36,7 @@
 				<template #content>
 					<div class="timeline-tooltip" :class="{ 'is-time-only': !props.previewAvailable }">
 						<div v-if="props.previewAvailable" class="timeline-tooltip__preview">
-							<img
-								v-if="props.previewSrc && !props.previewLoading"
-								:src="props.previewSrc"
-								alt=""
-							/>
+							<img v-if="props.previewSrc && !props.previewLoading" :src="props.previewSrc" alt="" />
 							<el-icon v-else size="4rem">
 								<PlayerLoading />
 							</el-icon>
@@ -72,6 +68,7 @@
 import type { Measurable } from 'element-plus';
 import { usePlayerStore } from '@/stores/player';
 import { formatDuration } from '@/utils/duration';
+import { getTimelineRatio } from './timeline';
 import { useDebounceFn, useEventListener } from '@vueuse/core';
 
 const props = defineProps<{
@@ -188,10 +185,10 @@ function getPointerTime(event: MouseEvent | PointerEvent) {
 		return null;
 	}
 	const rect = track.value.getBoundingClientRect();
-	if (rect.width <= 0) {
+	const ratio = getTimelineRatio(event.clientX, rect.left, rect.width);
+	if (ratio === null) {
 		return null;
 	}
-	const ratio = Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1);
 	const timelineRect = videoTimelineRef.value?.getBoundingClientRect();
 	if (timelineRect) {
 		pointerPosition.value = rect.left - timelineRect.left + ratio * rect.width;
@@ -287,6 +284,8 @@ function stopDragging(event?: PointerEvent) {
 	--bar-width: 24px;
 	--progress-sale: 2;
 	--pointer-gap: 5px;
+	/* 命中区向上扩展的高度；视觉轨道仍保持 --progress-height，不增加占位 */
+	--timeline-hit-area: 24px;
 
 	@mixin bar-active {
 		transform: translate(-50%, -50%) scale(1, calc(1 / var(--progress-sale)));
@@ -308,6 +307,24 @@ function stopDragging(event?: PointerEvent) {
 	justify-content: center;
 	background-color: transparent;
 	position: relative;
+	cursor: pointer;
+	/* 扩大命中区后，触摸拖动应操作进度而不是滚动页面 */
+	touch-action: none;
+
+	/**
+	 * 透明命中层：把鼠标触发范围向上扩到 24px，时间跟随、预览与点击定位都按同一范围生效。
+	 *
+	 * 必须挂在根节点而不是 `.track` 上：`.track` hover 时会 scaleY，
+	 * 挂在里面会让命中区跟着放大，离开时需要多移动一倍距离。
+	 */
+	&::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: var(--timeline-hit-area);
+	}
 	.track {
 		cursor: pointer;
 		width: calc(100% - var(--bar-width) - 2px);

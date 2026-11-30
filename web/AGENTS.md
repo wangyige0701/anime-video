@@ -233,7 +233,7 @@
 - `VideoCore.vue` 连接播放器和控制器，处理全屏、遮罩点击、控制器活动状态、音量快捷键提示及时间轴预览图，不直接处理媒体 packet 或 hls.js 事件。
 - `VideoPlayer.vue` 拥有 `<video>` 与主 Hls 实例，负责视频源切换、播放状态同步、媒体事件、缓冲区同步、字幕轨道、截图、结束检测和预览图公开接口。
 - `VideoController.vue` 只组合各控制组件并转发事件。共享状态通过 `playerStore` 读取，必须由父层完成的行为通过 emits 或显式暴露的方法连接。
-- `VideoTimeline.vue` 负责进度、缓冲范围、hover 时间、拖拽 seek、tooltip 定位和预览图展示；它不负责生成预览图。
+- `VideoTimeline.vue` 负责进度、缓冲范围、hover 时间、拖拽 seek、tooltip 定位和预览图展示；它不负责生成预览图。轨道可视高度固定为 4px（hover 放大到 8px），鼠标命中区由根节点的透明 `::before` 向上扩展到 24px，命中区挂在根节点而不是会 `scaleY` 的 `.track` 上，避免 hover 后离开距离翻倍；鼠标进入、移动、点击和拖拽事件统一挂在根节点，`web/src/video/timeline.ts` 的 `getTimelineRatio()` 负责横坐标到 0..1 的换算与边界收敛。
 - `VideoEpisodes.vue` 负责剧集列表、前后剧集边界和切换；列表来自详情页 provide 的 `PLAYER_PLAYLIST`（扁平播放顺序），不直接读取 `Series` 领域对象。`VideoSubtitle.vue` 负责选择字幕；`VideoVolume.vue`、`VideoTime.vue`、`VideoTitle.vue` 分别负责音量、时间和标题/系统信息展示。
 
 ### Player Store 功能

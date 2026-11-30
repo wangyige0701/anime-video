@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KeyboardAction } from '../../src/keyboard/action';
+import { KeyboardConfig } from '../../src/keyboard/config';
 import { getKeyboardActionText, getKeyboardKeyText } from '../../src/keyboard/info';
 
 describe('getKeyboardKeyText', () => {
@@ -37,6 +38,18 @@ describe('getKeyboardActionText', () => {
 		expect(getKeyboardActionText(KeyboardAction.Prev)).toBe(' ([)');
 		expect(getKeyboardActionText(KeyboardAction.Next)).toBe(' (])');
 		expect(getKeyboardActionText(KeyboardAction.BackToStart)).toBe(' (Home)');
-		expect(getKeyboardActionText(KeyboardAction.Close)).toBe(' (Esc)');
+	});
+
+	it('带修饰键时显示组合键', () => {
+		expect(getKeyboardActionText(KeyboardAction.Close)).toBe(' (Ctrl+Esc)');
+		expect(getKeyboardActionText(KeyboardAction.ExitFullscreen)).toBe(' (Esc)');
+	});
+
+	it('Esc 只绑定「退出全屏」与「Ctrl+Esc 关闭」，没有单独 Esc 关闭的映射', () => {
+		const actions = KeyboardConfig.filter((item) => item.keys.some((key) => key.key === 'Escape')).map(
+			(item) => item.action,
+		);
+		expect(actions).toEqual([KeyboardAction.Close, KeyboardAction.ExitFullscreen]);
+		expect(KeyboardConfig.find((item) => item.action === KeyboardAction.Close)?.keys[0]?.ctrl).toBe(true);
 	});
 });

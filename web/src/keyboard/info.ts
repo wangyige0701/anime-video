@@ -188,9 +188,21 @@ export function getKeyboardKeyText(key: string | string[], template = ' ($key)',
 
 /**
  * 将 KeyboardAction 转为适合展示的按键文本。
+ *
+ * 同一动作可以有多条按键绑定，用 `/` 连接；带修饰键时显示为 `Ctrl+Esc`。
  * @param key 要转换的 KeyboardAction
  */
 export function getKeyboardActionText(key: KeyboardAction) {
-	const actions = KeyboardConfig.find((k) => k.action === key);
-	return getKeyboardKeyText(actions?.keys.map((k) => k.key) || []);
+	const action = KeyboardConfig.find((k) => k.action === key);
+	if (!action?.keys.length) {
+		return '';
+	}
+	const texts = action.keys.map((info) => {
+		const modifiers = [info.ctrl && 'Ctrl', info.alt && 'Alt', info.shift && 'Shift', info.meta && 'Meta'].filter(
+			Boolean,
+		);
+		const keyText = getKeyboardKeyText(info.key, '$key');
+		return modifiers.length ? `${modifiers.join('+')}+${keyText}` : keyText;
+	});
+	return ` (${texts.join('/')})`;
 }

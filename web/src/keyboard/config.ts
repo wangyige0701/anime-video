@@ -61,6 +61,11 @@ export const KeyboardConfig: Array<{
 	},
 	{
 		action: KeyboardAction.Close,
+		keys: [{ key: 'Escape', ctrl: true }],
+	},
+	{
+		// 只退出全屏，不进入：Esc 不能复用 ToggleFullscreen，否则非全屏时按 Esc 会进全屏
+		action: KeyboardAction.ExitFullscreen,
 		keys: [{ key: 'Escape' }],
 	},
 ];

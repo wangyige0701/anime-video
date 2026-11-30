@@ -3,11 +3,14 @@ import { getKeyboardAction, type KeyboardAction } from './action';
 import { KeyboardConfig } from './config';
 import type { KeyboardInfo } from './types';
 
-const keys = new Map<string, { action: KeyboardAction; info: KeyboardInfo }>();
+/** 同一物理按键可以有多条绑定（如 `Esc` 退出全屏、`Ctrl+Esc` 关闭），按修饰键区分 */
+const keys = new Map<string, Array<{ action: KeyboardAction; info: KeyboardInfo }>>();
 
 KeyboardConfig.forEach((item) => {
 	item.keys.forEach((key) => {
-		keys.set(key.key, { action: item.action, info: key });
+		const bindings = keys.get(key.key) ?? [];
+		bindings.push({ action: item.action, info: key });
+		keys.set(key.key, bindings);
 	});
 });
 
@@ -15,23 +18,25 @@ KeyboardConfig.forEach((item) => {
  * 触发键盘事件
  */
 export function triggerKeyboardEvent(e: KeyboardEvent) {
-	const code = e.code;
-	if (!keys.has(code)) {
+	const bindings = keys.get(e.code);
+	if (!bindings) {
 		return;
 	}
-	const { action, info } = keys.get(code)!;
-	if (!action) {
+	const matched = bindings.find(({ info }) => matchModifiers(info, e));
+	if (!matched) {
 		return;
 	}
-	const { alt = false, ctrl = false, shift = false, meta = false } = info;
-	if (alt !== e.altKey || ctrl !== e.ctrlKey || shift !== e.shiftKey || meta !== e.metaKey) {
-		return;
-	}
-	const fn = getKeyboardAction(action);
+	const fn = getKeyboardAction(matched.action);
 	if (!isFunction(fn)) {
 		return;
 	}
 	e.stopPropagation();
 	e.preventDefault();
 	fn();
+}
+
+/** 修饰键必须完全一致：`Esc` 不吞掉 `Ctrl+Esc`，反之亦然 */
+function matchModifiers(info: KeyboardInfo, e: KeyboardEvent) {
+	const { alt = false, ctrl = false, shift = false, meta = false } = info;
+	return alt === e.altKey && ctrl === e.ctrlKey && shift === e.shiftKey && meta === e.metaKey;
 }

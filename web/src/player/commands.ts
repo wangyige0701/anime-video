@@ -140,6 +140,14 @@ export function usePlayerCommands() {
 		return playerPlatform.toggleFullscreen(fullscreenTarget);
 	}
 
+	/** 只退出全屏；非全屏时不做任何事，避免共享 ToggleFullscreen 误进入全屏 */
+	function exitFullscreen() {
+		if (!playerPlatform.isFullscreen()) {
+			return;
+		}
+		return playerPlatform.exitFullscreen();
+	}
+
 	return {
 		currentIndex,
 		canPrev,
@@ -153,5 +161,6 @@ export function usePlayerCommands() {
 		backToStart,
 		shot,
 		toggleFullscreen,
+		exitFullscreen,
 	};
 }

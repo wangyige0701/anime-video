@@ -33,5 +33,6 @@ export function usePlayerKeyboard(options: PlayerKeyboardOptions) {
 	useKeyboardAction(KeyboardAction.ToggleAutoPlay, () => store.setIsAutoPlay(!store.isAutoPlay));
 	useKeyboardAction(KeyboardAction.Shot, () => void commands.shot());
 	useKeyboardAction(KeyboardAction.ToggleFullscreen, () => void commands.toggleFullscreen());
+	useKeyboardAction(KeyboardAction.ExitFullscreen, () => void commands.exitFullscreen());
 	useKeyboardAction(KeyboardAction.Close, options.close);
 }

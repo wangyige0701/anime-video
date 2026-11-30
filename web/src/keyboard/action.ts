@@ -1,5 +1,6 @@
 import type { Fn } from '@wang-yige/utils';
 import mitt from 'mitt';
+import { onScopeDispose } from 'vue';
 
 export enum KeyboardAction {
 	/** 播放/暂停 */
@@ -26,6 +27,8 @@ export enum KeyboardAction {
 	SeekForward = 'seekForward',
 	/** 快退 */
 	SeekBackward = 'seekBackward',
+	/** 退出全屏（只退出，不进入） */
+	ExitFullscreen = 'exitFullscreen',
 	/** 关闭播放器 */
 	Close = 'close',
 }

@@ -46,11 +46,24 @@ PC（服务端）
 
 - 首次启动生成一套内网 CA（私钥落在数据目录，权限 600），之后只用它签服务器证书；
 - 服务器证书的 SAN 固定写成：`localhost`、`127.0.0.1`、`::1`，加上**当前所有网卡的 IPv4**。有效期内 IP 不变就复用；IP 变了或剩余有效期不足 7 天，启动时自动重签——客户端只信任 CA，所以重签对手机无感；
+- **一张证书覆盖两个端口**：证书里不包含端口，也不区分服务，3000 与 3443 共用同一份 key/cert 即可；
 - 纯 JS 生成（`@peculiar/x509` + Node WebCrypto），不依赖系统 openssl。Windows 没有预装 openssl，靠 `certutil` 也签不出证书，这是唯一务实的选择（新增一个依赖，走 `pnpm add`）；
-- 浏览器信任：`certutil -addstore -user Root ca.crt` 装进**当前用户**的根存储，不需要管理员权限。Edge / Chrome 直接读系统存储，重新打开即生效；Firefox 用自己的库，要么手动导入，要么把 `security.enterprise_roots.enabled` 设为 true 让它跟随系统；
 - PC 自己访问用 `https://localhost:3443`，手机访问用 `https://<IP>:3443`，两个地址都在 SAN 里。**PC 不需要改 hosts**。
 
-失败兜底：`certutil` 被策略拦住时不要静默失败，打印一条一次性引导（双击 `ca.crt` → 安装到"受信任的根证书颁发机构"），并在设置页保留"重新安装证书"按钮。
+**信任注册是幂等的，不要每次启动都装一遍。** 每次启动只做"检查"，只有缺失时才写入：
+
+```text
+读取 CA 证书 → 计算指纹（SHA-1 thumbprint）
+  ├─ Test-Path Cert:\CurrentUser\Root\<thumbprint>  →  true  ：跳过
+  └─ false：certutil -addstore -user Root ca.crt   →  再校验一次
+```
+
+- 判断用 PowerShell 的 `Test-Path` 最干净（布尔值，不用解析输出）；不想起 PowerShell 就用 `certutil -store -user Root <thumbprint>`，找不到时返回非零码。
+- 装进**当前用户**根存储，不需要管理员权限。Edge / Chrome 读系统存储，重新打开即生效；Firefox 用自己的库，要么手动导入，要么把 `security.enterprise_roots.enabled` 设为 true 让它跟随系统。
+- 轮换节奏分开：**CA 10 年不换**（换了手机要重新配对），**服务器证书 90 天**按需重签。信任层只认 CA，所以续签永远不会触发重新注册。
+- 状态可回读：设置页显示"证书已安装 / 未安装 / 已过期"，数据来源就是上面那次检查，不额外存标记位（存标记位会和用户手动删除证书的情况不一致）。
+
+失败兜底：`certutil` 被策略拦住时不要静默失败，打印一条一次性引导（双击 `ca.crt` → 安装到"受信任的根证书颁发机构"），并在设置页保留"重新安装证书"按钮——按钮点击时才强制执行一次 `addstore`。
 
 ## 五、为什么不做端口反代
 
@@ -83,9 +96,23 @@ PC（服务端）
 
 - **PC 的 hosts 文件**：写 `C:\Windows\System32\drivers\etc\hosts` 需要管理员权限。服务以普通用户运行，为了一个名字去弹 UAC 不划算，而且 PC 侧用 `localhost` 已经在证书 SAN 里。
 - **Android 解析 `.local`**：系统解析器**不实现 mDNS**，`anime.local` 这类名字在 Chrome / WebView 里解析不了（NDK 的 `NsdManager` 是给应用做服务发现用的，不进入系统 DNS 解析链路）。
-- **路由器加静态 DNS**：可行，但要用户进后台配置，且换路由器就失效。
+- **路由器加静态 DNS**：可行，但要用户进后台配置，且换路由器、换房间、换网络（比如把 PC 搬到公司）就全部失效——壳里得随时回落手输地址。
 
-**所以直接用 IP，不做任何 DNS 配置**：发现广播本来就会带回 IP，IP 变了证书自动重签，客户端只认 CA。真要一个名字时的最低成本方案是"路由器 DHCP 保留固定 IP"，而不是 DNS 记录。
+**所以直接用 IP，不做任何 DNS 配置**：发现广播本来就会带回 IP，IP 变了证书自动重签，客户端只认 CA。真要一个稳定的名字，最低成本方案是"路由器 DHCP 保留固定 IP"，而不是 DNS 记录。
+
+### 如果将来一定要域名
+
+补齐成本不大，但要一起做三件事，缺一个就会出现"能打开页面、接口全挂"：
+
+1. 路由器加静态 DNS 或 DHCP 保留，**服务端与网页同时可解析**（同一个名字，不同端口）；
+2. 证书**一张就够**：证书里不包含端口，也不区分服务，SAN 里写 `anime.home` + 各 IP + `localhost` 即可同时覆盖 3000 与 3443；
+3. `@Cors()` 从 `*` 收紧到具体 origin。
+
+### CORS 收紧：不依赖 DNS，也不是现在的漏洞
+
+当前 `@Cors()` 是 `origin: *` + 回显请求头。看着宽松，但真正拦住越权的是 CSRF 中间件里的来源校验——它要求「页面主机 == 请求 Host 主机」，所以 `https://evil.com` 的页面调 `http://192.168.x.x:3000/data` 会被直接 403（恶意站点也无法伪造 Origin/Referer）。CORS 头本身只约束浏览器读取响应，绕不过这道校验。
+
+要收紧的话有一条零配置规则，不需要任何域名：**仅当 `Origin` 的主机等于请求 `Host` 的主机时才回 `Access-Control-Allow-Origin`**，其余不回。这与 CSRF 用的是同一条判定（`isAllowedSource()` 已经实现），本地 `localhost`、局域网 IP、开发环境的 `localhost:5173` 都能通过，`*` 则彻底消失。要做的话是换掉 9 个 controller 上的 `@Cors()`、在路由前加一个中间件，属于纯服务端改动，随时可以加。
 
 ## 七、首次启动：发现 → 校验 → 配对
 
@@ -114,10 +141,11 @@ PC（服务端）
 
 - `/download/`（页面）、`/download/app.apk`、`/download/app-version.json`（版本、大小、更新时间、更新说明）。
 - 构建脚本把安装包拷进 `www/download/`，文件名带版本号；响应头 `application/vnd.android.package-archive` + `Content-Disposition: attachment`。
-- **两种安装模式**：
-    - **壳内直装**：`DownloadManager` 下载完成 → 广播 → `FileProvider` + `ACTION_VIEW` 拉起系统安装器。体验最顺（点一下、下完自动弹安装），代价是要申请 `REQUEST_INSTALL_PACKAGES`、引导用户开"允许安装未知应用"，且部分 ROM 会拦后台拉起。
-    - **交给系统**：壳里点下载直接 `ACTION_VIEW` 打开下载页，交给浏览器或系统下载器，用户在通知栏点开安装。零安装权限、零 ROM 适配，代价是多两步。
-- **先选"交给系统"**：APK 更新频率很低，为一年几次的更新去换一堆权限与 ROM 适配不划算；将来嫌麻烦再升级成直装。
+- **已定：交给系统**。壳里点下载直接 `ACTION_VIEW` 打开下载页，交给浏览器或系统下载器，用户在通知栏点开安装。
+    - 好处：零安装权限（不需要 `REQUEST_INSTALL_PACKAGES`）、零 ROM 适配、不受"未知来源"策略影响。
+    - 代价：多两步操作（下载 → 通知栏点开）；壳无法感知"用户是否真的装上了"。
+    - 壳侧因此**不需要** `DownloadListener` 里的下载逻辑，只要保证页面里那个链接能被外部浏览器打开（`shouldOverrideUrlLoading` 里对 `/download/app.apk` 做 `ACTION_VIEW` 外跳）。
+    - 将来若要升级成"壳内直装"，改动只在壳，服务端与页面都不用动。
 
 ## 十一、壳必须打开的开关
 
@@ -142,12 +170,26 @@ PC（服务端）
 
 ## 十三、剩余待定
 
-1. 配对码放在哪展示：桌面托盘面板（`desktop/` 已有面板）还是新的本地网页设置页——**本轮不涉及桌面开发，先按"服务端出一个只读配对页"设计**。
-2. 发现失败时的兜底交互：手输 IP，还是扫码（PC 下载页显示二维码）。
-3. 证书服务实现方式确认：`@peculiar/x509` 纯 JS 生成（推荐，跨平台）还是 PowerShell `New-SelfSignedCertificate`（仅 Windows，免依赖但要解析导出）。
+1. 配对码放在哪展示：桌面托盘面板（`desktop/` 已有面板）还是新的本地网页设置页——**本轮不涉及桌面开发，先按"服务端出一个只读配对页 `/pair`"设计**，配对码在控制台与页面上同时给出。
+2. 发现失败时的兜底交互：手输 IP，还是扫码（PC 下载页显示二维码，内容就是 `https://<IP>:3443`）。
+3. 证书生成实现：`@peculiar/x509` 纯 JS（推荐，跨平台、可控 SAN）还是 PowerShell `New-SelfSignedCertificate`（仅 Windows、免依赖，但要解析导出 PEM）。
 
-## 十四、和更早方案相比删掉了什么
+## 十四、已定事项
 
-删掉：本地 Node、Kotlin 本地 HTTP 服务、端口反代、Media3/ExoPlayer、设备端转封装、`assets/www` 内置、SAF 目录授权、`anime.local` 主机名与 DNS 配置。
+| 决策         | 结论                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------- |
+| 端口反代     | **不做**。双端口同证书即可解决混合内容，不引入路由命名空间耦合                                              |
+| 主机名 / DNS | **不做**。直接用 IP，发现广播带回，IP 变了自动重签证书                                                      |
+| CORS         | 保持 `*` 不构成漏洞（CSRF 同源校验才是防线）；若要收紧，规则是"origin 主机 == request 主机"，零配置可随时加 |
+| 证书信任注册 | **幂等**：每次启动只 `Test-Path`，缺失才 `certutil -addstore -user Root`                                    |
+| 服务器证书   | 一张证书覆盖 3000 与 3443（证书不含端口）；CA 10 年、服务器证书 90 天按需重签                               |
+| 安装方式     | 交给系统下载器 / 浏览器，壳不承担安装                                                                       |
+| 本地存储     | SQLite 走 `setStorageDatabase()` 接缝，各端各存、不跨设备                                                   |
+| 截图         | 原生 `ClipboardManager` 桥 + `navigator.clipboard` 回退                                                     |
+| 桌面应用     | 本轮不涉及                                                                                                  |
+
+## 十五、和更早方案相比删掉了什么
+
+删掉：本地 Node、Kotlin 本地 HTTP 服务、端口反代、Media3/ExoPlayer、设备端转封装、`assets/www` 内置、SAF 目录授权、`.local` 主机名与 DNS 配置、壳内直装。
 
 保留：极薄 WebView 壳 + 双端口同证书 HTTPS + UDP 发现与配对 + 本地 SQLite + 剪贴板桥。播放、字幕、预览图、手势、快捷键全部沿用现有实现。

@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import { setStorageDriver } from '@/storage';
+import { createLocalStorageStorage } from '@/storage/local-storage';
+import type { AppStorage } from '@/storage/types';
+import { usePlayerStore } from '@/stores/player';
+
+function createMemoryStorage(): AppStorage {
+	const data = new Map<string, unknown>();
+	return {
+		async get<T>(key: string) {
+			return data.get(key) as T | undefined;
+		},
+		async set<T>(key: string, value: T) {
+			data.set(key, value);
+		},
+		async remove(key: string) {
+			data.delete(key);
+		},
+	};
+}
+
+const video = {
+	seriesId: 'series-store-test',
+	seriesTitle: '系列',
+	seasonId: 'season-store-test',
+	seasonTitle: '第一季',
+	episodeId: 'episode-store-test',
+	episodeTitle: '第一集',
+	videoPath: 'episode.mkv',
+};
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	setActivePinia(createPinia());
+	setStorageDriver(createMemoryStorage());
+});
+
+afterEach(() => {
+	vi.clearAllTimers();
+	vi.useRealTimers();
+	setStorageDriver(createLocalStorageStorage());
+});
+
+describe('usePlayerStore 门面', () => {
+	it('初始化读取持久偏好，无记录时使用默认值', async () => {
+		const store = usePlayerStore();
+		await store.initialize();
+		expect(store.volume).toBe(100);
+		expect(store.isAutoPlay).toBe(true);
+		expect(store.isSubtitleTrack).toBe(true);
+		expect(store.isSupportedHls).toBe(false);
+		expect(store.isSupportedNative).toBe(false);
+	});
+
+	it('setVideo 写入媒体身份与最近观看，并重置播放状态', async () => {
+		const store = usePlayerStore();
+		await store.setVideo(video);
+		expect(store.seriesId).toBe(video.seriesId);
+		expect(store.seasonId).toBe(video.seasonId);
+		expect(store.episodeId).toBe(video.episodeId);
+		expect(store.seriesTitle).toBe(video.seriesTitle);
+		expect(store.videoPath).toBe(video.videoPath);
+		expect(store.lastEpisodeId).toBe(video.episodeId);
+		expect(store.currentTime).toBe(0);
+		expect(store.isPlaying).toBe(false);
+
+		store.play();
+		store.seek(30);
+		expect(store.isPlaying).toBe(true);
+		expect(store.currentTime).toBe(30);
+	});
+
+	it('重置清空媒体与会话，但保留音量偏好', async () => {
+		const store = usePlayerStore();
+		await store.setVideo(video);
+		store.setVolume(80);
+		await vi.advanceTimersByTimeAsync(700);
+
+		store.reset();
+		expect(store.seriesId).toBe('');
+		expect(store.episodeId).toBe('');
+		expect(store.lastEpisodeId).toBe('');
+		expect(store.currentTime).toBe(0);
+		expect(store.volume).toBe(80);
+	});
+
+	it('音量超出范围时收敛到 0..100', async () => {
+		const store = usePlayerStore();
+		store.setVolume(140);
+		expect(store.volume).toBe(100);
+		store.setVolume(-10);
+		expect(store.volume).toBe(0);
+		await vi.advanceTimersByTimeAsync(200);
+	});
+});

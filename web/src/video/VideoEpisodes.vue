@@ -19,24 +19,29 @@
 			<div class="episodes-list">
 				<el-scrollbar :max-height="playerStore.isFullScreen ? '60vh' : '40vh'">
 					<el-collapse accordion v-model="activeSeason">
-						<template v-for="season in unref(series).seasons" :key="season.id">
+						<template v-for="season in playlistSeasons" :key="season.id">
 							<el-collapse-item :name="season.id" :title="season.title">
 								<div class="episodes-container">
-									<template v-for="episode in season.episodes" :key="episode.id">
+									<template v-for="episode in season.episodes" :key="episode.episodeId">
 										<button
 											type="button"
 											class="episode-item"
-											:class="{ 'is-active': playerStore.episodeId === episode.id }"
-											:aria-current="playerStore.episodeId === episode.id ? 'true' : undefined"
-											@click.stop="switchEpisode(season, episode)"
+											:class="{ 'is-active': playerStore.episodeId === episode.episodeId }"
+											:aria-current="
+												playerStore.episodeId === episode.episodeId ? 'true' : undefined
+											"
+											@click.stop="switchEpisode(episode)"
 										>
 											<span class="episode-indicator">
-												<el-icon v-if="playerStore.episodeId === episode.id" size="0.875rem">
+												<el-icon
+													v-if="playerStore.episodeId === episode.episodeId"
+													size="0.875rem"
+												>
 													<EpisodePlayingIcon :is-playing="playerStore.isPlaying" />
 												</el-icon>
 											</span>
-											<span class="episode-title" :title="episode.title">
-												{{ episode.title }}
+											<span class="episode-title" :title="episode.episodeTitle">
+												{{ episode.episodeTitle }}
 											</span>
 										</button>
 									</template>
@@ -51,11 +56,10 @@
 </template>
 
 <script setup lang="ts">
-import type { Series } from '@/data/series';
-import type { Episode } from '@/data/episode';
-import type { Season } from '@/data/season';
-import { unref } from 'vue';
-import { DETAIL_SERIES_DATA } from '@/config/symbol';
+import type { ComputedRef } from 'vue';
+import type { PlaylistEntry } from '@/player/playlist';
+import { canMoveBy, findPlaylistIndex, getRelativeEntry, groupPlaylist } from '@/player/playlist';
+import { PLAYER_PLAYLIST } from '@/config/symbol';
 import { usePlayerStore } from '@/stores/player';
 import { KeyboardAction, useKeyboardAction } from '@/keyboard/action';
 
@@ -72,22 +76,22 @@ const props = withDefaults(
 const popperOptions = { strategy: 'fixed' as const };
 const playerStore = usePlayerStore();
 const activeSeason = ref(playerStore.seasonId);
-const series = inject<Ref<Series>>(DETAIL_SERIES_DATA)!;
-const episodeEntries = computed(() =>
-	unref(series).seasons.flatMap((season) => season.episodes.map((episode) => ({ season, episode }))),
-);
+const playlist = inject<ComputedRef<PlaylistEntry[]>>(PLAYER_PLAYLIST)!;
+const playlistSeasons = computed(() => groupPlaylist(playlist.value));
 const currentEpisodeIndex = computed(() =>
-	episodeEntries.value.findIndex(
-		({ season, episode }) => season.id === playerStore.seasonId && episode.id === playerStore.episodeId,
-	),
+	findPlaylistIndex(playlist.value, playerStore.seasonId, playerStore.episodeId),
 );
-const canPrev = computed(() => currentEpisodeIndex.value > 0);
-const canNext = computed(() => {
-	const canPlayNextEpisode =
-		currentEpisodeIndex.value >= 0 && currentEpisodeIndex.value < episodeEntries.value.length - 1;
-	playerStore.setCanPlayNextEpisode(canPlayNextEpisode);
-	return canPlayNextEpisode;
-});
+const canPrev = computed(() => canMoveBy(playlist.value, currentEpisodeIndex.value, -1));
+const canNext = computed(() => canMoveBy(playlist.value, currentEpisodeIndex.value, 1));
+
+// 用 watch 同步「是否存在下一集」，避免在 computed 求值期间写 store（渲染期副作用）
+watch(
+	canNext,
+	(value) => {
+		playerStore.setCanPlayNextEpisode(value);
+	},
+	{ immediate: true },
+);
 
 watch(
 	() => playerStore.seasonId,
@@ -100,42 +104,33 @@ watch(
 useKeyboardAction(KeyboardAction.Prev, prev);
 useKeyboardAction(KeyboardAction.Next, next);
 
-async function switchEpisode(season: Season, episode: Episode) {
-	if (playerStore.seasonId === season.id && playerStore.episodeId === episode.id) {
+async function switchEpisode(episode: PlaylistEntry) {
+	if (playerStore.seasonId === episode.seasonId && playerStore.episodeId === episode.episodeId) {
 		return;
 	}
-	const seriesData = unref(series);
 	await playerStore.setVideo({
-		seriesId: seriesData.id,
-		seriesTitle: seriesData.title,
-		seasonId: season.id,
-		seasonTitle: season.title,
-		episodeId: episode.id,
-		episodeTitle: episode.title,
-		videoPath: episode.path,
+		seriesId: episode.seriesId,
+		seriesTitle: episode.seriesTitle,
+		seasonId: episode.seasonId,
+		seasonTitle: episode.seasonTitle,
+		episodeId: episode.episodeId,
+		episodeTitle: episode.episodeTitle,
+		videoPath: episode.videoPath,
 	});
 	playerStore.play();
 }
 
 async function prev() {
-	const index = currentEpisodeIndex.value;
-	if (index <= 0) {
-		return;
-	}
-	const target = episodeEntries.value[index - 1];
+	const target = getRelativeEntry(playlist.value, currentEpisodeIndex.value, -1);
 	if (target) {
-		await switchEpisode(target.season, target.episode);
+		await switchEpisode(target);
 	}
 }
 
 async function next() {
-	const index = currentEpisodeIndex.value;
-	if (index < 0 || index >= episodeEntries.value.length - 1) {
-		return;
-	}
-	const target = episodeEntries.value[index + 1];
+	const target = getRelativeEntry(playlist.value, currentEpisodeIndex.value, 1);
 	if (target) {
-		await switchEpisode(target.season, target.episode);
+		await switchEpisode(target);
 	}
 }
 

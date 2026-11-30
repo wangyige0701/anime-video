@@ -1,395 +1,187 @@
 import type { VideoPlayData } from '@/@types/video';
-import {
-	AUTO_PLAY_STORAGE_KEY,
-	DEFAULT_VOLUME,
-	PLAYBACK_RATES,
-	VOLUME_STORAGE_KEY,
-	SUBTITLE_TRACK_STORAGE_KEY,
-	LAST_SEASON_ID_FIELD,
-	LAST_EPISODE_ID_FIELD,
-	LAST_SERIES_ID_STORAGE_KEY,
-	DEFAULT_AUTO_PLAY,
-	DEFAULT_SUBTITLE_TRACK,
-} from '@/config/constants';
-import { VideoInfoStorage } from '@/utils/videoInfoStorage';
-import { isHlsSupported } from '@/utils/hls-support';
 import { isNumber, isUndefined } from '@wang-yige/utils';
+import { defineStore } from 'pinia';
+import { ref } from 'vue';
+import { VideoInfoStorage } from '@/utils/videoInfoStorage';
+import { readPlayerCapabilities } from '@/player/capabilities';
+import { createPlayerPlayback } from '@/player/playback';
+import { createPlayerPreferences } from '@/player/preferences';
+import { createPlayerSession } from '@/player/session';
+import { createPlayerSubtitles } from '@/player/subtitles';
+import { createPlayerUi } from '@/player/ui';
 
+/**
+ * 播放器状态门面。
+ *
+ * 状态按生命周期拆在 `@/player/*`：
+ * - 偏好（音量/连播/字幕开关）应用级，跨路由共享并持久化；
+ * - 会话（媒体身份、最近观看）跟随一次播放器实例；
+ * - 播放（时间/时长/缓冲/加载）跟随单个媒体源；
+ * - 字幕与 UI 状态各自独立。
+ *
+ * 本文件只负责组装与 `setVideo()` / `reset()` 的时序，对外保持原有 API，
+ * 让详情页、设置页和播放器组件可以逐步迁移，不需要一次性改完。
+ */
 export const usePlayerStore = defineStore('player', () => {
-	// 这里刻意不在顶层引入 `hls.js`：本 store 会被应用入口引用，
-	// 顶层引入会把近 600KB 的播放器库带进首屏产物。能力探测见 `@/utils/hls-support`。
-	const isSupportedHls = isHlsSupported();
-	let video = document.createElement('video');
-	const isSupportedNative = video.canPlayType('application/vnd.apple.mpegurl');
-	video.remove();
-	(video as unknown) = null;
-
-	const seriesId = ref('');
-	const seasonId = ref('');
-	const episodeId = ref('');
-	const isPlaying = ref(false);
-	const seriesTitle = ref('');
-	const seasonTitle = ref('');
-	const episodeTitle = ref('');
-	const videoPath = ref('');
-	const currentTime = ref(0);
-	const duration = ref(0);
-	const buffer = ref<Array<[number, number]>>([]);
-	const volume = ref(DEFAULT_VOLUME);
-	const playbackRate = ref<(typeof PLAYBACK_RATES)[number]>(PLAYBACK_RATES[0]);
-	const isLoading = ref(true);
-	const isControllerActive = ref(false);
-	const isVolumeDragging = ref(false);
-	const isFullScreen = ref(false);
-	const isAutoPlay = ref(DEFAULT_AUTO_PLAY);
-	const isSubtitleTrack = ref(DEFAULT_SUBTITLE_TRACK);
-	const isSubtitleTrackUseable = ref(false);
-	const subtitleTracks = ref<Array<{ id: number; name: string }>>([]);
-	const subtitleTrackId = ref<number>(-1);
-	const lastSeriesId = ref('');
-	const lastSeasonId = ref('');
-	const lastEpisodeId = ref('');
+	const capabilities = readPlayerCapabilities();
+	const preferences = createPlayerPreferences();
+	const session = createPlayerSession();
+	const playback = createPlayerPlayback({ getScope: session.getScope });
+	const subtitles = createPlayerSubtitles({ getScope: session.getScope });
+	const ui = createPlayerUi();
 	const canPlayNextEpisode = ref(false);
-
 	let videoRequestVersion = 0;
 
 	async function initialize() {
-		volume.value = normalizeVolumePercent(await VideoInfoStorage.get<number>(VOLUME_STORAGE_KEY, DEFAULT_VOLUME));
-		isAutoPlay.value = await VideoInfoStorage.get<boolean>(AUTO_PLAY_STORAGE_KEY, DEFAULT_AUTO_PLAY);
-		isSubtitleTrack.value = await VideoInfoStorage.get<boolean>(SUBTITLE_TRACK_STORAGE_KEY, DEFAULT_SUBTITLE_TRACK);
-		lastSeriesId.value = await VideoInfoStorage.get<string>(LAST_SERIES_ID_STORAGE_KEY, '');
+		await Promise.all([preferences.initialize(), session.initialize()]);
 	}
 
+	/**
+	 * 切换播放资源。
+	 *
+	 * 顺序不能随意调整：先写媒体身份，才能按该集读取字幕轨道与最近观看记录；
+	 * 再重置播放状态。异步恢复进度后必须核对版本号，避免较早一次切换覆盖新结果。
+	 */
 	async function setVideo(data: VideoPlayData) {
 		const requestVersion = ++videoRequestVersion;
-		seriesId.value = data.seriesId;
-		seasonId.value = data.seasonId;
-		episodeId.value = data.episodeId;
-		seriesTitle.value = data.seriesTitle;
-		seasonTitle.value = data.seasonTitle;
-		episodeTitle.value = data.episodeTitle;
-		videoPath.value = data.videoPath;
-		subtitleTrackId.value = (await getSeasonSubtitleTrack()) ?? -1;
-		if (seriesId.value && seasonId.value && episodeId.value) {
-			const storage = VideoInfoStorage.create(seriesId.value, seasonId.value, episodeId.value);
-			void setSeasonId(seasonId.value);
-			lastEpisodeId.value = episodeId.value;
-			void storage.setSeries(LAST_EPISODE_ID_FIELD, episodeId.value);
-		}
-		void setSeriesId(seriesId.value);
-		pause();
-		setDuration(0);
+		session.applyPlayData(data);
+		subtitles.setTrackId((await subtitles.getSeasonSubtitleTrack()) ?? -1);
+		session.markPlayed();
+		playback.pause();
+		playback.setDuration(0);
 		if (isNumber(data.currentTime) && data.currentTime >= 0) {
-			seek(data.currentTime);
+			playback.seek(data.currentTime);
+			return;
+		}
+		const { seriesId, seasonId, episodeId } = session.getScope();
+		const storage = VideoInfoStorage.create(seriesId, seasonId, episodeId);
+		const record = await storage.getEpisode<number>(VideoInfoStorage.CURRENT_TIME_FIELD);
+		if (requestVersion !== videoRequestVersion) {
+			return;
+		}
+		if (isValidPlaybackTime(record)) {
+			playback.currentTime.value = record;
 		} else {
-			const storage = VideoInfoStorage.create(seriesId.value, seasonId.value, episodeId.value);
-			const record = await storage.getEpisode<number>(VideoInfoStorage.CURRENT_TIME_FIELD);
-			if (requestVersion !== videoRequestVersion) {
-				return;
-			}
-			if (isValidPlaybackTime(record)) {
-				currentTime.value = record;
-			} else {
-				currentTime.value = 0;
-				if (!isUndefined(record)) {
-					void storage.deleteEpisode(VideoInfoStorage.CURRENT_TIME_FIELD);
-				}
-			}
-		}
-	}
-
-	async function setSeriesId(id: string) {
-		if (id) {
-			seriesId.value = id;
-			lastSeriesId.value = id;
-			await VideoInfoStorage.set(LAST_SERIES_ID_STORAGE_KEY, id, true);
-		}
-	}
-
-	async function setSeasonId(id: string) {
-		if (id) {
-			seasonId.value = id;
-			lastSeasonId.value = id;
-			await VideoInfoStorage.set(LAST_SEASON_ID_FIELD, id, true);
-		}
-	}
-
-	async function getLastSeasonId() {
-		const storage = VideoInfoStorage.create(seriesId.value, seasonId.value, episodeId.value);
-		return await storage.getSeries<string>(LAST_SEASON_ID_FIELD);
-	}
-
-	async function getLastEpisodeId() {
-		const storage = VideoInfoStorage.create(seriesId.value, seasonId.value, episodeId.value);
-		return await storage.getSeries<string>(LAST_EPISODE_ID_FIELD);
-	}
-
-	function seek(time: number) {
-		currentTime.value = time;
-		if (seriesId.value && seasonId.value && episodeId.value) {
-			const storage = VideoInfoStorage.create(seriesId.value, seasonId.value, episodeId.value);
-			if (duration.value > 0 && Number.isFinite(duration.value) && time >= duration.value) {
+			playback.currentTime.value = 0;
+			if (!isUndefined(record)) {
 				void storage.deleteEpisode(VideoInfoStorage.CURRENT_TIME_FIELD);
-			} else {
-				void storage.setEpisode(VideoInfoStorage.CURRENT_TIME_FIELD, time);
 			}
 		}
-	}
-
-	function clearSeekStorage() {
-		const storage = VideoInfoStorage.create(seriesId.value, seasonId.value, episodeId.value);
-		void storage.deleteEpisode(VideoInfoStorage.CURRENT_TIME_FIELD);
-	}
-
-	function play() {
-		isPlaying.value = true;
-	}
-
-	function pause() {
-		isPlaying.value = false;
-	}
-
-	function togglePlay() {
-		if (isPlaying.value) {
-			pause();
-		} else {
-			play();
-		}
-	}
-
-	function setVolume(vol: number) {
-		const volumePercent = normalizeVolumePercent(vol);
-		volume.value = volumePercent;
-		VideoInfoStorage.set(VOLUME_STORAGE_KEY, volumePercent, true);
-	}
-
-	function togglePlaybackRate() {
-		const currentIndex = PLAYBACK_RATES.indexOf(playbackRate.value);
-		playbackRate.value = PLAYBACK_RATES[(currentIndex + 1) % PLAYBACK_RATES.length] ?? PLAYBACK_RATES[0];
-	}
-
-	function setDuration(dur: number) {
-		duration.value = dur;
-	}
-
-	function setBuffer(start: number, end: number) {
-		if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-			return;
-		}
-		buffer.value.push([start, end]);
-	}
-
-	function resetBuffer() {
-		buffer.value = [];
-	}
-
-	function setLoading(loading: boolean) {
-		isLoading.value = loading;
-	}
-
-	let controllerActiveTimeout: number | null = null;
-	function triggerControllerActive() {
-		isControllerActive.value = true;
-		triggerControllerInactive();
-	}
-
-	function triggerControllerInactive(immediate = false) {
-		if (controllerActiveTimeout !== null) {
-			clearTimeout(controllerActiveTimeout);
-			controllerActiveTimeout = null;
-		}
-		if (immediate) {
-			isControllerActive.value = false;
-			return;
-		}
-		controllerActiveTimeout = setTimeout(() => {
-			controllerActiveTimeout = null;
-			isControllerActive.value = false;
-		}, 2000);
-	}
-
-	function clearControllerActiveTimeout(active = true) {
-		if (controllerActiveTimeout !== null) {
-			clearTimeout(controllerActiveTimeout);
-			controllerActiveTimeout = null;
-		}
-		isControllerActive.value = active;
-	}
-
-	function setIsVolumeDragging(dragging: boolean) {
-		isVolumeDragging.value = dragging;
-	}
-
-	function setIsAutoPlay(autoPlay: boolean) {
-		isAutoPlay.value = autoPlay;
-		VideoInfoStorage.set(AUTO_PLAY_STORAGE_KEY, autoPlay, true);
-	}
-
-	function setIsSubtitleTrack(enabled: boolean) {
-		isSubtitleTrack.value = enabled;
-		VideoInfoStorage.set(SUBTITLE_TRACK_STORAGE_KEY, enabled, true);
-	}
-
-	function setSeasonSubtitleTrack(track: number) {
-		if (!seriesId.value || !seasonId.value) {
-			return;
-		}
-		subtitleTrackId.value = track;
-		const storage = VideoInfoStorage.create(seriesId.value, seasonId.value, episodeId.value);
-		void storage.setSeason(SUBTITLE_TRACK_STORAGE_KEY, track);
-	}
-
-	async function getSeasonSubtitleTrack() {
-		if (!seriesId.value || !seasonId.value) {
-			return;
-		}
-		const storage = VideoInfoStorage.create(seriesId.value, seasonId.value, episodeId.value);
-		return await storage.getSeason<number>(SUBTITLE_TRACK_STORAGE_KEY);
-	}
-
-	function setSubtitleTracks(tracks: Array<{ id: number; name: string }>) {
-		subtitleTracks.value = tracks;
-		isSubtitleTrackUseable.value = true;
-	}
-
-	function resetSubtitleTrackUseable() {
-		isSubtitleTrackUseable.value = false;
-	}
-
-	function reset(isPlayer = false) {
-		pause();
-		if (!isPlayer) {
-			seriesId.value = '';
-			seriesTitle.value = '';
-		}
-		seasonId.value = '';
-		seasonTitle.value = '';
-		episodeId.value = '';
-		episodeTitle.value = '';
-		videoPath.value = '';
-		currentTime.value = 0;
-		setDuration(0);
-		setLoading(true);
-		resetBuffer();
-		clearControllerActiveTimeout(false);
-		subtitleTracks.value = [];
-		resetSubtitleTrackUseable();
-		lastSeasonId.value = '';
-		lastEpisodeId.value = '';
-	}
-
-	function setIsFullScreen(fullScreen: boolean) {
-		isFullScreen.value = fullScreen;
 	}
 
 	function setCanPlayNextEpisode(canPlay: boolean) {
 		canPlayNextEpisode.value = canPlay;
 	}
 
+	/** 关闭播放器/退出详情：清空当前媒体与 UI 状态，保留偏好与能力 */
+	function reset(isPlayer = false) {
+		playback.pause();
+		session.reset(isPlayer);
+		playback.reset();
+		ui.reset();
+		subtitles.reset();
+	}
+
 	return {
 		initialize,
-		isPlaying,
-		seriesTitle,
-		seriesId,
-		seasonTitle,
-		seasonId,
-		episodeTitle,
-		episodeId,
-		videoPath,
-		currentTime,
+		isPlaying: playback.isPlaying,
+		seriesTitle: session.seriesTitle,
+		seriesId: session.seriesId,
+		seasonTitle: session.seasonTitle,
+		seasonId: session.seasonId,
+		episodeTitle: session.episodeTitle,
+		episodeId: session.episodeId,
+		videoPath: session.videoPath,
+		currentTime: playback.currentTime,
 		/** 是否支持 HLS */
-		isSupportedHls,
-		/** Safari 原生支持 HLS */
-		isSupportedNative,
-		volume,
-		playbackRate,
-		duration,
-		buffer,
-		isLoading,
+		isSupportedHls: capabilities.hls,
+		/** Safari / WebView 原生支持 HLS */
+		isSupportedNative: capabilities.nativeHls,
+		volume: preferences.volume,
+		playbackRate: preferences.playbackRate,
+		duration: playback.duration,
+		buffer: playback.buffer,
+		isLoading: playback.isLoading,
 		/** 是否激活控制器 */
-		isControllerActive,
+		isControllerActive: ui.isControllerActive,
 		/** 是否正在拖动音量滑块 */
-		isVolumeDragging,
+		isVolumeDragging: ui.isVolumeDragging,
 		/** 是否全屏 */
-		isFullScreen,
+		isFullScreen: ui.isFullScreen,
 		/** 是否自动播放 */
-		isAutoPlay,
+		isAutoPlay: preferences.isAutoPlay,
 		/** 是否开启字幕轨道 */
-		isSubtitleTrack,
+		isSubtitleTrack: preferences.isSubtitleTrack,
 		/** 是否字幕轨道可用 */
-		isSubtitleTrackUseable,
+		isSubtitleTrackUseable: subtitles.isUseable,
 		/** 字幕轨道列表 */
-		subtitleTracks,
+		subtitleTracks: subtitles.tracks,
 		/** 当前字幕轨道 */
-		subtitleTrackId,
+		subtitleTrackId: subtitles.trackId,
 		/** 是否可以播放下一集 */
 		canPlayNextEpisode,
 		/** 最近观看的集，随 `setVideo()` 实时更新，供详情页标注使用 */
-		lastEpisodeId,
+		lastEpisodeId: session.lastEpisodeId,
 		/** 设置视频信息 */
 		setVideo,
 		/** 设置当前 series 的 ID */
-		setSeriesId,
+		setSeriesId: session.setSeriesId,
 		/** 设置当前 season 的 ID */
-		setSeasonId,
+		setSeasonId: session.setSeasonId,
 		/** 获取上一个 season 的 ID */
-		getLastSeasonId,
+		getLastSeasonId: session.getLastSeasonId,
 		/** 获取上一个 episode 的 ID */
-		getLastEpisodeId,
+		getLastEpisodeId: session.getLastEpisodeId,
 		/** 播放视频 */
-		play,
+		play: playback.play,
 		/** 暂停视频 */
-		pause,
+		pause: playback.pause,
 		/** 切换播放状态 */
-		togglePlay,
+		togglePlay: playback.togglePlay,
 		/** 设置当前播放时间 */
-		seek,
+		seek: playback.seek,
 		/** 清除当前播放时间存储 */
-		clearSeekStorage,
+		clearSeekStorage: playback.clearSeekStorage,
 		/** 重置播放信息 */
 		reset,
 		/** 设置音量 */
-		setVolume,
+		setVolume: preferences.setVolume,
 		/** 切换播放速率 */
-		togglePlaybackRate,
+		togglePlaybackRate: preferences.togglePlaybackRate,
 		/** 设置视频时长 */
-		setDuration,
+		setDuration: playback.setDuration,
 		/** 设置缓冲区时间 */
-		setBuffer,
+		setBuffer: playback.setBuffer,
 		/** 重置缓冲区时间 */
-		resetBuffer,
+		resetBuffer: playback.resetBuffer,
 		/** 设置加载状态 */
-		setLoading,
+		setLoading: playback.setLoading,
 		/** 触发控制器激活 */
-		triggerControllerActive,
+		triggerControllerActive: ui.triggerControllerActive,
 		/** 触发控制器不激活 */
-		triggerControllerInactive,
+		triggerControllerInactive: ui.triggerControllerInactive,
 		/** 清除控制器激活定时器 */
-		clearControllerActiveTimeout,
+		clearControllerActiveTimeout: ui.clearControllerActiveTimeout,
 		/** 设置是否正在拖动音量滑块 */
-		setIsVolumeDragging,
+		setIsVolumeDragging: ui.setIsVolumeDragging,
 		/** 设置是否全屏 */
-		setIsFullScreen,
+		setIsFullScreen: ui.setIsFullScreen,
 		/** 设置是否自动播放 */
-		setIsAutoPlay,
+		setIsAutoPlay: preferences.setIsAutoPlay,
 		/** 设置是否开启字幕轨道 */
-		setIsSubtitleTrack,
+		setIsSubtitleTrack: preferences.setIsSubtitleTrack,
 		/** 设置当前 season 的字幕源 */
-		setSeasonSubtitleTrack,
+		setSeasonSubtitleTrack: subtitles.setSeasonSubtitleTrack,
 		/** 读取当前 season 的字幕源 */
-		getSeasonSubtitleTrack,
+		getSeasonSubtitleTrack: subtitles.getSeasonSubtitleTrack,
 		/** 设置字幕轨道列表 */
-		setSubtitleTracks,
+		setSubtitleTracks: subtitles.setTracks,
 		/** 重置字幕轨道可用状态 */
-		resetSubtitleTrackUseable,
+		resetSubtitleTrackUseable: subtitles.resetUseable,
 		/** 设置是否可以播放下一集 */
 		setCanPlayNextEpisode,
 	};
 });
-
-function normalizeVolumePercent(volume: number) {
-	return Number.isFinite(volume) ? Math.min(Math.max(volume, 0), 100) : DEFAULT_VOLUME;
-}
 
 function isValidPlaybackTime(value: unknown): value is number {
 	return typeof value === 'number' && Number.isFinite(value) && value >= 0;

@@ -234,11 +234,29 @@
 - `VideoPlayer.vue` 拥有 `<video>` 与主 Hls 实例，负责视频源切换、播放状态同步、媒体事件、缓冲区同步、字幕轨道、截图、结束检测和预览图公开接口。
 - `VideoController.vue` 只组合各控制组件并转发事件。共享状态通过 `playerStore` 读取，必须由父层完成的行为通过 emits 或显式暴露的方法连接。
 - `VideoTimeline.vue` 负责进度、缓冲范围、hover 时间、拖拽 seek、tooltip 定位和预览图展示；它不负责生成预览图。
-- `VideoEpisodes.vue` 负责剧集列表、前后剧集边界和切换；`VideoSubtitle.vue` 负责选择字幕；`VideoVolume.vue`、`VideoTime.vue`、`VideoTitle.vue` 分别负责音量、时间和标题/系统信息展示。
+- `VideoEpisodes.vue` 负责剧集列表、前后剧集边界和切换；列表来自详情页 provide 的 `PLAYER_PLAYLIST`（扁平播放顺序），不直接读取 `Series` 领域对象。`VideoSubtitle.vue` 负责选择字幕；`VideoVolume.vue`、`VideoTime.vue`、`VideoTitle.vue` 分别负责音量、时间和标题/系统信息展示。
 
 ### Player Store 功能
 
+> 模块边界、生命周期、播放列表数据流与尚未抽象的平台适配见 [player-architecture.md](../docs/modules/web/player-architecture.md)。
+
 `src/stores/player.ts` 定义组合式 Pinia store `usePlayerStore()`。它是播放器各组件之间的共享状态和命令入口，但不持有 DOM video 元素或 Hls 实例；媒体对象仍由 `VideoPlayer.vue` 管理。
+
+状态实现按生命周期拆在 `src/player/`，`stores/player.ts` 只负责组装和 `setVideo()` / `reset()` 的时序：
+
+| 模块                     | 内容                                              | 生命周期                     |
+| ------------------------ | ------------------------------------------------- | ---------------------------- |
+| `player/capabilities.ts` | `readPlayerCapabilities()`、`supportsNativeHls()` | 进程级，store 创建时探测一次 |
+| `player/preferences.ts`  | 音量、倍速、自动连播、字幕开关                    | 应用级，跨路由共享并持久化   |
+| `player/session.ts`      | 媒体身份、标题、路径、最近观看记录                | 一次播放会话                 |
+| `player/playback.ts`     | 播放意图、当前时间、时长、缓冲、加载              | 单个媒体源                   |
+| `player/subtitles.ts`    | 字幕轨道列表、可用状态、季级选中项                | 当前媒体源/季                |
+| `player/ui.ts`           | 控制器显隐、音量拖拽、全屏标记                    | 一次播放器实例               |
+| `player/playlist.ts`     | 扁平播放列表、分组、前后集判断                    | 详情页传入，纯函数           |
+
+对外仍只暴露 `usePlayerStore()`，字段与方法签名保持兼容；新增状态先判断属于哪一层，不要再堆回 `stores/player.ts`。`setVideo()` 必须先写媒体身份，再读字幕轨道与最近观看记录，最后重置播放状态；异步恢复进度的版本号校验不能省略。
+
+播放器内选集读取详情页 provide 的 `PLAYER_PLAYLIST`（`createPlaylist()` 的扁平结果），由 `VideoEpisodes.vue` 分组渲染。`canPlayNextEpisode` 通过 `watch(canNext)` 同步，禁止在 computed 求值期间写 store。
 
 #### 状态分组
 
@@ -252,13 +270,13 @@
 | 最近访问  | `lastSeriesId`、`lastSeasonId`、`lastEpisodeId`                                  | 支持详情页恢复最近浏览位置                 |
 | 播放能力  | `isSupportedHls`、`isSupportedNative`                                            | 分别表示 hls.js/MSE 和浏览器原生 HLS 能力  |
 
-播放能力在 store 创建时探测一次：`Hls.isSupported()` 判断 hls.js 路径，临时 video 元素的 `canPlayType('application/vnd.apple.mpegurl')` 判断原生 HLS 路径。组件只读取这两个结果，不应重复维护另一份能力状态。
+播放能力在 store 创建时通过 `player/capabilities.ts` 的 `readPlayerCapabilities()` 探测一次：`isHlsSupported()` 判断 hls.js 路径，临时 video 元素的 `canPlayType('application/vnd.apple.mpegurl')` 判断原生 HLS 路径。组件只读取这两个结果，不应重复维护另一份能力状态；非浏览器环境返回不支持且不抛错。
 
 #### 初始化与持久化
 
 `src/main.ts` 在应用挂载前 `await usePlayerStore().initialize()`。初始化会恢复音量、自动连播开关、字幕开关和最近 series ID；读取失败或无记录时使用 `constants.ts` 中的默认值。
 
-`player.ts` 通过 `VideoInfoStorage` 保存两类数据：
+播放器状态模块通过 `VideoInfoStorage` 保存两类数据：
 
 - 全局设置：音量、自动连播、字幕开关、最近 series/season，使用独立 localStorage key 并持久保存。
 - 视频分层数据：使用 `seriesId -> seasonId -> episodeId` 结构保存当前集进度、season 字幕选择和 series 下的最近剧集等字段。字段带写入时间，由 `VideoInfoStorage` 在读取时按 30 天期限清理；底层写入会合并短时间内的频繁更新。

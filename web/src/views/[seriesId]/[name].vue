@@ -48,7 +48,8 @@ import router from '@/router';
 import VideoBox from '@/components/detail/VideoBox.vue';
 import BangumiSync from '@/components/detail/BangumiSync.vue';
 import DetailImageManage from '@/components/detail/DetailImageManage.vue';
-import { DETAIL_SERIES_DATA } from '@/config/symbol';
+import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
+import { createPlaylist } from '@/player/playlist';
 import { orderDisplayImages, orderMergedSeasons } from '@/utils/seriesMerge';
 import { findSeasonIdOfEpisode } from '@/utils/lastWatched';
 import { refreshEmitter } from '@/events/refresh';
@@ -391,6 +392,17 @@ function syncGroupImages() {
 provide(
 	DETAIL_SERIES_DATA,
 	computed(() => series.value),
+);
+
+/**
+ * 播放器只需要扁平的播放顺序，不需要详情页的领域对象。
+ *
+ * 合并系列的成员季已经在 `seasons` 中拼接完成，这里直接按展示顺序摊平，
+ * 播放器内选集、上一集/下一集和自动连播都读同一份列表。
+ */
+provide(
+	PLAYER_PLAYLIST,
+	computed(() => createPlaylist({ id: series.value.id || '', title: series.value.title || '' }, seasons.value)),
 );
 
 /**

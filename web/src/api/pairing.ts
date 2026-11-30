@@ -1,0 +1,39 @@
+import { ServerRoot } from '~shared/server-route-config';
+import { API } from '@/api';
+
+/**
+ * 设备配对接口。
+ *
+ * 配对码只在本机可读：服务端按回环地址判断，手机与其它电脑打开这一段会收到 403。
+ * 这是有意的——配对码是「人在机器前」的证明。
+ */
+export interface PairingCodeView {
+	code: string;
+	expiresAt: number;
+	ttlSeconds: number;
+}
+
+export interface PairingStatusView {
+	/** 是否开启了配对校验 */
+	required: boolean;
+	/** 当前设备是否已通过（本机查看时恒为 true） */
+	paired: boolean;
+	/** 已配对设备数，非本机查看时为 null */
+	tokenCount: number | null;
+	codeExpiresAt: number | null;
+}
+
+const PAIRING_URL = ServerRoot.PAIR;
+
+export function getPairingCode() {
+	return API.get<any, PairingCodeView>(`${PAIRING_URL}/code`, {});
+}
+
+export function getPairingStatus() {
+	return API.get<any, PairingStatusView>(`${PAIRING_URL}/status`, {});
+}
+
+/** 清除全部已配对设备，所有客户端需要重新配对 */
+export function resetPairing() {
+	return API.post<any, { revoked: number }>(`${PAIRING_URL}/reset`, null, {});
+}

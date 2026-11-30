@@ -77,7 +77,7 @@ anime-video pair status [--json]
 anime-video pair reset [--json]
 ```
 
-`pair code` 显示当前配对码（不存在或已过期时生成新的，默认 5 分钟有效，用一次即失效）；`pair status` 列出配对开关、发现服务端口、已配对设备数与配对码剩余时间；`pair reset` 清除全部已配对设备。
+`pair code` 显示当前配对码（不存在或已过期时生成新的，默认 5 分钟有效，用一次即失效）；`pair code --json` 同时给出 `expiresAt`、`ttlSeconds`、`enabled` 与 `tokenCount`，桌面面板据此一次调用渲染整块「安卓客户端」；`pair status` 列出配对开关、发现服务端口、已配对设备数与配对码剩余时间；`pair reset` 清除全部已配对设备。
 
 这些命令直接读写数据目录里的 `pairing.json`，不经过 manager，**服务没启动时也能用**——排障与面板都需要这一点。配对码只存哈希，文件被读走也拿不到可用凭据。
 

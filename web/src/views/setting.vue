@@ -28,7 +28,7 @@
 
 <script setup lang="ts">
 import type { Component } from 'vue';
-import { Brush, Connection, MagicStick, VideoPlay } from '@element-plus/icons-vue';
+import { Brush, Cellphone, Connection, MagicStick, VideoPlay } from '@element-plus/icons-vue';
 
 definePage({
 	name: 'Setting',
@@ -47,7 +47,7 @@ definePage({
  * 「通用」放本机偏好（外观、播放器），「外部服务」放需要凭据的第三方接口；
  * 新增分组时往这里加一项即可，菜单按组渲染，不需要改模板。
  */
-type SettingRouteName = 'SettingAppearance' | 'SettingPlayer' | 'SettingAi' | 'SettingBangumi';
+type SettingRouteName = 'SettingAppearance' | 'SettingPlayer' | 'SettingClient' | 'SettingAi' | 'SettingBangumi';
 
 interface SettingGroup {
 	label: string;
@@ -60,6 +60,7 @@ const groups: SettingGroup[] = [
 		items: [
 			{ label: '外观', name: 'SettingAppearance', icon: Brush },
 			{ label: '播放器', name: 'SettingPlayer', icon: VideoPlay },
+			{ label: '客户端', name: 'SettingClient', icon: Cellphone },
 		],
 	},
 	{

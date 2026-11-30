@@ -15,11 +15,19 @@ export function addPairingCommands(program: Command) {
 		.description('显示当前配对码，不存在或已过期时生成新的')
 		.option('--json', '以 JSON 输出结果')
 		.action(async (options: { json?: boolean }) => {
-			const { getPairingCode } = await import('~server/src/pairing/store');
+			const { getPairingCode, getPairingSummary } = await import('~server/src/pairing/store');
 			const ttlSeconds = __APP_CONFIG__.pairing.codeTtlSeconds;
 			const { value, expiresAt } = await getPairingCode(ttlSeconds * 1000);
 			if (options.json) {
-				writeJson({ code: value, expiresAt, ttlSeconds });
+				// 桌面面板一次调用就够：码、剩余时间、已配对数量、是否启用
+				const summary = await getPairingSummary();
+				writeJson({
+					code: value,
+					expiresAt,
+					ttlSeconds,
+					enabled: __APP_CONFIG__.pairing.enabled,
+					tokenCount: summary.tokenCount,
+				});
 				return;
 			}
 			process.stdout.write(`配对码  ${value}\n`);

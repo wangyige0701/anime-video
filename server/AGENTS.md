@@ -284,7 +284,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 
 新增接口必须基于现有装饰器架构，禁止绕过 `koa-use-decorator-router` 手动创建并挂载另一套路由：
 
-- 控制器类使用 `@Singleton()`、`@Controller(ServerRoot.xxx)`，按现有跨域需求使用 `@Cors()`。
+- 控制器类使用 `@Singleton()`、`@Controller(ServerRoot.xxx)`；**不要再用 `@Cors()`**，跨域由 `server/middlewares/cors.ts` 统一处理（只回显与 API 同主机的来源，判定复用 CSRF 的 `isAllowedSource()`）。新增控制器默认就在这层保护下，不需要额外声明。
 - 方法使用 `@HttpMethod.Get/Post/Put/Delete()` 声明相对路径。
 - 需要 Koa context 时使用 `@Context() ctx: Koa.Context`。
 - path/query/body 参数优先通过 `@Inject()`、注入转换函数和 `@Validate()` 校验；复杂 body 使用 Zod schema。

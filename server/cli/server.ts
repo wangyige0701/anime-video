@@ -10,12 +10,14 @@ import { createShutdownHandler } from './shutdown';
 // @ts-expect-error
 globalThis.__APP_CONFIG__ = config;
 
-const [{ response }, { error }, { closeLogger, createLogger, logger, requestLog }, { csrf }] = await Promise.all([
-	import('~server/middlewares/response'),
-	import('~server/middlewares/error'),
-	import('~server/middlewares/logger'),
-	import('~server/src/security/csrf'),
-]);
+const [{ response }, { error }, { closeLogger, createLogger, logger, requestLog }, { csrf }, { cors }] =
+	await Promise.all([
+		import('~server/middlewares/response'),
+		import('~server/middlewares/error'),
+		import('~server/middlewares/logger'),
+		import('~server/src/security/csrf'),
+		import('~server/middlewares/cors'),
+	]);
 
 const SERVER = __APP_CONFIG__.server;
 const serverPort = SERVER.port;
@@ -35,6 +37,8 @@ export default function getInstance() {
 		.use(error())
 		.use(body())
 		.use(response())
+		// CORS 在 CSRF 之前：被拒绝的响应也要带上来源头，浏览器才能读到 403 的原因
+		.use(cors())
 		// CSRF 必须在路由之前：拒绝要发生在进入 controller 与数据层之前
 		.use(csrf())
 		.use(decorator.middleware())

@@ -1,5 +1,5 @@
 import type Koa from 'koa';
-import { Context, Controller, Cors, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
+import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
 import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
@@ -23,7 +23,6 @@ import type { ApplyInput, LocalSeasonInput, SeasonMappingInput } from '~server/s
  */
 @Singleton()
 @Controller(ServerRoot.DATA)
-@Cors()
 export class BangumiController {
 	@HttpMethod.Post('/series/:seriesId/bangumi/match')
 	public async match(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {

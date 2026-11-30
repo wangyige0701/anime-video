@@ -1,5 +1,5 @@
 import type Koa from 'koa';
-import { Context, Controller, Cors, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
+import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import type { EpisodeKind } from '~shared/episode-kind';
 import { ServerRoot } from '~shared/server-route-config';
 import { Series } from '~server/data/series';
@@ -8,7 +8,6 @@ import { episodeKindSchema, episodeSortSchema, episodeTitleSchema } from '~serve
 
 @Singleton()
 @Controller(ServerRoot.DATA)
-@Cors()
 export class EpisodeController {
 	@HttpMethod.Get('/episodes/:seasonId')
 	public async getEpisodesBySeasonId(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {

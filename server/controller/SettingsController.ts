@@ -1,6 +1,6 @@
 import { isUndefined } from '@wang-yige/utils';
 import type Koa from 'koa';
-import { Context, Controller, Cors, HttpMethod, Singleton } from 'koa-use-decorator-router';
+import { Context, Controller, HttpMethod, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
 import { Validate } from '~server/decorators/validate';
 import { settingsUpdateSchema } from '~server/src/schema/settings';
@@ -16,7 +16,6 @@ import type { SettingsPatch } from '~server/src/settings/store';
  */
 @Singleton()
 @Controller(ServerRoot.DATA)
-@Cors()
 export class SettingsController {
 	@HttpMethod.Get('/settings')
 	public async getSettings(@Context() ctx: Koa.Context) {

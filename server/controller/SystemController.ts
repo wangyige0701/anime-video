@@ -1,6 +1,6 @@
 import type Koa from 'koa';
 import { createPromise } from '@wang-yige/utils';
-import { Context, Controller, Cors, HttpMethod, ResponseHeader, Singleton } from 'koa-use-decorator-router';
+import { Context, Controller, HttpMethod, ResponseHeader, Singleton } from 'koa-use-decorator-router';
 import { OSUtils, type MemoryInfo, type MonitorResult } from 'node-os-utils';
 import { ServerRoot } from '~shared/server-route-config';
 import { Response } from '~server/middlewares/response';
@@ -17,7 +17,6 @@ const osUtils = new OSUtils({
 
 @Singleton()
 @Controller(ServerRoot.DATA)
-@Cors()
 export class SystemController {
 	@HttpMethod.Get('/system')
 	public async getSystemInfo(@Context() ctx: Koa.Context) {

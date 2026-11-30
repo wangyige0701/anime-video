@@ -1,4 +1,4 @@
-import { Controller, HttpMethod, Inject, ResponseHeader, Singleton, Cors } from 'koa-use-decorator-router';
+import { Controller, HttpMethod, Inject, ResponseHeader, Singleton } from 'koa-use-decorator-router';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { ServerRoot } from '~shared/server-route-config';
@@ -11,7 +11,6 @@ const HLS = __APP_CONFIG__.hls;
 
 @Singleton()
 @Controller(ServerRoot.VIDEO)
-@Cors()
 export class VideoController {
 	@HttpMethod.Get(`/:path/${HLS.masterM3u8Name}.m3u8`)
 	@ResponseHeader('Content-Type', 'application/vnd.apple.mpegurl')

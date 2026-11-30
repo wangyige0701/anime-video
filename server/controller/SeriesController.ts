@@ -1,7 +1,7 @@
 import { Status } from '~shared/http-status';
 import type { SeriesMergeResult } from '~types/videos';
 import type Koa from 'koa';
-import { Context, Controller, Cors, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
+import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
 import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
@@ -20,7 +20,6 @@ const maxSeriesType = seriesTypes[seriesTypes.length - 1].id;
 
 @Singleton()
 @Controller(ServerRoot.DATA)
-@Cors()
 export class SeriesController {
 	/**
 	 * 获取所有视频系列信息，不包含视频季和视频集信息

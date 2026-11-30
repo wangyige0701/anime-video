@@ -1,14 +1,5 @@
 import Koa from 'koa';
-import {
-	Context,
-	Controller,
-	Cors,
-	HttpMethod,
-	Inject,
-	Methods,
-	ResponseHeader,
-	Singleton,
-} from 'koa-use-decorator-router';
+import { Context, Controller, HttpMethod, Inject, ResponseHeader, Singleton } from 'koa-use-decorator-router';
 import path from 'node:path';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -20,7 +11,6 @@ const SERVER = __APP_CONFIG__.server;
 
 @Singleton()
 @Controller(ServerRoot.IMAGE)
-@Cors('*', 'Content-Type', Methods.GET)
 @ResponseHeader('Cache-Control', 'public, max-age=86400')
 export class ImageController {
 	@HttpMethod.Get('/:path')

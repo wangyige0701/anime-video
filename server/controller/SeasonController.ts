@@ -1,5 +1,5 @@
 import type Koa from 'koa';
-import { Context, Controller, Cors, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
+import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
 import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
@@ -7,7 +7,6 @@ import { seasonSortSchema, seasonTitleSchema } from '~server/src/schema/season-f
 
 @Singleton()
 @Controller(ServerRoot.DATA)
-@Cors()
 export class SeasonController {
 	@HttpMethod.Get('/seasons/:seriesId')
 	public async getSeasonsBySeriesId(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {

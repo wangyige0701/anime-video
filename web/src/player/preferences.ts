@@ -33,7 +33,7 @@ export function createPlayerPreferences() {
 	function setVolume(value: number) {
 		const volumePercent = normalizeVolumePercent(value);
 		volume.value = volumePercent;
-		void VideoInfoStorage.set(VOLUME_STORAGE_KEY, volumePercent, true);
+		void VideoInfoStorage.set(VOLUME_STORAGE_KEY, volumePercent);
 	}
 
 	function togglePlaybackRate() {
@@ -43,12 +43,12 @@ export function createPlayerPreferences() {
 
 	function setIsAutoPlay(autoPlay: boolean) {
 		isAutoPlay.value = autoPlay;
-		void VideoInfoStorage.set(AUTO_PLAY_STORAGE_KEY, autoPlay, true);
+		void VideoInfoStorage.set(AUTO_PLAY_STORAGE_KEY, autoPlay);
 	}
 
 	function setIsSubtitleTrack(enabled: boolean) {
 		isSubtitleTrack.value = enabled;
-		void VideoInfoStorage.set(SUBTITLE_TRACK_STORAGE_KEY, enabled, true);
+		void VideoInfoStorage.set(SUBTITLE_TRACK_STORAGE_KEY, enabled);
 	}
 
 	return {

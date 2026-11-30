@@ -1,18 +1,38 @@
-/**
- * 应用级异步存储接口。
- *
- * 只约定「键 + JSON 值」的读写，不关心底层是 localStorage、IndexedDB
- * 还是桌面/移动端的原生存储。实现必须自行吞掉底层异常：
- * 存储不可用（隐私模式、配额已满、原生桥未就绪）不应影响播放和页面渲染。
- *
- * 入口统一从 `@/storage` 导入，不要在业务代码里直接访问 localStorage，
- * 否则后续切换实现时需要逐个改调用点。
- */
-export interface AppStorage {
-	/** 读取键对应的值；键不存在、内容损坏或存储不可用时返回 undefined */
-	get<T>(key: string): Promise<T | undefined>;
-	/** 写入键值；失败时静默忽略，不阻塞调用方 */
-	set<T>(key: string, value: T): Promise<void>;
-	/** 删除键；键不存在时也应正常返回 */
-	remove(key: string): Promise<void>;
+export type StorageValueType = 'string' | 'number' | 'boolean' | 'json';
+
+/** 表字段定义；主键固定为 string 类型，供 localStorage / IndexedDB / SQLite 共用 */
+export interface StorageColumnDefinition {
+	name: string;
+	type: StorageValueType;
+	/** 表只能有一个主键列 */
+	primary?: boolean;
+	/** 是否为该列建立索引；localStorage 引擎忽略索引，只做全表扫描 */
+	index?: boolean;
+	/** SQLite DDL 中是否允许为空 */
+	optional?: boolean;
 }
+
+export interface StorageTableDefinition {
+	name: string;
+	columns: StorageColumnDefinition[];
+	/** 容量淘汰时保留（用户显式设置），默认参与淘汰 */
+	persistent?: boolean;
+	/** 合并写入延迟，默认 200ms；高频进度写入可调大 */
+	flushDelay?: number;
+}
+
+export interface StorageSchema {
+	version: number;
+	tables: StorageTableDefinition[];
+}
+
+/**
+ * 引擎层统一行结构。
+ *
+ * `key` 是主键；`updatedAt` 由表缓存在写入时补上，仅用于 localStorage 的
+ * 容量淘汰排序，不再承担「过期时间」语义。
+ */
+export type StorageRow = {
+	key: string;
+	updatedAt?: number;
+} & Record<string, unknown>;

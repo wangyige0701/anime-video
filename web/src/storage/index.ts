@@ -1,35 +1,61 @@
-import { createLocalStorageStorage } from './local-storage';
-import type { AppStorage } from './types';
+import { StorageDatabase } from './database';
+import { IndexedDbStorageEngine } from './engines/indexed-db';
+import { LocalStorageStorageEngine } from './engines/local-storage';
+import { resetObsoleteStorage } from './reset';
 
-let driver: AppStorage = createLocalStorageStorage();
-
-/**
- * 应用统一存储入口。
- *
- * 入口只做转发，具体实现可以在应用挂载前通过 `setStorageDriver()` 替换
- * （后续 IndexedDB、桌面端或安卓原生桥）。所有方法都是异步的，
- * 调用方不要假设写入在下一个微任务前已经完成。
- */
-export const appStorage: AppStorage = {
-	async get<T>(key: string) {
-		return await driver.get<T>(key);
-	},
-
-	async set<T>(key: string, value: T) {
-		await driver.set(key, value);
-	},
-
-	async remove(key: string) {
-		await driver.remove(key);
-	},
-};
+let defaultDatabase: Promise<StorageDatabase> | null = null;
+let overrideDatabase: StorageDatabase | null = null;
 
 /**
- * 替换底层驱动。
+ * 获取应用存储数据库。
  *
- * 必须在应用挂载前完成：`VideoInfoStorage` 会在首次读取时把整棵数据树
- * 缓存在内存里，挂载后再换驱动会出现「一部分读旧、一部分写新」的分叉。
+ * 默认优先 IndexedDB；不支持或打开失败时回退 localStorage。
+ * 后续 Electron / 安卓外壳可以在框架层提供 SQLite 引擎，通过
+ * `setStorageDatabase(new StorageDatabase(new NativeSqliteEngine(bridge)))`
+ * 替换，业务层仍只依赖表接口。
  */
-export function setStorageDriver(next: AppStorage) {
-	driver = next;
+export function getStorageDatabase(): Promise<StorageDatabase> {
+	if (overrideDatabase) {
+		return Promise.resolve(overrideDatabase);
+	}
+	defaultDatabase ??= createDefaultDatabase();
+	return defaultDatabase;
 }
+
+/**
+ * 替换默认数据库。
+ *
+ * 必须在业务首次读写前调用；传入 null 仅用于测试恢复。已经打开的默认
+ * 数据库不会被自动关闭，切换方需要自行负责。
+ */
+export function setStorageDatabase(database: StorageDatabase | null) {
+	overrideDatabase = database;
+}
+
+/** 应用挂载后可主动预热，提前暴露 IndexedDB 不可用并完成回退 */
+export async function initializeStorage() {
+	await getStorageDatabase();
+}
+
+async function createDefaultDatabase(): Promise<StorageDatabase> {
+	resetObsoleteStorage();
+	if (IndexedDbStorageEngine.isSupported()) {
+		const engine = new IndexedDbStorageEngine();
+		const database = new StorageDatabase(engine);
+		try {
+			await database.open();
+			return database;
+		} catch (error) {
+			console.warn('[storage] IndexedDB 不可用，回退 localStorage', error);
+			await engine.close().catch(() => void 0);
+		}
+	}
+	const database = new StorageDatabase(new LocalStorageStorageEngine());
+	await database.open();
+	return database;
+}
+
+export { StorageDatabase } from './database';
+export { STORAGE_TABLE, PLAYER_STORAGE_SCHEMA } from './schema';
+export type { StorageRow, StorageSchema, StorageTableDefinition } from './types';
+export type { StorageEngine, StorageEngineKind } from './engine';

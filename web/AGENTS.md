@@ -278,12 +278,21 @@
 
 播放器状态模块通过 `VideoInfoStorage` 保存两类数据：
 
-- 全局设置：音量、自动连播、字幕开关、最近 series/season，使用独立 localStorage key 并持久保存。
-- 视频分层数据：使用 `seriesId -> seasonId -> episodeId` 结构保存当前集进度、season 字幕选择和 series 下的最近剧集等字段。字段带写入时间，由 `VideoInfoStorage` 在读取时按 30 天期限清理；底层写入会合并短时间内的频繁更新。
+- 全局设置：音量、自动连播、字幕开关、最近 series，写入 settings 表，`persistent` 不参与容量淘汰。
+- 播放数据：series/season/episode 三张状态表分别保存最近观看、季字幕选择和集进度；`updatedAt` 只用于 localStorage 容量淘汰，不代表过期时间，底层写入按表合并高频更新。
 
-### 本地存储入口
+### 本地存储与数据表
 
-浏览器本地数据统一从 `@/storage` 的 `appStorage` 读写，不要在业务代码里直接访问 `localStorage`。入口是异步接口（`get` / `set` / `remove`），当前由 `storage/local-storage.ts` 的 localStorage 驱动实现，后续可替换为 IndexedDB、桌面端或安卓原生存储。驱动必须在应用挂载前通过 `setStorageDriver()` 替换，避免 `VideoInfoStorage` 的内存缓存与新驱动分叉。`VideoInfoStorage` 只负责数据分层、过期清理与写入合并，底层落盘全部经过该入口；主题是首帧同步渲染的唯一例外，继续使用 `utils/themeStorage.ts` 的同步 localStorage。
+浏览器本地数据统一从 `@/storage` 读写，不要在业务代码里直接访问 `localStorage`（主题首帧同步读取是唯一例外，继续使用 `utils/themeStorage.ts`）。
+
+- `storage/schema.ts` 定义表结构（settings / series_state / season_state / episode_state），`storage/schema-parser.ts` 校验主键、索引并生成 SQLite DDL；字段变更先改 schema。
+- 引擎实现集中在 `storage/engines/`：`IndexedDbStorageEngine` 是默认方案，`LocalStorageStorageEngine` 是 IndexedDB 不支持或打开失败时的兜底。引擎都继承 `storage/engine.ts` 的 `StorageEngine` 抽象类。
+- `StorageDatabase` 按 schema 创建表门面；`StorageTable` 负责内存缓存与 `flushDelay` 合并写入，`set` / `setMany` / `delete` 返回是否成功，不向调用方抛异常。
+- localStorage 引擎不设置过期时间：写入后按所有受管键的字符数判断容量，超过预算时按 `updatedAt` 淘汰最久行；settings 表标记 `persistent`，永不参与淘汰。
+- 旧版 `videoInfo` 嵌套树与全局信封没有保留价值：`storage/reset.ts` 在数据库首次创建时删除旧键并写标记，不读取、不迁移；主题键必须保留。
+- 后续 Electron / 安卓外壳在框架层实现 SQLite 时，实现 `StorageEngine` 并通过 `setStorageDatabase()` 注入；SQL 建表语句直接复用解析器结果，业务层不感知引擎。
+
+> 表结构、引擎选择、容量淘汰与旧数据重置的细节见 [storage.md](../docs/modules/web/storage.md)。
 
 持久化调用多数采用 fire-and-forget，UI 状态先同步更新，存储失败不应阻塞播放。新增持久化字段时必须选择正确的全局、series、season 或 episode 层级，不要把不同视频的状态写入同一个无作用域 key。
 

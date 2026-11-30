@@ -54,16 +54,19 @@ export function createPlayerSession() {
 	/**
 	 * 标记当前媒体为最近观看。
 	 *
-	 * 调用时机必须在 `applyPlayData()` 之后：`setSeasonId()` 与最近剧集记录
-	 * 都依赖已写入的 series/season/episode。写入本身是 fire-and-forget，
-	 * 播放不等待本地存储完成。
+	 * 调用时机必须在 `applyPlayData()` 之后。季与集都属于单个 series，合并成
+	 * 一次写入避免两次读改写互相覆盖；写入本身是 fire-and-forget，播放不等待
+	 * 本地存储完成。
 	 */
 	function markPlayed() {
 		if (seriesId.value && seasonId.value && episodeId.value) {
 			const storage = VideoInfoStorage.create(seriesId.value, seasonId.value, episodeId.value);
-			void setSeasonId(seasonId.value);
+			lastSeasonId.value = seasonId.value;
 			lastEpisodeId.value = episodeId.value;
-			void storage.setSeries(LAST_EPISODE_ID_FIELD, episodeId.value);
+			void storage.setSeriesFields({
+				[LAST_SEASON_ID_FIELD]: seasonId.value,
+				[LAST_EPISODE_ID_FIELD]: episodeId.value,
+			});
 		}
 		void setSeriesId(seriesId.value);
 	}
@@ -72,15 +75,20 @@ export function createPlayerSession() {
 		if (id) {
 			seriesId.value = id;
 			lastSeriesId.value = id;
-			await VideoInfoStorage.set(LAST_SERIES_ID_STORAGE_KEY, id, true);
+			await VideoInfoStorage.set(LAST_SERIES_ID_STORAGE_KEY, id);
 		}
 	}
 
-	async function setSeasonId(id: string) {
+	/**
+	 * 更新当前会话所在的季。
+	 *
+	 * 不写全局设置：最近观看的季按 series 隔离，由 `markPlayed()` 写入
+	 * series_state，写成全局键会让不同系列的季互相覆盖。
+	 */
+	function setSeasonId(id: string) {
 		if (id) {
 			seasonId.value = id;
 			lastSeasonId.value = id;
-			await VideoInfoStorage.set(LAST_SEASON_ID_FIELD, id, true);
 		}
 	}
 

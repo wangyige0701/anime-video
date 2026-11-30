@@ -1,20 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import { setStorageDriver } from '@/storage';
-import { createLocalStorageStorage } from '@/storage/local-storage';
-import type { AppStorage } from '@/storage/types';
+import { setStorageDatabase } from '@/storage';
+import { StorageDatabase } from '@/storage/database';
+import { LocalStorageStorageEngine } from '@/storage/engines/local-storage';
+import { PLAYER_STORAGE_SCHEMA } from '@/storage/schema';
 import { usePlayerStore } from '@/stores/player';
 
-function createMemoryStorage(): AppStorage {
-	const data = new Map<string, unknown>();
+const TEST_SCHEMA = {
+	...PLAYER_STORAGE_SCHEMA,
+	tables: PLAYER_STORAGE_SCHEMA.tables.map((table) => ({ ...table, flushDelay: 0 })),
+};
+
+function createFakeLocalStorage() {
+	const data = new Map<string, string>();
 	return {
-		async get<T>(key: string) {
-			return data.get(key) as T | undefined;
-		},
-		async set<T>(key: string, value: T) {
+		data,
+		getItem: (key: string) => data.get(key) ?? null,
+		setItem: (key: string, value: string) => {
 			data.set(key, value);
 		},
-		async remove(key: string) {
+		removeItem: (key: string) => {
 			data.delete(key);
 		},
 	};
@@ -33,13 +38,15 @@ const video = {
 beforeEach(() => {
 	vi.useFakeTimers();
 	setActivePinia(createPinia());
-	setStorageDriver(createMemoryStorage());
+	vi.stubGlobal('localStorage', createFakeLocalStorage());
+	setStorageDatabase(new StorageDatabase(new LocalStorageStorageEngine({ prefix: 'store:' }), TEST_SCHEMA));
 });
 
 afterEach(() => {
 	vi.clearAllTimers();
 	vi.useRealTimers();
-	setStorageDriver(createLocalStorageStorage());
+	setStorageDatabase(null);
+	vi.unstubAllGlobals();
 });
 
 describe('usePlayerStore 门面', () => {

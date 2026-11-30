@@ -62,7 +62,7 @@ web/src/player/
 
 ## 存储
 
-所有本地数据经 `@/storage` 的 `appStorage` 异步入口落盘，当前实现为 localStorage，后续可替换 IndexedDB 或原生桥。`VideoInfoStorage` 保留播放数据的分层语义（series/season/episode、30 天过期、100ms 合并写入），不把领域规则塞进通用 KV。主题首帧同步读取是唯一例外。
+所有本地数据经 `@/storage` 的 `StorageDatabase` 表接口落盘：默认 IndexedDB，失败回退 localStorage；settings / series_state / season_state / episode_state 四张表由同一份 schema 描述，并可由解析器生成 SQLite DDL。localStorage 不设置过期时间，按已存字符数做容量淘汰，settings 永不淘汰。旧版 `videoInfo` 等键在数据库首次创建时直接清除，不做迁移；主题首帧同步读取是唯一例外。完整规则见 [storage.md](storage.md)。
 
 ## 尚未抽象的部分
 

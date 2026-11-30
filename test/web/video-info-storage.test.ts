@@ -1,84 +1,91 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { VIDEO_INFO_STORAGE_KEY } from '../../web/src/config/constants';
-import { setStorageDriver } from '../../web/src/storage';
-import { createLocalStorageStorage } from '../../web/src/storage/local-storage';
-import type { AppStorage } from '../../web/src/storage/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StorageDatabase } from '../../web/src/storage/database';
+import { LocalStorageStorageEngine } from '../../web/src/storage/engines/local-storage';
+import { setStorageDatabase } from '../../web/src/storage';
+import { PLAYER_STORAGE_SCHEMA } from '../../web/src/storage/schema';
 import { VideoInfoStorage } from '../../web/src/utils/videoInfoStorage';
 
-interface StoredEnvelope {
-	v: Array<{
-		seriesId: string;
-		seasons: Array<{
-			seasonId: string;
-			episodes: Array<Record<string, unknown>>;
-		}>;
-	}>;
-}
+const TEST_SCHEMA = {
+	...PLAYER_STORAGE_SCHEMA,
+	tables: PLAYER_STORAGE_SCHEMA.tables.map((table) => ({ ...table, flushDelay: 0 })),
+};
 
-function createMemoryStorage() {
-	const data = new Map<string, unknown>();
-	const storage: AppStorage = {
-		async get<T>(key: string) {
-			return data.get(key) as T | undefined;
-		},
-		async set<T>(key: string, value: T) {
+function createFakeLocalStorage() {
+	const data = new Map<string, string>();
+	return {
+		data,
+		getItem: (key: string) => data.get(key) ?? null,
+		setItem: (key: string, value: string) => {
 			data.set(key, value);
 		},
-		async remove(key: string) {
+		removeItem: (key: string) => {
 			data.delete(key);
 		},
 	};
-	return { storage, data };
 }
 
-afterEach(() => {
-	vi.useRealTimers();
-	setStorageDriver(createLocalStorageStorage());
+let fake: ReturnType<typeof createFakeLocalStorage>;
+
+beforeEach(() => {
+	fake = createFakeLocalStorage();
+	vi.stubGlobal('localStorage', fake);
+	setStorageDatabase(new StorageDatabase(new LocalStorageStorageEngine({ prefix: 'video:' }), TEST_SCHEMA));
 });
 
-describe('VideoInfoStorage 通过统一存储入口落盘', () => {
-	it('series 字段先更新内存态，再按延迟写入驱动', async () => {
-		vi.useFakeTimers();
-		const memory = createMemoryStorage();
-		setStorageDriver(memory.storage);
-		const storage = VideoInfoStorage.create('series-storage-test', 'season-1', 'episode-1');
+afterEach(() => {
+	vi.unstubAllGlobals();
+	setStorageDatabase(null);
+});
 
+describe('VideoInfoStorage 表映射', () => {
+	it('设置读写与默认值', async () => {
+		expect(await VideoInfoStorage.get('missing', 10)).toBe(10);
+		await VideoInfoStorage.set('volume', 42);
+		expect(await VideoInfoStorage.get('volume', 10)).toBe(42);
+	});
+
+	it('series、season、episode 分层字段互不覆盖', async () => {
+		const storage = VideoInfoStorage.create('series-A', 'season-1', 'episode-1');
 		await storage.setSeries('lastSeasonId', 'season-1');
+		await storage.setSeries('lastEpisodeId', 'episode-1');
+		await storage.setSeason('subtitleTrack', 2);
+		await storage.setEpisode(VideoInfoStorage.CURRENT_TIME_FIELD, 30);
+
 		expect(await storage.getSeries('lastSeasonId')).toBe('season-1');
-
-		await vi.advanceTimersByTimeAsync(700);
-		const envelope = memory.data.get(VIDEO_INFO_STORAGE_KEY) as StoredEnvelope;
-		expect(envelope.v.find((series) => series.seriesId === 'series-storage-test')).toBeDefined();
+		expect(await storage.getSeries('lastEpisodeId')).toBe('episode-1');
+		expect(await storage.getSeason('subtitleTrack')).toBe(2);
+		expect(await storage.getEpisode(VideoInfoStorage.CURRENT_TIME_FIELD)).toBe(30);
 	});
 
-	it('episode 进度写入后能从同一层读取，删除后不再返回', async () => {
-		vi.useFakeTimers();
-		const memory = createMemoryStorage();
-		setStorageDriver(memory.storage);
-		const storage = VideoInfoStorage.create('series-progress-test', 'season-1', 'episode-1');
+	it('不同季/集的同名字段按复合主键隔离', async () => {
+		const first = VideoInfoStorage.create('series-A', 'season-1', 'episode-1');
+		const second = VideoInfoStorage.create('series-A', 'season-2', 'episode-1');
+		await first.setEpisode(VideoInfoStorage.CURRENT_TIME_FIELD, 10);
+		await second.setEpisode(VideoInfoStorage.CURRENT_TIME_FIELD, 20);
+		expect(await first.getEpisode(VideoInfoStorage.CURRENT_TIME_FIELD)).toBe(10);
+		expect(await second.getEpisode(VideoInfoStorage.CURRENT_TIME_FIELD)).toBe(20);
+	});
 
-		await storage.setEpisode(VideoInfoStorage.CURRENT_TIME_FIELD, 12);
-		expect(await storage.getEpisode(VideoInfoStorage.CURRENT_TIME_FIELD)).toBe(12);
+	it('一次写入多个 series 字段，互不覆盖', async () => {
+		const storage = VideoInfoStorage.create('series-A', 'season-1', 'episode-1');
+		await storage.setSeriesFields({ lastSeasonId: 'season-1', lastEpisodeId: 'episode-1' });
+		expect(await storage.getSeries('lastSeasonId')).toBe('season-1');
+		expect(await storage.getSeries('lastEpisodeId')).toBe('episode-1');
+	});
 
-		await vi.advanceTimersByTimeAsync(700);
-		const envelope = memory.data.get(VIDEO_INFO_STORAGE_KEY) as StoredEnvelope;
-		const series = envelope.v.find((item) => item.seriesId === 'series-progress-test');
-		expect(series?.seasons[0]?.episodes[0]?.[VideoInfoStorage.CURRENT_TIME_FIELD]).toBeDefined();
-
-		await storage.deleteEpisode(VideoInfoStorage.CURRENT_TIME_FIELD);
+	it('删除最后一个字段时移除整行，避免空行堆积', async () => {
+		const storage = VideoInfoStorage.create('series-B', 'season-1', 'episode-1');
+		await storage.setEpisode(VideoInfoStorage.CURRENT_TIME_FIELD, 8);
+		expect(await storage.deleteEpisode(VideoInfoStorage.CURRENT_TIME_FIELD)).toBe(true);
 		expect(await storage.getEpisode(VideoInfoStorage.CURRENT_TIME_FIELD)).toBeUndefined();
+		expect(fake.data.get('video:episode_state')).toBeUndefined();
 	});
 
-	it('持久化字段不过期，普通字段超过 30 天后返回默认值', async () => {
-		vi.useFakeTimers();
-		const memory = createMemoryStorage();
-		setStorageDriver(memory.storage);
-		const now = Date.now();
-		memory.data.set('preference-key', { v: 'value', t: now, __persist: true });
-		memory.data.set('transient-key', { v: 'value', t: now - 31 * 24 * 60 * 60 * 1000, __persist: false });
+	it('新数据库实例从同一引擎重新加载已落盘数据', async () => {
+		const storage = VideoInfoStorage.create('series-C', 'season-1', 'episode-1');
+		await storage.setEpisode(VideoInfoStorage.CURRENT_TIME_FIELD, 55);
 
-		expect(await VideoInfoStorage.get('preference-key', 'fallback')).toBe('value');
-		expect(await VideoInfoStorage.get('transient-key', 'fallback')).toBe('fallback');
-		expect(memory.data.has('transient-key')).toBe(false);
+		setStorageDatabase(new StorageDatabase(new LocalStorageStorageEngine({ prefix: 'video:' }), TEST_SCHEMA));
+		expect(await storage.getEpisode(VideoInfoStorage.CURRENT_TIME_FIELD)).toBe(55);
 	});
 });

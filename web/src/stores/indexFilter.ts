@@ -138,7 +138,7 @@ export const useIndexFilterStore = defineStore('indexFilter', () => {
 				statuses: statuses.value,
 				dateRange: dateRange.value,
 			};
-			void VideoInfoStorage.set(INDEX_FILTER_STORAGE_KEY, snapshot, true);
+			void VideoInfoStorage.set(INDEX_FILTER_STORAGE_KEY, snapshot);
 		},
 		{ deep: true },
 	);

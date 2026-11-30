@@ -67,7 +67,7 @@
 
 详情页通过 `useVideoStore().getSeriesDetail()` 获取 `Series`，将其放入浅响应容器，并通过 `DETAIL_SERIES_DATA` provide 给剧集选择等后代组件。播放时从当前 `Series -> Season -> Episode` 组合 `VideoPlayData` 交给 player store；数据实体本身不保存播放进度或播放器状态。
 
-「最后观看」标注不是进入详情时的一次性快照：`DetailSeason` 的 `lastEpisodeId` 跟随 `playerStore.lastEpisodeId`，播放器每次 `setVideo()`（详情页点击、播放器内选集、自动连播）都会实时移动标注；标注换到别的季时详情页同时展开对应面板。该记录是全局的，`utils/lastWatched.ts` 的 `findSeasonIdOfEpisode()` 负责过滤出落在本页季列表里的集，避免串用其它系列的位置。进入详情时仍从 `getLastEpisodeId()` / `getLastSeasonId()` 恢复一次，作为没有实时记录时的兜底。
+「最后观看」标注不是进入详情时的一次性快照：`DetailSeason` 的 `lastEpisodeId` 跟随 `playerStore.lastEpisodeId`，播放器每次 `setVideo()`（详情页点击、播放器内选集、自动连播）都会实时移动标注；标注换到别的季时详情页同时展开对应面板。该记录是全局的，`utils/lastWatched.ts` 的 `findSeasonIdOfEpisode()` 负责过滤出落在本页季列表里的集，避免串用其它系列的位置。进入详情时仍从 `getLastEpisodeId()` / `getLastSeasonId()` 恢复一次，作为没有实时记录时的兜底。关闭播放器不会清除该记录，标注必须一直保留到下一次播放或重新进入详情。图标与集类型标签同在集号行右侧，不要用绝对定位放到卡片右上角——特别篇标签常驻显示，两者会重叠。
 
 ### 刷新策略
 
@@ -330,7 +330,7 @@
 
 `triggerControllerActive()` 立即显示控制器，并重新安排 2 秒后的隐藏任务。`triggerControllerInactive(true)` 会取消已有定时器并立即隐藏；不传 `true` 时重新设置延迟隐藏。`clearControllerActiveTimeout(active)` 取消隐藏任务并把显隐状态固定为传入值，用于 hover 或拖拽期间保持控制器可见。`setIsVolumeDragging()` 和 `setIsFullScreen()` 分别由拖拽管理 hook 与 `fullscreenchange` 事件同步。
 
-`reset()` 用于退出或销毁当前播放器：它暂停播放，清空当前 series/season/episode 的 ID 和标题、`videoPath`、当前时间、duration、buffer、字幕轨道列表及可用状态，取消控制器定时器并隐藏控制器，同时把 loading 恢复为 true、清空 `lastSeasonId` 和 `lastEpisodeId`。
+`reset()` 用于退出或销毁当前播放器：它暂停播放，清空当前 series/season/episode 的 ID 和标题、`videoPath`、当前时间、duration、buffer、字幕轨道列表及可用状态，取消控制器定时器并隐藏控制器，同时把 loading 恢复为 true。默认（退出详情）会清空 `lastSeasonId` 和 `lastEpisodeId`；`reset(true)` 销毁媒体层时保留这两个「最近观看」记录，因为关闭播放器后详情页仍要用它标注集位置。
 
 `reset()` 当前保留全局/会话偏好和能力状态，包括 `volume`、`playbackRate`、`isAutoPlay`、`isSubtitleTrack`、`lastSeriesId`、`isSupportedHls` 和 `isSupportedNative`。它也不会直接改写 `subtitleTrackId`、`isVolumeDragging`、`isFullScreen`，这些状态分别配合字幕可用标记、拖拽管理 hook 和浏览器 `fullscreenchange` 事件使用。修改重置逻辑前必须区分“当前媒体状态”和“用户偏好”，不得因关闭一次播放器而清除持久设置。
 

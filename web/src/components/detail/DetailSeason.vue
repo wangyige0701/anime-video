@@ -42,6 +42,22 @@
 							>
 								{{ episode.kind === 'special' ? '特别篇' : '+ 特别篇' }}
 							</span>
+							<!--
+								最后观看标记跟在集类型标签之后：类型标签是常驻的，
+								绝对定位到卡片右上角会和「特别篇」重叠。
+							-->
+							<el-tooltip
+								v-if="episode.id === props.lastEpisodeId"
+								content="最后观看"
+								placement="top"
+								:show-after="300"
+								:hide-after="0"
+								:enterable="false"
+							>
+								<el-icon class="last-episode" size="1.125rem">
+									<LastViewedIcon />
+								</el-icon>
+							</el-tooltip>
 						</span>
 						<div class="episode-title" @click="stopEditClick">
 							<TextEditor
@@ -51,18 +67,6 @@
 								@blur="updateEpisodeTitle(episode, $event)"
 							/>
 						</div>
-						<el-tooltip
-							v-if="episode.id === props.lastEpisodeId"
-							content="最后观看"
-							placement="top"
-							:show-after="300"
-							:hide-after="0"
-							:enterable="false"
-						>
-							<el-icon class="last-episode" size="2rem">
-								<LastViewedIcon />
-							</el-icon>
-						</el-tooltip>
 					</div>
 				</div>
 			</el-scrollbar>
@@ -399,9 +403,8 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		color: token.$text-color-secondary;
 	}
 	.last-episode {
-		position: absolute;
-		top: 0.2rem;
-		right: 0.2rem;
+		// 与集类型标签同一行，靠右排列；不参与压缩，避免标签挤压时图标变形
+		flex-shrink: 0;
 		color: map.get(token.$theme, 'l-9');
 	}
 }

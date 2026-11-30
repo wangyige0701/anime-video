@@ -105,21 +105,22 @@ export function createPlayerSession() {
 	/**
 	 * 清空当前播放身份。
 	 *
-	 * `isPlayer` 为 true 表示只销毁媒体层（VideoPlayer 卸载），保留正在浏览的系列，
-	 * 供详情页刷新按钮等仍按系列工作的入口使用；退出详情时才清掉系列本身。
+	 * `isPlayer` 为 true 表示只销毁媒体层（VideoPlayer 卸载），保留正在浏览的系列与
+	 * 「最近观看」记录，关闭播放器后详情页仍要标注集位置；退出详情时才清掉这些值，
+	 * 下次进入重新从存储恢复，避免跨系列串用实时记录。
 	 */
 	function reset(isPlayer = false) {
 		if (!isPlayer) {
 			seriesId.value = '';
 			seriesTitle.value = '';
+			lastSeasonId.value = '';
+			lastEpisodeId.value = '';
 		}
 		seasonId.value = '';
 		seasonTitle.value = '';
 		episodeId.value = '';
 		episodeTitle.value = '';
 		videoPath.value = '';
-		lastSeasonId.value = '';
-		lastEpisodeId.value = '';
 	}
 
 	return {

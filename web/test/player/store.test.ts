@@ -92,6 +92,17 @@ describe('usePlayerStore 门面', () => {
 		expect(store.volume).toBe(80);
 	});
 
+	it('销毁媒体层时保留系列与最近观看', async () => {
+		const store = usePlayerStore();
+		await store.setVideo(video);
+
+		// VideoPlayer 卸载走 reset(true)：关闭播放器后详情页仍要标注最后观看
+		store.reset(true);
+		expect(store.seriesId).toBe(video.seriesId);
+		expect(store.episodeId).toBe('');
+		expect(store.lastEpisodeId).toBe(video.episodeId);
+	});
+
 	it('音量超出范围时收敛到 0..100', async () => {
 		const store = usePlayerStore();
 		store.setVolume(140);

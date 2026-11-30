@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import config, { configComments } from '~shared/config-parser';
 import packageJson from './package.json';
+import { addCertificateCommands } from './cli/cert';
 import { addDirectoryCommands } from './cli/directories';
 import { request } from './cli/manager/client';
 import type { ManagerAction, ManagerResponse, ServiceName } from './cli/manager/protocol';
@@ -101,10 +102,11 @@ configCommand.action((options: { json?: boolean }) => {
 });
 
 addDirectoryCommands(program);
+addCertificateCommands(program);
 
 program.addHelpText(
 	'after',
-	'\nConfiguration options use --section-field or --section-field=value. Values are interpreted according to config.yaml; environment variables are used when no command-line override is supplied.\n\nExamples:\n  anime-video start\n  anime-video restart server --server-port 4000\n  anime-video start web --web-port=3001 --logging-file-enabled=false\n',
+	'\nConfiguration options use --section-field or --section-field=value. Values are interpreted according to config.yaml; environment variables are used when no command-line override is supplied.\n\nExamples:\n  anime-video start\n  anime-video restart server --server-port 4000\n  anime-video start web --web-port=47823 --logging-file-enabled=false\n',
 );
 
 export { program };

@@ -29,6 +29,7 @@
 	},
 	"dependencies": {
 		"@koa/router": "^15.7.0",
+		"@peculiar/x509": "^3.1.0",
 		"commander": "^15.0.0",
 		"koa": "^3.2.1",
 		"koa-body": "^7.0.1",

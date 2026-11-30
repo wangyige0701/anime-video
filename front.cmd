@@ -2,8 +2,8 @@
 setlocal
 chcp 65001 >nul
 
-rem 开发态与发布态隔离：前端读取 __APP_CONFIG__ 拼接口地址，必须与 back.cmd 用同一套值，
-rem 否则页面会去请求正式端口上的另一个实例。外部已设置的值一律保留。
+rem Dev mode uses http + 3020/3021 so it neither takes the release ports
+rem (https + 47824/47823) nor requires a certificate. Keep values if already set.
 if not defined SERVER_PROTOCOL set "SERVER_PROTOCOL=http"
 if not defined SERVER_PORT set "SERVER_PORT=3020"
 if not defined WEB_PROTOCOL set "WEB_PROTOCOL=http"

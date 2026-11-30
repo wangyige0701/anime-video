@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import {
 	createAuthority,
@@ -189,6 +190,22 @@ export async function createCertificates(options: { force?: boolean; newCa?: boo
 		replacedServer: rebuildServer && Boolean(existingServer),
 		status: await readCertificateStatus(),
 	};
+}
+
+/**
+ * 服务器证书的 SHA-256 指纹（冒号分隔大写）。
+ *
+ * 与 Windows 证书存储用的 SHA-1 指纹是两件事：这里的值只用于客户端做 TLS 身份固定，
+ * 发现广播里带的就是它。证书还没签发时返回 `null`，调用方按「无法校验」处理。
+ */
+export async function getServerCertificateFingerprint() {
+	const pem = await readText(getCertificateFiles().serverCertificate);
+	const certificate = pem ? parseCertificate(pem) : null;
+	if (!certificate) {
+		return null;
+	}
+	const digest = createHash('sha256').update(Buffer.from(certificate.rawData)).digest('hex').toUpperCase();
+	return digest.match(/.{2}/g)?.join(':') ?? digest;
 }
 
 /** 供 HTTPS 服务读取；缺失时抛出带操作指引的错误，而不是让服务带着空证书启动 */

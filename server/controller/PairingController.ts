@@ -1,0 +1,106 @@
+import type Koa from 'koa';
+import { Context, Controller, HttpMethod, Singleton } from 'koa-use-decorator-router';
+import { Status } from '~shared/http-status';
+import { APP_TOKEN_COOKIE, APP_TOKEN_HEADER } from '~shared/pairing';
+import { ServerRoot } from '~shared/server-route-config';
+import { Validate } from '~server/decorators/validate';
+import { isLoopbackRequest, readClientToken } from '~server/middlewares/app-token';
+import { ApiError } from '~server/src/error';
+import { isAttemptBlocked, recordAttemptFailure, recordAttemptSuccess } from '~server/src/pairing/attempts';
+import {
+	consumePairingCode,
+	getPairingCode,
+	getPairingSummary,
+	issueToken,
+	revokeTokens,
+	verifyToken,
+} from '~server/src/pairing/store';
+import { pairingRequestSchema } from '~server/src/schema/pairing';
+
+/** cookie 有效期取 10 年：配对属于「这台设备长期可用」，不该过一段时间就失效 */
+const TOKEN_MAX_AGE_MS = 10 * 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * 设备配对。
+ *
+ * 流程只有两步：电脑上看配对码 → 客户端提交配对码换 token。配对码一次性、5 分钟过期、
+ * 失败次数按来源地址限流；token 只存哈希，浏览器侧用同站 HttpOnly cookie 承载，
+ * 原生客户端用 `x-app-token` 头。
+ *
+ * 这里所有路径都在 `shared/pairing` 的 `PAIRING_ROOT` 下，因此不经过 token 与 CSRF
+ * 校验——还没配对时没有任何凭据可用，安全性由配对码本身与限流保证。
+ */
+@Singleton()
+@Controller(ServerRoot.PAIR)
+export class PairingController {
+	@HttpMethod.Post('/')
+	@Validate(() => pairingRequestSchema)
+	public async pair(@Context() ctx: Koa.Context) {
+		const source = ctx.request.socket.remoteAddress ?? 'unknown';
+		if (isAttemptBlocked(source)) {
+			throw new ApiError(Status.Forbidden, '配对尝试过于频繁，请稍后再试', '配对尝试过于频繁，请稍后再试');
+		}
+
+		const { code } = ctx.request.body as { code: string };
+		if (!(await consumePairingCode(code))) {
+			recordAttemptFailure(source);
+			ctx.log.warn({ event: 'pairing.failed', source }, 'Pairing failed');
+			throw new ApiError(
+				Status.Unauthorized,
+				'配对码不正确或已过期，请在服务所在电脑上重新查看',
+				'配对码不正确或已过期，请在服务所在电脑上重新查看',
+			);
+		}
+
+		recordAttemptSuccess(source);
+		const { token } = await issueToken();
+		ctx.cookies.set(APP_TOKEN_COOKIE, token, {
+			httpOnly: true,
+			sameSite: 'strict',
+			secure: __APP_CONFIG__.server.protocol === 'https',
+			path: '/',
+			maxAge: TOKEN_MAX_AGE_MS,
+			overwrite: true,
+		});
+		ctx.log.info({ event: 'pairing.paired', source }, 'Device paired');
+		// 浏览器用 cookie，原生客户端取这里的 token 放进请求头
+		return ctx.Success({ token, header: APP_TOKEN_HEADER });
+	}
+
+	/** 配对码只能在运行服务的电脑上查看：它就是「人在机器前」的证明 */
+	@HttpMethod.Get('/code')
+	public async getCode(@Context() ctx: Koa.Context) {
+		if (!isLoopbackRequest(ctx)) {
+			throw new ApiError(Status.Forbidden, '配对码只能在运行服务的电脑上查看');
+		}
+		const ttlSeconds = __APP_CONFIG__.pairing.codeTtlSeconds;
+		const { value, expiresAt } = await getPairingCode(ttlSeconds * 1000);
+		return ctx.Success({ code: value, expiresAt, ttlSeconds });
+	}
+
+	@HttpMethod.Get('/status')
+	public async getStatus(@Context() ctx: Koa.Context) {
+		const required = __APP_CONFIG__.pairing.enabled;
+		const local = isLoopbackRequest(ctx);
+		const paired = !required || local || (await verifyToken(readClientToken(ctx)));
+		const summary = await getPairingSummary();
+		// 本机额外给出 token 数量，方便排查「到底配对过几台设备」
+		return ctx.Success({
+			required,
+			paired,
+			tokenCount: local ? summary.tokenCount : null,
+			codeExpiresAt: local ? summary.codeExpiresAt : null,
+		});
+	}
+
+	/** 清除全部配对（换手机、怀疑被陌生设备配过时使用） */
+	@HttpMethod.Post('/reset')
+	public async reset(@Context() ctx: Koa.Context) {
+		if (!isLoopbackRequest(ctx)) {
+			throw new ApiError(Status.Forbidden, '只能在运行服务的电脑上清除配对');
+		}
+		const revoked = await revokeTokens();
+		ctx.log.info({ event: 'pairing.revoked', revoked }, 'Pairing tokens revoked');
+		return ctx.Success({ revoked });
+	}
+}

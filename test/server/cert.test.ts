@@ -2,7 +2,13 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CertificateError, createCertificates, loadServerCredentials, readCertificateStatus } from '~server/src/cert';
+import {
+	CertificateError,
+	createCertificates,
+	getServerCertificateFingerprint,
+	loadServerCredentials,
+	readCertificateStatus,
+} from '~server/src/cert';
 import { getLocalHosts } from '~server/src/cert/authority';
 
 const originalDataDirectory = process.env.ANIME_VIDEO_DATA_DIR;
@@ -68,6 +74,11 @@ describe('证书管理', () => {
 		const credentials = await loadServerCredentials();
 		expect(credentials.key).toContain('-----BEGIN PRIVATE KEY-----');
 		expect(credentials.cert).toContain('-----BEGIN CERTIFICATE-----');
+	});
+
+	it('服务器证书指纹是 SHA-256，供发现广播与客户端固定身份', async () => {
+		const fingerprint = await getServerCertificateFingerprint();
+		expect(fingerprint).toMatch(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
 	});
 
 	it('本机地址至少包含回环与 localhost', () => {

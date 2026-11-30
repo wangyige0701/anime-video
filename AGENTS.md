@@ -214,8 +214,10 @@ pnpm --dir hls run build:q
 - `server/app.ts` 按 `server` 或 `web` 参数在分支内动态导入并启动对应服务；API 实现在 `server/cli/server.ts`，默认监听 `0.0.0.0:47824`（HTTPS，证书由 `server/src/cert/` 提供）。
 - Vite 开发服务由 `web` 的 `dev` 脚本启动，固定开发端口配置为 `5173`。
 - `server/cli/web.ts` 在 `47823` 提供静态资源与 history fallback，与 API 共用同一张证书（证书不含端口）。静态目录由 `config.yaml` 中的 `web.webBundleDir` 配置，相对路径基于 `server/cli/` 解析；当前没有根脚本自动把 `web/dist` 部署到该位置，修改构建或部署流程时必须显式维护这一步。
+- `server/src/discovery/` 在 API 进程内监听 `47825/udp`：收到固定探测包就**单播**回一段 JSON（应用名、版本、两个端口、证书 SHA-256 指纹、是否需要配对），同一来源有 1 秒间隔限制，不做广播应答。API 停止时发现随之停止。
+- `server/middlewares/app-token.ts` 在 CSRF 之前校验配对：回环地址、`OPTIONS`、`/pair` 开头的路径放行，其余局域网请求必须带有效 token（`x-app-token` 头或同站 HttpOnly cookie）。页面与接口不同端口，因此前端与 hls.js 都以 credentials 模式发请求，CORS 相应回 `Access-Control-Allow-Credentials`。
 
-分别执行开发脚本时，API、Vite 和静态 Web 运行在独立进程中。`server/app.ts` 按目标分支动态导入服务；`server/cli.ts` 通过常驻 manager 分别持有 server/web worker，跨终端复用进程句柄。`config --json` 输出合并覆盖后的完整生效配置；`dir` 子命令通过 `server/cli/directories.ts` 管理系列根目录，`list` 输出当前配置，`list --json` 输出目录数组 JSON，`set` 用空格分隔的目录参数替换配置，`add` 在现有配置末尾追加未配置的目录，`del` 接收空格或逗号分隔的索引并删除配置项，`sort` 接收完整目录数组并按参数顺序保存。CLI 管理器按当前模块扩展名定位源码或保留目录结构的编译入口，构建布局约束见 `server/AGENTS.md`；完整发布构建、自动崩溃恢复和状态持久化仍待实现。端口和地址来自 `config.yaml`、`shared/server-route-config.ts`，调整时必须检查前端 URL 和测试。
+分别执行开发脚本时，API、Vite 和静态 Web 运行在独立进程中。`server/app.ts` 按目标分支动态导入服务；`server/cli.ts` 通过常驻 manager 分别持有 server/web worker，跨终端复用进程句柄。`config --json` 输出合并覆盖后的完整生效配置；`cert` 子命令管理证书、`pair` 子命令管理设备配对；`dir` 子命令通过 `server/cli/directories.ts` 管理系列根目录，`list` 输出当前配置，`list --json` 输出目录数组 JSON，`set` 用空格分隔的目录参数替换配置，`add` 在现有配置末尾追加未配置的目录，`del` 接收空格或逗号分隔的索引并删除配置项，`sort` 接收完整目录数组并按参数顺序保存。CLI 管理器按当前模块扩展名定位源码或保留目录结构的编译入口，构建布局约束见 `server/AGENTS.md`；完整发布构建、自动崩溃恢复和状态持久化仍待实现。端口和地址来自 `config.yaml`、`shared/server-route-config.ts`，调整时必须检查前端 URL 和测试。
 
 ## 文档体系与变更记录
 

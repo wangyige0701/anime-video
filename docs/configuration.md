@@ -89,6 +89,19 @@ AI 接口与 Bangumi 的地址、密钥、代理、超时**不在 `config.yaml`*
 | `web.devWebPort`   | `WEB_DEV_WEB_PORT`   | `--web-dev-web-port`   | `5173`      |
 | `web.webBundleDir` | `WEB_WEB_BUNDLE_DIR` | `--web-web-bundle-dir` | `www`       |
 
+## 发现与配对
+
+| 配置项                   | 环境变量                   | 启动参数                     | 默认值  |
+| ------------------------ | -------------------------- | ---------------------------- | ------- |
+| `discovery.enabled`      | `DISCOVERY_ENABLED`        | `--discovery-enabled`        | `true`  |
+| `discovery.port`         | `DISCOVERY_PORT`           | `--discovery-port`           | `47825` |
+| `pairing.enabled`        | `PAIRING_ENABLED`          | `--pairing-enabled`          | `true`  |
+| `pairing.codeTtlSeconds` | `PAIRING_CODE_TTL_SECONDS` | `--pairing-code-ttl-seconds` | `300`   |
+
+发现不是独立服务：它只是 API 进程里的一个 UDP socket，跟着 API 一起启停，所以 API 停掉之后客户端就发现不到它——这正是想要的语义。端口被占用时同样启动失败，不会静默退化成「只能手动输入地址」。
+
+`pairing.enabled` 打开后，局域网设备访问接口前必须先配对；**服务所在电脑上的访问（回环地址）始终放行**，PC 浏览器不需要配对。配对码用 `pnpm server cli pair code` 查看，`pair reset` 清除全部已配对设备。
+
 ## Logging
 
 | 配置项                         | 环境变量                         | 启动参数                           | 默认值                      |

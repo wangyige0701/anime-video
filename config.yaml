@@ -116,6 +116,23 @@ web:
         value: www
         comment: Web 静态资源目录
 
+# 局域网发现（UDP 广播）与设备配对
+discovery:
+    enabled:
+        value: true
+        comment: 是否在 API 进程内应答 UDP 发现广播；关闭后客户端只能手动输入地址
+    port:
+        value: 47825
+        comment: 发现广播端口（UDP，与 web/API 端口连号）
+
+pairing:
+    enabled:
+        value: true
+        comment: 是否要求局域网设备先配对才能访问接口；服务所在电脑上的访问始终放行
+    codeTtlSeconds:
+        value: 300
+        comment: 配对码有效期（秒），过期后重新生成
+
 # HLS 播放列表、分片及预览图配置
 hls:
     masterM3u8Name:

@@ -143,6 +143,34 @@ export interface AppConfig {
 	};
 
 	/**
+	 * 局域网发现（UDP 广播）配置。
+	 */
+	discovery: {
+		/**
+		 * 是否在 API 进程内应答 UDP 发现广播。
+		 */
+		enabled: boolean;
+		/**
+		 * 发现广播端口（UDP）。
+		 */
+		port: number;
+	};
+
+	/**
+	 * 设备配对配置。
+	 */
+	pairing: {
+		/**
+		 * 是否要求局域网设备先配对才能访问接口。
+		 */
+		enabled: boolean;
+		/**
+		 * 配对码有效期（秒）。
+		 */
+		codeTtlSeconds: number;
+	};
+
+	/**
 	 * HLS 播放列表、分片及预览图配置。
 	 */
 	hls: {

@@ -1,5 +1,6 @@
 import type { Middleware } from 'koa';
 import { CSRF_HEADER } from '~shared/csrf';
+import { APP_TOKEN_HEADER } from '~shared/pairing';
 import { isAllowedSource } from '~server/src/security/csrf';
 
 /**
@@ -25,6 +26,9 @@ export function cors(): Middleware {
 			return;
 		}
 		ctx.set('Access-Control-Allow-Origin', origin);
+		// 配对 token 走同站 cookie 时，跨端口请求必须是 credentials 模式，
+		// 回显来源 + 允许携带凭证才能带上它（通配 `*` 在带凭证时不生效）
+		ctx.set('Access-Control-Allow-Credentials', 'true');
 		// 同一个 URL 会被不同来源访问，不带 Vary 会把上一个来源的响应头带给下一个
 		ctx.vary('Origin');
 		if (ctx.method.toUpperCase() !== 'OPTIONS') {
@@ -33,7 +37,10 @@ export function cors(): Middleware {
 		}
 		ctx.set('Access-Control-Allow-Methods', ALLOW_METHODS);
 		// 回显浏览器要求的头，`x-csrf-token` 这类自定义头才能过预检
-		ctx.set('Access-Control-Allow-Headers', ctx.get('access-control-request-headers') || CSRF_HEADER);
+		ctx.set(
+			'Access-Control-Allow-Headers',
+			ctx.get('access-control-request-headers') || `${CSRF_HEADER}, ${APP_TOKEN_HEADER}`,
+		);
 		ctx.set('Access-Control-Max-Age', MAX_AGE);
 		ctx.status = 204;
 	};

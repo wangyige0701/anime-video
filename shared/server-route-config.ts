@@ -2,6 +2,8 @@ export enum ServerRoot {
 	VIDEO = '/video',
 	DATA = '/data',
 	IMAGE = '/image',
+	/** 配对接口单独一个根：它必须在 token 校验之前可用，不能混在业务路径里 */
+	PAIR = '/pair',
 }
 
 const SERVER = __APP_CONFIG__.server;

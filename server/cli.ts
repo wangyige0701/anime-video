@@ -4,6 +4,7 @@ import config, { configComments } from '~shared/config-parser';
 import packageJson from './package.json';
 import { addCertificateCommands } from './cli/cert';
 import { addDirectoryCommands } from './cli/directories';
+import { addPairingCommands } from './cli/pair';
 import { request } from './cli/manager/client';
 import type { ManagerAction, ManagerResponse, ServiceName } from './cli/manager/protocol';
 
@@ -103,6 +104,7 @@ configCommand.action((options: { json?: boolean }) => {
 
 addDirectoryCommands(program);
 addCertificateCommands(program);
+addPairingCommands(program);
 
 program.addHelpText(
 	'after',

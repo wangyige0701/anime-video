@@ -39,6 +39,8 @@ describe('cors 中间件', () => {
 	it('同主机来源回显 Origin 并带上 Vary', async () => {
 		const { written, varied, next } = await run({ headers: sameHost });
 		expect(written.get('access-control-allow-origin')).toBe(`http://localhost:${WEB_PORT}`);
+		// 配对 token 走同站 cookie，跨端口请求需要 credentials 模式
+		expect(written.get('access-control-allow-credentials')).toBe('true');
 		expect(varied).toContain('Origin');
 		expect(next).toHaveBeenCalledTimes(1);
 	});
@@ -77,7 +79,7 @@ describe('cors 中间件', () => {
 
 	it('预检没有声明请求头时默认放行 CSRF 头', async () => {
 		const { written } = await run({ method: 'OPTIONS', headers: sameHost });
-		expect(written.get('access-control-allow-headers')).toBe('x-csrf-token');
+		expect(written.get('access-control-allow-headers')).toBe('x-csrf-token, x-app-token');
 	});
 
 	it('跨站预检不下发任何 CORS 头', async () => {

@@ -19,11 +19,13 @@ const DEV_PORT = String(config.web.devWebPort);
 const secret = 'a'.repeat(64);
 
 /** 构造只包含中间件实际用到字段的 ctx，避免为一条规则启动整个 Koa */
-function createContext(options: { method?: string; headers?: Record<string, string> }) {
+function createContext(options: { method?: string; path?: string; headers?: Record<string, string> }) {
 	const headers = new Map(Object.entries(options.headers ?? {}).map(([key, value]) => [key.toLowerCase(), value]));
 	const written = new Map<string, string>();
 	const ctx = {
 		method: options.method ?? 'GET',
+		// 中间件会判断是否为配对路径，真实 ctx 一定有 path
+		path: options.path ?? '/data/series',
 		get(name: string) {
 			return headers.get(name.toLowerCase()) ?? '';
 		},
@@ -35,7 +37,7 @@ function createContext(options: { method?: string; headers?: Record<string, stri
 	return { ctx, written };
 }
 
-async function run(options: { method?: string; headers?: Record<string, string> }) {
+async function run(options: { method?: string; path?: string; headers?: Record<string, string> }) {
 	const { ctx, written } = createContext(options);
 	let reached = false;
 	await csrf()(ctx, async () => {
@@ -195,6 +197,11 @@ describe('csrf 中间件', () => {
 		}).catch((caught) => caught);
 		expect((error as ApiError).getCode()).toBe(Status.Forbidden);
 		expect((error as ApiError).message).toContain('来源');
+	});
+
+	it('配对路径不要求页面令牌：客户端这时还没有页面', async () => {
+		const result = await run({ method: 'POST', path: '/pair' });
+		expect(result.reached).toBe(true);
 	});
 
 	it('无来源的非浏览器客户端也要令牌', async () => {

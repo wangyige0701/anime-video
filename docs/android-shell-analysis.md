@@ -155,11 +155,33 @@ pnpm server cli cert remove      # 从当前用户根存储移除
 
 ## 七、首次启动：发现 → 校验 → 配对
 
-**1. 发现（UDP 广播）**：壳向 `255.255.255.255:47825` 探测（部分 ROM 收不到全局广播，需同时向子网广播地址补发一次），PC 回复 `{ name, host, webPort, apiPort, version, fingerprint, pairRequired }`。回复里不放敏感信息。广播可能被路由器 AP 隔离挡住，必须保留手输 IP 兜底，并按失败类型给文案（超时 / 证书不符 / 配对码错 / token 失效）。
+**1. 发现（UDP 广播）**：壳向 `255.255.255.255:47825` 发一段固定字符串 `ANIME_VIDEO_DISCOVER/1`（部分 ROM 收不到全局广播，需同时向子网广播地址补发一次）。服务端**单播**回一行 JSON：
 
-**2. 加密与身份校验**：建立 TLS 后比对服务端证书指纹与广播里的 `fingerprint`，不一致直接拒绝（防止同网段伪造广播）。指纹固定后，即使对方拿到公信 CA 签发的证书也进不来。
+```json
+{
+	"service": "anime-video",
+	"name": "anime-video",
+	"version": "1.0.0",
+	"webPort": 47823,
+	"apiPort": 47824,
+	"https": true,
+	"fingerprint": "AB:CD:…（服务器证书 SHA-256）",
+	"pairRequired": true
+}
+```
 
-**3. 配对**：PC 面板显示 6 位一次性码（5 分钟有效），手机输入后 `POST /pair` 换取长期 token，存进 Android Keystore 加密的 SharedPreferences；之后请求带 `X-App-Token`。token 与 CSRF 是两层：CSRF 防跨站，token 防同网段陌生设备。
+应答里**没有地址字段**：客户端应当使用 UDP 包的来源地址，那才是「此刻从哪个地址连得上」的可靠答案。内容不含任何凭据；同一来源 1 秒内只应答一次，避免成为同网段的反射放大器。广播可能被路由器 AP 隔离挡住，必须保留手输 IP 兜底，并按失败类型给文案（超时 / 证书不符 / 配对码错 / token 失效）。
+
+**2. 加密与身份校验**：建立 TLS 后比对服务端证书指纹与广播里的 `fingerprint`，不一致直接拒绝（防止同网段伪造广播）。指纹是 SHA-256（冒号分隔大写），与 Windows 证书存储用的 SHA-1 指纹不是同一个值。
+
+**3. 配对**：电脑上执行 `pnpm server cli pair code`（或 GUI 面板调用同一命令）得到 6 位一次性码，5 分钟有效、用一次即失效；手机 `POST https://<IP>:47824/pair` 提交 `{ "code": "123456" }`，成功后：
+
+- 响应体给出长期 token（存 Android Keystore 加密的 SharedPreferences），后续原生请求带 `x-app-token`；
+- 同时种一个 `HttpOnly; SameSite=Strict` 的同站 cookie，WebView 里的页面与 hls.js 分片请求自动带上——**页面代码不需要知道 token**。
+
+`pair` 路径不校验 token 与 CSRF（客户端这时还没有页面），安全性由配对码 + 按来源地址的失败限流（10 次 / 10 分钟）保证。服务所在电脑上的访问（回环地址）始终放行，PC 浏览器不需要配对。
+
+⚠️ 页面与接口不同端口，跨源请求要带 cookie 必须是 credentials 模式：前端 axios 已设 `withCredentials`，hls.js 通过 `xhrSetup` 打开，CORS 回 `Access-Control-Allow-Credentials: true`。壳里如果自己发请求，不要漏掉这一项。
 
 兜底：如果用户拒绝安装 CA，WebView 会走 `SslErrorHandler`。可以按"仅当证书指纹等于配对时记录的值"放行，但这属于自签场景的例外，必须同时满足「内网 IP + 指纹匹配」，不能做成"忽略所有证书错误"。
 
@@ -233,14 +255,14 @@ pnpm server cli cert remove      # 从当前用户根存储移除
 
 **可以开工，但必须按依赖顺序**，否则壳会没有东西可连：
 
-| 阶段 | 内容                                                               | 产物                             | 为什么在前面                  |
-| ---- | ------------------------------------------------------------------ | -------------------------------- | ----------------------------- |
-| S1   | 配置与端口：新增 `https` 段、端口改 47823/47824、端口占用即失败    | `config.yaml`、`server/cli/*`    | 后面所有地址都由它决定        |
-| S2   | 证书：签发 + `server cert status/install/remove`                   | `server/src/cert/*`、CLI 子命令  | GUI 与浏览器都依赖它          |
-| S3   | 发现与配对：UDP 广播、`/pair`、token 校验                          | `server/src/discovery/*`、中间件 | 壳的启动流程依赖它            |
-| S4   | 下载页：`/download/`、版本文件、构建脚本拷贝                       | `www/download/*`                 | 手机要靠它拿到安装包          |
-| S5   | 安卓壳：WebView + 发现/配对 + 桥（SQLite、截图）+ 全屏/常亮/返回键 | `android/`                       | 只有 S1–S4 就绪才有得连       |
-| S6   | GUI 扩展：证书管理三个按钮 + 配对码展示 + 下载页入口               | `desktop/src/panel.rs`、`cli.rs` | 依赖 S2 的 CLI 与 S3 的配对码 |
+| 阶段 | 内容                                                               | 产物                                                                                              | 为什么在前面                  |
+| ---- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------- |
+| S1   | 配置与端口：新增 `https` 段、端口改 47823/47824、端口占用即失败    | `config.yaml`、`server/cli/*`                                                                     | 后面所有地址都由它决定        |
+| S2   | 证书：签发 + `server cert status/install/remove`                   | `server/src/cert/*`、CLI 子命令                                                                   | GUI 与浏览器都依赖它          |
+| S3   | ✅ 已完成：发现（UDP 47825）、`/pair`、token 校验                  | `server/src/{discovery,pairing}/*`、`middlewares/app-token.ts`、`controller/PairingController.ts` | 壳的启动流程依赖它            |
+| S4   | 下载页：`/download/`、版本文件、构建脚本拷贝                       | `www/download/*`                                                                                  | 手机要靠它拿到安装包          |
+| S5   | 安卓壳：WebView + 发现/配对 + 桥（SQLite、截图）+ 全屏/常亮/返回键 | `android/`                                                                                        | 只有 S1–S4 就绪才有得连       |
+| S6   | GUI 扩展：证书管理三个按钮 + 配对码展示 + 下载页入口               | `desktop/src/panel.rs`、`cli.rs`                                                                  | 依赖 S2 的 CLI 与 S3 的配对码 |
 
 S1–S4 是纯服务端，互不阻塞，可以并行；S5 与 S6 可以同时开工，但都依赖 S1–S3。S6 属于桌面端扩展，与安卓客户端没有耦合，可以随时插队。
 

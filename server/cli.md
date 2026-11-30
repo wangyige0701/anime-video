@@ -69,6 +69,20 @@ anime-video cert remove [--json]
 
 证书目录跟随数据目录规则：开发态是 `server/certs/`，安装版是 `%LOCALAPPDATA%\Anime Video\certs\`。`config.yaml` 的 `server.protocol` / `web.protocol` 为 `https` 时，两个服务都从这份目录读取同一张证书（证书不含端口）。
 
+## 配对管理
+
+```text
+anime-video pair code [--json]
+anime-video pair status [--json]
+anime-video pair reset [--json]
+```
+
+`pair code` 显示当前配对码（不存在或已过期时生成新的，默认 5 分钟有效，用一次即失效）；`pair status` 列出配对开关、发现服务端口、已配对设备数与配对码剩余时间；`pair reset` 清除全部已配对设备。
+
+这些命令直接读写数据目录里的 `pairing.json`，不经过 manager，**服务没启动时也能用**——排障与面板都需要这一点。配对码只存哈希，文件被读走也拿不到可用凭据。
+
+局域网设备访问接口前必须配对：`POST /pair` 提交配对码换 token，浏览器侧用同站 HttpOnly cookie 承载，原生客户端用 `x-app-token` 请求头。服务所在电脑上的访问（回环地址）始终放行。
+
 ## 配置覆盖
 
 `config` 输出当前已经合并命令行、环境变量和 `config.yaml` 默认值的生效配置。默认格式为

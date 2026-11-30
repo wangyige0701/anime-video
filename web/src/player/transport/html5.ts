@@ -80,6 +80,11 @@ export function createMediaTransport(
 			lowLatencyMode: false,
 			enableWebVTT: true,
 			iframeCacheLimit: 10 * 1024 * 1024,
+			// 分片走独立端口，配对 token 是同站 cookie；不显式允许凭证就带不上，
+			// 局域网设备播放会被判成「未配对」
+			xhrSetup: (xhr) => {
+				xhr.withCredentials = true;
+			},
 		});
 		hls.attachMedia(video);
 		hls.on(Hls.Events.FRAG_BUFFERED, () => callbacks.onBufferChanged?.());

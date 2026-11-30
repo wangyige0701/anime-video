@@ -2,6 +2,7 @@ import type { Context, Middleware } from 'koa';
 import { isUndefined } from '@wang-yige/utils';
 import { Status } from '~shared/http-status';
 import { CSRF_HEADER } from '~shared/csrf';
+import { isPairingPath } from '~shared/pairing';
 import { readCsrfSecret, verifyCsrfToken } from '~shared/csrf-secret';
 import { ApiError } from '~server/src/error';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
@@ -128,7 +129,9 @@ export function csrf(): Middleware {
 		if (!isAllowedSource(source, ctx.get('host'))) {
 			reject(ctx, '请求来源不被允许，已拒绝本次操作', { token: false });
 		}
-		if (SAFE_METHODS.has(ctx.method.toUpperCase())) {
+		// 配对接口不可能带页面令牌：客户端这时还没有任何页面。安全性由一次性配对码
+		// 与尝试限流保证，来源校验仍然生效（浏览器页面发起的跨站配对会被上面挡掉）。
+		if (SAFE_METHODS.has(ctx.method.toUpperCase()) || isPairingPath(ctx.path)) {
 			return await next();
 		}
 		if (!verifyCsrfToken(currentSecret(), ctx.get(CSRF_HEADER))) {

@@ -23,6 +23,9 @@ server/settings.json
 # 内网 CA 与服务器私钥：每台机器一份，绝不入库
 server/certs/
 
+# 设备配对 token（只存哈希，但仍属本机状态）
+server/pairing.json
+
 # CSRF 签名密钥：每台机器唯一，不得提交
 .csrf-secret
 

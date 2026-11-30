@@ -4,22 +4,25 @@ import Decorator from 'koa-use-decorator-router';
 import { createPromise } from '@wang-yige/utils';
 import config from '~shared/config-parser';
 import { runtimePath } from '~shared/runtime';
+import { createDiscoveryService, type DiscoveryService } from '~server/src/discovery/service';
 import { createAppServer, describeListenError, type AppServer } from './listen';
 import { createShutdownHandler } from './shutdown';
 
 // @ts-expect-error
 globalThis.__APP_CONFIG__ = config;
 
-const [{ response }, { error }, { closeLogger, createLogger, logger, requestLog }, { csrf }, { cors }] =
+const [{ response }, { error }, { closeLogger, createLogger, logger, requestLog }, { csrf }, { cors }, { appToken }] =
 	await Promise.all([
 		import('~server/middlewares/response'),
 		import('~server/middlewares/error'),
 		import('~server/middlewares/logger'),
 		import('~server/src/security/csrf'),
 		import('~server/middlewares/cors'),
+		import('~server/middlewares/app-token'),
 	]);
 
 const SERVER = __APP_CONFIG__.server;
+const DISCOVERY = __APP_CONFIG__.discovery;
 const serverPort = SERVER.port;
 const dir = runtimePath(import.meta.url, '../controller');
 let instance: { start: () => Promise<void>; stop: () => Promise<void>; restart: () => Promise<void> } | null = null;
@@ -32,6 +35,7 @@ export default function getInstance() {
 	const app = new Koa();
 	const decorator = new Decorator(dir);
 	let lastServer: AppServer | null = null;
+	let discovery: DiscoveryService | null = null;
 
 	app.use(requestLog())
 		.use(error())
@@ -39,6 +43,8 @@ export default function getInstance() {
 		.use(response())
 		// CORS 在 CSRF 之前：被拒绝的响应也要带上来源头，浏览器才能读到 403 的原因
 		.use(cors())
+		// 配对校验在 CSRF 之前：没配对的设备先被挡掉，不必再解释令牌为什么不合法
+		.use(appToken())
 		// CSRF 必须在路由之前：拒绝要发生在进入 controller 与数据层之前
 		.use(csrf())
 		.use(decorator.middleware())
@@ -85,11 +91,34 @@ export default function getInstance() {
 			);
 			resolve();
 		});
+		await promise;
 
-		return promise;
+		// 发现在 HTTP 监听之后启动：API 还没起来时，不应该让客户端「发现」到一个连不上的服务
+		if (DISCOVERY.enabled) {
+			try {
+				const service = createDiscoveryService({
+					onError: (error) => logger.error({ component: 'app', source: 'error', error }, 'Discovery error'),
+				});
+				const discoveryPort = await service.start();
+				discovery = service;
+				logger.info(
+					{ component: 'app', source: 'startup', port: discoveryPort, protocol: 'udp' },
+					'Discovery is listening',
+				);
+			} catch (error) {
+				// UDP 端口被占用属于启动失败：半启动状态下客户端会一直发现不到服务，更难排查
+				await stop();
+				throw error;
+			}
+		}
 	}
 
-	function stop() {
+	async function stop() {
+		if (discovery) {
+			const service = discovery;
+			discovery = null;
+			await service.stop();
+		}
 		const { promise, resolve, reject } = createPromise<void>();
 		const server = lastServer;
 		if (server) {

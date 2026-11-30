@@ -17,11 +17,14 @@ import { getCsrfToken, isSafeMethod } from '@/utils/csrf';
  *   「每次都要展示最新数据」的查询使用，防止先发后到的旧响应覆盖新数据；
  * - `QUEUE`（默认）：请求全部有效，依次执行，不丢弃任何一个。
  *
+ * `withCredentials`：接口与页面不同端口，设备配对后的 token 以同站 cookie 承载，
+ * 跨源请求必须显式允许携带凭证，否则局域网设备会一直是「未配对」。
+ *
  * 本项目目前只有写操作显式设置了 `PREV`。分页列表不存在同路径多请求并发的情况，
  * 所以没有 `NEXT` 的使用点；其余请求不设置 `single`，走默认 `QUEUE` 即可——
  * 没有批量请求时也不需要显式关闭。
  */
-export const API = new AxiosRequest(SERVER_URL);
+export const API = new AxiosRequest(SERVER_URL, { withCredentials: true });
 
 /**
  * 写操作补上 CSRF 令牌。

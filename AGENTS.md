@@ -38,6 +38,7 @@ anime-video/
 ├── web/                    # Vue、Vite、Pinia、hls.js 前端应用
 ├── hls/                    # Git 子模块；C++/FFmpeg Node 原生扩展
 ├── desktop/                # 独立 Cargo 项目；Windows 托盘服务控制与目录管理浮层
+├── android/                # 独立 Gradle 项目；WebView 壳，直连电脑上的服务
 ├── dev/                    # 开发期辅助脚本和实验性测试，不属于正式运行入口
 ├── ui/                     # 设计与界面参考图片
 ├── docs/                   # 配置覆盖、模块细节文档与变更记录
@@ -62,6 +63,9 @@ anime-video/
 - `hls/build/`：CMake 原生扩展构建产物。
 - `remux/`：被根 `.gitignore` 排除的独立本地目录，不能作为主仓库代码依赖。
 - 根目录 `www/` 当前不是 workspace 构建目标；服务端静态目录以 `config.yaml` 和 `server/cli/web.ts` 的实际解析结果为准。
+- `android/build/`、`android/app/build/`、`android/local.properties`：Gradle 产物与本机 SDK 路径，不入库。
+
+`android/` 不在 pnpm workspace 里，构建方式是 Android Studio 打开该目录（JDK 17+，AGP 8.7.3 / Gradle 8.9）。它不打包前端产物、不内置服务，只做 WebView 容器；页面通过 `window.__APP_NATIVE__` 使用原生能力，接口契约见 `web/src/native/bridge.ts`，编译与使用说明见 `android/README.md`。改动壳的桥方法时必须同步改这个类型定义与 `test/web/native-bridge.test.ts`。
 
 ## pnpm Monorepo
 

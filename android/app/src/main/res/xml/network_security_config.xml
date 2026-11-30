@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  内网服务用自己的 CA 签发证书，安卓系统不信任它。壳不把 CA 打进包里：
+  首次连接时比对广播给出的证书指纹（SHA-256），确认后固定下来，之后只认
+  这一份证书 —— 见 MainActivity.onReceivedSslError 与 PairingClient。
+
+  需要临时用 http 调试时把 cleartextTrafficPermitted 改成 true，
+  并保证服务端 server.protocol / web.protocol 也是 http。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

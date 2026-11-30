@@ -37,4 +37,13 @@ server/pairing.json
 target/
 *.rs.bk
 
+# 安卓壳：Gradle 产物与本地 SDK 路径
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/app/release/
+
 .workbuddy

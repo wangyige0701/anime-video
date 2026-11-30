@@ -1,0 +1,337 @@
+package com.animevideo.shell
+
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.net.Uri
+import android.net.http.SslError
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+
+/**
+ * WebView 容器。
+ *
+ * 壳的职责只有四件事：把页面装进 WebView、把浏览器的交互能力补齐（自动播放、
+ * 全屏、常亮、返回键）、把自签证书认下来、把 `/download` 与站外链接交给系统。
+ * 播放、字幕、手势、快捷键全部在页面里，这里不做任何播放控制。
+ */
+class MainActivity : ComponentActivity() {
+
+    private lateinit var webView: WebView
+    private lateinit var config: ServerConfig
+    private lateinit var database: DatabaseBridge
+    private var fullscreenContainer: FrameLayout? = null
+    private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val saved = DeviceStore.loadConfig(this)
+        if (saved == null) {
+            goToConnect(force = false)
+            return
+        }
+        config = saved
+        // 配置在但 token 解不出来（Keystore 被清、应用数据被部分清理）时无法访问接口，
+        // 直接回连接页重新配对；壳没法用其他方式判断服务端是否还需要 token
+        val token = DeviceStore.loadToken(this)
+        if (token == null) {
+            goToConnect(force = true)
+            return
+        }
+        // 整页就是播放器，进入即常亮；页面还会通过桥按播放状态开关一次，两者不冲突
+        keepScreenOn(true)
+        // 进程被系统回收后 cookie 可能已丢失，用本地 token 重新种一次
+        writeCookie(token)
+        database = DatabaseBridge(this)
+        setupWebView()
+        setContentView(webView)
+        bindBackNavigation()
+        webView.loadUrl(config.webUrl)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWebView() {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        webView = WebView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                cacheMode = WebSettings.LOAD_DEFAULT
+                // 让服务端日志能区分「壳」与「浏览器」，排查播放问题时很有用
+                userAgentString = "$userAgentString AnimeVideoShell/${BuildConfig.VERSION_NAME}"
+            }
+            webViewClient = ShellWebViewClient()
+            webChromeClient = ShellChromeClient()
+            addJavascriptInterface(NativeBridge(this@MainActivity, database), "__APP_NATIVE__")
+            setDownloadListener { url, _, _, _, _ -> openExternally(Uri.parse(url)) }
+        }
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            // 页面在 web 端口、接口在 api 端口：同站但跨源，cookie 需要显式允许
+            setAcceptThirdPartyCookies(webView, true)
+        }
+    }
+
+    private fun bindBackNavigation() {
+        onBackPressedDispatcher.addCallback(this) {
+            when {
+                fullscreenContainer != null -> exitFullscreen(notifyWebView = true)
+                webView.canGoBack() -> webView.goBack()
+                else -> finish()
+            }
+        }
+    }
+
+    private fun writeCookie(token: String?) {
+        if (token.isNullOrBlank()) {
+            return
+        }
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            // 服务端种的是 HttpOnly + SameSite=Strict，这里重建时不带 httponly：
+            // CookieManager 会对 https 源自行处理，页面脚本不读它，效果等价
+            setCookie(config.apiOrigin, "anime-video-token=$token; Path=/")
+            flush()
+        }
+    }
+
+    /** 页面通过桥开关常亮；桥调用发生在 JavaBridge 线程，切回主线程改窗口标志 */
+    fun keepScreenOnFromPage(enabled: Boolean) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) {
+                return@runOnUiThread
+            }
+            keepScreenOn(enabled)
+        }
+    }
+
+    private fun keepScreenOn(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun goToConnect(force: Boolean) {
+        startActivity(Intent(this, ConnectActivity::class.java).putExtra(ConnectActivity.EXTRA_RECONNECT, force))
+        finish()
+    }
+
+    private fun openExternally(uri: Uri) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "没有可以打开该链接的应用", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private inner class ShellWebViewClient : WebViewClient() {
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val uri = request.url
+            // 壳自己的入口：页面在连不上时给的「重新连接」，交给系统浏览器会白屏
+            if (uri.scheme == SCHEME_RECONNECT) {
+                goToConnect(force = true)
+                return true
+            }
+            // 安装包交给系统下载器：壳不承担安装，也就不需要安装权限与 ROM 适配
+            if (uri.path?.startsWith("/download") == true) {
+                openExternally(uri)
+                return true
+            }
+            // 站外链接一律外跳，避免把浏览器塞进播放器里
+            if (!uri.host.equals(config.host, ignoreCase = true)) {
+                openExternally(uri)
+                return true
+            }
+            return false
+        }
+
+        /**
+         * 自签证书：指纹等于配对时确认的那一份才放行。
+         *
+         * 不做「忽略所有证书错误」——那等于把同网段的中间人一并接受。指纹是
+         * 首次连接时用户核对过（或发现广播带来）的值，改了就不认识。
+         */
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            val actual = CertTrust.fingerprintOf(error.certificate)
+            if (actual != null && CertTrust.matches(config.fingerprint, actual)) {
+                handler.proceed()
+                return
+            }
+            handler.cancel()
+            showOfflinePage("服务器证书与本机记录的不一致。如果电脑上重新签发了证书，请重新配对。")
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) {
+                showOfflinePage(error.description?.toString().orEmpty())
+            }
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            // 主文档被拒只可能是服务端配置或配对状态出了问题，直接回连接页
+            if (request.isForMainFrame && response.statusCode in 400..403) {
+                goToConnect(force = true)
+            }
+        }
+    }
+
+    private inner class ShellChromeClient : WebChromeClient() {
+
+        override fun onShowCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
+            if (fullscreenContainer != null) {
+                callback.onCustomViewHidden()
+                return
+            }
+            val root = window.decorView as? FrameLayout ?: return
+            val container = FrameLayout(this@MainActivity).apply {
+                setBackgroundColor(Color.BLACK)
+                addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+            root.addView(
+                container,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+            )
+            webView.visibility = View.GONE
+            fullscreenContainer = container
+            fullscreenCallback = callback
+            // 播放全屏一律横屏：竖屏看 16:9 的番剧画面只有中间一条
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            hideSystemBars()
+        }
+
+        /** 页面自己退出全屏（Esc、按钮）时进来，不要再回调 `onCustomViewHidden`，否则重入 */
+        override fun onHideCustomView() {
+            exitFullscreen(notifyWebView = false)
+        }
+    }
+
+    private fun exitFullscreen(notifyWebView: Boolean) {
+        val container = fullscreenContainer ?: return
+        val root = window.decorView as? FrameLayout
+        root?.removeView(container)
+        fullscreenContainer = null
+        webView.visibility = View.VISIBLE
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        showSystemBars()
+        if (notifyWebView) {
+            fullscreenCallback?.onCustomViewHidden()
+        }
+        fullscreenCallback = null
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // 画面延伸到刘海区；页面侧用 env(safe-area-inset-*) 把控件让开
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    private fun showSystemBars() {
+        WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    /** 连不上时的本地兜底页：不依赖任何网络资源，按钮直接重试或回连接页 */
+    private fun showOfflinePage(reason: String) {
+        val message = escapeHtml(reason.ifBlank { "无法连接到电脑" })
+        val target = config.webUrl
+        val html = """
+            <!doctype html>
+            <html lang="zh-CN"><head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>
+              html,body{height:100%;margin:0;background:#111214;color:#e8eaed;
+                font:15px/1.6 -apple-system,system-ui,"Noto Sans SC",sans-serif}
+              main{height:100%;display:flex;flex-direction:column;justify-content:center;
+                align-items:center;padding:32px;text-align:center;box-sizing:border-box}
+              h1{font-size:18px;margin:0 0 10px;font-weight:600}
+              p{color:#9aa0a6;margin:0 0 28px;word-break:break-all;max-width:32em}
+              .actions{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+              a{padding:12px 22px;border-radius:10px;border:1px solid #2c2f35;background:#1b1d21;
+                color:#e8eaed;text-decoration:none;font-size:15px}
+            </style></head>
+            <body><main>
+              <h1>连接不到电脑</h1>
+              <p>$message</p>
+              <div class="actions">
+                <a href="$target">重试</a>
+                <a href="$SCHEME_RECONNECT://open">重新发现服务</a>
+              </div>
+            </main></body></html>
+        """.trimIndent()
+        webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+    }
+
+    private fun escapeHtml(text: String) = text
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) {
+            webView.onResume()
+        }
+    }
+
+    override fun onPause() {
+        // 切后台暂停视频解码：声音不该在后台继续响，页面自己的 visibilitychange 也会暂停播放
+        if (::webView.isInitialized) {
+            webView.onPause()
+        }
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        // 没配置过时 onCreate 会直接跳连接页，这两个字段都没初始化
+        if (::webView.isInitialized) {
+            runCatching { exitFullscreen(notifyWebView = false) }
+            webView.destroy()
+        }
+        if (::database.isInitialized) {
+            database.close()
+        }
+        super.onDestroy()
+    }
+
+    private companion object {
+        /** 自定义 scheme：页面用它把「重新连接」交回壳，而不是当成一个 404 路径 */
+        const val SCHEME_RECONNECT = "animevideo"
+    }
+}

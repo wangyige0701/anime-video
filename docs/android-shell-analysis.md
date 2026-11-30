@@ -255,14 +255,14 @@ pnpm server cli cert remove      # 从当前用户根存储移除
 
 **可以开工，但必须按依赖顺序**，否则壳会没有东西可连：
 
-| 阶段 | 内容                                                                     | 产物                                                                                              | 为什么在前面                  |
-| ---- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------- |
-| S1   | 配置与端口：新增 `https` 段、端口改 47823/47824、端口占用即失败          | `config.yaml`、`server/cli/*`                                                                     | 后面所有地址都由它决定        |
-| S2   | 证书：签发 + `server cert status/install/remove`                         | `server/src/cert/*`、CLI 子命令                                                                   | GUI 与浏览器都依赖它          |
-| S3   | ✅ 已完成：发现（UDP 47825）、`/pair`、token 校验                        | `server/src/{discovery,pairing}/*`、`middlewares/app-token.ts`、`controller/PairingController.ts` | 壳的启动流程依赖它            |
-| S4   | ✅ 已完成：下载页 `/download/`、`app.apk`、`version.json`（含 SHA-256）  | `server/src/download/*`、`server/cli/web.ts`                                                      | 手机要靠它拿到安装包          |
-| S5   | 安卓壳：WebView + 发现/配对 + 桥（SQLite、截图）+ 全屏/常亮/返回键       | `android/`                                                                                        | 只有 S1–S4 就绪才有得连       |
-| S6   | 部分完成：网页设置页「客户端」已提供配对码与下载入口；托盘面板待编译环境 | `web/src/components/setting/ClientSettingsCard.vue`、`desktop/src/{cli,panel}.rs`                 | 依赖 S2 的 CLI 与 S3 的配对码 |
+| 阶段 | 内容                                                                                 | 产物                                                                                              | 为什么在前面                  |
+| ---- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------- |
+| S1   | 配置与端口：新增 `https` 段、端口改 47823/47824、端口占用即失败                      | `config.yaml`、`server/cli/*`                                                                     | 后面所有地址都由它决定        |
+| S2   | 证书：签发 + `server cert status/install/remove`                                     | `server/src/cert/*`、CLI 子命令                                                                   | GUI 与浏览器都依赖它          |
+| S3   | ✅ 已完成：发现（UDP 47825）、`/pair`、token 校验                                    | `server/src/{discovery,pairing}/*`、`middlewares/app-token.ts`、`controller/PairingController.ts` | 壳的启动流程依赖它            |
+| S4   | ✅ 已完成：下载页 `/download/`、`app.apk`、`version.json`（含 SHA-256）              | `server/src/download/*`、`server/cli/web.ts`                                                      | 手机要靠它拿到安装包          |
+| S5   | 代码完成，**待编译验证**：WebView + 发现/配对 + 桥（SQLite、截图）+ 全屏/常亮/返回键 | `android/`（Gradle 工程 + 10 个 Kotlin 文件）、`web/src/native/bridge.ts`                         | 只有 S1–S4 就绪才有得连       |
+| S6   | 部分完成：网页设置页「客户端」已提供配对码与下载入口；托盘面板待编译环境             | `web/src/components/setting/ClientSettingsCard.vue`、`desktop/src/{cli,panel}.rs`                 | 依赖 S2 的 CLI 与 S3 的配对码 |
 
 S1–S4 是纯服务端，互不阻塞，可以并行；S5 与 S6 可以同时开工，但都依赖 S1–S3。S6 属于桌面端扩展，与安卓客户端没有耦合，可以随时插队。
 

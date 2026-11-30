@@ -1,0 +1,76 @@
+package com.animevideo.shell
+
+import android.content.Context
+
+/**
+ * 已连接的服务端。
+ *
+ * `fingerprint` 是服务器证书的 SHA-256（冒号分隔大写），来自发现广播或首次
+ * 握手时的 TOFU 确认。它是客户端唯一的身份依据——地址会变，证书指纹不变。
+ */
+data class ServerConfig(
+    val name: String,
+    val host: String,
+    val webPort: Int,
+    val apiPort: Int,
+    val fingerprint: String,
+) {
+    val webUrl: String get() = "https://$host:$webPort/"
+
+    /** cookie 按 origin 写入，端口不参与 cookie 作用域，因此页面与接口共用一份 */
+    val apiOrigin: String get() = "https://$host:$apiPort"
+}
+
+/**
+ * 本地持久化。
+ *
+ * 配置字段明文存（不是秘密），token 用 Keystore 加密后存。不存「已配对」标记位：
+ * token 能被解密并且非空，就是已配对。
+ */
+object DeviceStore {
+    private const val PREFS = "anime-video-shell"
+    private const val KEY_NAME = "server.name"
+    private const val KEY_HOST = "server.host"
+    private const val KEY_WEB_PORT = "server.webPort"
+    private const val KEY_API_PORT = "server.apiPort"
+    private const val KEY_FINGERPRINT = "server.fingerprint"
+    private const val KEY_TOKEN = "pairing.token"
+
+    fun save(context: Context, config: ServerConfig, token: String) {
+        val prefs = prefs(context)
+        prefs.edit()
+            .putString(KEY_NAME, config.name)
+            .putString(KEY_HOST, config.host)
+            .putInt(KEY_WEB_PORT, config.webPort)
+            .putInt(KEY_API_PORT, config.apiPort)
+            .putString(KEY_FINGERPRINT, config.fingerprint)
+            .putString(KEY_TOKEN, TokenCipher.encrypt(token))
+            .apply()
+    }
+
+    fun loadConfig(context: Context): ServerConfig? {
+        val prefs = prefs(context)
+        val host = prefs.getString(KEY_HOST, null) ?: return null
+        val fingerprint = prefs.getString(KEY_FINGERPRINT, null) ?: return null
+        return ServerConfig(
+            name = prefs.getString(KEY_NAME, "anime-video") ?: "anime-video",
+            host = host,
+            webPort = prefs.getInt(KEY_WEB_PORT, 47823),
+            apiPort = prefs.getInt(KEY_API_PORT, 47824),
+            fingerprint = fingerprint,
+        )
+    }
+
+    fun loadToken(context: Context): String? {
+        val encrypted = prefs(context).getString(KEY_TOKEN, null) ?: return null
+        return TokenCipher.decrypt(encrypted)?.takeIf { it.isNotBlank() }
+    }
+
+    /** 换电脑、换 CA、token 失效时使用；配置一起清掉，下次会重新走发现与配对 */
+    fun clear(context: Context) {
+        prefs(context).edit().clear().apply()
+    }
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+}

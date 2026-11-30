@@ -1,5 +1,5 @@
 <template>
-	<el-collapse-item :name="props.season.id" class="season">
+	<el-collapse-item ref="rootRef" :name="props.season.id" class="season" :class="{ 'is-stuck': isStuck }">
 		<template #title>
 			<div class="season-title" @click="stopEditClick">
 				<!-- 拖拽季顺序的手柄，独立拦截点击避免触发折叠面板的展开/收起 -->
@@ -17,59 +17,57 @@
 			</div>
 		</template>
 		<div class="episode-panel" v-loading="status.sorting">
-			<el-scrollbar :max-height="`calc(${maxEpisodeCount} * (0.875rem * 3) + (${maxEpisodeCount} - 1) * 10px)`">
-				<div ref="episodesRef" class="episodes">
-					<div
-						v-for="(episode, index) in episodes"
-						:key="episode.id"
-						class="episode"
-						:class="{ active: props.activeEpisodeId === episode.id }"
-						@click.stop="$emit('play', episode)"
-					>
-						<span class="index">
-							<!-- 手柄独立拦截点击，避免拖动结束时误触发播放 -->
-							<el-icon class="drag-handle" :size="16" @click.stop><Rank /></el-icon>
-							第 {{ index + 1 }} 集
-							<!--
+			<div ref="episodesRef" class="episodes">
+				<div
+					v-for="(episode, index) in episodes"
+					:key="episode.id"
+					class="episode"
+					:class="{ active: props.activeEpisodeId === episode.id }"
+					@click.stop="$emit('play', episode)"
+				>
+					<span class="index">
+						<!-- 手柄独立拦截点击，避免拖动结束时误触发播放 -->
+						<el-icon class="drag-handle" :size="16" @click.stop><Rank /></el-icon>
+						第 {{ index + 1 }} 集
+						<!--
 								集类型切换：特别篇常驻显示，正片只在悬停时露出提示，
 								避免每张卡片都挂一个「标为特别篇」显得吵。
 							-->
-							<span
-								class="kind"
-								:class="{ 'kind--special': episode.kind === 'special', 'kind--busy': episode.kindRef }"
-								:title="episode.kind === 'special' ? '点击标为正片' : '点击标为特别篇'"
-								@click.stop="toggleEpisodeKind(episode)"
-							>
-								{{ episode.kind === 'special' ? '特别篇' : '+ 特别篇' }}
-							</span>
-							<!--
+						<span
+							class="kind"
+							:class="{ 'kind--special': episode.kind === 'special', 'kind--busy': episode.kindRef }"
+							:title="episode.kind === 'special' ? '点击标为正片' : '点击标为特别篇'"
+							@click.stop="toggleEpisodeKind(episode)"
+						>
+							{{ episode.kind === 'special' ? '特别篇' : '+ 特别篇' }}
+						</span>
+						<!--
 								最后观看标记跟在集类型标签之后：类型标签是常驻的，
 								绝对定位到卡片右上角会和「特别篇」重叠。
 							-->
-							<el-tooltip
-								v-if="episode.id === props.lastEpisodeId"
-								content="最后观看"
-								placement="top"
-								:show-after="300"
-								:hide-after="0"
-								:enterable="false"
-							>
-								<el-icon class="last-episode" size="1.5rem">
-									<LastViewedIcon />
-								</el-icon>
-							</el-tooltip>
-						</span>
-						<div class="episode-title" @click="stopEditClick">
-							<TextEditor
-								:value="episode.title"
-								:loading="episode.titleRef"
-								show-edit-icon
-								@blur="updateEpisodeTitle(episode, $event)"
-							/>
-						</div>
+						<el-tooltip
+							v-if="episode.id === props.lastEpisodeId"
+							content="最后观看"
+							placement="top"
+							:show-after="300"
+							:hide-after="0"
+							:enterable="false"
+						>
+							<el-icon class="last-episode" size="1.5rem">
+								<LastViewedIcon />
+							</el-icon>
+						</el-tooltip>
+					</span>
+					<div class="episode-title" @click="stopEditClick">
+						<TextEditor
+							:value="episode.title"
+							:loading="episode.titleRef"
+							show-edit-icon
+							@blur="updateEpisodeTitle(episode, $event)"
+						/>
 					</div>
 				</div>
-			</el-scrollbar>
+			</div>
 		</div>
 	</el-collapse-item>
 </template>
@@ -79,7 +77,7 @@ import { isUndefined } from '@wang-yige/utils';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
 import { Rank } from '@element-plus/icons-vue';
-import { shallowRef, triggerRef } from 'vue';
+import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
 import { useDraggable } from 'vue-draggable-plus';
 
 const props = withDefaults(
@@ -100,8 +98,45 @@ defineEmits<{
 	(e: 'play', episode: Episode): void;
 }>();
 
-const maxEpisodeCount = 6;
 const seasonCount = computed(() => props.season.episodes.length);
+
+/**
+ * 标题是否已经吸在全局 header 下方。
+ *
+ * CSS 没有「粘住」的伪类，只能用标题的实时位置反推：top 到达 sticky 阈值即视为吸顶。
+ * 监听最近的可滚动祖先（主容器的 `el-scrollbar__wrap`），并用 rAF 合并滚动回调，
+ * 避免每帧对每个季各做一次布局读取。
+ */
+const isStuck = ref(false);
+const rootRef = useTemplateRef<{ $el?: HTMLElement }>('rootRef');
+
+onMounted(() => {
+	const header = rootRef.value?.$el?.querySelector<HTMLElement>('.el-collapse-item__header');
+	if (!header) {
+		return;
+	}
+	const stickyTop = Number.parseFloat(getComputedStyle(header).top) || 0;
+	const scroller = header.closest<HTMLElement>('.el-scrollbar__wrap');
+	let frame = 0;
+	const update = () => {
+		frame = 0;
+		isStuck.value = header.getBoundingClientRect().top <= stickyTop + 0.5;
+	};
+	const onScroll = () => {
+		if (frame) {
+			return;
+		}
+		frame = requestAnimationFrame(update);
+	};
+	scroller?.addEventListener('scroll', onScroll, { passive: true });
+	update();
+	onBeforeUnmount(() => {
+		scroller?.removeEventListener('scroll', onScroll);
+		if (frame) {
+			cancelAnimationFrame(frame);
+		}
+	});
+});
 
 const status = useVueStatusRef('sorting');
 const episodesRef = useTemplateRef('episodesRef');
@@ -231,31 +266,70 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	--radius: 15px;
 	--border: 1px solid map.get(token.$theme, 'l-4');
 	--el-collapse-border-color: #{map.get(token.$theme, 'l-4')};
-	--el-collapse-header-bg-color: #{map.get(token.$theme, 'season-bg')};
+	// 标题与内容必须同色：标题吸顶时不能透出滚动内容，内容区就得跟着用不透明底
+	--el-collapse-header-bg-color: #{map.get(token.$theme, 'd-2')};
 	--el-collapse-header-text-color: #{token.$text-color-primary};
 	--el-collapse-header-font-size: 1rem;
-	--el-collapse-content-bg-color: #{map.get(token.$theme, 'season-bg')};
+	--el-collapse-content-bg-color: #{map.get(token.$theme, 'd-2')};
 	--el-collapse-content-font-size: 0.875rem;
 	--el-collapse-content-text-color: #{token.$text-color-primary};
 	border: 0;
 	border-radius: var(--radius);
-	overflow: hidden;
+	background-color: map.get(token.$theme, 'd-2');
+	// 不能加 overflow: hidden：祖先一旦裁剪溢出，标题栏的 sticky 就会失效。
+	// 圆角改由标题栏顶部和内容区底部分别声明。
 	:deep(.el-collapse-item__header) {
+		position: sticky;
+		// 吸在全局 header 底边。间距用内边距表达，留出缝隙会让滚动内容从缝里穿过去
+		top: token.$header-height;
+		z-index: 10;
 		height: auto;
 		min-height: unset;
-		padding: 20px;
+		padding: 26px 20px 20px;
 		border: var(--border);
 		border-bottom: 0;
+		border-radius: var(--radius) var(--radius) 0 0;
+		// 吸顶必须用不透明底：半透明会让集卡片从标题下面透出来
+		background-color: map.get(token.$theme, 'd-2');
+		transition: border-color 0.2s ease;
+		// hover 只动边框：改背景色会在标题和内容之间凭空多出一条色差
+		&:hover {
+			border-color: map.get(token.$theme, 'l-4');
+		}
+		// 层次感只靠向下的渐变，不用 box-shadow：阴影会在左右两侧发灰。
+		// 默认隐藏，吸顶时才显示——没吸顶时标题和内容连在一起，加阴影反而像断裂
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 100% 0 auto;
+			height: 10px;
+			display: none;
+			background: linear-gradient(to bottom, rgba(#000, 0.22), transparent);
+			pointer-events: none;
+		}
 	}
 	:deep(.el-collapse-item__wrap) {
 		border-bottom: 0;
+		border-radius: 0 0 var(--radius) var(--radius);
 	}
 	:deep(.el-collapse-item__content) {
 		padding: 0;
 	}
-	:deep(.el-scrollbar__wrap) {
-		padding: 0;
-		margin-bottom: 5px;
+	// 吸顶后才把标题从内容里「抬」起来
+	&.is-stuck {
+		:deep(.el-collapse-item__header::after) {
+			display: block;
+		}
+	}
+	// 收起后只剩标题栏一条，四角都要圆，也不该再压一层阴影到下一个季上
+	&:not(.is-active) {
+		:deep(.el-collapse-item__header) {
+			border-bottom: var(--border);
+			border-radius: var(--radius);
+			&::after {
+				display: none;
+			}
+		}
 	}
 }
 

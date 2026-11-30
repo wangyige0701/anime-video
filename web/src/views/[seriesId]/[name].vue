@@ -33,12 +33,30 @@
 		</el-collapse>
 	</div>
 
+	<!--
+		全部关闭：与「回到顶部」同一套悬浮按钮样式，固定在右侧留白区。
+		面板是 accordion，一次只会打开一个，所以只提供关闭、不提供全部展开。
+	-->
+	<Transition name="collapse-all">
+		<button
+			v-if="activeSeasonId"
+			type="button"
+			class="collapse-all"
+			title="全部关闭"
+			aria-label="全部关闭"
+			@click="activeSeasonId = ''"
+		>
+			<el-icon :size="18"><Fold /></el-icon>
+		</button>
+	</Transition>
+
 	<!-- 视频播放器 -->
 	<VideoBox ref="videoBoxRef" @hide="activeEpisodeId = ''"></VideoBox>
 </template>
 
 <script setup lang="ts">
 import { isUndefined } from '@wang-yige/utils';
+import { Fold } from '@element-plus/icons-vue';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
 import { Series } from '@/data/series';
@@ -524,6 +542,55 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	gap: 20px;
+}
+
+/**
+ * 全部关闭。
+ *
+ * 复用「回到顶部」的圆形悬浮样式，保持同一套设计语言；位置固定在 header 下方的
+ * 右侧留白区（详情页右侧有 180px 内边距，不会压到集卡片）。
+ */
+.collapse-all {
+	position: fixed;
+	top: calc(token.$header-height + 16px);
+	right: 28px;
+	z-index: 20;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 42px;
+	height: 42px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background-color: map.get(token.$theme, 'd-2');
+	color: map.get(token.$theme, 'l-9');
+	box-shadow:
+		0 0 0 1px map.get(token.$theme, 'primary'),
+		0 6px 16px map.get(token.$theme, 'd-3');
+	cursor: pointer;
+	transition:
+		background-color 0.2s ease,
+		box-shadow 0.2s ease;
+	&:hover {
+		background-color: map.get(token.$theme, 'd-3');
+	}
+	&:focus-visible {
+		outline: 2px solid map.get(token.$theme, 'l-8');
+		outline-offset: 2px;
+	}
+}
+
+.collapse-all-enter-active,
+.collapse-all-leave-active {
+	transition:
+		opacity 0.18s ease,
+		transform 0.18s ease;
+}
+.collapse-all-enter-from,
+.collapse-all-leave-to {
+	opacity: 0;
+	transform: translateX(6px);
 }
 
 // 拖动占位仅降低透明度，避免与季面板自身的样式叠加

@@ -38,16 +38,11 @@
 		面板是 accordion，一次只会打开一个，所以只提供关闭、不提供全部展开。
 	-->
 	<Transition name="collapse-all">
-		<button
-			v-if="activeSeasonId"
-			type="button"
-			class="collapse-all"
-			title="全部关闭"
-			aria-label="全部关闭"
-			@click="activeSeasonId = ''"
-		>
-			<el-icon :size="18"><Fold /></el-icon>
-		</button>
+		<el-tooltip v-if="activeSeasonId" content="全部关闭" placement="left" :show-after="300">
+			<button type="button" class="collapse-all" aria-label="全部关闭" @click="activeSeasonId = ''">
+				<el-icon :size="18"><Fold /></el-icon>
+			</button>
+		</el-tooltip>
 	</Transition>
 
 	<!-- 视频播放器 -->

@@ -158,14 +158,14 @@ onBeforeUnmount(() => {
 	z-index: 100;
 	box-shadow:
 		inset 0 -1px 0 rgba(#fff, 0.3),
-		0 6px 20px rgba(#000, 0.2);
+		0 4px 12px rgba(#000, 0.2);
 	transition: box-shadow 0.24s ease;
 
-	// 内容滑到 header 下方后线更亮、投影更远，强调它压在内容之上
+	// 内容滑到 header 下方后线更亮、投影稍远，强调它压在内容之上
 	&.is-scrolled {
 		box-shadow:
 			inset 0 -1px 0 rgba(#fff, 0.38),
-			0 10px 28px rgba(#000, 0.28);
+			0 6px 16px rgba(#000, 0.26);
 	}
 	.header-left,
 	.header-right {

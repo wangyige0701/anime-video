@@ -13,7 +13,7 @@
 			@touchstart="handleMaskTouchStart"
 			@touchmove="handleMaskTouchMove"
 			@touchend="handleMaskTouchEnd"
-			@touchcancel="resetVolumeTouch"
+			@touchcancel="resetMaskTouch"
 		>
 			<div class="video-title">
 				<VideoTitle />
@@ -49,6 +49,12 @@
 					<span class="volume-value">{{ volumeText }}</span>
 				</div>
 			</Transition>
+			<Transition name="volume-fade">
+				<div v-if="seekPreview" class="seek-tip">
+					<span class="seek-tip__delta">{{ seekDeltaText }}</span>
+					<span class="seek-tip__time">{{ seekTargetText }}</span>
+				</div>
+			</Transition>
 		</div>
 	</div>
 </template>
@@ -66,8 +72,9 @@ import { useVideoControllerActivity } from '@/utils/useVideoControllerActivity';
 import { useEventListener } from '@vueuse/core';
 import { isEditingElement } from '@/utils/is';
 import { triggerKeyboardEvent } from '@/keyboard/trigger';
-import { useVideoVolumeGesture } from '@/video/hooks/useVideoVolumeGesture';
+import { useVideoMaskGesture, type SeekPreview } from '@/video/hooks/useVideoMaskGesture';
 import { usePlayerKeyboard } from '@/video/hooks/usePlayerKeyboard';
+import { formatDuration } from '@/utils/duration';
 import { PLAYER_PLAYLIST } from '@/config/symbol';
 import { bindPlaylist, setFullscreenTarget, usePlayerCommands } from '@/player/commands';
 import { playerPlatform } from '@/player/platform';
@@ -85,9 +92,16 @@ const videoController = useTemplateRef('videoController');
 const closeButton = useTemplateRef('closeButton');
 const status = useVueStatusRef('volume');
 const playlist = inject<ComputedRef<PlaylistEntry[]> | null>(PLAYER_PLAYLIST, null);
-/** 播放中或加载中隐藏居中播放图标，避免遮挡画面 */
-const isPlayIconHidden = computed(() => playerStore.isPlaying || playerStore.isLoading);
+/** 横向拖动中的进度预览；非空表示正在拖动 */
+const seekPreview = shallowRef<SeekPreview | null>(null);
+/** 播放中、加载中或拖动进度时隐藏居中播放图标，避免遮挡画面与进度提示 */
+const isPlayIconHidden = computed(() => playerStore.isPlaying || playerStore.isLoading || Boolean(seekPreview.value));
 const volumeText = computed(() => `${playerStore.volume}%`);
+const seekTargetText = computed(() => formatDuration(seekPreview.value?.target ?? 0, playerStore.duration));
+const seekDeltaText = computed(() => {
+	const delta = Math.round(seekPreview.value?.delta ?? 0);
+	return `${delta < 0 ? '-' : '+'}${formatDuration(Math.abs(delta))}`;
+});
 let playToggleTimeout: ReturnType<typeof setTimeout> | undefined;
 let volumeTipTimeout: ReturnType<typeof setTimeout> | undefined;
 
@@ -106,11 +120,18 @@ const {
 	handleTouchStart: handleMaskTouchStart,
 	handleTouchMove: handleMaskTouchMove,
 	handleTouchEnd: handleMaskTouchEnd,
-	resetTouch: resetVolumeTouch,
-} = useVideoVolumeGesture({
+	resetTouch: resetMaskTouch,
+} = useVideoMaskGesture({
+	container: videoMask,
 	excludedTarget: videoController,
-	increase: () => volumeUp(GESTURE_VOLUME_STEP),
-	decrease: () => volumeDown(GESTURE_VOLUME_STEP),
+	getDuration: () => playerStore.duration,
+	getCurrentTime: () => playerStore.currentTime,
+	onVolumeStep: (direction) => (direction > 0 ? volumeUp(GESTURE_VOLUME_STEP) : volumeDown(GESTURE_VOLUME_STEP)),
+	onSeekPreview: (preview) => {
+		seekPreview.value = preview;
+	},
+	// 只在松手时提交一次：逐帧 seek 会让服务端不停生成无关分片
+	onSeekCommit: (time) => playerStore.seek(time),
 });
 
 usePlayerKeyboard({ volumeUp, volumeDown, close });
@@ -371,6 +392,37 @@ function showVolumeTip() {
 		left: 0;
 		background: map.get(token.$theme, 'video-timeline-runway-bg');
 		transition: width 0.16s ease-out;
+	}
+}
+
+.seek-tip {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.25rem;
+	min-width: 8rem;
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
+	pointer-events: none;
+	background: map.get(token.$theme, 'video-volume-tip-bg');
+	color: map.get(token.$theme, 'l-9');
+	border: 1px solid map.get(token.$theme, 'video-volume-tip-border');
+	border-radius: token.$radius-base;
+	box-shadow: map.get(token.$theme, 'video-volume-tip-shadow');
+	backdrop-filter: blur(12px) saturate(1.15);
+	font-variant-numeric: tabular-nums;
+	padding: 0.75rem 1.25rem;
+	z-index: 30;
+	.seek-tip__delta {
+		font-size: 0.875rem;
+		opacity: 0.75;
+	}
+	.seek-tip__time {
+		font-size: 1.25rem;
+		font-weight: 600;
+		line-height: 1.2;
 	}
 }
 

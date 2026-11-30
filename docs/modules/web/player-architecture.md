@@ -30,7 +30,8 @@ web/src/player/
 
 web/src/video/
 ├── components/         # VideoCore / VideoPlayer / VideoController / VideoTimeline …
-├── hooks/              # useHlsImagePreview / useTimelinePreview / useVideoVolumeGesture / usePlayerKeyboard
+├── hooks/              # useHlsImagePreview / useTimelinePreview / useVideoMaskGesture / usePlayerKeyboard
+├── gesture.ts          # 遮罩手势的轴向判定与位移换算（纯函数）
 ├── timeline.ts         # 时间轴横坐标换算（纯函数）
 └── common.scss         # 控制器共用 mixin
 ```

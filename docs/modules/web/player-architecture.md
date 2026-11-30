@@ -19,7 +19,11 @@ web/src/player/
 │   └── ui.ts           # 控制器显隐、音量拖拽、全屏标记
 ├── playlist.ts         # 扁平列表、分组、前后集判断（纯函数）
 ├── commands.ts         # 命令层：换集、自动连播、seekBy、截图、全屏
-├── platform.ts         # 平台适配：全屏（含 WebKit 前缀回退）
+├── platform/           # 平台适配（浏览器 API 唯一出口）
+│   ├── index.ts        # `playerPlatform` = { fullscreen, clipboard, lifecycle }
+│   ├── fullscreen.ts   # 全屏：标准 API + WebKit 前缀回退、变化订阅
+│   ├── clipboard.ts    # 剪贴板：截图写入与能力判定
+│   └── lifecycle.ts    # 页面可见性（后台暂停）与屏幕常亮
 └── transport/
     ├── html5.ts        # HTML5 传输层：hls 实例、切源、字幕轨道、截图、预览图句柄
     └── source.ts       # 源版本快照，过滤旧源回调（纯逻辑）
@@ -42,13 +46,13 @@ web/src/video/
 
 `player/commands.ts` 是唯一允许“跨状态模块”动作的地方，组件不互相持有 ref：
 
-| 命令                                    | 作用                           | 依赖                                     |
-| --------------------------------------- | ------------------------------ | ---------------------------------------- |
-| `prev()` / `next()` / `switchEpisode()` | 按播放列表换集                 | store + playlist                         |
-| `autoNext()`                            | 播放结束时的连播，返回是否切集 | 自动连播偏好 + 可前进判断                |
-| `seekBy()` / `backToStart()`            | 跳转并继续播放                 | store                                    |
-| `shot()`                                | 截图                           | 媒体层注册的 driver                      |
-| `toggleFullscreen()`                    | 全屏切换                       | `platform.ts` + `VideoCore` 注册的根节点 |
+| 命令                                    | 作用                           | 依赖                           |
+| --------------------------------------- | ------------------------------ | ------------------------------ |
+| `prev()` / `next()` / `switchEpisode()` | 按播放列表换集                 | store + playlist               |
+| `autoNext()`                            | 播放结束时的连播，返回是否切集 | 自动连播偏好 + 可前进判断      |
+| `seekBy()` / `backToStart()`            | 跳转并继续播放                 | store                          |
+| `shot()`                                | 截图                           | 媒体层注册的 driver            |
+| `toggleFullscreen()`                    | 全屏切换                       | `platform/fullscreen` + 根节点 |
 
 播放列表与媒体能力通过模块级注册表注入：`VideoCore` 绑定 `PLAYER_PLAYLIST`、`setFullscreenTarget()`；`VideoPlayer` 在挂载时 `registerPlayerDriver({ shot, getPreviewImage })`，卸载时注销。因此命令层不依赖组件树，也不持有会被回收的实例。
 
@@ -103,9 +107,26 @@ web/src/video/
 
 所有本地数据经 `@/storage` 的 `StorageDatabase` 表接口落盘：默认 IndexedDB，失败回退 localStorage；settings / series_state / season_state / episode_state 四张表由同一份 schema 描述，并可由解析器生成 SQLite DDL。localStorage 不设置过期时间，按已存字符数做容量淘汰，settings 永不淘汰。旧版 `videoInfo` 等键在数据库首次创建时直接清除，不做迁移；主题首帧同步读取是唯一例外。完整规则见 [storage.md](storage.md)。
 
+## 平台层
+
+`player/platform/` 是浏览器 API 的唯一出口，组件与命令层都不直接碰 `document` / `navigator`：
+
+| 领域         | 能力                                                                    | 使用方                                    |
+| ------------ | ----------------------------------------------------------------------- | ----------------------------------------- |
+| `fullscreen` | `isActive` / `isSupported` / `request` / `exit` / `toggle` / `onChange` | `commands.ts`、`VideoCore`、`VideoPlayer` |
+| `clipboard`  | `isImageSupported` / `writeImage`                                       | `utils/videoShot.ts`（截图落盘）          |
+| `lifecycle`  | `isHidden` / `onHidden` / `onVisible` / `keepAwake`                     | `VideoCore`（后台暂停、播放中常亮）       |
+
+约定：
+
+- 订阅类 API 一律返回取消订阅函数，调用方在 `onBeforeUnmount` 里释放，避免播放器反复开关后监听器堆积。
+- 能力缺失（无 `ClipboardItem`、无 `navigator.wakeLock`、无容器全屏）一律静默降级，不打断播放；只有剪贴板写入会抛错，由调用方决定提示文案。
+- `keepAwake` 是幂等开关：`true` 申请、`false` 释放，重复调用不重复申请；页面在后台时不申请，`visibilitychange` 回到前台再补。界面切到后台由 `onHidden` 触发暂停，回到前台不自动恢复播放。
+- 全屏、刘海、手势条等设备差异属于样式范围，用 `env(safe-area-inset-*)` 处理（标题顶部、控制器底部、关闭按钮右上），普通浏览器取不到值时为 0，不影响现有布局。
+
 ## 尚未抽象的部分
 
-- `platform.ts` 目前只有全屏：剪贴板、后台暂停、返回键、wake lock、安全区仍留在组件，接入移动端时按同一入口补齐。
+- 返回键与移动端 seek 手势还没做：返回键在 Web 上等价于路由后退，需要和 `vue-router` 的 history 状态协同，贸然 `pushState` 会打乱滚动恢复；手势则要先定双击/横向拖动的交互语义。两者接入壳层时再按 `platform/` 的同一入口补齐。
 - `VideoPlayer.vue` 仍持有 `<video>` 元素与播放意图，`play()/pause()/seek()` 直接在组件内调用。若原生播放器要接管这些动作，再把它们移到 `MediaTransport`；当前这么做的收益是负的（元素事件仍必须在组件侧处理）。
 - 当前仍是单个全局 Pinia store；多播放实例不是目标。若未来需要小窗/画中画，再改成实例级 controller。
 

@@ -132,9 +132,19 @@ useEventListener(window, 'keydown', (e) => {
 });
 
 /** 全屏真实状态只认浏览器事件，命令层与按钮都读同一份 store 标记 */
-useEventListener(document, 'fullscreenchange', () => {
-	playerStore.setIsFullScreen(playerPlatform.isFullscreen());
+const stopFullscreenChange = playerPlatform.fullscreen.onChange(() => {
+	playerStore.setIsFullScreen(playerPlatform.fullscreen.isActive());
 });
+
+/** 切到后台或锁屏时暂停，避免继续出声；回到前台不自动恢复，交给用户决定 */
+const stopPageHidden = playerPlatform.lifecycle.onHidden(() => playerStore.pause());
+
+/** 播放中保持屏幕常亮，暂停或卸载由平台层释放唤醒锁 */
+watch(
+	() => playerStore.isPlaying,
+	(playing) => void playerPlatform.lifecycle.keepAwake(playing),
+	{ immediate: true },
+);
 
 useEventListener(
 	videoCoreRef,
@@ -160,9 +170,12 @@ onMounted(() => {
 onBeforeUnmount(() => {
 	playToggleTimeout && clearTimeout(playToggleTimeout);
 	volumeTipTimeout && clearTimeout(volumeTipTimeout);
+	stopFullscreenChange();
+	stopPageHidden();
+	void playerPlatform.lifecycle.keepAwake(false);
 	// 路由切换等非 close 卸载时也要退出全屏，否则全屏层会盖在下一个页面上
-	if (playerPlatform.isFullscreen()) {
-		void playerPlatform.exitFullscreen();
+	if (playerPlatform.fullscreen.isActive()) {
+		void playerPlatform.fullscreen.exit();
 		playerStore.setIsFullScreen(false);
 	}
 	setFullscreenTarget(null);
@@ -189,8 +202,8 @@ function handleMaskDoubleClick() {
 }
 
 function close() {
-	if (playerPlatform.isFullscreen()) {
-		void playerPlatform.exitFullscreen();
+	if (playerPlatform.fullscreen.isActive()) {
+		void playerPlatform.fullscreen.exit();
 		playerStore.setIsFullScreen(false);
 	}
 	emit('close');
@@ -282,8 +295,9 @@ function showVolumeTip() {
 	cursor: pointer;
 	color: map.get(token.$theme, 'l-9');
 	position: absolute;
-	top: 1rem;
-	right: 1rem;
+	// 全屏下让开刘海与圆角，普通浏览器里 env() 取不到值时为 0
+	top: calc(1rem + env(safe-area-inset-top, 0px));
+	right: calc(1rem + env(safe-area-inset-right, 0px));
 	opacity: 0;
 	transition:
 		opacity 0.3s ease,

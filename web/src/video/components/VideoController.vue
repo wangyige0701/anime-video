@@ -204,6 +204,8 @@ function playbackRateClickHandler() {
 	flex-wrap: nowrap;
 	justify-content: space-between;
 	padding: 1rem;
+	// 全屏下让开底部手势条，普通浏览器里 env() 取不到值时为 0
+	padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
 }
 
 .tooltip-container {

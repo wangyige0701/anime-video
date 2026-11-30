@@ -1,4 +1,5 @@
 import { createPromise } from '@wang-yige/utils';
+import { playerPlatform } from '@/player/platform';
 
 export function takeVideoShotToClipboard(video?: HTMLVideoElement | null) {
 	const { promise, resolve, reject } = createPromise<void>();
@@ -19,18 +20,7 @@ export function takeVideoShotToClipboard(video?: HTMLVideoElement | null) {
 		if (!blob) {
 			return reject('blob is required');
 		}
-		navigator.clipboard
-			.write([
-				new ClipboardItem({
-					'image/png': blob,
-				}),
-			])
-			.then(() => {
-				resolve();
-			})
-			.catch((err) => {
-				reject(err);
-			});
+		playerPlatform.clipboard.writeImage(blob).then(resolve, reject);
 	});
 	return promise;
 }

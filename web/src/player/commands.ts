@@ -137,15 +137,15 @@ export function usePlayerCommands() {
 	}
 
 	function toggleFullscreen() {
-		return playerPlatform.toggleFullscreen(fullscreenTarget);
+		return playerPlatform.fullscreen.toggle(fullscreenTarget);
 	}
 
 	/** 只退出全屏；非全屏时不做任何事，避免共享 ToggleFullscreen 误进入全屏 */
 	function exitFullscreen() {
-		if (!playerPlatform.isFullscreen()) {
+		if (!playerPlatform.fullscreen.isActive()) {
 			return;
 		}
-		return playerPlatform.exitFullscreen();
+		return playerPlatform.fullscreen.exit();
 	}
 
 	return {

@@ -1,9 +1,8 @@
 /**
- * 平台适配层：隔离全屏等浏览器 API。
+ * 全屏适配：标准 API 与 WebKit 前缀回退。
  *
- * 播放器组件不直接访问 `document`，Electron / 安卓 WebView 接入时只需在这里
- * 换成壳层提供的实现。旧版 WebKit 与 iOS 对容器全屏支持不一致，统一做前缀
- * 回退，并在失败时静默返回，不打断播放。
+ * 旧版 WebKit 与 iOS 对容器全屏支持不一致，统一做前缀回退，并在失败时静默
+ * 返回，不打断播放。
  */
 
 interface FullscreenDocument extends Document {
@@ -20,13 +19,13 @@ function getDocument() {
 }
 
 /** 是否处于全屏；标准属性与 WebKit 前缀属性都算 */
-function isFullscreen() {
+function isActive() {
 	const doc = getDocument();
 	return Boolean(doc && (doc.fullscreenElement ?? doc.webkitFullscreenElement));
 }
 
 /** 当前环境是否支持把任意元素切到全屏；iOS Safari 上通常为 false */
-function isFullscreenSupported() {
+function isSupported() {
 	const doc = getDocument();
 	if (!doc) {
 		return false;
@@ -34,7 +33,7 @@ function isFullscreenSupported() {
 	return Boolean(doc.fullscreenEnabled || (doc.documentElement as FullscreenElement).webkitRequestFullscreen);
 }
 
-async function requestFullscreen(target: HTMLElement | null) {
+async function request(target: HTMLElement | null) {
 	const element = target as FullscreenElement | null;
 	if (!element) {
 		return;
@@ -50,7 +49,7 @@ async function requestFullscreen(target: HTMLElement | null) {
 	}
 }
 
-async function exitFullscreen() {
+async function exit() {
 	const doc = getDocument();
 	if (!doc) {
 		return;
@@ -66,18 +65,38 @@ async function exitFullscreen() {
 	}
 }
 
-async function toggleFullscreen(target: HTMLElement | null) {
-	if (isFullscreen()) {
-		await exitFullscreen();
+async function toggle(target: HTMLElement | null) {
+	if (isActive()) {
+		await exit();
 	} else {
-		await requestFullscreen(target);
+		await request(target);
 	}
 }
 
-export const playerPlatform = {
-	isFullscreen,
-	isFullscreenSupported,
-	requestFullscreen,
-	exitFullscreen,
-	toggleFullscreen,
+/**
+ * 订阅全屏状态变化。
+ *
+ * 组件不直接挂 `fullscreenchange`：状态只认浏览器事件，命令层与按钮都读同一份
+ * store 标记，壳层替换实现时也只需改这里。
+ */
+function onChange(handler: () => void) {
+	const doc = getDocument();
+	if (!doc) {
+		return () => {};
+	}
+	doc.addEventListener('fullscreenchange', handler);
+	doc.addEventListener('webkitfullscreenchange', handler);
+	return () => {
+		doc.removeEventListener('fullscreenchange', handler);
+		doc.removeEventListener('webkitfullscreenchange', handler);
+	};
+}
+
+export const playerFullscreen = {
+	isActive,
+	isSupported,
+	request,
+	exit,
+	toggle,
+	onChange,
 };

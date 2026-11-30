@@ -42,6 +42,8 @@ const { systemInfo } = storeToRefs(useSystemStore());
 	background: linear-gradient(map.get(token.$theme, 'video-controller-dark'), transparent);
 	color: #fff;
 	padding: 1rem;
+	// 全屏下让开顶部刘海，普通浏览器里 env() 取不到值时为 0
+	padding-top: calc(1rem + env(safe-area-inset-top, 0px));
 	padding-bottom: 2rem;
 	padding-right: 4rem;
 	&.system {

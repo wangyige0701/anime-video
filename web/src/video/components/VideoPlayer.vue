@@ -294,8 +294,8 @@ function finishPlayback() {
 	endHandled = true;
 	const hasNext = commands.canNext.value;
 	handleEnded();
-	if (!hasNext && playerPlatform.isFullscreen()) {
-		void playerPlatform.exitFullscreen();
+	if (!hasNext && playerPlatform.fullscreen.isActive()) {
+		void playerPlatform.fullscreen.exit();
 	}
 }
 

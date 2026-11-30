@@ -11,7 +11,7 @@
 - `src/data/`：业务数据访问和组合逻辑。
 - `src/events/`：跨模块事件定义。
 - `src/keyboard/`：播放器快捷键声明、注册和触发逻辑。
-- `src/player/`：播放器状态切片（`state/`）、命令层（`commands.ts`）、播放列表纯函数、平台适配（`platform.ts`）与媒体传输层（`transport/`）。
+- `src/player/`：播放器状态切片（`state/`）、命令层（`commands.ts`）、播放列表纯函数、平台适配（`platform/`）与媒体传输层（`transport/`）。
 - `src/stores/`：Pinia 状态；播放器状态以 `stores/player.ts` 为中心。
 - `src/utils/`：可复用且不属于组件的工具与组合式逻辑。
 - `src/video/components/`：播放器、控制器、时间轴、字幕等 UI 组件。
@@ -233,12 +233,12 @@
 
 ## 播放器现有架构
 
-播放器采用“状态分层 + 命令入口 + 平台适配”的结构：`stores/player.ts` 保存共享状态，`player/commands.ts` 统一跨组件动作，`player/platform.ts` 隔离浏览器 API，`video/components/VideoCore.vue` 负责整体编排，`VideoPlayer.vue` 负责媒体实例，`VideoController.vue` 组合控制器，其他 `Video*.vue` 组件负责单一交互区域。组件之间不互相持有 ref 调用方法：需要跨组件的能力注册到命令层，需要上抛的状态只用 emit。
+播放器采用“状态分层 + 命令入口 + 平台适配”的结构：`stores/player.ts` 保存共享状态，`player/commands.ts` 统一跨组件动作，`player/platform/` 隔离浏览器 API，`video/components/VideoCore.vue` 负责整体编排，`VideoPlayer.vue` 负责媒体实例，`VideoController.vue` 组合控制器，其他 `Video*.vue` 组件负责单一交互区域。组件之间不互相持有 ref 调用方法：需要跨组件的能力注册到命令层，需要上抛的状态只用 emit。
 
 ### 状态与组件职责
 
 - `usePlayerStore()` 是播放状态的唯一共享入口，维护当前视频与剧集信息、播放/加载状态、当前时间、总时长、缓冲范围、音量、倍速、字幕、全屏、控制器显隐及自动连播设置。
-- `VideoCore.vue` 连接播放器和控制器，处理全屏、遮罩点击、控制器活动状态、音量快捷键提示及时间轴预览图，不直接处理媒体 packet 或 hls.js 事件。
+- `VideoCore.vue` 连接播放器和控制器，处理全屏、遮罩点击、控制器活动状态、音量快捷键提示及时间轴预览图，不直接处理媒体 packet 或 hls.js 事件。全屏变化、页面切后台、屏幕常亮都经 `player/platform/` 订阅与申请，组件内不出现 `document` / `navigator` 调用。
 - `VideoPlayer.vue` 拥有 `<video>` 与主 Hls 实例，负责视频源切换、播放状态同步、媒体事件、缓冲区同步、字幕轨道、截图、结束检测和预览图公开接口。
 - `VideoController.vue` 只组合各控制组件并转发事件。共享状态通过 `playerStore` 读取，必须由父层完成的行为通过 emits 或显式暴露的方法连接。
 - `VideoTimeline.vue` 负责进度、缓冲范围、hover 时间、拖拽 seek、tooltip 定位和预览图展示；它不负责生成预览图。轨道可视高度固定为 4px（hover 放大到 8px），鼠标命中区由根节点的透明 `::before` 向上扩展到 24px，命中区挂在根节点而不是会 `scaleY` 的 `.track` 上，避免 hover 后离开距离翻倍；鼠标进入、移动、点击和拖拽事件统一挂在根节点，`web/src/video/timeline.ts` 的 `getTimelineRatio()` 负责横坐标到 0..1 的换算与边界收敛。
@@ -262,7 +262,7 @@
 | `player/state/ui.ts`           | 控制器显隐、音量拖拽、全屏标记                    | 一次播放器实例               |
 | `player/playlist.ts`           | 扁平播放列表、分组、前后集判断                    | 详情页传入，纯函数           |
 | `player/commands.ts`           | 换集、自动连播、seekBy、截图、全屏                | 组件调用，不持有实例         |
-| `player/platform.ts`           | 全屏 API 与 WebKit 前缀回退                       | 进程级                       |
+| `player/platform/`             | 全屏、剪贴板、页面可见性与屏幕常亮                | 进程级                       |
 
 对外仍只暴露 `usePlayerStore()`，字段与方法签名保持兼容；新增状态先判断属于哪一层，不要再堆回 `stores/player.ts`。`setVideo()` 必须先写媒体身份，再读字幕轨道与最近观看记录，最后重置播放状态；异步恢复进度的版本号校验不能省略。
 

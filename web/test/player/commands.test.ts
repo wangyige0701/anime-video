@@ -110,7 +110,7 @@ describe('usePlayerCommands', () => {
 		expect(store.episodeId).toBe('episode-2');
 	});
 
-	it('seekBy 收敛到 0..duration 并继续播放', async () => {
+	it('seekBy 收敛到 0..duration 且不改变播放状态', async () => {
 		const store = usePlayerStore();
 		const commands = usePlayerCommands();
 
@@ -118,9 +118,23 @@ describe('usePlayerCommands', () => {
 		store.seek(98);
 		commands.seekBy(10);
 		expect(store.currentTime).toBe(100);
-		expect(store.isPlaying).toBe(true);
+		// 暂停下快进不能顺手起播：服务端分片按请求生成，自动播放会持续拉流
+		expect(store.isPlaying).toBe(false);
 
+		store.play();
 		commands.seekBy(-1000);
 		expect(store.currentTime).toBe(0);
+		expect(store.isPlaying).toBe(true);
+	});
+
+	it('backToStart 回到开头但不改变播放状态', async () => {
+		const store = usePlayerStore();
+		const commands = usePlayerCommands();
+
+		store.setDuration(100);
+		store.seek(80);
+		commands.backToStart();
+		expect(store.currentTime).toBe(0);
+		expect(store.isPlaying).toBe(false);
 	});
 });

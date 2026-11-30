@@ -118,18 +118,23 @@ export function usePlayerCommands() {
 		store.togglePlay();
 	}
 
-	/** 相对当前时间跳转并继续播放，越界时收敛到 `0..duration` */
+	/**
+	 * 相对当前时间跳转。
+	 *
+	 * **不改变播放状态**：暂停时只移动进度，不会顺手起播。分片是服务端按请求生成的，
+	 * 暂停下自动起播会持续拉流并触发无关的转封装；播放中跳转则由 `<video>` 自己续播，
+	 * 也不需要再调一次 `play()`。
+	 */
 	function seekBy(seconds: number) {
 		const target = store.currentTime + seconds;
 		const duration = store.duration;
 		const upper = Number.isFinite(duration) && duration > 0 ? duration : Number.POSITIVE_INFINITY;
 		store.seek(Math.min(Math.max(target, 0), upper));
-		store.play();
 	}
 
+	/** 回到开头，同样不改变播放状态 */
 	function backToStart() {
 		store.seek(0);
-		store.play();
 	}
 
 	function shot() {

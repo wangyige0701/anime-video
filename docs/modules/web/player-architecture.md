@@ -50,7 +50,7 @@ web/src/video/
 | --------------------------------------- | ------------------------------ | ------------------------------ |
 | `prev()` / `next()` / `switchEpisode()` | 按播放列表换集                 | store + playlist               |
 | `autoNext()`                            | 播放结束时的连播，返回是否切集 | 自动连播偏好 + 可前进判断      |
-| `seekBy()` / `backToStart()`            | 跳转并继续播放                 | store                          |
+| `seekBy()` / `backToStart()`            | 跳转，保持播放状态不变         | store                          |
 | `shot()`                                | 截图                           | 媒体层注册的 driver            |
 | `toggleFullscreen()`                    | 全屏切换                       | `platform/fullscreen` + 根节点 |
 

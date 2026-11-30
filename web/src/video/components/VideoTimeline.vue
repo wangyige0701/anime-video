@@ -142,10 +142,24 @@ onBeforeUnmount(() => {
 	stopDragging();
 });
 
+/**
+ * 拖拽/点击前的播放意图。
+ *
+ * 拖动期间必须先暂停，提交时只能恢复到"拖动前"的状态：暂停下顺手起播会持续拉流，
+ * 服务端就会为这段无关播放不断生成分片。
+ */
+let resumeAfterSeek = false;
+
+function beginSeekSession() {
+	resumeAfterSeek = playerStore.isPlaying;
+}
+
 const setCurrentTimeDebounce = useDebounceFn(async (time: number) => {
 	playerStore.seek(time);
-	await nextTick();
-	playerStore.play();
+	if (resumeAfterSeek) {
+		await nextTick();
+		playerStore.play();
+	}
 	isSyncCurrentTime = true;
 }, 500);
 
@@ -243,6 +257,7 @@ function handleTrackClick(event: MouseEvent) {
 	}
 	const time = getPointerTime(event);
 	if (time !== null) {
+		beginSeekSession();
 		seek(time);
 	}
 }
@@ -253,6 +268,7 @@ function startDragging(event: PointerEvent) {
 	}
 	event.preventDefault();
 	status.onDragging();
+	beginSeekSession();
 	updateDragging(event);
 }
 

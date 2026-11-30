@@ -263,6 +263,7 @@
 | `player/playlist.ts`           | 扁平播放列表、分组、前后集判断                    | 详情页传入，纯函数           |
 | `player/commands.ts`           | 换集、自动连播、seekBy、截图、全屏                | 组件调用，不持有实例         |
 | `player/platform/`             | 全屏、剪贴板、页面可见性与屏幕常亮                | 进程级                       |
+| `native/bridge.ts`             | 壳能力探测与调用（截图、常亮、SQLite）            | 进程级                       |
 
 对外仍只暴露 `usePlayerStore()`，字段与方法签名保持兼容；新增状态先判断属于哪一层，不要再堆回 `stores/player.ts`。`setVideo()` 必须先写媒体身份，再读字幕轨道与最近观看记录，最后重置播放状态；异步恢复进度的版本号校验不能省略。
 
@@ -296,11 +297,13 @@
 浏览器本地数据统一从 `@/storage` 读写，不要在业务代码里直接访问 `localStorage`（主题首帧同步读取是唯一例外，继续使用 `utils/themeStorage.ts`）。
 
 - `storage/schema.ts` 定义表结构（settings / series_state / season_state / episode_state），`storage/schema-parser.ts` 校验主键、索引并生成 SQLite DDL；字段变更先改 schema。
-- 引擎实现集中在 `storage/engines/`：`IndexedDbStorageEngine` 是默认方案，`LocalStorageStorageEngine` 是 IndexedDB 不支持或打开失败时的兜底。引擎都继承 `storage/engine.ts` 的 `StorageEngine` 抽象类。
+- 引擎实现集中在 `storage/engines/`：`NativeSqliteStorageEngine` 在壳内（存在 `window.__APP_NATIVE__`）优先使用，`IndexedDbStorageEngine` 是浏览器的默认方案，`LocalStorageStorageEngine` 是 IndexedDB 不支持或打开失败时的兜底。引擎都继承 `storage/engine.ts` 的 `StorageEngine` 抽象类。
 - `StorageDatabase` 按 schema 创建表门面；`StorageTable` 负责内存缓存与 `flushDelay` 合并写入，`set` / `setMany` / `delete` 返回是否成功，不向调用方抛异常。
 - localStorage 引擎不设置过期时间：写入后按所有受管键的字符数判断容量，超过预算时按 `updatedAt` 淘汰最久行；settings 表标记 `persistent`，永不参与淘汰。
 - 旧版 `videoInfo` 嵌套树与全局信封没有保留价值：`storage/reset.ts` 在数据库首次创建时删除旧键并写标记，不读取、不迁移；主题键必须保留。
-- 后续 Electron / 安卓外壳在框架层实现 SQLite 时，实现 `StorageEngine` 并通过 `setStorageDatabase()` 注入；SQL 建表语句直接复用解析器结果，业务层不感知引擎。
+- 壳内 SQLite 走 `engines/native-sqlite.ts`：建表语句直接复用 `schema-parser` 的产物，读写只拼 SQL 与参数，跨桥调用收在 `NativeSqliteStorageEngine` 内部；写语句用 `INSERT OR REPLACE`（Android 内置 SQLite 在 API 30 以下没有 UPSERT），因此每次都写全列。
+- 原生桥的入口是 `src/native/bridge.ts`：`getNativeBridge()` 在浏览器里返回 null，`callNative()` 把桥返回的 JSON 字符串解析成对象、失败一律返回 null。桥方法必须扁平声明（`dbExec` 而不是 `database.exec`），`addJavascriptInterface` 只暴露带注解的方法。
+- `setStorageDatabase()` 仍然保留，用于测试与将来的 Electron；正常运行不依赖它，引擎选择在 `createDefaultDatabase()` 里按能力决定。
 
 > 表结构、引擎选择、容量淘汰与旧数据重置的细节见 [storage.md](../docs/modules/web/storage.md)。
 

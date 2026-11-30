@@ -1,6 +1,8 @@
+import { getNativeBridge, isNativeDatabaseSupported } from '@/native/bridge';
 import { StorageDatabase } from './database';
 import { IndexedDbStorageEngine } from './engines/indexed-db';
 import { LocalStorageStorageEngine } from './engines/local-storage';
+import { NativeSqliteStorageEngine } from './engines/native-sqlite';
 import { resetObsoleteStorage } from './reset';
 
 let defaultDatabase: Promise<StorageDatabase> | null = null;
@@ -57,20 +59,45 @@ export async function flushStorage() {
 
 async function createDefaultDatabase(): Promise<StorageDatabase> {
 	resetObsoleteStorage();
+	const database = await createNativeDatabase();
+	if (database) {
+		return database;
+	}
 	if (IndexedDbStorageEngine.isSupported()) {
 		const engine = new IndexedDbStorageEngine();
-		const database = new StorageDatabase(engine);
+		const candidate = new StorageDatabase(engine);
 		try {
-			await database.open();
-			return database;
+			await candidate.open();
+			return candidate;
 		} catch (error) {
 			console.warn('[storage] IndexedDB 不可用，回退 localStorage', error);
 			await engine.close().catch(() => void 0);
 		}
 	}
-	const database = new StorageDatabase(new LocalStorageStorageEngine());
-	await database.open();
-	return database;
+	const fallback = new StorageDatabase(new LocalStorageStorageEngine());
+	await fallback.open();
+	return fallback;
+}
+
+/**
+ * 壳内优先用原生 SQLite。
+ *
+ * 打开失败不能直接抛：壳的桥可能因为存储权限、磁盘满、桥版本不匹配而拒绝服务，
+ * 这时仍要能退回浏览器存储把页面跑起来，否则整个应用白屏。
+ */
+async function createNativeDatabase(): Promise<StorageDatabase | null> {
+	const bridge = getNativeBridge();
+	if (!bridge || !isNativeDatabaseSupported()) {
+		return null;
+	}
+	const database = new StorageDatabase(new NativeSqliteStorageEngine(bridge));
+	try {
+		await database.open();
+		return database;
+	} catch (error) {
+		console.warn('[storage] 原生 SQLite 不可用，回退浏览器存储', error);
+		return null;
+	}
 }
 
 export { StorageDatabase } from './database';

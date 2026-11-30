@@ -8,8 +8,8 @@
 
 1. 用一份统一的表结构描述数据（可生成 SQLite DDL）；
 2. 由抽象 `StorageEngine` 提供异步表读写；
-3. 默认走 IndexedDB，不可用时回退 localStorage；
-4. 为后续 Electron / 安卓外壳在框架层实现 SQLite 留出注入点。
+3. 壳内优先用原生 SQLite，浏览器里走 IndexedDB，不可用时回退 localStorage；
+4. `setStorageDatabase()` 保留给测试与将来的 Electron 注入。
 
 ## 目录
 
@@ -22,6 +22,7 @@ web/src/storage/
 ├── database.ts       # StorageDatabase + StorageTable（缓存与合并写入）
 ├── reset.ts          # 一次性清除旧版浏览器存储键
 └── engines/
+    ├── native-sqlite.ts   # 壳内优先（走 window.__APP_NATIVE__）
     ├── indexed-db.ts
     └── local-storage.ts
 ```
@@ -39,10 +40,15 @@ web/src/storage/
 
 ## 引擎选择与回退
 
-1. `IndexedDbStorageEngine.isSupported()` 为真时尝试打开 IndexedDB；
-2. 打开成功直接使用；
-3. 打开失败（隐私模式、被阻塞、浏览器不支持）则关闭连接，改用 `LocalStorageStorageEngine`；
-4. 两者都不可用时，表缓存仍可在内存工作，只是不持久化。
+1. `window.__APP_NATIVE__` 提供了 `dbExec` / `dbQuery` 时，先用 `NativeSqliteStorageEngine`（建表用
+   `schema-parser` 生成的 DDL）；
+2. 原生打开失败（桥版本不匹配、磁盘满、权限）**不阻塞启动**，继续往下走浏览器方案，否则壳内会白屏；
+3. `IndexedDbStorageEngine.isSupported()` 为真时尝试打开 IndexedDB；
+4. 打开失败（隐私模式、被阻塞、浏览器不支持）则关闭连接，改用 `LocalStorageStorageEngine`；
+5. 全部不可用时，表缓存仍可在内存工作，只是不持久化。
+
+原生 SQLite 的两个约束：写语句用 `INSERT OR REPLACE` 而不是 UPSERT（Android 内置 SQLite 在 API 30 以下低于
+3.24），所以每次都写全列；批量写入合并在一次跨桥调用里由壳开事务，逐条跨桥会把 JS 线程拖住。
 
 `setStorageDatabase()` 用于测试或框架注入（例如原生 SQLite），必须在业务首次读写前调用。数据库实例与表缓存一一对应，不能中途替换引擎。
 

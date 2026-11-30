@@ -10,28 +10,24 @@
 </template>
 
 <script setup lang="ts">
-import Hls, { type ErrorData } from 'hls.js';
 import { useEventListener } from '@vueuse/core';
 import { createPromise, isUndefined } from '@wang-yige/utils';
 import { usePlayerStore } from '@/stores/player';
-import { getMasterM3u8Url } from '~shared/server-route-config';
-import { takeVideoShotToClipboard } from '@/utils/videoShot';
 import { registerPlayerDriver, usePlayerCommands } from '@/player/commands';
 import { playerPlatform } from '@/player/platform';
+import { createMediaTransport, type MediaTransport } from '@/player/transport/html5';
 import { useHlsImagePreview } from '@/video/hooks/useHlsImagePreview';
 
 const props = defineProps<{
 	container?: HTMLElement;
 }>();
 
-let hls: Hls | null = null;
+let transport: MediaTransport | null = null;
 let isMetadataLoaded = false;
 let isSyncingCurrentTime = false;
 let pendingCurrentTime: number | undefined;
 let sourceVersion = 0;
 let playRequestVersion = 0;
-let activeHlsSourceVersion = 0;
-let activeHlsSourceUrl = '';
 let bufferSyncFrame: number | null = null;
 let endHandled = false;
 const END_THRESHOLD = 0.25;
@@ -41,16 +37,24 @@ const commands = usePlayerCommands();
 const video = useTemplateRef('video');
 const status = useVueStatusRef('canplay');
 const { getPreviewImage, reset: resetPreviewPlayer } = useHlsImagePreview({
-	getHls: () => hls,
+	getHls: () => transport?.getHls() ?? null,
 	getDuration: () => video.value?.duration,
 	getSourceVersion: () => sourceVersion,
 	initialized,
 });
 
+/**
+ * 切换播放源。
+ *
+ * 元数据就绪前的进度暂存到 `pendingCurrentTime`；异步等待传输层就绪后必须核对
+ * `sourceVersion`，较早一次切换不能覆盖新结果。
+ */
 watch(
 	() => playerStore.videoPath,
 	async (path) => {
 		const currentSourceVersion = ++sourceVersion;
+		// 与版本号同步：上一源的在途回调必须立刻失效，不能等新源就绪
+		transport?.invalidate();
 		resetPreviewPlayer();
 		status.offCanplay();
 		playerStore.setPreviewAvailable(false);
@@ -61,21 +65,13 @@ watch(
 		playerStore.setLoading(Boolean(path));
 		playerStore.resetSubtitleTrackUseable();
 
-		if (video.value) {
-			video.value.pause();
-		}
 		if (!path) {
 			pendingCurrentTime = void 0;
-			activeHlsSourceVersion = 0;
-			activeHlsSourceUrl = '';
-			hls?.stopLoad();
-			if (video.value) {
-				video.value.removeAttribute('src');
-				video.value.load();
-			}
+			transport?.clear();
 			playerStore.pause();
 			return;
 		}
+		video.value?.pause();
 
 		try {
 			await initialized;
@@ -89,20 +85,9 @@ watch(
 		if (currentSourceVersion !== sourceVersion) {
 			return;
 		}
-
-		const src = getMasterM3u8Url(path);
-		if (!src) {
+		if (!transport?.load(path)) {
 			playerStore.setLoading(false);
 			playerStore.pause();
-			return;
-		}
-		activeHlsSourceVersion = currentSourceVersion;
-		activeHlsSourceUrl = src;
-		if (playerStore.isSupportedHls) {
-			hls?.loadSource(src);
-		} else if (playerStore.isSupportedNative && video.value) {
-			video.value.src = src;
-			video.value.load();
 		}
 	},
 	{ immediate: true, flush: 'sync' },
@@ -147,27 +132,7 @@ watch(
 		if (!canplay) {
 			return;
 		}
-		if (playerStore.isSupportedHls) {
-			if (!hls) {
-				return;
-			}
-			if (!useable) {
-				hls.subtitleTrack = -1;
-			} else {
-				hls.subtitleTrack = id;
-			}
-		} else if (playerStore.isSupportedNative) {
-			if (!video.value) {
-				return;
-			}
-			for (const track of video.value.textTracks) {
-				if (!useable) {
-					track.mode = 'disabled';
-				} else {
-					track.mode = track.id === id.toString() ? 'showing' : 'disabled';
-				}
-			}
-		}
+		transport?.applySubtitleTrack(id, useable);
 	},
 	{ immediate: true, flush: 'sync' },
 );
@@ -181,21 +146,17 @@ function seek(currentTime: number) {
 	video.value.currentTime = time;
 }
 
+/** 截图能力注册在命令层，提示文案与挂载目标留在组件 */
 async function shot() {
+	const appendTo = (playerStore.isFullScreen ? props.container : document.body) || document.body;
 	try {
-		if (!video.value) {
+		if (!transport) {
 			throw new Error('播放器未就绪');
 		}
-		await takeVideoShotToClipboard(video.value);
-		ElMessage.success({
-			message: '截图已复制到剪贴板',
-			appendTo: (playerStore.isFullScreen ? props.container : document.body) || document.body,
-		});
+		await transport.shot();
+		ElMessage.success({ message: '截图已复制到剪贴板', appendTo });
 	} catch (error) {
-		ElMessage.error({
-			message: error instanceof Error ? error.message : typeof error === 'string' ? error : '截图失败',
-			appendTo: (playerStore.isFullScreen ? props.container : document.body) || document.body,
-		});
+		ElMessage.error({ message: getErrorMessage(error, '截图失败'), appendTo });
 	}
 }
 
@@ -290,16 +251,9 @@ function handleLoadedMetadata() {
 	if (!el) {
 		return;
 	}
-	if (!playerStore.isSupportedHls && playerStore.isSupportedNative) {
-		// 原生支持浏览器读取字幕轨道
-		playerStore.setSubtitleTracks(
-			[...el.textTracks].map((track) => {
-				return {
-					id: Number(track.id) || 0,
-					name: track.label || track.language || '',
-				};
-			}),
-		);
+	if (!playerStore.isSupportedHls && transport) {
+		// 原生 HLS 由浏览器解析字幕轨道，传输层只负责读取
+		playerStore.setSubtitleTracks(transport.readNativeSubtitleTracks());
 	}
 	isMetadataLoaded = true;
 	playerStore.setDuration(el.duration);
@@ -384,72 +338,48 @@ function getErrorMessage(error: unknown, fallback: string) {
 }
 
 onMounted(() => {
-	if (!video.value) {
+	const el = video.value;
+	if (!el) {
 		playerStore.setLoading(false);
 		rejectInitialized('播放器不存在');
 		return;
 	}
-	const el = video.value;
 	applyVolume();
-
-	if (playerStore.isSupportedHls) {
-		hls = new Hls({
-			maxBufferLength: 30, // 最多缓存 30 秒
-			maxMaxBufferLength: 100, // 最大允许缓存
-			maxBufferSize: 1024 * 1024 * 60, // 10MB 最大缓存大小
-			lowLatencyMode: false,
-			enableWebVTT: true,
-			iframeCacheLimit: 10 * 1024 * 1024,
-		});
-
-		hls.attachMedia(el);
-		hls.on(Hls.Events.FRAG_BUFFERED, scheduleBufferedRangesSync);
-		hls.on(Hls.Events.BUFFER_FLUSHED, scheduleBufferedRangesSync);
-		hls.on(Hls.Events.ERROR, (_event, data) => {
-			const sourceUrl = (data as ErrorData).url;
-			if (
-				data.fatal &&
-				activeHlsSourceVersion === sourceVersion &&
-				(!sourceUrl || sourceUrl === activeHlsSourceUrl)
-			) {
+	transport = createMediaTransport(
+		el,
+		{ hls: playerStore.isSupportedHls, nativeHls: playerStore.isSupportedNative },
+		{
+			onError(message) {
 				playerStore.setLoading(false);
 				playerStore.pause();
-				ElMessage.error(data.details || '视频播放错误');
-			}
-		});
-		hls.on(Hls.Events.MANIFEST_LOADED, (_, data) => {
-			if (activeHlsSourceVersion !== sourceVersion || data.url !== activeHlsSourceUrl) {
-				return;
-			}
-			playerStore.setPreviewAvailable(data.iframeVariants.some((variant) => Boolean(variant.imageCodec)));
-		});
-		hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_, data) => {
-			if (activeHlsSourceVersion !== sourceVersion) {
-				return;
-			}
-			playerStore.setSubtitleTracks(
-				data.subtitleTracks.map((track) => {
-					if (track.default) {
-						playerStore.getSeasonSubtitleTrack().then((id) => {
-							if (activeHlsSourceVersion !== sourceVersion || !isUndefined(id)) {
-								return;
-							}
-							playerStore.setSeasonSubtitleTrack(track.id);
-						});
+				ElMessage.error(message);
+			},
+			onPreviewAvailable(available) {
+				playerStore.setPreviewAvailable(available);
+			},
+			onSubtitleTracks(tracks) {
+				const version = sourceVersion;
+				playerStore.setSubtitleTracks(tracks.map(({ id, name }) => ({ id, name })));
+				const defaultTrack = tracks.find((track) => track.isDefault);
+				if (!defaultTrack) {
+					return;
+				}
+				// 没有为当前季保存过选择时，沿用 HLS 清单标记的默认轨道
+				void playerStore.getSeasonSubtitleTrack().then((id) => {
+					if (version !== sourceVersion || !isUndefined(id)) {
+						return;
 					}
-					return {
-						id: track.id,
-						name: track.name || track.lang || '',
-					};
-				}),
-			);
-		});
-	} else if (!playerStore.isSupportedNative) {
+					playerStore.setSeasonSubtitleTrack(defaultTrack.id);
+				});
+			},
+			onBufferChanged: scheduleBufferedRangesSync,
+		},
+	);
+	if (!transport) {
 		playerStore.setLoading(false);
 		rejectInitialized('浏览器不支持 HLS');
 		return;
 	}
-
 	resolveInitialized();
 	registerPlayerDriver({ shot, getPreviewImage });
 });
@@ -457,11 +387,13 @@ onMounted(() => {
 onBeforeUnmount(() => {
 	if (bufferSyncFrame !== null) {
 		cancelAnimationFrame(bufferSyncFrame);
+		bufferSyncFrame = null;
 	}
 	registerPlayerDriver(null);
 	playerStore.setLoading(false);
 	playerStore.pause();
-	hls?.destroy();
+	transport?.destroy();
+	transport = null;
 	playerStore.reset(true);
 });
 </script>

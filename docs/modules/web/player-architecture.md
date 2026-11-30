@@ -19,7 +19,10 @@ web/src/player/
 │   └── ui.ts           # 控制器显隐、音量拖拽、全屏标记
 ├── playlist.ts         # 扁平列表、分组、前后集判断（纯函数）
 ├── commands.ts         # 命令层：换集、自动连播、seekBy、截图、全屏
-└── platform.ts         # 平台适配：全屏（含 WebKit 前缀回退）
+├── platform.ts         # 平台适配：全屏（含 WebKit 前缀回退）
+└── transport/
+    ├── html5.ts        # HTML5 传输层：hls 实例、切源、字幕轨道、截图、预览图句柄
+    └── source.ts       # 源版本快照，过滤旧源回调（纯逻辑）
 
 web/src/video/
 ├── components/         # VideoCore / VideoPlayer / VideoController / VideoTimeline …
@@ -50,6 +53,22 @@ web/src/video/
 播放列表与媒体能力通过模块级注册表注入：`VideoCore` 绑定 `PLAYER_PLAYLIST`、`setFullscreenTarget()`；`VideoPlayer` 在挂载时 `registerPlayerDriver({ shot, getPreviewImage })`，卸载时注销。因此命令层不依赖组件树，也不持有会被回收的实例。
 
 `canPrev` / `canNext` 由命令层按 playlist 与当前集派生，组件只读取；不再有 `canPlayNextEpisode` 这类需要子组件回写 store 的镜像状态。
+
+## 传输层
+
+`player/transport/html5.ts` 是「URL → 可播放媒体源」的边界，只做五件事：
+
+| 能力                                                  | 说明                                                                      |
+| ----------------------------------------------------- | ------------------------------------------------------------------------- |
+| `invalidate()` / `load(path)` / `clear()`             | 切源与停止；`load` 解析 master m3u8 并选择 hls 或原生路径                 |
+| `applySubtitleTrack()` / `readNativeSubtitleTracks()` | 字幕轨道应用与读取                                                        |
+| `shot()`                                              | 截图到剪贴板，失败抛出，提示文案由组件决定                                |
+| `getHls()`                                            | 仅供预览图播放器取 hls 实例                                               |
+| 回调                                                  | `onError` / `onPreviewAvailable` / `onSubtitleTracks` / `onBufferChanged` |
+
+`<video>` 元素与 store 的同步（`timeupdate`、`loadedmetadata`、缓冲、加载态、结束检测）仍由 `VideoPlayer` 负责，所以替换传输层不会影响播放状态机。`transport/source.ts` 的 `createSourceTracker()` 负责版本过滤：切源开始时先 `invalidate()`，旧源的 `ERROR`、`MANIFEST_LOADED`、字幕更新回调立即失效，避免把上一集的数据写到当前源。
+
+接入安卓原生播放器时实现同一 `MediaTransport` 即可：`load` 调原生准备，回调把播放状态推回，`shot` / `getHls` 按能力返回或省略。
 
 ## 生命周期
 
@@ -86,8 +105,8 @@ web/src/video/
 
 ## 尚未抽象的部分
 
-- `VideoPlayer.vue` 仍直接持有 `<video>` 与 `hls.js`，命令层只拿到 `shot` / `getPreviewImage` 两个能力。下一步抽 `MediaTransport`（load/play/pause/seek/字幕/截图），让安卓原生播放器可替换。
 - `platform.ts` 目前只有全屏：剪贴板、后台暂停、返回键、wake lock、安全区仍留在组件，接入移动端时按同一入口补齐。
+- `VideoPlayer.vue` 仍持有 `<video>` 元素与播放意图，`play()/pause()/seek()` 直接在组件内调用。若原生播放器要接管这些动作，再把它们移到 `MediaTransport`；当前这么做的收益是负的（元素事件仍必须在组件侧处理）。
 - 当前仍是单个全局 Pinia store；多播放实例不是目标。若未来需要小窗/画中画，再改成实例级 controller。
 
 ## 约束

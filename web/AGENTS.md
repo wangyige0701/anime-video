@@ -11,7 +11,7 @@
 - `src/data/`：业务数据访问和组合逻辑。
 - `src/events/`：跨模块事件定义。
 - `src/keyboard/`：播放器快捷键声明、注册和触发逻辑。
-- `src/player/`：播放器状态切片（`state/`）、命令层（`commands.ts`）、播放列表纯函数与平台适配。
+- `src/player/`：播放器状态切片（`state/`）、命令层（`commands.ts`）、播放列表纯函数、平台适配（`platform.ts`）与媒体传输层（`transport/`）。
 - `src/stores/`：Pinia 状态；播放器状态以 `stores/player.ts` 为中心。
 - `src/utils/`：可复用且不属于组件的工具与组合式逻辑。
 - `src/video/components/`：播放器、控制器、时间轴、字幕等 UI 组件。
@@ -361,17 +361,19 @@
 
 ### VideoPlayer 媒体层
 
-`VideoPlayer.vue` 只渲染一个 `<video>` 和加载遮罩。初始化时优先使用 hls.js；浏览器不支持 MSE HLS 时退回原生 HLS，二者都不可用时结束加载并报告错误。主 Hls 实例绑定 video 元素，当前配置限制前向缓冲、最大缓冲和缓冲字节，并启用 WebVTT 与 I-frame 图片缓存。
+`VideoPlayer.vue` 只渲染一个 `<video>` 和加载遮罩，媒体源交给 `player/transport/html5.ts`：传输层创建并持有 Hls 实例（前向缓冲、缓冲字节、WebVTT、I-frame 缓存都在那里配置），按能力选择 hls.js 或原生 HLS，二者都不支持时 `createMediaTransport()` 返回 null，组件提示不支持。`<video>` 元素与 store 的同步仍留在组件，替换传输层不会改动播放状态机。
 
 `hls.js` 只能在详情页链路引入。`stores/player.ts` 被应用入口引用，其中的 HLS 能力探测必须用 `@/utils/hls-support`（复刻 `Hls.isSupported()` 的判定），禁止在 store、入口或通用工具里 `import Hls from 'hls.js'`，否则近 600KB 的播放器库会进入首屏产物。细节见 [docs/modules/web/first-load.md](../docs/modules/web/first-load.md)。
 
-视频源由 `playerStore.videoPath` 驱动。每次切换 source 都会递增 `sourceVersion`、重置预览图和媒体状态，再生成 master m3u8 URL。异步初始化、fatal error 和预览图结果必须核对 source 版本或当前 URL，旧视频的回调不得修改新视频状态。
+视频源由 `playerStore.videoPath` 驱动。每次切换 source 都会递增 `sourceVersion` 并调用 `transport.invalidate()`，让上一源的在途回调立即失效；`transport/` 内部的 `createSourceTracker()` 负责同一件事（版本 + 地址双重过滤），fatal error、`MANIFEST_LOADED`、字幕轨道更新都必须先通过 `isCurrent()`。异步等待 `initialized` 之后还要再核对一次 `sourceVersion`，旧视频的回调不得修改新视频状态。
+
+切源只走 `transport.load()` / `clear()`；`load()` 返回 false 表示地址无法解析，组件负责关闭加载态。字幕通过 `applySubtitleTrack()` 应用，原生路径用 `readNativeSubtitleTracks()` 读取轨道；截图调用 `transport.shot()`，提示文案由组件决定。
 
 播放状态采用双向同步：store 的 `currentTime`、`isPlaying`、`volume`、`playbackRate`、字幕选择写入 video/Hls；video 的 `timeupdate`、`play`、`pause`、加载和错误事件写回 store。`isSyncingCurrentTime` 防止 currentTime 双向监听递归，`playRequestVersion` 防止过期的异步 `play()` 结果覆盖最新状态。
 
 媒体 metadata 就绪前的 seek 暂存在 `pendingCurrentTime`，读取 duration 后再应用。缓冲范围从 `video.buffered` 读取，并使用单个 `requestAnimationFrame` 合并频繁同步。播放结束使用 0.25 秒阈值并通过 `endHandled` 去重；仅在自动连播开启时向上发出 `autoNext`。
 
-`VideoPlayer` 不再 `defineExpose()`：挂载时通过 `registerPlayerDriver({ shot, getPreviewImage })` 把媒体能力注册到命令层，卸载时注销，避免父组件持有实例引用。新增媒体能力先扩展 `PlayerDriver` 接口，注册与注销必须成对出现。
+`VideoPlayer` 不再 `defineExpose()`：挂载时通过 `registerPlayerDriver({ shot, getPreviewImage })` 把媒体能力注册到命令层，卸载时注销，避免父组件持有实例引用。新增媒体能力先扩展 `PlayerDriver` 接口，注册与注销必须成对出现；媒体源相关能力优先加在 `MediaTransport` 上。
 
 ### 控制器结构
 

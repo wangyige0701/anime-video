@@ -73,6 +73,32 @@ describe('StorageDatabase + localStorage 引擎', () => {
 		const database = new StorageDatabase(new LocalStorageStorageEngine({ prefix: 'broken:' }), TEST_SCHEMA);
 		expect(await database.table(STORAGE_TABLE.episode).list()).toEqual([]);
 	});
+
+	it('flush() 一次冲刷所有待写表', async () => {
+		const fake = createFakeLocalStorage();
+		vi.stubGlobal('localStorage', fake);
+		// 防抖窗口拉长到 10 秒，只有显式 flush 才会落盘
+		const slowSchema = {
+			...PLAYER_STORAGE_SCHEMA,
+			tables: PLAYER_STORAGE_SCHEMA.tables.map((table) => ({ ...table, flushDelay: 10_000 })),
+		};
+		const database = new StorageDatabase(new LocalStorageStorageEngine({ prefix: 'flush:' }), slowSchema);
+		const pending = [
+			database.table<EpisodeRow>(STORAGE_TABLE.episode).set({
+				key: 'series:season:episode',
+				episodeId: 'episode',
+				currentTime: 42,
+			}),
+			database.table(STORAGE_TABLE.settings).set({ key: 'volume', value: 30 }),
+		];
+		// 等 set() 越过表加载的 await，进入待写队列
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(fake.data.size).toBe(0);
+
+		await database.flush();
+		expect(fake.data.size).toBe(2);
+		expect(await Promise.all(pending)).toEqual([true, true]);
+	});
 });
 
 describe('localStorage 容量淘汰', () => {

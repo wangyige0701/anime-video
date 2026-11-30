@@ -9,6 +9,7 @@ import App from './App.vue';
 import router from './router';
 import { pinia } from './stores/pinia';
 import { usePlayerStore } from './stores/player';
+import { flushStorage } from './storage';
 
 const app = createApp(App);
 
@@ -17,6 +18,15 @@ app.use(pinia);
 app.use(router);
 
 app.mount('#app');
+
+// 本地数据按表防抖写入（最长 500ms），切后台或关闭前补一次冲刷：
+// 安卓 WebView 进入后台后进程可能被直接回收，这段窗口内的进度会丢
+document.addEventListener('visibilitychange', () => {
+	if (document.hidden) {
+		void flushStorage();
+	}
+});
+document.addEventListener('pagehide', () => void flushStorage());
 
 // 播放器偏好（音量、自动连播、字幕开关等）在首屏并不需要立刻可用，
 // 如果在这里 `await`，入口脚本会等所有本地存储读取完成才挂载应用，白白拖慢首屏。

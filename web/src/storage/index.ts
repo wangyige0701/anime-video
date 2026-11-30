@@ -37,6 +37,24 @@ export async function initializeStorage() {
 	await getStorageDatabase();
 }
 
+/**
+ * 冲刷待写数据。
+ *
+ * 页面隐藏或即将卸载时调用。数据库还没打开过就直接返回：退出路径上不要再反向
+ * 创建数据库，那只会让卸载更慢，也没有待写数据可刷。
+ */
+export async function flushStorage() {
+	if (overrideDatabase) {
+		await overrideDatabase.flush();
+		return;
+	}
+	if (!defaultDatabase) {
+		return;
+	}
+	const database = await defaultDatabase.catch(() => null);
+	await database?.flush();
+}
+
 async function createDefaultDatabase(): Promise<StorageDatabase> {
 	resetObsoleteStorage();
 	if (IndexedDbStorageEngine.isSupported()) {

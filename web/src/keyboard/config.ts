@@ -29,19 +29,19 @@ export const KeyboardConfig: Array<{
 	},
 	{
 		action: KeyboardAction.SeekForward,
-		keys: [{ key: 'ArrowRight' }],
+		keys: [{ key: 'ArrowRight', repeat: true }],
 	},
 	{
 		action: KeyboardAction.SeekBackward,
-		keys: [{ key: 'ArrowLeft' }],
+		keys: [{ key: 'ArrowLeft', repeat: true }],
 	},
 	{
 		action: KeyboardAction.VolumeUp,
-		keys: [{ key: 'ArrowUp' }],
+		keys: [{ key: 'ArrowUp', repeat: true }],
 	},
 	{
 		action: KeyboardAction.VolumeDown,
-		keys: [{ key: 'ArrowDown' }],
+		keys: [{ key: 'ArrowDown', repeat: true }],
 	},
 	{
 		action: KeyboardAction.ToggleAutoPlay,

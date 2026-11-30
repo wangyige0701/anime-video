@@ -5,6 +5,8 @@ import { triggerKeyboardEvent } from '@/keyboard/trigger';
 
 const close = vi.fn();
 const exitFullscreen = vi.fn();
+const playPause = vi.fn();
+const seekForward = vi.fn();
 let scope: ReturnType<typeof effectScope>;
 
 beforeAll(() => {
@@ -12,6 +14,8 @@ beforeAll(() => {
 	scope.run(() => {
 		useKeyboardAction(KeyboardAction.Close, close);
 		useKeyboardAction(KeyboardAction.ExitFullscreen, exitFullscreen);
+		useKeyboardAction(KeyboardAction.PlayPause, playPause);
+		useKeyboardAction(KeyboardAction.SeekForward, seekForward);
 	});
 });
 
@@ -22,6 +26,8 @@ afterAll(() => {
 afterEach(() => {
 	close.mockClear();
 	exitFullscreen.mockClear();
+	playPause.mockClear();
+	seekForward.mockClear();
 });
 
 function createEvent(init: {
@@ -30,6 +36,7 @@ function createEvent(init: {
 	altKey?: boolean;
 	shiftKey?: boolean;
 	metaKey?: boolean;
+	repeat?: boolean;
 }) {
 	return {
 		code: init.code,
@@ -37,6 +44,7 @@ function createEvent(init: {
 		ctrlKey: init.ctrlKey ?? false,
 		shiftKey: init.shiftKey ?? false,
 		metaKey: init.metaKey ?? false,
+		repeat: init.repeat ?? false,
 		preventDefault: vi.fn(),
 		stopPropagation: vi.fn(),
 	} as unknown as KeyboardEvent;
@@ -63,5 +71,18 @@ describe('triggerKeyboardEvent', () => {
 		triggerKeyboardEvent(event);
 		expect(event.preventDefault).not.toHaveBeenCalled();
 		expect(event.stopPropagation).not.toHaveBeenCalled();
+	});
+
+	it('长按开关类按键只在首次按下触发', () => {
+		triggerKeyboardEvent(createEvent({ code: 'Space', repeat: true }));
+		expect(playPause).not.toHaveBeenCalled();
+
+		triggerKeyboardEvent(createEvent({ code: 'Space' }));
+		expect(playPause).toHaveBeenCalledTimes(1);
+	});
+
+	it('长按方向键继续快进', () => {
+		triggerKeyboardEvent(createEvent({ code: 'ArrowRight', repeat: true }));
+		expect(seekForward).toHaveBeenCalledTimes(1);
 	});
 });

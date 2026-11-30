@@ -47,7 +47,8 @@ const { systemInfo } = storeToRefs(useSystemStore());
 	padding-bottom: 2rem;
 	padding-right: 4rem;
 	&.system {
-		padding-top: 5px;
+		// 系统信息模式的紧凑间距同样要叠加安全区，否则全屏时会被刘海压住
+		padding-top: calc(5px + env(safe-area-inset-top, 0px));
 	}
 	.title {
 		font-size: 1rem;

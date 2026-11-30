@@ -234,6 +234,20 @@ export class StorageDatabase {
 		return this.engine.kind;
 	}
 
+	/**
+	 * 冲刷所有表的待写行。
+	 *
+	 * 写入按表防抖合并（最长 500ms），页面隐藏或即将卸载时调用一次，
+	 * 避免这段时间内的进度随进程回收一起丢失。
+	 */
+	async flush() {
+		let success = true;
+		for (const table of this.tables.values()) {
+			success = (await table.flush()) && success;
+		}
+		return success;
+	}
+
 	async close(): Promise<void> {
 		await this.ready.catch(() => void 0);
 		for (const table of this.tables.values()) {

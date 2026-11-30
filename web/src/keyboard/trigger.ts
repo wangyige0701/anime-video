@@ -26,6 +26,10 @@ export function triggerKeyboardEvent(e: KeyboardEvent) {
 	if (!matched) {
 		return;
 	}
+	// 长按会持续派发 keydown：播放/全屏这类开关只在首次按下生效，快进快退保留重复
+	if (e.repeat && !matched.info.repeat) {
+		return;
+	}
 	const fn = getKeyboardAction(matched.action);
 	if (!isFunction(fn)) {
 		return;

@@ -80,6 +80,7 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `cli/pair.ts`：配对管理命令（`pair code|status|reset`），直接读写数据目录里的配对状态，不经过 manager，服务未启动时也能用。
 - `src/discovery/`：`protocol.ts` 定义探测包与应答结构，`identity.ts` 组装应答（含证书 SHA-256 指纹），`service.ts` 是 UDP socket 的生命周期与限流。发现挂在 API 进程内，不单独起进程。
 - `src/pairing/`：`store.ts` 管理配对码与长期 token（只存 SHA-256、写入串行化、`pairing.json` 落在数据目录），`attempts.ts` 按来源地址限流配对尝试。
+- `src/download/`：安装包分发的读取、页面渲染与路由（`/download/`、`/download/app.apk`、`/download/version.json`）。文件放在应用数据目录，`server/cli/web.ts` 里必须注册在 history fallback **之前**，否则会被改写成前端路由。
 - `middlewares/app-token.ts`：在 CSRF 之前校验配对，回环地址与 `/pair` 路径放行；`controller/PairingController.ts` 提供 `POST /pair`、`GET /pair/code|status`、`POST /pair/reset`。
 - `cli/server.ts`：API 实现，创建 Koa 和装饰器路由扫描器，按顺序注册请求日志、错误、body、响应辅助和路由中间件。
 - `cli/web.ts`：静态 Web 实现，托管构建产物并提供 history fallback；相对静态目录基于该模块所在目录解析。返回 `index.html` 时注入运行时配置与 CSRF 令牌（令牌随页面下发，不开接口）。

@@ -1,0 +1,88 @@
+import type { Middleware } from 'koa';
+import { getApkPath, openDownloadStream, readDownloadInfo } from './info';
+import { renderDownloadPage } from './page';
+
+/**
+ * 下载路由。
+ *
+ * 单独挂在 Web 服务上、且**必须注册在 history fallback 之前**：否则 `/download`
+ * 会被当成前端路由改写回 `index.html`。
+ *
+ * 只认三个固定路径，不接受任何来自 URL 的文件名，路径穿越没有入口。
+ */
+export type DownloadRoute = 'page' | 'apk' | 'version';
+
+export function matchDownloadRoute(pathname: string): DownloadRoute | null {
+	if (pathname === '/download' || pathname === '/download/') {
+		return 'page';
+	}
+	if (pathname === '/download/app.apk') {
+		return 'apk';
+	}
+	if (pathname === '/download/version.json') {
+		return 'version';
+	}
+	return null;
+}
+
+export function downloadFiles(): Middleware {
+	return async (ctx, next) => {
+		const route = matchDownloadRoute(ctx.path);
+		if (!route) {
+			return await next();
+		}
+		if (ctx.method !== 'GET' && ctx.method !== 'HEAD') {
+			ctx.status = 405;
+			ctx.set('Allow', 'GET, HEAD');
+			ctx.body = 'Method Not Allowed';
+			return;
+		}
+
+		const info = await readDownloadInfo();
+		// 安装包会被直接替换，任何缓存都可能让用户拿到旧包
+		ctx.set('Cache-Control', 'no-store');
+
+		if (route === 'page') {
+			ctx.type = 'html';
+			ctx.body = renderDownloadPage(info);
+			return;
+		}
+
+		if (route === 'version') {
+			ctx.type = 'json';
+			ctx.body = {
+				available: info.available,
+				version: info.version,
+				notes: info.notes,
+				sizeBytes: info.sizeBytes,
+				updatedAt: info.updatedAt,
+				sha256: info.sha256,
+				fileName: info.fileName,
+			};
+			return;
+		}
+
+		if (!info.available) {
+			ctx.status = 404;
+			ctx.body = '安装包尚未提供';
+			return;
+		}
+
+		const fileName = `anime-video-${info.version ?? 'latest'}.apk`;
+		ctx.type = 'application/vnd.android.package-archive';
+		ctx.set(
+			'Content-Disposition',
+			`attachment; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+		);
+		if (ctx.method === 'HEAD') {
+			// Koa 把 null body 归一成 204，HEAD 要的是「200 + 正确的 Content-Length」
+			ctx.body = Buffer.alloc(0);
+			ctx.set('Content-Length', String(info.sizeBytes));
+			ctx.status = 200;
+			return;
+		}
+		ctx.status = 200;
+		ctx.length = info.sizeBytes;
+		ctx.body = openDownloadStream(getApkPath());
+	};
+}

@@ -140,6 +140,10 @@ export interface AppConfig {
 		 * Web 静态资源目录。
 		 */
 		webBundleDir: string;
+		/**
+		 * 安装包下载目录，相对应用数据目录解析。
+		 */
+		downloadDir: string;
 	};
 
 	/**

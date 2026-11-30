@@ -9,6 +9,7 @@ import { injectCsrfHtml } from '~shared/csrf-secret';
 import { createPromise } from '@wang-yige/utils';
 import { runtimePath } from '~shared/runtime';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
+import { downloadFiles } from '~server/src/download/route';
 import { createAppServer, describeListenError, type AppServer } from './listen';
 import { createShutdownHandler } from './shutdown';
 
@@ -67,6 +68,9 @@ export default function getInstance() {
 			}
 		}
 	});
+
+	// 必须在 history fallback 之前：否则 /download 会被改写成前端路由的 index.html
+	app.use(downloadFiles());
 
 	app.use(historyApiFallback());
 

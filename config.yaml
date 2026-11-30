@@ -115,6 +115,9 @@ web:
     webBundleDir:
         value: www
         comment: Web 静态资源目录
+    downloadDir:
+        value: download
+        comment: 安装包下载目录，相对应用数据目录解析；不存在时下载页显示未提供
 
 # 局域网发现（UDP 广播）与设备配对
 discovery:

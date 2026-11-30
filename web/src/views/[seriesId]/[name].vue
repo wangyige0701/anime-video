@@ -50,6 +50,7 @@ import BangumiSync from '@/components/detail/BangumiSync.vue';
 import DetailImageManage from '@/components/detail/DetailImageManage.vue';
 import { DETAIL_SERIES_DATA } from '@/config/symbol';
 import { orderDisplayImages, orderMergedSeasons } from '@/utils/seriesMerge';
+import { findSeasonIdOfEpisode } from '@/utils/lastWatched';
 import { refreshEmitter } from '@/events/refresh';
 import { openDialog } from '@/utils/dialog';
 import { usePlayerStore } from '@/stores/player';
@@ -73,7 +74,8 @@ const videoBoxRef = useTemplateRef('videoBoxRef');
 const series = shallowReactive<{ value: Series }>({ value: {} as Series });
 const activeSeasonId = ref<string>('');
 const activeEpisodeId = ref<string>('');
-const lastEpisodeId = ref<string>('');
+/** 进入详情时从本系列存储恢复的最近观看集，播放开始后由播放器 store 的实时记录接管 */
+const storedLastEpisodeId = ref<string>('');
 
 const listRef = useTemplateRef('listRef');
 /**
@@ -85,6 +87,30 @@ const listRef = useTemplateRef('listRef');
 const seasons = shallowRef<Season[]>([]);
 /** 拖拽前的顺序快照，仅在提交失败时用于恢复 */
 let seasonSnapshot: Season[] = [];
+/** 播放器 store 中最近观看集所在的季；记录属于其它系列时为空 */
+const lastWatchedSeasonId = computed(() => findSeasonIdOfEpisode(seasons.value, playerStore.lastEpisodeId));
+/**
+ * 当前系列的最后观看集。
+ *
+ * 优先跟随播放器的实时记录，播放中切换集、自动连播都会立刻反映到标注上；
+ * 没有实时记录时再沿用进入详情时从存储恢复的值。
+ */
+const lastEpisodeId = computed(() =>
+	lastWatchedSeasonId.value ? playerStore.lastEpisodeId : storedLastEpisodeId.value,
+);
+
+/**
+ * 播放中切换集时展开对应的季。
+ *
+ * 记录在播放器 store 的每次 `setVideo()` 时更新，详情页不需要等下次进入才重新读取存储；
+ * 记录不属于本页时 `lastWatchedSeasonId` 为空串，直接忽略，避免串用上一个系列的位置。
+ */
+watch(lastWatchedSeasonId, (seasonId) => {
+	if (seasonId) {
+		activeSeasonId.value = seasonId;
+	}
+});
+
 /**
  * 被合并系列的分组，顺序与主系列记录的 `mergedIds` 一致。
  *
@@ -422,7 +448,7 @@ onMounted(async () => {
 			}
 			const lastEpisodeIdValue = await playerStore.getLastEpisodeId();
 			if (lastEpisodeIdValue) {
-				lastEpisodeId.value = lastEpisodeIdValue;
+				storedLastEpisodeId.value = lastEpisodeIdValue;
 			}
 		}
 		status.offWaiting();

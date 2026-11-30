@@ -324,6 +324,8 @@ export const usePlayerStore = defineStore('player', () => {
 		subtitleTrackId,
 		/** 是否可以播放下一集 */
 		canPlayNextEpisode,
+		/** 最近观看的集，随 `setVideo()` 实时更新，供详情页标注使用 */
+		lastEpisodeId,
 		/** 设置视频信息 */
 		setVideo,
 		/** 设置当前 series 的 ID */

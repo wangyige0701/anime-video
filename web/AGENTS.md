@@ -67,6 +67,8 @@
 
 详情页通过 `useVideoStore().getSeriesDetail()` 获取 `Series`，将其放入浅响应容器，并通过 `DETAIL_SERIES_DATA` provide 给剧集选择等后代组件。播放时从当前 `Series -> Season -> Episode` 组合 `VideoPlayData` 交给 player store；数据实体本身不保存播放进度或播放器状态。
 
+「最后观看」标注不是进入详情时的一次性快照：`DetailSeason` 的 `lastEpisodeId` 跟随 `playerStore.lastEpisodeId`，播放器每次 `setVideo()`（详情页点击、播放器内选集、自动连播）都会实时移动标注；标注换到别的季时详情页同时展开对应面板。该记录是全局的，`utils/lastWatched.ts` 的 `findSeasonIdOfEpisode()` 负责过滤出落在本页季列表里的集，避免串用其它系列的位置。进入详情时仍从 `getLastEpisodeId()` / `getLastSeasonId()` 恢复一次，作为没有实时记录时的兜底。
+
 ### 刷新策略
 
 全量刷新 `Series.refresh()` 的流程为：取消 initialized 标记，清空 Series/Season/Episode 三类实例 cache，请求服务端重新扫描全部系列，用返回的 series ID 过滤 bind cache，重新构造 series 列表并恢复 initialized。成功结果由 `GlobalActions.vue` 通过 `refreshEmitter` 通知首页，首页按当前已加载页数替换展示数组。

@@ -263,6 +263,10 @@
 - 全局设置：音量、自动连播、字幕开关、最近 series/season，使用独立 localStorage key 并持久保存。
 - 视频分层数据：使用 `seriesId -> seasonId -> episodeId` 结构保存当前集进度、season 字幕选择和 series 下的最近剧集等字段。字段带写入时间，由 `VideoInfoStorage` 在读取时按 30 天期限清理；底层写入会合并短时间内的频繁更新。
 
+### 本地存储入口
+
+浏览器本地数据统一从 `@/storage` 的 `appStorage` 读写，不要在业务代码里直接访问 `localStorage`。入口是异步接口（`get` / `set` / `remove`），当前由 `storage/local-storage.ts` 的 localStorage 驱动实现，后续可替换为 IndexedDB、桌面端或安卓原生存储。驱动必须在应用挂载前通过 `setStorageDriver()` 替换，避免 `VideoInfoStorage` 的内存缓存与新驱动分叉。`VideoInfoStorage` 只负责数据分层、过期清理与写入合并，底层落盘全部经过该入口；主题是首帧同步渲染的唯一例外，继续使用 `utils/themeStorage.ts` 的同步 localStorage。
+
 持久化调用多数采用 fire-and-forget，UI 状态先同步更新，存储失败不应阻塞播放。新增持久化字段时必须选择正确的全局、series、season 或 episode 层级，不要把不同视频的状态写入同一个无作用域 key。
 
 #### 设置与切换视频

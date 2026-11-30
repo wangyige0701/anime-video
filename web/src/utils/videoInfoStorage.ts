@@ -1,4 +1,5 @@
 import { VIDEO_INFO_STORAGE_KEY } from '@/config/constants';
+import { appStorage } from '@/storage';
 import { createPromise, type Fn } from '@wang-yige/utils';
 
 const SERIES_ID_FIELD = 'seriesId';
@@ -13,6 +14,12 @@ const EXPIRE_TIME = 30 * 24 * 60 * 60 * 1000;
 interface StoredField {
 	v: unknown;
 	t: number;
+}
+
+/** 顶层带持久化标记的存储信封；旧数据可能没有 `__persist` 字段 */
+interface StoredEnvelope<T> extends StoredField {
+	v: T;
+	__persist?: boolean;
 }
 
 interface StoredEpisode extends Record<string, unknown> {
@@ -60,16 +67,15 @@ export class VideoInfoStorage {
 				await promise;
 			}
 		}
-		try {
-			const value = JSON.parse(localStorage.getItem(key)!) as { v: T; t: number; __persist: boolean };
-			if (!value.__persist && Date.now() - value.t > EXPIRE_TIME) {
-				await this.delete(key);
-				return defaultValue as T;
-			}
-			return value?.v ?? (defaultValue as T);
-		} catch (error) {
+		const value = await appStorage.get<StoredEnvelope<T>>(key);
+		if (!value) {
 			return defaultValue as T;
 		}
+		if (!value.__persist && Date.now() - value.t > EXPIRE_TIME) {
+			await this.delete(key);
+			return defaultValue as T;
+		}
+		return value.v ?? (defaultValue as T);
 	}
 
 	public static async set<T>(key: string, value: T, persist: boolean = false): Promise<void> {
@@ -87,22 +93,25 @@ export class VideoInfoStorage {
 		target.promise = promise;
 		target.resolves.push(resolve);
 		target.timeout = setTimeout(() => {
-			try {
-				localStorage.setItem(key, JSON.stringify({ v: value, t: Date.now(), __persist: persist }));
-			} catch (error) {}
-			target.resolves!.forEach((resolve) => resolve());
-			target.resolves!.length = 0;
-			if (promise === target.promise) {
-				target.promise = void 0;
-				target.timeout = void 0;
-				this.queue.delete(key);
-			}
+			const complete = () => {
+				target.resolves!.forEach((resolve) => resolve());
+				target.resolves!.length = 0;
+				if (promise === target.promise) {
+					target.promise = void 0;
+					target.timeout = void 0;
+					this.queue.delete(key);
+				}
+			};
+			// 驱动按约定不抛错；仍用双分支兜底，避免自定义驱动导致 Promise 一直挂起
+			void appStorage
+				.set<StoredEnvelope<T>>(key, { v: value, t: Date.now(), __persist: persist })
+				.then(complete, complete);
 		}, 100);
 		return promise;
 	}
 
 	public static async delete(key: string): Promise<void> {
-		localStorage.removeItem(key);
+		await appStorage.remove(key);
 	}
 
 	public static readonly CURRENT_TIME_FIELD = 'currentTime';

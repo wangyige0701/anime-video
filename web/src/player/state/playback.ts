@@ -19,6 +19,7 @@ export function createPlayerPlayback(deps: PlaybackDeps) {
 	const duration = ref(0);
 	const buffer = ref<Array<[number, number]>>([]);
 	const isLoading = ref(true);
+	const isPreviewAvailable = ref(false);
 
 	function seek(time: number) {
 		currentTime.value = time;
@@ -73,12 +74,18 @@ export function createPlayerPlayback(deps: PlaybackDeps) {
 		isLoading.value = loading;
 	}
 
+	/** 当前源是否带 I-frame 预览图轨道，由清单加载结果写入 */
+	function setPreviewAvailable(available: boolean) {
+		isPreviewAvailable.value = available;
+	}
+
 	/** 切源或关闭播放器时重置媒体状态；不清除用户偏好 */
 	function reset() {
 		pause();
 		currentTime.value = 0;
 		duration.value = 0;
 		isLoading.value = true;
+		isPreviewAvailable.value = false;
 		resetBuffer();
 	}
 
@@ -88,6 +95,7 @@ export function createPlayerPlayback(deps: PlaybackDeps) {
 		duration,
 		buffer,
 		isLoading,
+		isPreviewAvailable,
 		seek,
 		clearSeekStorage,
 		play,
@@ -97,6 +105,7 @@ export function createPlayerPlayback(deps: PlaybackDeps) {
 		setBuffer,
 		resetBuffer,
 		setLoading,
+		setPreviewAvailable,
 		reset,
 	};
 }

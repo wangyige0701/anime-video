@@ -190,7 +190,7 @@ export function getKeyboardKeyText(key: string | string[], template = ' ($key)',
  * 将 KeyboardAction 转为适合展示的按键文本。
  * @param key 要转换的 KeyboardAction
  */
-export function getKeyboradActionText(key: KeyboardAction) {
+export function getKeyboardActionText(key: KeyboardAction) {
 	const actions = KeyboardConfig.find((k) => k.action === key);
 	return getKeyboardKeyText(actions?.keys.map((k) => k.key) || []);
 }

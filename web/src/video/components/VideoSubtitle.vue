@@ -13,9 +13,7 @@
 			:disabled="props.disabled"
 		>
 			<template #reference>
-				<span class="subtitle-title">
-					{{ playerStore.subtitleTrackId < 0 || !subtitleTrack?.name ? '选择字幕' : subtitleTrack.name }}
-				</span>
+				<span class="subtitle-title">{{ subtitleTitle }}</span>
 			</template>
 
 			<div class="subtitle-track-list">
@@ -29,12 +27,12 @@
 								<button
 									type="button"
 									class="subtitle-track-item"
-									:class="{ 'is-active': playerStore.subtitleTrackId === track.id }"
-									:aria-current="playerStore.subtitleTrackId === track.id ? 'true' : undefined"
+									:class="{ 'is-active': isActiveTrack(track.id) }"
+									:aria-current="isActiveTrack(track.id) ? 'true' : undefined"
 									@click.stop="playerStore.setSeasonSubtitleTrack(track.id)"
 								>
 									<span class="subtitle-track-indicator">
-										<el-icon v-if="playerStore.subtitleTrackId === track.id" size="0.875rem">
+										<el-icon v-if="isActiveTrack(track.id)" size="0.875rem">
 											<EpisodePlayingIcon :is-playing="playerStore.isPlaying" />
 										</el-icon>
 									</span>
@@ -65,12 +63,21 @@ const props = withDefaults(
 const popperOptions = { strategy: 'fixed' as const };
 const playerStore = usePlayerStore();
 const subtitleTrack = computed(() => playerStore.subtitleTracks[playerStore.subtitleTrackId]);
+/** 未选字幕或轨道没有名称时统一显示占位文案 */
+const subtitleTitle = computed(() => {
+	const track = subtitleTrack.value;
+	return playerStore.subtitleTrackId < 0 || !track?.name ? '选择字幕' : track.name;
+});
+
+function isActiveTrack(id: number) {
+	return playerStore.subtitleTrackId === id;
+}
 </script>
 
 <style scoped lang="scss">
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
-@use './common.scss' as *;
+@use '@/video/common.scss' as *;
 
 .video-subtitle {
 	line-height: 1;

@@ -1,6 +1,6 @@
-import { StorageEngine } from '../engine';
-import type { ParsedStorageSchema } from '../schema-parser';
-import type { StorageRow } from '../types';
+import { StorageEngine } from '@/storage/engine';
+import type { ParsedStorageSchema } from '@/storage/schema-parser';
+import type { StorageRow } from '@/storage/types';
 
 const DEFAULT_PREFIX = 'anime-video:storage:';
 /** localStorage 通常有 5MB 左右的字符配额，留出余量给同源其它数据 */

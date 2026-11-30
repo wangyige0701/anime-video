@@ -1,10 +1,10 @@
 import { isUndefined } from '@wang-yige/utils';
 import { useDebounceFn } from '@vueuse/core';
 import { onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
-import type { PreviewImage } from './useHlsImagePreview';
+import type { PlayerPreviewGetter } from '@/player/commands';
 
 type TimelinePreviewOptions = {
-	getPreviewImage: () => ((time: number) => Promise<PreviewImage>) | undefined;
+	getPreviewImage: () => PlayerPreviewGetter | undefined;
 	source: MaybeRefOrGetter<unknown>;
 	enabled: MaybeRefOrGetter<boolean>;
 	debounce?: number;

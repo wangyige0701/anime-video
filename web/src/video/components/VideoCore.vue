@@ -1,12 +1,7 @@
 <template>
 	<div class="video-core" ref="videoCoreRef">
 		<div class="video-player">
-			<VideoPlayer
-				ref="videoPlayerRef"
-				:container="videoCoreRef || void 0"
-				@auto-next="videoControllerRef?.autoNext()"
-				@preview-available="previewAvailable = $event"
-			/>
+			<VideoPlayer :container="videoCoreRef || void 0" />
 		</div>
 		<div
 			ref="videoMask"
@@ -24,16 +19,7 @@
 				<VideoTitle />
 			</div>
 			<div ref="videoController" class="video-controller">
-				<VideoController
-					ref="videoControllerRef"
-					:preview-src="previewSrc"
-					:preview-loading="previewLoading"
-					:preview-available="previewAvailable"
-					@toggle-fullscreen="toggleFullscreen"
-					@shot="videoPlayerRef?.shot()"
-					@hover-time="handleHoverTime"
-					@hover-end="handleHoverEnd"
-				/>
+				<VideoController />
 			</div>
 			<div ref="closeButton" class="close">
 				<el-button text @click.stop="close">
@@ -44,7 +30,7 @@
 			</div>
 			<div
 				class="video-play-icon"
-				:class="{ 'is-hidden': playerStore.isPlaying || playerStore.isLoading }"
+				:class="{ 'is-hidden': isPlayIconHidden }"
 				@click.stop="playerStore.togglePlay()"
 			>
 				<el-icon size="6rem">
@@ -60,7 +46,7 @@
 							@update:volume="playerStore.setVolume($event)"
 						/>
 					</el-icon>
-					<span class="volume-value">{{ playerStore.volume }}%</span>
+					<span class="volume-value">{{ volumeText }}</span>
 				</div>
 			</Transition>
 		</div>
@@ -68,6 +54,8 @@
 </template>
 
 <script setup lang="ts">
+import type { ComputedRef } from 'vue';
+import type { PlaylistEntry } from '@/player/playlist';
 import { usePlayerStore } from '@/stores/player';
 import VideoPlayer from './VideoPlayer.vue';
 import VideoController from './VideoController.vue';
@@ -75,36 +63,44 @@ import VideoTitle from './VideoTitle.vue';
 import { CloseBold } from '@element-plus/icons-vue';
 import PlayToggleIcon from '@/components/icons/PlayToggleIcon.vue';
 import { useVideoControllerActivity } from '@/utils/useVideoControllerActivity';
-import { KeyboardAction, useKeyboardAction } from '@/keyboard/action';
 import { useEventListener } from '@vueuse/core';
 import { isEditingElement } from '@/utils/is';
 import { triggerKeyboardEvent } from '@/keyboard/trigger';
-import { useTimelinePreview } from './useTimelinePreview';
-import { useVideoVolumeGesture } from './useVideoVolumeGesture';
+import { useVideoVolumeGesture } from '@/video/hooks/useVideoVolumeGesture';
+import { usePlayerKeyboard } from '@/video/hooks/usePlayerKeyboard';
+import { PLAYER_PLAYLIST } from '@/config/symbol';
+import { bindPlaylist, setFullscreenTarget, usePlayerCommands } from '@/player/commands';
+import { playerPlatform } from '@/player/platform';
 
 const emit = defineEmits<{
 	(e: 'close'): void;
 }>();
 
-const KEYBOARD_VOLUME_STEP = 10;
 const GESTURE_VOLUME_STEP = 1;
-const SEEK_STEP_SECONDS = 5;
 const playerStore = usePlayerStore();
+const commands = usePlayerCommands();
 const videoCoreRef = useTemplateRef('videoCoreRef');
 const videoMask = useTemplateRef('videoMask');
-const videoPlayerRef = useTemplateRef('videoPlayerRef');
 const videoController = useTemplateRef('videoController');
 const closeButton = useTemplateRef('closeButton');
-const videoControllerRef = useTemplateRef('videoControllerRef');
 const status = useVueStatusRef('volume');
-const previewAvailable = ref(false);
+const playlist = inject<ComputedRef<PlaylistEntry[]> | null>(PLAYER_PLAYLIST, null);
+/** 播放中或加载中隐藏居中播放图标，避免遮挡画面 */
+const isPlayIconHidden = computed(() => playerStore.isPlaying || playerStore.isLoading);
+const volumeText = computed(() => `${playerStore.volume}%`);
 let playToggleTimeout: ReturnType<typeof setTimeout> | undefined;
 let volumeTipTimeout: ReturnType<typeof setTimeout> | undefined;
-const { previewSrc, previewLoading, handleHoverTime, handleHoverEnd } = useTimelinePreview({
-	getPreviewImage: () => videoPlayerRef.value?.getPreviewImage,
-	source: () => playerStore.videoPath,
-	enabled: previewAvailable,
-});
+
+/**
+ * 播放列表由详情页 provide，绑定到命令层供换集、快捷键和自动连播共用；
+ * 播放器卸载时解绑，避免命令层继续持有已经失效的列表。
+ */
+watch(
+	() => playlist?.value,
+	(entries) => bindPlaylist(entries ?? null),
+	{ immediate: true },
+);
+
 const {
 	handleWheel: handleMaskWheel,
 	handleTouchStart: handleMaskTouchStart,
@@ -117,17 +113,7 @@ const {
 	decrease: () => volumeDown(GESTURE_VOLUME_STEP),
 });
 
-useKeyboardAction(KeyboardAction.VolumeUp, () => volumeUp(KEYBOARD_VOLUME_STEP));
-useKeyboardAction(KeyboardAction.VolumeDown, () => volumeDown(KEYBOARD_VOLUME_STEP));
-useKeyboardAction(KeyboardAction.ToggleFullscreen, toggleFullscreen);
-useKeyboardAction(KeyboardAction.SeekForward, () => {
-	playerStore.seek(Math.min(playerStore.duration, playerStore.currentTime + SEEK_STEP_SECONDS));
-	playerStore.play();
-});
-useKeyboardAction(KeyboardAction.SeekBackward, () => {
-	playerStore.seek(Math.max(0, playerStore.currentTime - SEEK_STEP_SECONDS));
-	playerStore.play();
-});
+usePlayerKeyboard({ volumeUp, volumeDown, close });
 
 useVideoControllerActivity({
 	container: videoMask,
@@ -143,6 +129,11 @@ useEventListener(window, 'keydown', (e) => {
 		return;
 	}
 	triggerKeyboardEvent(e);
+});
+
+/** 全屏真实状态只认浏览器事件，命令层与按钮都读同一份 store 标记 */
+useEventListener(document, 'fullscreenchange', () => {
+	playerStore.setIsFullScreen(playerPlatform.isFullscreen());
 });
 
 useEventListener(
@@ -162,23 +153,31 @@ useEventListener(
 	{ capture: true },
 );
 
+onMounted(() => {
+	setFullscreenTarget(videoCoreRef.value);
+});
+
 onBeforeUnmount(() => {
 	playToggleTimeout && clearTimeout(playToggleTimeout);
+	volumeTipTimeout && clearTimeout(volumeTipTimeout);
+	// 路由切换等非 close 卸载时也要退出全屏，否则全屏层会盖在下一个页面上
+	if (playerPlatform.isFullscreen()) {
+		void playerPlatform.exitFullscreen();
+		playerStore.setIsFullScreen(false);
+	}
+	setFullscreenTarget(null);
+	bindPlaylist(null);
 });
 
 function toggleFullscreen() {
-	if (document.fullscreenElement) {
-		document.exitFullscreen();
-	} else {
-		videoCoreRef.value?.requestFullscreen();
-	}
+	void commands.toggleFullscreen();
 }
 
 function handleMaskClick() {
 	clearTimeout(playToggleTimeout);
 	playToggleTimeout = setTimeout(() => {
 		playToggleTimeout = void 0;
-		playerStore.togglePlay();
+		commands.togglePlay();
 		playerStore.triggerControllerActive();
 	}, 200);
 }
@@ -190,8 +189,9 @@ function handleMaskDoubleClick() {
 }
 
 function close() {
-	if (document.fullscreenElement) {
-		document.exitFullscreen();
+	if (playerPlatform.isFullscreen()) {
+		void playerPlatform.exitFullscreen();
+		playerStore.setIsFullScreen(false);
 	}
 	emit('close');
 }

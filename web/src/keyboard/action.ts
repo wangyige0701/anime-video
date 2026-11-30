@@ -26,6 +26,8 @@ export enum KeyboardAction {
 	SeekForward = 'seekForward',
 	/** 快退 */
 	SeekBackward = 'seekBackward',
+	/** 关闭播放器 */
+	Close = 'close',
 }
 
 type BindKeyboardActionEvents = {

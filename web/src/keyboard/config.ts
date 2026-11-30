@@ -1,6 +1,12 @@
 import type { KeyboardInfo } from './types';
 import { KeyboardAction } from './action';
 
+/**
+ * 播放器快捷键的物理按键映射。
+ *
+ * 只声明 `KeyboardEvent.code`，语义动作与处理函数分别在 `action.ts` 和各组件注册；
+ * 新增动作必须先在这里给出按键，否则 tooltip 拿不到文案、按键也不会触发。
+ */
 export const KeyboardConfig: Array<{
 	action: KeyboardAction;
 	keys: KeyboardInfo[];
@@ -10,12 +16,24 @@ export const KeyboardConfig: Array<{
 		keys: [{ key: 'Space' }],
 	},
 	{
-		action: KeyboardAction.Shot,
-		keys: [{ key: 'KeyS' }],
+		action: KeyboardAction.Prev,
+		keys: [{ key: 'BracketLeft' }],
 	},
 	{
-		action: KeyboardAction.ToggleFullscreen,
-		keys: [{ key: 'KeyF' }],
+		action: KeyboardAction.Next,
+		keys: [{ key: 'BracketRight' }],
+	},
+	{
+		action: KeyboardAction.BackToStart,
+		keys: [{ key: 'Home' }],
+	},
+	{
+		action: KeyboardAction.SeekForward,
+		keys: [{ key: 'ArrowRight' }],
+	},
+	{
+		action: KeyboardAction.SeekBackward,
+		keys: [{ key: 'ArrowLeft' }],
 	},
 	{
 		action: KeyboardAction.VolumeUp,
@@ -26,11 +44,23 @@ export const KeyboardConfig: Array<{
 		keys: [{ key: 'ArrowDown' }],
 	},
 	{
-		action: KeyboardAction.SeekForward,
-		keys: [{ key: 'ArrowRight' }],
+		action: KeyboardAction.ToggleAutoPlay,
+		keys: [{ key: 'KeyA' }],
 	},
 	{
-		action: KeyboardAction.SeekBackward,
-		keys: [{ key: 'ArrowLeft' }],
+		action: KeyboardAction.TogglePlaybackRate,
+		keys: [{ key: 'KeyR' }],
+	},
+	{
+		action: KeyboardAction.Shot,
+		keys: [{ key: 'KeyS' }],
+	},
+	{
+		action: KeyboardAction.ToggleFullscreen,
+		keys: [{ key: 'KeyF' }],
+	},
+	{
+		action: KeyboardAction.Close,
+		keys: [{ key: 'Escape' }],
 	},
 ];

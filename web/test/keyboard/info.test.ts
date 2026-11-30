@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { getKeyboardKeyText } from '../../src/keyboard/info';
+import { KeyboardAction } from '../../src/keyboard/action';
+import { getKeyboardActionText, getKeyboardKeyText } from '../../src/keyboard/info';
 
 describe('getKeyboardKeyText', () => {
 	it('formats physical keyboard codes with the default template', () => {
@@ -22,5 +23,20 @@ describe('getKeyboardKeyText', () => {
 	it('replaces every key placeholder in a custom template', () => {
 		expect(getKeyboardKeyText('ControlLeft', '$key + $key')).toBe('Ctrl + Ctrl');
 		expect(getKeyboardKeyText('KeyF', '快捷键：[$key]')).toBe('快捷键：[F]');
+	});
+});
+
+describe('getKeyboardActionText', () => {
+	it('每个已定义动作都有物理按键，tooltip 不会出现空括号', () => {
+		for (const action of Object.values(KeyboardAction)) {
+			expect(getKeyboardActionText(action)).not.toBe('');
+		}
+	});
+
+	it('按动作返回对应按键文案', () => {
+		expect(getKeyboardActionText(KeyboardAction.Prev)).toBe(' ([)');
+		expect(getKeyboardActionText(KeyboardAction.Next)).toBe(' (])');
+		expect(getKeyboardActionText(KeyboardAction.BackToStart)).toBe(' (Home)');
+		expect(getKeyboardActionText(KeyboardAction.Close)).toBe(' (Esc)');
 	});
 });

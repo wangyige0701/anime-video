@@ -16,15 +16,12 @@ import { createPromise, isUndefined } from '@wang-yige/utils';
 import { usePlayerStore } from '@/stores/player';
 import { getMasterM3u8Url } from '~shared/server-route-config';
 import { takeVideoShotToClipboard } from '@/utils/videoShot';
-import { KeyboardAction, useKeyboardAction } from '@/keyboard/action';
-import { useHlsImagePreview } from './useHlsImagePreview';
+import { registerPlayerDriver, usePlayerCommands } from '@/player/commands';
+import { playerPlatform } from '@/player/platform';
+import { useHlsImagePreview } from '@/video/hooks/useHlsImagePreview';
 
 const props = defineProps<{
 	container?: HTMLElement;
-}>();
-const emit = defineEmits<{
-	(e: 'autoNext'): void;
-	(e: 'previewAvailable', value: boolean): void;
 }>();
 
 let hls: Hls | null = null;
@@ -40,6 +37,7 @@ let endHandled = false;
 const END_THRESHOLD = 0.25;
 const { promise: initialized, resolve: resolveInitialized, reject: rejectInitialized } = createPromise<void>();
 const playerStore = usePlayerStore();
+const commands = usePlayerCommands();
 const video = useTemplateRef('video');
 const status = useVueStatusRef('canplay');
 const { getPreviewImage, reset: resetPreviewPlayer } = useHlsImagePreview({
@@ -49,15 +47,13 @@ const { getPreviewImage, reset: resetPreviewPlayer } = useHlsImagePreview({
 	initialized,
 });
 
-useKeyboardAction(KeyboardAction.Shot, shot);
-
 watch(
 	() => playerStore.videoPath,
 	async (path) => {
 		const currentSourceVersion = ++sourceVersion;
 		resetPreviewPlayer();
 		status.offCanplay();
-		emit('previewAvailable', false);
+		playerStore.setPreviewAvailable(false);
 		endHandled = false;
 		isMetadataLoaded = false;
 		pendingCurrentTime = normalizeCurrentTime(playerStore.currentTime);
@@ -326,7 +322,7 @@ function handleEnded() {
 	playerStore.setLoading(false);
 	playerStore.pause();
 	playerStore.clearSeekStorage();
-	autoNextVideo();
+	commands.autoNext();
 }
 
 function isAtEnd() {
@@ -336,17 +332,16 @@ function isAtEnd() {
 	);
 }
 
+/** 结束检测：自动连播由命令层处理，最后一集结束时退出全屏 */
 function finishPlayback() {
 	if (endHandled) {
 		return;
 	}
 	endHandled = true;
+	const hasNext = commands.canNext.value;
 	handleEnded();
-	if (!playerStore.canPlayNextEpisode) {
-		// 最后一集播放结束，退出全屏
-		if (document.fullscreenElement) {
-			document.exitFullscreen();
-		}
+	if (!hasNext && playerPlatform.isFullscreen()) {
+		void playerPlatform.exitFullscreen();
 	}
 }
 
@@ -357,13 +352,6 @@ function handleSeeked() {
 	} else {
 		endHandled = false;
 	}
-}
-
-function autoNextVideo() {
-	if (!playerStore.isAutoPlay) {
-		return;
-	}
-	emit('autoNext');
 }
 
 useEventListener(video, 'timeupdate', handleTimeUpdate);
@@ -433,10 +421,7 @@ onMounted(() => {
 			if (activeHlsSourceVersion !== sourceVersion || data.url !== activeHlsSourceUrl) {
 				return;
 			}
-			emit(
-				'previewAvailable',
-				data.iframeVariants.some((variant) => Boolean(variant.imageCodec)),
-			);
+			playerStore.setPreviewAvailable(data.iframeVariants.some((variant) => Boolean(variant.imageCodec)));
 		});
 		hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_, data) => {
 			if (activeHlsSourceVersion !== sourceVersion) {
@@ -466,24 +451,18 @@ onMounted(() => {
 	}
 
 	resolveInitialized();
+	registerPlayerDriver({ shot, getPreviewImage });
 });
 
 onBeforeUnmount(() => {
 	if (bufferSyncFrame !== null) {
 		cancelAnimationFrame(bufferSyncFrame);
 	}
+	registerPlayerDriver(null);
 	playerStore.setLoading(false);
 	playerStore.pause();
 	hls?.destroy();
 	playerStore.reset(true);
-});
-
-defineExpose({
-	get isPlay() {
-		return video.value ? !video.value.paused : false;
-	},
-	shot,
-	getPreviewImage,
 });
 </script>
 

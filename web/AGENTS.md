@@ -11,9 +11,11 @@
 - `src/data/`：业务数据访问和组合逻辑。
 - `src/events/`：跨模块事件定义。
 - `src/keyboard/`：播放器快捷键声明、注册和触发逻辑。
+- `src/player/`：播放器状态切片（`state/`）、命令层（`commands.ts`）、播放列表纯函数与平台适配。
 - `src/stores/`：Pinia 状态；播放器状态以 `stores/player.ts` 为中心。
 - `src/utils/`：可复用且不属于组件的工具与组合式逻辑。
-- `src/video/`：播放器、控制器、时间轴、字幕及其专用 hooks。
+- `src/video/components/`：播放器、控制器、时间轴、字幕等 UI 组件。
+- `src/video/hooks/`：预览图、音量手势、快捷键等播放器专用组合式逻辑。
 - `src/views/`：由 `vue-router/vite` 生成路由的页面组件。
 - `src/scss/` 与 `src/assets/`：主题变量、设计 token、全局样式及组件样式基础。
 
@@ -231,7 +233,7 @@
 
 ## 播放器现有架构
 
-播放器采用“状态集中、组件分层、事件向上”的结构：`stores/player.ts` 保存跨播放器组件共享的播放状态，`VideoCore.vue` 负责整体编排，`VideoPlayer.vue` 负责媒体实例，`VideoController.vue` 组合控制器，其他 `Video*.vue` 组件负责单一交互区域。不要让时间轴或控制器直接管理主 Hls 实例，也不要让 `VideoPlayer` 反向操作控制器组件。
+播放器采用“状态分层 + 命令入口 + 平台适配”的结构：`stores/player.ts` 保存共享状态，`player/commands.ts` 统一跨组件动作，`player/platform.ts` 隔离浏览器 API，`video/components/VideoCore.vue` 负责整体编排，`VideoPlayer.vue` 负责媒体实例，`VideoController.vue` 组合控制器，其他 `Video*.vue` 组件负责单一交互区域。组件之间不互相持有 ref 调用方法：需要跨组件的能力注册到命令层，需要上抛的状态只用 emit。
 
 ### 状态与组件职责
 
@@ -246,23 +248,25 @@
 
 > 模块边界、生命周期、播放列表数据流与尚未抽象的平台适配见 [player-architecture.md](../docs/modules/web/player-architecture.md)。
 
-`src/stores/player.ts` 定义组合式 Pinia store `usePlayerStore()`。它是播放器各组件之间的共享状态和命令入口，但不持有 DOM video 元素或 Hls 实例；媒体对象仍由 `VideoPlayer.vue` 管理。
+`src/stores/player.ts` 定义组合式 Pinia store `usePlayerStore()`。它只持有共享状态与状态级方法，不持有 DOM video 元素或 Hls 实例；跨组件的动作在 `player/commands.ts`，媒体对象仍由 `VideoPlayer.vue` 管理。返回值按功能分组（生命周期、偏好、媒体身份、最近观看、播放状态、字幕、控制器 UI、媒体能力），同一属性的读取与写入必须相邻。
 
 状态实现按生命周期拆在 `src/player/`，`stores/player.ts` 只负责组装和 `setVideo()` / `reset()` 的时序：
 
-| 模块                     | 内容                                              | 生命周期                     |
-| ------------------------ | ------------------------------------------------- | ---------------------------- |
-| `player/capabilities.ts` | `readPlayerCapabilities()`、`supportsNativeHls()` | 进程级，store 创建时探测一次 |
-| `player/preferences.ts`  | 音量、倍速、自动连播、字幕开关                    | 应用级，跨路由共享并持久化   |
-| `player/session.ts`      | 媒体身份、标题、路径、最近观看记录                | 一次播放会话                 |
-| `player/playback.ts`     | 播放意图、当前时间、时长、缓冲、加载              | 单个媒体源                   |
-| `player/subtitles.ts`    | 字幕轨道列表、可用状态、季级选中项                | 当前媒体源/季                |
-| `player/ui.ts`           | 控制器显隐、音量拖拽、全屏标记                    | 一次播放器实例               |
-| `player/playlist.ts`     | 扁平播放列表、分组、前后集判断                    | 详情页传入，纯函数           |
+| 模块                           | 内容                                              | 生命周期                     |
+| ------------------------------ | ------------------------------------------------- | ---------------------------- |
+| `player/state/capabilities.ts` | `readPlayerCapabilities()`、`supportsNativeHls()` | 进程级，store 创建时探测一次 |
+| `player/state/preferences.ts`  | 音量、倍速、自动连播、字幕开关                    | 应用级，跨路由共享并持久化   |
+| `player/state/session.ts`      | 媒体身份、标题、路径、最近观看记录                | 一次播放会话                 |
+| `player/state/playback.ts`     | 播放意图、当前时间、时长、缓冲、加载、预览图可用  | 单个媒体源                   |
+| `player/state/subtitles.ts`    | 字幕轨道列表、可用状态、季级选中项                | 当前媒体源/季                |
+| `player/state/ui.ts`           | 控制器显隐、音量拖拽、全屏标记                    | 一次播放器实例               |
+| `player/playlist.ts`           | 扁平播放列表、分组、前后集判断                    | 详情页传入，纯函数           |
+| `player/commands.ts`           | 换集、自动连播、seekBy、截图、全屏                | 组件调用，不持有实例         |
+| `player/platform.ts`           | 全屏 API 与 WebKit 前缀回退                       | 进程级                       |
 
 对外仍只暴露 `usePlayerStore()`，字段与方法签名保持兼容；新增状态先判断属于哪一层，不要再堆回 `stores/player.ts`。`setVideo()` 必须先写媒体身份，再读字幕轨道与最近观看记录，最后重置播放状态；异步恢复进度的版本号校验不能省略。
 
-播放器内选集读取详情页 provide 的 `PLAYER_PLAYLIST`（`createPlaylist()` 的扁平结果），由 `VideoEpisodes.vue` 分组渲染。`canPlayNextEpisode` 通过 `watch(canNext)` 同步，禁止在 computed 求值期间写 store。
+播放器内选集读取详情页 provide 的 `PLAYER_PLAYLIST`（`createPlaylist()` 的扁平结果），由 `VideoEpisodes.vue` 分组渲染。`VideoCore` 把列表绑定到 `player/commands.ts`，前后集判断由命令层按当前集派生（`canPrev` / `canNext`），不要在 store 里再存一份镜像，也不要在 computed 求值期间写 store。
 
 #### 状态分组
 
@@ -276,7 +280,7 @@
 | 最近访问  | `lastSeriesId`、`lastSeasonId`、`lastEpisodeId`                                  | 支持详情页恢复最近浏览位置                 |
 | 播放能力  | `isSupportedHls`、`isSupportedNative`                                            | 分别表示 hls.js/MSE 和浏览器原生 HLS 能力  |
 
-播放能力在 store 创建时通过 `player/capabilities.ts` 的 `readPlayerCapabilities()` 探测一次：`isHlsSupported()` 判断 hls.js 路径，临时 video 元素的 `canPlayType('application/vnd.apple.mpegurl')` 判断原生 HLS 路径。组件只读取这两个结果，不应重复维护另一份能力状态；非浏览器环境返回不支持且不抛错。
+播放能力在 store 创建时通过 `player/state/capabilities.ts` 的 `readPlayerCapabilities()` 探测一次：`isHlsSupported()` 判断 hls.js 路径，临时 video 元素的 `canPlayType('application/vnd.apple.mpegurl')` 判断原生 HLS 路径。组件只读取这两个结果，不应重复维护另一份能力状态；非浏览器环境返回不支持且不抛错。
 
 #### 初始化与持久化
 
@@ -347,7 +351,7 @@
 1. `.video-player` 是底层媒体层，只承载 `VideoPlayer`。
 2. `.video-mask` 是上层交互层，包含顶部 `VideoTitle`、底部 `VideoController`、右上角关闭按钮、居中播放状态图标和音量快捷键提示。
 
-`VideoCore` 通过 `useTemplateRef()` 持有根容器、遮罩、播放器、控制器和关闭按钮引用。播放器发出的 `autoNext` 交给控制器公开的 `autoNext()`，控制器发出的截图、全屏和预览图事件则由 `VideoCore` 转给对应模块。
+`VideoCore` 通过 `useTemplateRef()` 只持有自己模板里的根容器、遮罩、控制器容器和关闭按钮，不再持有播放器/控制器组件实例。它把根节点注册为命令层的全屏目标、把 `PLAYER_PLAYLIST` 绑定到命令层，并在卸载时一并解绑；自动连播、截图、全屏都由 `VideoPlayer` 与控制器直接调用命令层完成。
 
 遮罩单击会延迟 200ms 切换播放状态，用于等待是否发生双击；双击会取消待执行的单击并切换全屏。关闭播放器前先退出全屏，再向父组件发出 `close`。调整这段逻辑时必须保留单击/双击互斥，避免一次双击同时触发播放切换。
 
@@ -367,7 +371,7 @@
 
 媒体 metadata 就绪前的 seek 暂存在 `pendingCurrentTime`，读取 duration 后再应用。缓冲范围从 `video.buffered` 读取，并使用单个 `requestAnimationFrame` 合并频繁同步。播放结束使用 0.25 秒阈值并通过 `endHandled` 去重；仅在自动连播开启时向上发出 `autoNext`。
 
-`VideoPlayer` 当前通过 `defineExpose()` 暴露 `isPlay`、`shot()` 和 `getPreviewImage(time)`。新增公开接口前应确认行为确实属于媒体层，并在组件销毁时释放其关联资源。
+`VideoPlayer` 不再 `defineExpose()`：挂载时通过 `registerPlayerDriver({ shot, getPreviewImage })` 把媒体能力注册到命令层，卸载时注销，避免父组件持有实例引用。新增媒体能力先扩展 `PlayerDriver` 接口，注册与注销必须成对出现。
 
 ### 控制器结构
 
@@ -376,11 +380,11 @@
 - 左侧依次为上一集、播放/暂停、下一集、回到开头、当前时间/总时长和音量。
 - 右侧依次为剧集选择、字幕选择、自动连播、倍速、截图和全屏。
 
-时间轴拖拽状态通过 `dragging` 事件同步到 `isTimelineDragging`，拖拽期间禁用两侧区域的 tooltip 和相关 popover，避免拖动与浮层争抢交互。控制器底部保留独立的 `.tooltip-container`，全屏时 tooltip/popover 仍应挂载在播放器内部，而不是逃逸到 `body`。
+时间轴拖拽状态通过 `dragging` 事件同步到 `isTimelineDragging`，拖拽期间禁用两侧区域的 tooltip 和相关 popover，避免拖动与浮层争抢交互。控制器底部保留独立的 `.tooltip-container`，全屏时 tooltip/popover 仍应挂载在播放器内部，而不是逃逸到 `body`。按钮文案（含快捷键提示、音量、倍速、连播状态）统一写成 `computed`，模板只绑定结果，不拼字符串、不做条件判断。
 
 `VideoControllerSpace.vue` 读取默认 slot，过滤注释节点，并按子节点的 `data-tooltip`、`data-placement`、`data-disabled` 包装 Element Plus tooltip。进入或退出全屏后，`VideoController` 会调用左右区域暴露的 `updatePoppers()` 重新计算浮层位置。
 
-`VideoController` 暴露的 `autoNext()` 复用 `VideoEpisodes` 的边界判断和 `next()`，不能另写一套剧集索引算法。上一集、下一集按钮和快捷键也统一调用 `VideoEpisodes` 的 `prev()`、`next()`。
+上一集、下一集、回到开头、截图、全屏按钮都调用 `player/commands.ts`，禁止再通过 ref 调 `VideoEpisodes` 的方法；`canPrev` / `canNext` 直接来自命令层，避免再维护 `canPlayNextEpisode` 之类的镜像状态。
 
 ### 时间轴实现
 
@@ -404,25 +408,29 @@ tooltip 使用实现 `Measurable` 的 `virtualTrigger`，位置来源于鼠标�
 
 `keyboard/info.ts` 负责把常见 `KeyboardEvent.code`（同时兼容 `KeyboardEvent.key`）转换为面向用户的按键文本，并通过 `$key` 模板生成快捷键文案；未知按键保留原值。
 
-`VideoCore.vue` 是唯一的全局 `window.keydown` 入口。事件目标为输入框、编辑器等可编辑元素时必须通过 `isEditingElement()` 跳过，避免播放器快捷键干扰文字输入。
+`VideoCore.vue` 是唯一的全局 `window.keydown` 入口，`video/hooks/usePlayerKeyboard.ts` 是唯一的动作注册点。事件目标为输入框、编辑器等可编辑元素时必须通过 `isEditingElement()` 跳过，避免播放器快捷键干扰文字输入。
 
-当前物理按键映射为：`Space` 播放/暂停、`KeyS` 截图、`KeyF` 切换全屏、`ArrowUp` 增大音量、`ArrowDown` 减小音量。动作处理按职责注册：
+当前物理按键映射：
 
-- `VideoCore.vue`：音量增减、全屏。
-- `VideoPlayer.vue`：截图。
-- `VideoController.vue`：播放/暂停、回到开头、倍速和自动连播。
-- `VideoEpisodes.vue`：上一集和下一集。
+| 动作            | 按键      | 动作     | 按键   |
+| --------------- | --------- | -------- | ------ |
+| 播放/暂停       | `Space`   | 上一集   | `[`    |
+| 快进 / 快退     | `→` / `←` | 下一集   | `]`    |
+| 音量增大 / 减小 | `↑` / `↓` | 回到开头 | `Home` |
+| 切换连播        | `A`       | 倍速切换 | `R`    |
+| 截图            | `S`       | 全屏切换 | `F`    |
+| 关闭播放器      | `Esc`     |          |        |
 
-其中回到开头、倍速、自动连播、上一集和下一集已经定义动作但当前没有物理按键映射。新增快捷键应优先复用现有动作；需要新能力时先扩展 `KeyboardAction`，再修改 `KeyboardConfig`，最后在拥有该行为的组件中注册处理函数。`bindingMap` 对每个 action 只保留一个处理函数，不得让多个同时挂载的组件竞争注册同一动作。
+`KeyboardConfig` 必须覆盖 `KeyboardAction` 的每个动作，否则按钮 tooltip 会渲染成空括号；`test/keyboard/info.test.ts` 会检查这一点。动作处理只注册在 `usePlayerKeyboard()`，内部统一调用命令层，组件不再各自注册。`bindingMap` 对每个 action 只保留一个处理函数，不得让多个同时挂载的组件竞争注册同一动作。
 
 ## 播放器预览图实现
 
 时间轴预览图使用 hls.js 1.7 的 JPEG I-frame 图片轨道，现有调用链如下：
 
-1. `VideoTimeline.vue` 根据鼠标位置计算 `mouseTime`，通过 `hoverTime` 发出时间；离开时间轴后发出 `hoverEnd`。tooltip 根据 `previewAvailable` 决定显示预览图与时间，还是只显示时间。
-2. `VideoController.vue` 只负责向上转发 `hoverTime`、`hoverEnd`，并把 `previewSrc`、`previewLoading`、`previewAvailable` 传回时间轴，不在控制器内发起图片请求。
-3. `VideoCore.vue` 使用 `useTimelinePreview()` 统一处理 hover 防抖、请求排队、分片范围复用和加载状态，在预览图流可用时才发起请求，再将状态传给控制器。
-4. `VideoPlayer.vue` 在当前主清单加载后根据带 `imageCodec` 的 I-frame 变体发出预览图流可用状态，并通过 `defineExpose()` 暴露 `getPreviewImage(time)`；具体的 hls.js 图片播放器操作由 `useHlsImagePreview()` 承担。
+1. `VideoTimeline.vue` 根据鼠标位置计算 `mouseTime`，直接调用本组件的 `useTimelinePreview()`；hover 时间不上抛，控制器不参与预览链路。
+2. `VideoPlayer.vue` 在主清单加载后把「预览图流是否可用」写入 `playerStore.isPreviewAvailable`（`playback` 切片，随切源重置），并通过 `registerPlayerDriver()` 注册 `getPreviewImage(time)`；具体的 hls.js 图片播放器操作由 `useHlsImagePreview()` 承担。
+3. `useTimelinePreview.ts` 处理 hover 防抖、请求排队、分片范围复用和加载状态，通过 `getPlayerDriver()?.getPreviewImage` 取能力，驱动不可用时不发请求。
+4. tooltip 根据 `isPreviewAvailable` 决定显示预览图与时间，还是只显示时间。
 5. `useHlsImagePreview.ts` 创建独立 `img` 元素，调用 `createImageIFramePlayer()`、`attachImage()` 和 `loadMediaAt(time)`，等待图片 `load` 后返回带有 `previewStartTime`、`previewEndTime` 的 `Promise<PreviewImage>`。
 
 ### 请求合并与缓存边界

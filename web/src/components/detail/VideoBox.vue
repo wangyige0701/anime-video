@@ -9,8 +9,8 @@
 </template>
 
 <script setup lang="ts">
-import { useEventListener, useResizeObserver } from '@vueuse/core';
-import VideoCore from '@/video/VideoCore.vue';
+import { useResizeObserver } from '@vueuse/core';
+import VideoCore from '@/video/components/VideoCore.vue';
 import { usePlayerStore } from '@/stores/player';
 import type { VideoPlayData } from '@/@types/video';
 
@@ -45,14 +45,6 @@ useResizeObserver(container, (enteries) => {
 	}
 	const rect = target.contentRect;
 	containerHeight.value = Number(((rect.width * 9) / 16).toFixed(2));
-});
-
-useEventListener('keydown', (event) => {
-	if (status.show && event.code === 'Escape') {
-		event.preventDefault();
-		hide();
-		return;
-	}
 });
 
 async function show() {

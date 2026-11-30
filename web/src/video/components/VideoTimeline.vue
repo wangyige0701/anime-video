@@ -34,9 +34,9 @@
 				virtual-triggering
 			>
 				<template #content>
-					<div class="timeline-tooltip" :class="{ 'is-time-only': !props.previewAvailable }">
-						<div v-if="props.previewAvailable" class="timeline-tooltip__preview">
-							<img v-if="props.previewSrc && !props.previewLoading" :src="props.previewSrc" alt="" />
+					<div class="timeline-tooltip" :class="{ 'is-time-only': !previewAvailable }">
+						<div v-if="previewAvailable" class="timeline-tooltip__preview">
+							<img v-if="previewSrc && !previewLoading" :src="previewSrc" alt="" />
 							<el-icon v-else size="4rem">
 								<PlayerLoading />
 							</el-icon>
@@ -68,19 +68,13 @@
 import type { Measurable } from 'element-plus';
 import { usePlayerStore } from '@/stores/player';
 import { formatDuration } from '@/utils/duration';
-import { getTimelineRatio } from './timeline';
+import { getTimelineRatio } from '@/video/timeline';
+import { useTimelinePreview } from '@/video/hooks/useTimelinePreview';
+import { getPlayerDriver } from '@/player/commands';
 import { useDebounceFn, useEventListener } from '@vueuse/core';
-
-const props = defineProps<{
-	previewSrc?: string;
-	previewLoading?: boolean;
-	previewAvailable?: boolean;
-}>();
 
 const emit = defineEmits<{
 	(e: 'dragging', value: boolean): void;
-	(e: 'hoverTime', time: number): void;
-	(e: 'hoverEnd'): void;
 }>();
 
 let isSyncCurrentTime = true;
@@ -102,6 +96,13 @@ const tooltipPopperOptions = {
 	strategy: 'fixed' as const,
 	modifiers: [{ name: 'preventOverflow', options: { mainAxis: true } }],
 };
+/** 预览图直接由时间轴自己请求：悬停与预览数据都只服务这一处，无需向上转发 */
+const previewAvailable = computed(() => playerStore.isPreviewAvailable);
+const { previewSrc, previewLoading, handleHoverTime, handleHoverEnd } = useTimelinePreview({
+	getPreviewImage: () => getPlayerDriver()?.getPreviewImage,
+	source: () => playerStore.videoPath,
+	enabled: previewAvailable,
+});
 const bufferRatios = computed(() => {
 	return playerStore.buffer.map(([startTime, endTime]) => [getRatio(startTime), getRatio(endTime)]);
 });
@@ -132,10 +133,14 @@ useEventListener(window, 'blur', () => stopDragging());
 onBeforeUnmount(() => {
 	if (tooltipFrame !== null) {
 		cancelAnimationFrame(tooltipFrame);
+		tooltipFrame = null;
 	}
+	// 拖拽提交有 500ms 延迟，卸载时必须取消：否则关闭播放器后仍会 seek 并重新 play
+	setCurrentTimeDebounce.cancel();
+	trackMouseEnterDebounce.cancel();
+	trackMouseLeaveDebounce.cancel();
+	stopDragging();
 });
-
-defineExpose({ seek });
 
 const setCurrentTimeDebounce = useDebounceFn(async (time: number) => {
 	playerStore.seek(time);
@@ -151,7 +156,7 @@ const trackMouseEnterDebounce = useDebounceFn((event: MouseEvent) => {
 const trackMouseLeaveDebounce = useDebounceFn(() => {
 	status.offMouseEnter();
 	if (!status.dragging) {
-		emit('hoverEnd');
+		handleHoverEnd();
 	}
 }, 100);
 
@@ -228,7 +233,7 @@ function handleTrackMouseMove(event: MouseEvent) {
 function updateHoverTime(event: MouseEvent | PointerEvent) {
 	const time = getPointerTime(event);
 	if (time !== null) {
-		emit('hoverTime', time);
+		handleHoverTime(time);
 	}
 }
 
@@ -270,7 +275,7 @@ function stopDragging(event?: PointerEvent) {
 	}
 	status.offDragging();
 	if (!status.mouseEnter) {
-		emit('hoverEnd');
+		handleHoverEnd();
 	}
 }
 </script>

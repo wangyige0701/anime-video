@@ -1,64 +1,84 @@
-# 播放器状态与模块边界
+# 播放器状态、命令与模块边界
 
 > 结论型文档：描述当前有效的分层、数据流和约束。变更过程见 `docs/changes/web/`。
 
 ## 目标
 
-播放器不再把偏好、媒体会话、播放进度、字幕、UI 和最近观看混在一个 400 行的 store 里。状态按**生命周期**归属模块，`stores/player.ts` 只做组装和时序编排，对外仍暴露同一套 `usePlayerStore()` API。
-
-同时为桌面端（后续 Electron 复用页面）和安卓 WebView 预留替换点：媒体传输、平台能力和存储都通过边界隔离，组件不直接依赖具体浏览器 API 的实现细节。
+播放器不再把偏好、媒体会话、播放进度、字幕、UI 和最近观看混在一个 400 行的 store 里。状态按**生命周期**归属模块，`stores/player.ts` 只做组装和时序编排；跨组件动作收敛到**命令层**；浏览器 API 收敛到**平台适配层**，为 Electron 与安卓 WebView 预留替换点。
 
 ## 目录
 
 ```text
 web/src/player/
-├── capabilities.ts   # HLS / 原生 HLS 能力探测，纯函数 + 临时 video
-├── preferences.ts    # 音量、倍速、自动连播、字幕开关（应用级）
-├── session.ts        # 媒体身份、标题、路径、最近观看记录（会话级）
-├── playback.ts       # 播放意图、时间、时长、缓冲、加载（媒体源级）
-├── subtitles.ts      # 轨道列表、可用状态、季级选中项
-├── ui.ts             # 控制器显隐、音量拖拽、全屏标记
-└── playlist.ts       # 扁平播放列表、分组、前后集判断（纯函数）
+├── state/              # 状态切片，按生命周期归属
+│   ├── capabilities.ts # HLS / 原生 HLS 能力探测
+│   ├── preferences.ts  # 音量、倍速、自动连播、字幕开关（应用级）
+│   ├── session.ts      # 媒体身份、标题、路径、最近观看（会话级）
+│   ├── playback.ts     # 播放意图、时间、时长、缓冲、加载、预览图可用（源级）
+│   ├── subtitles.ts    # 轨道列表、可用状态、季级选中项
+│   └── ui.ts           # 控制器显隐、音量拖拽、全屏标记
+├── playlist.ts         # 扁平列表、分组、前后集判断（纯函数）
+├── commands.ts         # 命令层：换集、自动连播、seekBy、截图、全屏
+└── platform.ts         # 平台适配：全屏（含 WebKit 前缀回退）
+
+web/src/video/
+├── components/         # VideoCore / VideoPlayer / VideoController / VideoTimeline …
+├── hooks/              # useHlsImagePreview / useTimelinePreview / useVideoVolumeGesture / usePlayerKeyboard
+├── timeline.ts         # 时间轴横坐标换算（纯函数）
+└── common.scss         # 控制器共用 mixin
 ```
 
 `web/src/stores/player.ts` 只负责：
 
-- 创建各模块并注入 `getScope()`；
+- 创建各状态模块并注入 `getScope()`；
 - `initialize()` 并行恢复偏好与最近系列；
 - `setVideo()` / `reset()` 的顺序与版本号校验；
-- 把模块的 ref 与方法按原字段名返回给组件。
+- 按功能分组返回字段，读与写相邻排列。
+
+## 命令层
+
+`player/commands.ts` 是唯一允许“跨状态模块”动作的地方，组件不互相持有 ref：
+
+| 命令                                    | 作用                           | 依赖                                     |
+| --------------------------------------- | ------------------------------ | ---------------------------------------- |
+| `prev()` / `next()` / `switchEpisode()` | 按播放列表换集                 | store + playlist                         |
+| `autoNext()`                            | 播放结束时的连播，返回是否切集 | 自动连播偏好 + 可前进判断                |
+| `seekBy()` / `backToStart()`            | 跳转并继续播放                 | store                                    |
+| `shot()`                                | 截图                           | 媒体层注册的 driver                      |
+| `toggleFullscreen()`                    | 全屏切换                       | `platform.ts` + `VideoCore` 注册的根节点 |
+
+播放列表与媒体能力通过模块级注册表注入：`VideoCore` 绑定 `PLAYER_PLAYLIST`、`setFullscreenTarget()`；`VideoPlayer` 在挂载时 `registerPlayerDriver({ shot, getPreviewImage })`，卸载时注销。因此命令层不依赖组件树，也不持有会被回收的实例。
+
+`canPrev` / `canNext` 由命令层按 playlist 与当前集派生，组件只读取；不再有 `canPlayNextEpisode` 这类需要子组件回写 store 的镜像状态。
 
 ## 生命周期
 
-| 模块         | 何时创建       | 何时清空             | 是否持久化              |
-| ------------ | -------------- | -------------------- | ----------------------- |
-| capabilities | store 创建     | 不随播放器关闭清理   | 否                      |
-| preferences  | store 创建     | 不清理               | 是（全局 key）          |
-| session      | store 创建     | 关闭播放器/退出详情  | 最近观看写 series 层    |
-| playback     | store 创建     | 切源、关闭播放器     | 当前集进度写 episode 层 |
-| subtitles    | store 创建     | 关闭播放器清轨道列表 | 季级选中项写 season 层  |
-| ui           | store 创建     | 关闭播放器收起控制器 | 否                      |
-| playlist     | 详情页 provide | 详情页卸载           | 否                      |
+| 模块         | 何时创建         | 何时清空               | 是否持久化              |
+| ------------ | ---------------- | ---------------------- | ----------------------- |
+| capabilities | store 创建       | 不随播放器关闭清理     | 否                      |
+| preferences  | store 创建       | 不清理                 | 是（settings 表）       |
+| session      | store 创建       | 关闭播放器/退出详情    | 最近观看写 series 层    |
+| playback     | store 创建       | 切源、关闭播放器       | 当前集进度写 episode 层 |
+| subtitles    | store 创建       | 关闭播放器清轨道列表   | 季级选中项写 season 层  |
+| ui           | store 创建       | 关闭播放器收起控制器   | 否                      |
+| playlist     | `VideoCore` 绑定 | `VideoCore` 卸载时解绑 | 否                      |
 
 ## 数据流
 
 1. 详情页组装 `PLAYER_PLAYLIST`（`createPlaylist()` 的扁平结果）并 provide。
-2. 详情页点击某集 → `VideoBox.openAndPlay()` → `playerStore.setVideo()`。
-3. `setVideo()` 写媒体身份 → 读取该季字幕轨道 → 标记最近观看 → 重置播放状态 → 恢复该集进度。
-4. `VideoPlayer.vue` 监听 `videoPath` 切源，把媒体事件写回 `playback`；`VideoEpisodes.vue` 从 playlist 计算当前索引与前后集。
-5. 播放结束由 `VideoPlayer` 发出 `autoNext`，控制器根据 `canPlayNextEpisode` 与自动连播偏好决定是否切下一集。
+2. `VideoCore` 把列表绑定到命令层；`VideoEpisodes` 只负责分组渲染，切集调用 `switchEpisode()`。
+3. 详情页点击某集 → `VideoBox.openAndPlay()` → `playerStore.setVideo()`。
+4. `setVideo()` 写媒体身份 → 读取该季字幕轨道 → 标记最近观看 → 重置播放状态 → 恢复该集进度。
+5. `VideoPlayer` 监听 `videoPath` 切源，把媒体事件写回 `playback`；播放结束调用 `commands.autoNext()`，没有下一集时退出全屏。
+6. 时间轴自己持有 `useTimelinePreview()`，通过 driver 请求预览图，不再向上转发 hover 事件。
 
 `setVideo()` 的异步进度恢复之后必须核对 `videoRequestVersion`，旧请求不能覆盖新切换结果；这个约束在拆分后仍然有效。
 
-## 播放列表
+## 快捷键
 
-`PlaylistEntry` 只含 `seriesId/seriesTitle/seasonId/seasonTitle/episodeId/episodeTitle/videoPath`，不依赖 `Series`、`Season`、`Episode` 实例。好处：
-
-- 播放器不再 `inject(DETAIL_SERIES_DATA)`，详情页的数据层变化不会穿透到播放器；
-- 合并系列的成员季在详情页拼接后再摊平，播放器不需要理解合并关系；
-- 后续安卓/桌面壳可以直接构造同一结构，不需要复制领域模型。
-
-`canPlayNextEpisode` 由 `watch(canNext)` 同步，禁止在 computed 求值期间写 store。
+- `keyboard/action.ts` 定义语义动作，`keyboard/config.ts` 只给按键映射，`keyboard/trigger.ts` 负责命中与阻止默认行为。
+- `video/hooks/usePlayerKeyboard.ts` 是**唯一注册点**，所有动作都映射到命令层或 store；`VideoCore` 是唯一的全局 `keydown` 入口。
+- `bindingMap` 每个动作只保留一个处理函数，因此禁止在多个组件里重复注册同一动作。
 
 ## 存储
 
@@ -66,12 +86,13 @@ web/src/player/
 
 ## 尚未抽象的部分
 
-- `VideoPlayer.vue` 仍直接持有 `<video>` 与 `hls.js` 实例，`VideoCore.vue` 仍直接调用 Fullscreen API。下一阶段应抽 `MediaTransport`（load/play/pause/seek/字幕/截图）与 `PlatformAdapter`（全屏、剪贴板、后台暂停、返回键、wake lock），再让安卓 WebView 或原生播放器替换实现。
-- 当前仍是单个全局 Pinia store；多播放实例不是目标，暂不引入 per-instance controller。若未来需要小窗/画中画，再按 `player/` 模块创建实例级 controller，Pinia 只保留偏好与最近观看。
-- `canPlayNextEpisode` 仍存在 store 中，因为 `VideoPlayer` 在播放结束时需要读取；列表本身由 playlist 派生。
+- `VideoPlayer.vue` 仍直接持有 `<video>` 与 `hls.js`，命令层只拿到 `shot` / `getPreviewImage` 两个能力。下一步抽 `MediaTransport`（load/play/pause/seek/字幕/截图），让安卓原生播放器可替换。
+- `platform.ts` 目前只有全屏：剪贴板、后台暂停、返回键、wake lock、安全区仍留在组件，接入移动端时按同一入口补齐。
+- 当前仍是单个全局 Pinia store；多播放实例不是目标。若未来需要小窗/画中画，再改成实例级 controller。
 
 ## 约束
 
-- `stores/player.ts` 与 `player/preferences.ts` 会被应用入口引用，禁止直接或间接引入 `hls.js`；能力探测使用 `@/utils/hls-support`。
+- `stores/player.ts` 与 `player/state/preferences.ts` 会被应用入口引用，禁止直接或间接引入 `hls.js`；能力探测使用 `@/utils/hls-support`。
 - 播放器组件不 import `Series`/`Season`/`Episode` 或详情页 API。
-- 新增状态先按生命周期选模块，不要继续堆回门面文件；对外字段改名或删除必须同步检查 13 个调用点。
+- 新增状态先按生命周期选模块，不要继续堆回门面文件；跨模块动作先看 `commands.ts` 是否已有入口。
+- `player/` 内的相对导入只允许同目录（`./playlist`）；跨目录一律用 `@/` 别名。

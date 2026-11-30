@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readPlayerCapabilities, supportsNativeHls } from '../../web/src/player/capabilities';
+import { readPlayerCapabilities, supportsNativeHls } from '../../web/src/player/state/capabilities';
 
 describe('supportsNativeHls', () => {
 	it('canPlayType 返回 may/probably 时视为支持', () => {

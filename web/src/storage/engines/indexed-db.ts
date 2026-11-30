@@ -1,6 +1,6 @@
-import { StorageEngine } from '../engine';
-import type { ParsedStorageSchema } from '../schema-parser';
-import type { StorageRow } from '../types';
+import { StorageEngine } from '@/storage/engine';
+import type { ParsedStorageSchema } from '@/storage/schema-parser';
+import type { StorageRow } from '@/storage/types';
 
 const DEFAULT_DATABASE_NAME = 'anime-video-storage';
 

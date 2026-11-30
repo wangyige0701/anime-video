@@ -54,7 +54,7 @@
 								:hide-after="0"
 								:enterable="false"
 							>
-								<el-icon class="last-episode" size="1.125rem">
+								<el-icon class="last-episode" size="1.5rem">
 									<LastViewedIcon />
 								</el-icon>
 							</el-tooltip>

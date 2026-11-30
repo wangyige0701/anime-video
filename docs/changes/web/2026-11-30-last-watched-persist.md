@@ -22,7 +22,7 @@
 | 文件                                         | 改动                                                                | 原因                           |
 | -------------------------------------------- | ------------------------------------------------------------------- | ------------------------------ |
 | `web/src/player/session.ts`                  | `reset(true)` 保留 `lastSeasonId` / `lastEpisodeId`，退出详情仍清空 | 关闭播放器后详情页仍要标注     |
-| `web/src/components/detail/DetailSeason.vue` | 标记移入集号行、跟在类型标签之后；去掉绝对定位，尺寸 1.125rem       | 与特别篇标签同行排列，不再重叠 |
+| `web/src/components/detail/DetailSeason.vue` | 标记移入集号行、跟在类型标签之后；去掉绝对定位，尺寸 1.5rem         | 与特别篇标签同行排列，不再重叠 |
 | `web/test/player/store.test.ts`              | 新增 `reset(true)` 用例，保留退出详情的清空断言                     | 固定两种重置的边界             |
 | `web/AGENTS.md`                              | 补充重置边界与标记位置约束                                          | 避免后续改回绝对定位或清空记录 |
 
@@ -30,7 +30,7 @@
 
 - `session.reset(true)`（VideoPlayer 卸载）只清媒体身份（series 保留、season/episode 的 ID 与标题、`videoPath`），`lastSeasonId` 与 `lastEpisodeId` 保留；`reset()`（退出详情）仍清空这两个记录，下次进入从存储恢复，避免跨系列串用实时值。
 - 标记从卡片右上角移到 `.index` 行内，排在 `.kind` 之后。`.kind` 在正片态是 `opacity: 0` 但保留占位，所以图标位置稳定，不会随悬停跳动。
-- 图标 `flex-shrink: 0`，标签挤压时不变形；尺寸从 2rem 降到 1.125rem，与集号行字号匹配。
+- 图标 `flex-shrink: 0`，标签挤压时不变形；尺寸定为 1.5rem：比集号文字明显、又不会压住第二行标题。
 
 ## 验证
 

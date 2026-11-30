@@ -146,6 +146,8 @@ pnpm --filter server dev
 pnpm --filter server dev:web
 ```
 
+`front.cmd`、`back.cmd` 会给本地开发注入 `SERVER_PORT=3020`（外部已设置时保留外部值），避免占用机器上常见的 3000 端口；`config.yaml` 的默认值和发布运行时不受影响。直接使用上面的 filter 写法不会经过这两个脚本，需要自行设置 `SERVER_PORT`。
+
 常用验证命令：
 
 ```powershell

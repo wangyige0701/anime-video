@@ -51,6 +51,10 @@ AI 接口与 Bangumi 的地址、密钥、代理、超时**不在 `config.yaml`*
 
 数字配置按数字解析，布尔配置接受 `true` 或 `false`（不合法时保留默认值），数组配置可使用 YAML/JSON 数组或逗号分隔字符串。
 
+## 本地开发端口
+
+仓库根 `front.cmd` / `back.cmd` 会给本地启动注入 `SERVER_PORT=3020`，避免与机器上常见的 3000 端口冲突；如果外部已经设置 `SERVER_PORT`，保留外部值。该覆盖只作用于通过 `pnpm web` / `pnpm server` 走脚本的本地开发，`config.yaml` 的默认值仍是 3000，发布运行时不受影响。直接使用 `pnpm --filter web dev` 或 `pnpm --filter server dev` 不会经过这两个脚本，需要自行设置 `SERVER_PORT`。
+
 ## Server
 
 | 配置项                          | 环境变量                          | 启动参数                            | 默认值                                                          |

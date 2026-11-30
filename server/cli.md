@@ -48,6 +48,27 @@ anime-video dir sort "F:\videos" "E:\anime"
 
 `dir` 不带子命令时显示目录管理帮助。`list` 默认输出带索引的目录表，`list --json` 输出可直接读取的目录数组 JSON。`set` 用一个或多个已存在的目录替换当前配置；`add` 保留现有配置并把一个或多个已存在且未配置的目录追加到末尾；`del` 按索引删除目录，索引可由空格或逗号分隔；`sort` 接收当前全部目录并按参数顺序保存。Windows cmd 和 PowerShell 中的普通目录使用单个反斜杠；`"D:\\media"` 属于 JavaScript/JSON 转义形式，CLI 会将其作为格式错误拒绝。UNC 路径开头的双反斜杠除外。
 
+## 证书管理
+
+```text
+anime-video cert status [--json]
+anime-video cert create [--force] [--new-ca]
+anime-video cert renew [--json]
+anime-video cert install [--json]
+anime-video cert remove [--json]
+```
+
+`cert` 只做证书文件与系统信任库的操作，不启动服务，也不在启动或构建时自动执行——证书属于这台机器的一份状态，什么时候创建、什么时候重签由使用者决定。
+
+- `status`：读取 `ca.crt`/`server.crt`，输出指纹、SAN 覆盖的地址、剩余天数、系统信任状态与待处理提示。
+- `create`：缺什么补什么。文件齐全时直接报错，避免误覆盖已经在手机或浏览器里信任过的那一套。
+- `create --force`：只重签服务器证书，CA 保持不变，客户端无感。
+- `create --new-ca`：连 CA 一起重建，已导入旧 CA 的设备需要重新导入。
+- `renew`：等同于 `create --force`，语义上用于「IP 变了」这种情况。
+- `install` / `remove`：`certutil -addstore|-delstore -user Root`，装进当前用户根存储，不需要管理员权限；非 Windows 返回不支持，由使用者手动导入 `ca.crt`。
+
+证书目录跟随数据目录规则：开发态是 `server/certs/`，安装版是 `%LOCALAPPDATA%\Anime Video\certs\`。`config.yaml` 的 `server.protocol` / `web.protocol` 为 `https` 时，两个服务都从这份目录读取同一张证书（证书不含端口）。
+
 ## 配置覆盖
 
 `config` 输出当前已经合并命令行、环境变量和 `config.yaml` 默认值的生效配置。默认格式为
@@ -70,7 +91,7 @@ hls.segmentMinDuration   -> --hls-segment-min-duration
 
 ```text
 anime-video restart server --server-port 4000
-anime-video start web --web-port=3001 --logging-file-enabled=false
+anime-video start web --web-port=47823 --logging-file-enabled=false
 anime-video start --hls-global-segment-concurrency 4
 ```
 

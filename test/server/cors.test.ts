@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import config from '~shared/config-parser';
 import { cors } from '~server/middlewares/cors';
+
+const SERVER_PORT = String(config.server.port);
+const WEB_PORT = String(config.web.port);
 
 /** 只包含中间件实际用到的字段，避免为一条规则启动整个 Koa */
 function createContext(options: { method?: string; headers?: Record<string, string> }) {
@@ -29,31 +33,33 @@ async function run(options: { method?: string; headers?: Record<string, string> 
 	return { written, varied, next, status: ctx.status };
 }
 
-const sameHost = { origin: 'http://localhost:3001', host: 'localhost:3000' };
+const sameHost = { origin: `http://localhost:${WEB_PORT}`, host: `localhost:${SERVER_PORT}` };
 
 describe('cors 中间件', () => {
 	it('同主机来源回显 Origin 并带上 Vary', async () => {
 		const { written, varied, next } = await run({ headers: sameHost });
-		expect(written.get('access-control-allow-origin')).toBe('http://localhost:3001');
+		expect(written.get('access-control-allow-origin')).toBe(`http://localhost:${WEB_PORT}`);
 		expect(varied).toContain('Origin');
 		expect(next).toHaveBeenCalledTimes(1);
 	});
 
 	it('局域网 IP 访问时按实际来源回显', async () => {
-		const { written } = await run({ headers: { origin: 'http://192.168.1.5:3001', host: '192.168.1.5:3000' } });
-		expect(written.get('access-control-allow-origin')).toBe('http://192.168.1.5:3001');
+		const { written } = await run({
+			headers: { origin: `http://192.168.1.5:${WEB_PORT}`, host: `192.168.1.5:${SERVER_PORT}` },
+		});
+		expect(written.get('access-control-allow-origin')).toBe(`http://192.168.1.5:${WEB_PORT}`);
 	});
 
 	it('跨站来源不回 CORS 头，但仍放行给 CSRF 判定', async () => {
 		const { written, next } = await run({
-			headers: { origin: 'https://evil.example.com', host: 'localhost:3000' },
+			headers: { origin: 'https://evil.example.com', host: `localhost:${SERVER_PORT}` },
 		});
 		expect(written.has('access-control-allow-origin')).toBe(false);
 		expect(next).toHaveBeenCalledTimes(1);
 	});
 
 	it('没有 Origin 的请求（curl、同源导航）不加头', async () => {
-		const { written } = await run({ headers: { host: 'localhost:3000' } });
+		const { written } = await run({ headers: { host: `localhost:${SERVER_PORT}` } });
 		expect(written.has('access-control-allow-origin')).toBe(false);
 	});
 
@@ -77,7 +83,7 @@ describe('cors 中间件', () => {
 	it('跨站预检不下发任何 CORS 头', async () => {
 		const { written, next, status } = await run({
 			method: 'OPTIONS',
-			headers: { origin: 'https://evil.example.com', host: 'localhost:3000' },
+			headers: { origin: 'https://evil.example.com', host: `localhost:${SERVER_PORT}` },
 		});
 		expect(written.has('access-control-allow-origin')).toBe(false);
 		expect(written.has('access-control-allow-methods')).toBe(false);

@@ -8,7 +8,13 @@ import { Status } from '~shared/http-status';
 import { CSRF_META_NAME, CSRF_TOKEN_PLACEHOLDER } from '~shared/csrf';
 import { createCsrfToken, injectCsrfHtml, readCsrfSecret, verifyCsrfToken } from '~shared/csrf-secret';
 import { csrf, isAllowedSource } from '~server/src/security/csrf';
+import config from '~shared/config-parser';
 import { ApiError } from '~server/src/error';
+
+// 端口一律取自 config.yaml：改端口时用例跟着走，不再散落字面量
+const SERVER_PORT = String(config.server.port);
+const WEB_PORT = String(config.web.port);
+const DEV_PORT = String(config.web.devWebPort);
 
 const secret = 'a'.repeat(64);
 
@@ -107,38 +113,38 @@ describe('密钥文件与页面注入', () => {
 
 describe('isAllowedSource', () => {
 	it('接受本机同端口的页面', () => {
-		expect(isAllowedSource('http://localhost:5173', 'localhost:3000')).toBe(true);
-		expect(isAllowedSource('http://localhost:3001', 'localhost:3000')).toBe(true);
+		expect(isAllowedSource(`http://localhost:${DEV_PORT}`, `localhost:${SERVER_PORT}`)).toBe(true);
+		expect(isAllowedSource(`http://localhost:${WEB_PORT}`, `localhost:${SERVER_PORT}`)).toBe(true);
 	});
 
 	it('回环别名互认', () => {
-		expect(isAllowedSource('http://127.0.0.1:3001', 'localhost:3000')).toBe(true);
-		expect(isAllowedSource('http://localhost:3001', '127.0.0.1:3000')).toBe(true);
+		expect(isAllowedSource(`http://127.0.0.1:${WEB_PORT}`, `localhost:${SERVER_PORT}`)).toBe(true);
+		expect(isAllowedSource(`http://localhost:${WEB_PORT}`, `127.0.0.1:${SERVER_PORT}`)).toBe(true);
 	});
 
 	it('同主机不同端口（自定义部署）放行', () => {
-		expect(isAllowedSource('http://192.168.1.5:3001', '192.168.1.5:3000')).toBe(true);
+		expect(isAllowedSource(`http://192.168.1.5:${WEB_PORT}`, `192.168.1.5:${SERVER_PORT}`)).toBe(true);
 	});
 
 	it('拒绝其它站点', () => {
-		expect(isAllowedSource('https://evil.example.com', 'localhost:3000')).toBe(false);
+		expect(isAllowedSource('https://evil.example.com', `localhost:${SERVER_PORT}`)).toBe(false);
 		// 端口对得上也不行：主机不同
-		expect(isAllowedSource('http://evil.example.com:3001', 'localhost:3000')).toBe(false);
+		expect(isAllowedSource(`http://evil.example.com:${WEB_PORT}`, `localhost:${SERVER_PORT}`)).toBe(false);
 	});
 
 	it('拒绝本机但端口不在白名单的来源', () => {
-		expect(isAllowedSource('http://localhost:8080', 'localhost:3000')).toBe(false);
+		expect(isAllowedSource('http://localhost:8080', `localhost:${SERVER_PORT}`)).toBe(false);
 	});
 
 	it('拒绝非法来源', () => {
-		expect(isAllowedSource('null', 'localhost:3000')).toBe(false);
-		expect(isAllowedSource('file:///index.html', 'localhost:3000')).toBe(false);
-		expect(isAllowedSource('chrome-extension://abc', 'localhost:3000')).toBe(false);
+		expect(isAllowedSource('null', `localhost:${SERVER_PORT}`)).toBe(false);
+		expect(isAllowedSource('file:///index.html', `localhost:${SERVER_PORT}`)).toBe(false);
+		expect(isAllowedSource('chrome-extension://abc', `localhost:${SERVER_PORT}`)).toBe(false);
 	});
 
 	it('没有来源头时放行，交给令牌校验', () => {
-		expect(isAllowedSource(undefined, 'localhost:3000')).toBe(true);
-		expect(isAllowedSource('', 'localhost:3000')).toBe(true);
+		expect(isAllowedSource(undefined, `localhost:${SERVER_PORT}`)).toBe(true);
+		expect(isAllowedSource('', `localhost:${SERVER_PORT}`)).toBe(true);
 	});
 });
 
@@ -146,7 +152,7 @@ describe('csrf 中间件', () => {
 	/** 中间件从应用数据目录读密钥，测试用环境变量把它指到临时目录 */
 	const directory = path.join(os.tmpdir(), `anime-video-csrf-middleware-${crypto.randomUUID()}`);
 	const original = process.env.ANIME_VIDEO_DATA_DIR;
-	const origin = { origin: 'http://localhost:3001', host: 'localhost:3000' };
+	const origin = { origin: `http://localhost:${WEB_PORT}`, host: `localhost:${SERVER_PORT}` };
 
 	beforeAll(() => {
 		process.env.ANIME_VIDEO_DATA_DIR = directory;
@@ -185,18 +191,21 @@ describe('csrf 中间件', () => {
 	it('来源不合法时即使带令牌也拒绝', async () => {
 		const error = await run({
 			method: 'POST',
-			headers: { origin: 'https://evil.example.com', host: 'localhost:3000', 'x-csrf-token': token() },
+			headers: { origin: 'https://evil.example.com', host: `localhost:${SERVER_PORT}`, 'x-csrf-token': token() },
 		}).catch((caught) => caught);
 		expect((error as ApiError).getCode()).toBe(Status.Forbidden);
 		expect((error as ApiError).message).toContain('来源');
 	});
 
 	it('无来源的非浏览器客户端也要令牌', async () => {
-		const error = await run({ method: 'DELETE', headers: { host: 'localhost:3000' } }).catch((caught) => caught);
+		const error = await run({ method: 'DELETE', headers: { host: `localhost:${SERVER_PORT}` } }).catch(
+			(caught) => caught,
+		);
 		expect((error as ApiError).getCode()).toBe(Status.Forbidden);
 		// 带上令牌则放行
 		expect(
-			(await run({ method: 'DELETE', headers: { host: 'localhost:3000', 'x-csrf-token': token() } })).reached,
+			(await run({ method: 'DELETE', headers: { host: `localhost:${SERVER_PORT}`, 'x-csrf-token': token() } }))
+				.reached,
 		).toBe(true);
 	});
 });

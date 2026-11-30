@@ -53,15 +53,24 @@ AI 接口与 Bangumi 的地址、密钥、代理、超时**不在 `config.yaml`*
 
 ## 本地开发端口
 
-仓库根 `front.cmd` / `back.cmd` 会给本地启动注入 `SERVER_PORT=3020`，避免与机器上常见的 3000 端口冲突；如果外部已经设置 `SERVER_PORT`，保留外部值。该覆盖只作用于通过 `pnpm web` / `pnpm server` 走脚本的本地开发，`config.yaml` 的默认值仍是 3000，发布运行时不受影响。直接使用 `pnpm --filter web dev` 或 `pnpm --filter server dev` 不会经过这两个脚本，需要自行设置 `SERVER_PORT`。
+发布态默认 `https` + `47823`/`47824`；本地开发要把两者的差异一次性抹平，因此仓库根 `front.cmd` / `back.cmd` 会注入以下四个变量（外部已设置时保留外部值）：
+
+| 变量              | 开发值 | 作用                                              |
+| ----------------- | ------ | ------------------------------------------------- |
+| `SERVER_PROTOCOL` | `http` | 开发不签发证书，直接走明文，省掉证书准备这一步    |
+| `SERVER_PORT`     | `3020` | 避开机器上常见的 3000 等端口                      |
+| `WEB_PROTOCOL`    | `http` | 与 `SERVER_PROTOCOL` 保持一致，否则前端会拼 https |
+| `WEB_PORT`        | `3021` | 与 API 端口连号，且不与发布态 47823 冲突          |
+
+该覆盖只作用于通过 `pnpm web` / `pnpm server` 走脚本的本地开发，`config.yaml` 的默认值与发布运行时不受影响。直接使用 `pnpm --filter web dev` 或 `pnpm --filter server dev` 不会经过这两个脚本，需要自行设置这些变量（尤其是 `SERVER_PROTOCOL=http`，否则会按发布态要求证书）。
 
 ## Server
 
 | 配置项                          | 环境变量                          | 启动参数                            | 默认值                                                          |
 | ------------------------------- | --------------------------------- | ----------------------------------- | --------------------------------------------------------------- |
-| `server.protocol`               | `SERVER_PROTOCOL`                 | `--server-protocol`                 | `http`                                                          |
+| `server.protocol`               | `SERVER_PROTOCOL`                 | `--server-protocol`                 | `https`                                                         |
 | `server.host`                   | `SERVER_HOST`                     | `--server-host`                     | `localhost`                                                     |
-| `server.port`                   | `SERVER_PORT`                     | `--server-port`                     | `3000`                                                          |
+| `server.port`                   | `SERVER_PORT`                     | `--server-port`                     | `47824`                                                         |
 | `server.videoConfigPrefix`      | `SERVER_VIDEO_CONFIG_PREFIX`      | `--server-video-config-prefix`      | 空字符串                                                        |
 | `server.dataFile`               | `SERVER_DATA_FILE`                | `--server-data-file`                | `.video.json`                                                   |
 | `server.allowedImageExtensions` | `SERVER_ALLOWED_IMAGE_EXTENSIONS` | `--server-allowed-image-extensions` | `.jpg`、`.jpeg`、`.png`、`.webp`、`.gif`                        |
@@ -74,9 +83,9 @@ AI 接口与 Bangumi 的地址、密钥、代理、超时**不在 `config.yaml`*
 
 | 配置项             | 环境变量             | 启动参数               | 默认值      |
 | ------------------ | -------------------- | ---------------------- | ----------- |
-| `web.protocol`     | `WEB_PROTOCOL`       | `--web-protocol`       | `http`      |
+| `web.protocol`     | `WEB_PROTOCOL`       | `--web-protocol`       | `https`     |
 | `web.host`         | `WEB_HOST`           | `--web-host`           | `localhost` |
-| `web.port`         | `WEB_PORT`           | `--web-port`           | `3001`      |
+| `web.port`         | `WEB_PORT`           | `--web-port`           | `47823`     |
 | `web.devWebPort`   | `WEB_DEV_WEB_PORT`   | `--web-dev-web-port`   | `5173`      |
 | `web.webBundleDir` | `WEB_WEB_BUNDLE_DIR` | `--web-web-bundle-dir` | `www`       |
 

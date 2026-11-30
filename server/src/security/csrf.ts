@@ -10,8 +10,8 @@ import { getDataDirectory } from '~server/src/utils/user-data-dir';
  * CSRF 防护。
  *
  * 为什么不用现成插件：`koa-csrf`（koajs 官方仓库）已停止维护、被 npm 标记为 deprecated，
- * 且令牌存在 session 里、从 body 的 `_csrf` 读取——本项目没有 session，web 3001 与 API 3000
- * 是两个源，也不使用任何 cookie；以 cookie 为载体的 `csrf-csrf` 一类同样失效（跨源请求
+ * 且令牌存在 session 里、从 body 的 `_csrf` 读取——本项目没有 session，web 与 API 是两个
+ * 端口（两个源），也不使用任何 cookie；以 cookie 为载体的 `csrf-csrf` 一类同样失效（跨源请求
  * 不带凭证时 cookie 不会被写入或回传）。因此按项目实际形态实现两层防护，不新增依赖。
  *
  * 为什么不开令牌接口：令牌随页面文档下发（`server/cli/web.ts` 与 Vite 开发服务注入

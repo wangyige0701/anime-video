@@ -1,4 +1,3 @@
-import type { Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import Koa from 'koa';
@@ -10,6 +9,7 @@ import { injectCsrfHtml } from '~shared/csrf-secret';
 import { createPromise } from '@wang-yige/utils';
 import { runtimePath } from '~shared/runtime';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
+import { createAppServer, describeListenError, type AppServer } from './listen';
 import { createShutdownHandler } from './shutdown';
 
 // @ts-expect-error
@@ -30,7 +30,7 @@ export default function getInstance() {
 
 	const app = new Koa();
 	const logger = createLogger({ component: 'web' });
-	let lastServer: Server | null = null;
+	let lastServer: AppServer | null = null;
 
 	app.on('error', (error, ctx) => {
 		logger.error(
@@ -123,20 +123,28 @@ export default function getInstance() {
 		}
 
 		const { promise, resolve, reject } = createPromise<void>();
-		const server = app.listen(webPort, () => {
-			logger.info({ source: 'startup', host: WEB.host, port: webPort, staticDir }, 'Web server is listening');
-			resolve();
-		});
-		lastServer = server;
+		const starting = (async () => {
+			const server = await createAppServer(app, WEB.protocol);
+			lastServer = server;
 
-		server.once('error', (error) => {
-			if (lastServer === server) {
-				lastServer = null;
-			}
-			logger.error({ source: 'error', event: 'web.server.error', err: error });
-			reject(error);
-		});
+			server.once('error', (error) => {
+				if (lastServer === server) {
+					lastServer = null;
+				}
+				logger.error({ source: 'error', event: 'web.server.error', err: error });
+				reject(describeListenError(error, webPort, 'web'));
+			});
 
+			server.listen(webPort, '0.0.0.0', () => {
+				logger.info(
+					{ source: 'startup', host: WEB.host, port: webPort, protocol: WEB.protocol, staticDir },
+					'Web server is listening',
+				);
+				resolve();
+			});
+		})();
+
+		starting.catch(reject);
 		return promise;
 	}
 

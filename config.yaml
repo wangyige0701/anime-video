@@ -10,14 +10,14 @@ application:
 # Koa API 服务配置
 server:
     protocol:
-        value: http
-        comment: 服务协议
+        value: https
+        comment: 服务协议；https 需要先执行 `cert create` 签发证书，开发态由 back.cmd 覆盖为 http
     host:
         value: localhost
         comment: 监听地址及对外访问主机名
     port:
-        value: 3000
-        comment: API 服务端口
+        value: 47824
+        comment: API 服务端口（避开 3000/8080 等常见端口；被占用时启动直接失败，不自动换端口）
     videoConfigPrefix:
         value: ''
         comment: 配置文件名前缀
@@ -101,14 +101,14 @@ logging:
 # Web 静态文件及开发代理服务配置
 web:
     protocol:
-        value: http
-        comment: Web 服务协议
+        value: https
+        comment: Web 服务协议；与 API 共用同一张证书
     host:
         value: localhost
         comment: Web 服务主机名
     port:
-        value: 3001
-        comment: Web 服务端口
+        value: 47823
+        comment: Web 服务端口（与 API 端口连号，防火墙规则只写一段）
     devWebPort:
         value: 5173
         comment: Vite 开发服务器端口

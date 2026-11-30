@@ -17,8 +17,8 @@ describe('configuration overrides', () => {
 	it('loads values from config.yaml when no overrides are provided', async () => {
 		const config = await loadConfig();
 
-		expect(config.server.protocol).toBe('http');
-		expect(config.server.port).toBe(3000);
+		expect(config.server.protocol).toBe('https');
+		expect(config.server.port).toBe(47824);
 		expect(config.logging.fileEnabled).toBe(true);
 		expect(config.logging.components).toEqual(['app', 'http', 'web', 'hls']);
 		expect(config.logging.httpEventSource).toEqual({
@@ -50,7 +50,7 @@ describe('configuration overrides', () => {
 		const envConfig = await loadConfig([], { SERVER_PORT: '4100' });
 		const commandLineConfig = await loadConfig(['--server-port=4200'], { SERVER_PORT: '4100' });
 
-		expect(yamlConfig.server.port).toBe(3000);
+		expect(yamlConfig.server.port).toBe(47824);
 		expect(envConfig.server.port).toBe(4100);
 		expect(commandLineConfig.server.port).toBe(4200);
 	});

@@ -1,10 +1,10 @@
-import type { Server } from 'node:http';
 import Koa from 'koa';
 import body from 'koa-body';
 import Decorator from 'koa-use-decorator-router';
 import { createPromise } from '@wang-yige/utils';
 import config from '~shared/config-parser';
 import { runtimePath } from '~shared/runtime';
+import { createAppServer, describeListenError, type AppServer } from './listen';
 import { createShutdownHandler } from './shutdown';
 
 // @ts-expect-error
@@ -31,7 +31,7 @@ export default function getInstance() {
 
 	const app = new Koa();
 	const decorator = new Decorator(dir);
-	let lastServer: Server | null = null;
+	let lastServer: AppServer | null = null;
 
 	app.use(requestLog())
 		.use(error())
@@ -61,16 +61,13 @@ export default function getInstance() {
 		},
 	});
 
-	function start() {
+	async function start() {
 		if (lastServer) {
 			throw new Error('Server is already running');
 		}
 
 		const { promise, resolve, reject } = createPromise<void>();
-		const server = app.listen(serverPort, '0.0.0.0', () => {
-			logger.info({ component: 'app', source: 'startup', port: serverPort }, 'Server is listening');
-			resolve();
-		});
+		const server = await createAppServer(app, SERVER.protocol);
 		lastServer = server;
 
 		server.once('error', (err) => {
@@ -78,7 +75,15 @@ export default function getInstance() {
 				lastServer = null;
 			}
 			logger.error({ component: 'app', source: 'startup', error: err }, 'Server error');
-			reject(err);
+			reject(describeListenError(err, serverPort, 'server'));
+		});
+
+		server.listen(serverPort, '0.0.0.0', () => {
+			logger.info(
+				{ component: 'app', source: 'startup', port: serverPort, protocol: SERVER.protocol },
+				'Server is listening',
+			);
+			resolve();
 		});
 
 		return promise;

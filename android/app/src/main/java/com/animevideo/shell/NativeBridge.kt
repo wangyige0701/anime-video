@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -48,15 +49,20 @@ class NativeBridge(
     }
 
     /**
-     * 截图：写入剪贴板，能写相册就顺带存一份。
+     * 截图：写入相册并把该图片放进剪贴板。
      *
-     * API 29 以下写相册要 WRITE_EXTERNAL_STORAGE 运行时权限，为了不让壳在截图时
-     * 弹权限框，低版本只写剪贴板——剪贴板本来就是页面要的结果。
+     * `ClipData` 没有直接塞 Bitmap 的构造方法，剪贴板里放的是 MediaStore 的 Uri——
+     * 粘贴到聊天框里表现就是一张图。API 29 以下写 MediaStore 需要
+     * WRITE_EXTERNAL_STORAGE 运行时权限，为了不在截图时弹权限框，低版本直接返回失败，
+     * 由页面回退到 `navigator.clipboard`。
      */
     @JavascriptInterface
     fun saveImage(base64: String): String {
         if (activity.isFinishing || activity.isDestroyed) {
             return fail("页面已经关闭")
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return fail("系统版本过低，截图需要 Android 10 及以上")
         }
         val encoded = base64.substringAfterLast(',')
         val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull()
@@ -64,16 +70,12 @@ class NativeBridge(
         val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
             ?: return fail("截图数据不是有效图片")
 
+        val uri = runCatching { saveToGallery(bitmap) }.getOrNull()
+            ?: return fail("截图写入相册失败")
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             ?: return fail("系统剪贴板不可用")
-        clipboard.setPrimaryClip(ClipData.newBitmap("anime-video", bitmap))
-
-        val saved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching { saveToGallery(bitmap) }.getOrDefault(false)
-        } else {
-            false
-        }
-        return JSONObject().put("ok", true).put("gallery", saved).toString()
+        clipboard.setPrimaryClip(ClipData.newUri(activity.contentResolver, "anime-video", uri))
+        return JSONObject().put("ok", true).put("uri", uri.toString()).toString()
     }
 
     @JavascriptInterface
@@ -83,7 +85,7 @@ class NativeBridge(
     fun dbQuery(payload: String): String = database.query(payload)
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun saveToGallery(bitmap: Bitmap): Boolean {
+    private fun saveToGallery(bitmap: Bitmap): Uri? {
         val resolver = activity.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "anime-video-${System.currentTimeMillis()}.png")
@@ -91,17 +93,20 @@ class NativeBridge(
             put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Anime Video")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
-        resolver.openOutputStream(uri)?.use { stream ->
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                return false
-            }
-        } ?: return false
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        val written = resolver.openOutputStream(uri)?.use { stream ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        } ?: false
+        if (!written) {
+            // 写失败要删掉半截的条目，否则相册里会留一张打不开的图
+            runCatching { resolver.delete(uri, null, null) }
+            return null
+        }
 
         values.clear()
         values.put(MediaStore.Images.Media.IS_PENDING, 0)
         resolver.update(uri, values, null, null)
-        return true
+        return uri
     }
 
     private fun ok() = JSONObject().put("ok", true).toString()

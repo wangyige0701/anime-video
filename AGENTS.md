@@ -65,7 +65,7 @@ anime-video/
 - 根目录 `www/` 当前不是 workspace 构建目标；服务端静态目录以 `config.yaml` 和 `server/cli/web.ts` 的实际解析结果为准。
 - `android/build/`、`android/app/build/`、`android/local.properties`：Gradle 产物与本机 SDK 路径，不入库。
 
-`android/` 不在 pnpm workspace 里，构建方式是 Android Studio 打开该目录（JDK 17+，AGP 8.7.3 / Gradle 8.9）。它不打包前端产物、不内置服务，只做 WebView 容器；页面通过 `window.__APP_NATIVE__` 使用原生能力，接口契约见 `web/src/native/bridge.ts`，编译与使用说明见 `android/README.md`。改动壳的桥方法时必须同步改这个类型定义与 `test/web/native-bridge.test.ts`。
+`android/` 不在 pnpm workspace 里，构建方式是 Android Studio 打开该目录，或用自带的 wrapper 在命令行构建（`./gradlew :app:assembleDebug`，需要 JDK 17–22；AS 2026 自带的 JBR 是 25，Gradle 8.9 跑不了）。依赖仓库优先走阿里云镜像，Gradle 分发指向腾讯云镜像。它不打包前端产物、不内置服务，只做 WebView 容器；页面通过 `window.__APP_NATIVE__` 使用原生能力，接口契约见 `web/src/native/bridge.ts`，编译与使用说明见 `android/README.md`。改动壳的桥方法时必须同步改这个类型定义与 `test/web/native-bridge.test.ts`。
 
 ## pnpm Monorepo
 

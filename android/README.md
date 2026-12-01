@@ -34,21 +34,25 @@ android/
    `Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK → Download JDK`，
    选 **21**（Vendor 随意，JetBrains Runtime 或 Temurin 都行），下载后自动装到 `~/.jdks`。
 3. 用 Android Studio **打开 `android/` 目录**，不要打开仓库根目录——根目录是 pnpm 工作区，没有 Gradle 配置。
-4. 本仓库没有提交 `gradle-wrapper.jar`（二进制，且版本随 Gradle 变化）。首次打开时二选一：
-    - 在 Android Studio 提示里选 “Use local Gradle distribution”，指向本机 Gradle 8.9+；
-    - 或本机装好 Gradle 后执行 `cd android && gradle wrapper --gradle-version 8.9` 生成 wrapper。
+4. **仓库自带 Gradle wrapper**，不需要额外装 Gradle：`./gradlew` 会按
+   `gradle/wrapper/gradle-wrapper.properties` 自动下载 Gradle 8.9（已指向腾讯云镜像，国内十几秒）。
 5. `local.properties`（`sdk.dir`）由 Android Studio 自动生成，不入库。本机 SDK 已有 `platforms/android-35`，
    `compileSdk 35` 直接可用；`buildToolsVersion` 指定为已装的 `36.0.0`，免得首次构建再去下一个 35。
+6. 依赖仓库在 `settings.gradle.kts` 里优先走阿里云镜像（`google` / `gradle-plugin` / `public`），
+   镜像缺件时自动回落到官方源。首次构建约下载 700–900MB，之后走缓存。
 
-### 命令行构建时的 JAVA_HOME
-
-Android Studio 里的 Gradle JDK 设置只对 IDE 生效。要在终端跑 `gradlew`，需要自己指过去：
+### 命令行构建（不打开 Android Studio）
 
 ```bash
-# Git Bash
-export JAVA_HOME="$HOME/.jdks/<下载目录名>"
-cd android && ./gradlew assembleDebug
+export JAVA_HOME="/d/Program Files/Android/jdks"   # 必须是 17–22，不能用 AS 自带的 JBR 25
+export GRADLE_USER_HOME="/d/DevTools/gradle-home"  # 缓存放 D 盘，避免占 C 盘
+cd android
+./gradlew :app:assembleDebug      # → app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease    # → app/build/outputs/apk/release/app-release-unsigned.apk
 ```
+
+`GRADLE_USER_HOME` 里可以放一份 `gradle.properties` 配代理（`systemProp.https.proxyHost` 等），
+那属于本机配置，不要写进仓库的 `gradle.properties`。
 
 `minSdk 26`（Android 8.0）/ `targetSdk 35`。只依赖 `androidx.core` 与 `androidx.activity`，release 开
 启 R8 后包体约 1–1.5MB。
@@ -93,6 +97,16 @@ API（见 `web/src/native/bridge.ts`）。桥方法一律**同步返回 JSON 字
 
 数据库桥不实现表结构：页面启动时把 `schema-parser` 生成的 DDL 发过来，两端共用同一份来源。存储优先走
 原生 SQLite，桥不可用或打开失败时自动退回 IndexedDB / localStorage。
+
+## 构建验证
+
+`./gradlew :app:assembleDebug` 与 `:app:assembleRelease` 均通过（Gradle 8.9 + JDK 21 + AGP 8.7.3）。
+产物：debug **2.1MB**、release（R8 + shrinkResources）**91KB**；`aapt2 dump badging` 确认
+`launchable-activity = MainActivity`、`minSdk 26`、`targetSdk 35`、四项权限齐全；`classes.dex` 里
+`saveImage` / `dbExec` / `dbQuery` / `keepScreenOn` / `__APP_NATIVE__` 都在，未被 R8 裁掉。
+
+**尚未在真机上运行**，所以 SSL 错误是否覆盖 XHR、自定义 scheme 外跳、全屏交互这三点仍属未验证，
+见 `docs/changes/android/2026-12-01-shell.md`。
 
 ## 已知限制
 

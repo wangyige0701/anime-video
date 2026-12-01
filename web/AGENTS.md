@@ -385,6 +385,8 @@
 - 左侧依次为上一集、播放/暂停、下一集、回到开头、当前时间/总时长和音量。
 - 右侧依次为剧集选择、字幕选择、自动连播、倍速、截图和全屏。
 
+窄屏（`max-width: $mobile-width`，即竖屏手机）只保留高频控件：左侧去掉回到开头与音量，右侧去掉连播开关与截图，`VideoControllerSpace` 的间距从 20 收到 4，图标与按钮内边距同步收紧。筛选用 `v-if` 而不是 CSS 隐藏——`VideoControllerSpace` 会把每个子项包进 `el-tooltip`，隐藏子项只会留下空壳，间距仍然占位。横屏全屏（宽度大于断点）维持完整控件。
+
 时间轴拖拽状态通过 `dragging` 事件同步到 `isTimelineDragging`，拖拽期间禁用两侧区域的 tooltip 和相关 popover，避免拖动与浮层争抢交互。控制器底部保留独立的 `.tooltip-container`，全屏时 tooltip/popover 仍应挂载在播放器内部，而不是逃逸到 `body`。按钮文案（含快捷键提示、音量、倍速、连播状态）统一写成 `computed`，模板只绑定结果，不拼字符串、不做条件判断。
 
 `VideoControllerSpace.vue` 读取默认 slot，过滤注释节点，并按子节点的 `data-tooltip`、`data-placement`、`data-disabled` 包装 Element Plus tooltip。进入或退出全屏后，`VideoController` 会调用左右区域暴露的 `updatePoppers()` 重新计算浮层位置。

@@ -6,6 +6,7 @@
 			<VideoControllerSpace
 				ref="leftControllerSpace"
 				:tooltip-container="tooltipContainer"
+				:size="spaceSize"
 				:disabled="isTimelineDragging"
 			>
 				<el-button :data-tooltip="tooltipPrev" text :disabled="!canPrev" @click.stop="handlePrev">
@@ -24,6 +25,7 @@
 					</el-icon>
 				</el-button>
 				<el-button
+					v-if="!compact"
 					:data-tooltip="tooltipBackToStart"
 					text
 					:disabled="playerStore.currentTime < 1"
@@ -34,12 +36,18 @@
 					</el-icon>
 				</el-button>
 				<VideoTime />
-				<VideoVolume :data-tooltip="tooltipVolume" data-placement="top-start" :size="ICON_SIZE" />
+				<VideoVolume
+					v-if="!compact"
+					:data-tooltip="tooltipVolume"
+					data-placement="top-start"
+					:size="ICON_SIZE"
+				/>
 			</VideoControllerSpace>
 
 			<VideoControllerSpace
 				ref="rightControllerSpace"
 				:tooltip-container="tooltipContainer"
+				:size="spaceSize"
 				:disabled="isTimelineDragging"
 			>
 				<!-- 剧集选择 -->
@@ -53,6 +61,7 @@
 				/>
 				<!-- 自动播放开关 -->
 				<el-switch
+					v-if="!compact"
 					:data-tooltip="tooltipAutoPlay"
 					inactive-text="单播"
 					active-text="连播"
@@ -69,7 +78,7 @@
 					</el-icon>
 				</el-button>
 				<!-- 截图 -->
-				<el-button :data-tooltip="tooltipShot" text @click.stop="handleShot">
+				<el-button v-if="!compact" :data-tooltip="tooltipShot" text @click.stop="handleShot">
 					<el-icon>
 						<ScreenShotIcon ref="shotIcon" />
 					</el-icon>
@@ -98,9 +107,22 @@ import VideoSubtitle from './VideoSubtitle.vue';
 import { KeyboardAction } from '@/keyboard/action';
 import { getKeyboardActionText } from '@/keyboard/info';
 import { usePlayerCommands } from '@/player/commands';
+import { useDeviceStore } from '@/stores/device';
 
 const ICON_SIZE = '1.5rem';
 const playerStore = usePlayerStore();
+const { isMobile } = storeToRefs(useDeviceStore());
+
+/**
+ * 窄屏精简控制栏。
+ *
+ * 竖屏手机宽度 375，完整一套控件（11 个按钮 + 时间码 + 连播开关）约 585px，
+ * 而 `flex-wrap: nowrap` 只会把内容裁掉。这里按「手机上没有意义」来筛：
+ * 音量有硬件键、回到开头在触屏上靠拖时间轴、连播与截图都是低频（横屏全屏时仍在，
+ * 那时宽度足够）。筛掉之后剩下的约 290px，375px 屏放得下且不用换行。
+ */
+const compact = computed(() => isMobile.value);
+const spaceSize = computed(() => (compact.value ? 4 : 20));
 const { canPrev, canNext, prev, next, shot, backToStart, togglePlay, toggleFullscreen } = usePlayerCommands();
 const prevIcon = useTemplateRef('prevIcon');
 const nextIcon = useTemplateRef('nextIcon');
@@ -214,5 +236,37 @@ function playbackRateClickHandler() {
 	white-space: nowrap;
 	isolation: isolate;
 	z-index: 100;
+}
+
+/**
+ * 窄屏（竖屏手机）。
+ *
+ * 控件数量已经在脚本侧筛过，这里只收紧剩余的尺寸：图标缩小一档、
+ * 按钮内边距从 Element Plus 默认的 `8px 15px` 收到 `6px`、
+ * 时间码降一档字号。三者合起来给左右两组腾出足够空间，无需换行。
+ */
+@media (max-width: #{token.$mobile-width}) {
+	.video-controller-container {
+		padding-top: 0.5rem;
+
+		:deep(.el-button) {
+			padding: 6px;
+		}
+
+		:deep(.el-icon) {
+			font-size: 1.25rem;
+		}
+
+		// 时间码是弹性布局里唯一允许被压缩的文字，不设下限
+		:deep(.video-time) {
+			min-width: 0;
+			font-size: 0.75rem;
+		}
+	}
+
+	.video-menus {
+		padding: 8px #{token.$mobile-padding};
+		padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+	}
 }
 </style>

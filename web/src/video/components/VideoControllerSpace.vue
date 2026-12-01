@@ -1,5 +1,5 @@
 <template>
-	<el-space :size="20">
+	<el-space :size="size">
 		<template v-for="vnode in render">
 			<el-tooltip
 				ref="tooltips"
@@ -29,9 +29,12 @@ const props = withDefaults(
 	defineProps<{
 		tooltipContainer?: HTMLElement | null;
 		disabled?: boolean;
+		/** 子项之间的间距，窄屏控制栏要靠它压缩 */
+		size?: number;
 	}>(),
 	{
 		disabled: false,
+		size: 20,
 	},
 );
 

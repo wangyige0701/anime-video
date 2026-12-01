@@ -73,8 +73,8 @@ const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
 	 */
 	@include device.mobile {
 		flex-wrap: wrap;
-		// 行间距与列间距分开：上下是两段信息，左右只是同一行的两块
-		gap: 8px 14px;
+		// 三行等距：8px 时类型行因为标签换行显得比上面两行紧凑一档
+		gap: 10px 14px;
 		min-height: 0;
 		padding: 10px 12px;
 
@@ -106,6 +106,13 @@ const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
 		.types {
 			order: 2;
 			flex-basis: 100%;
+			// 标签要贴着第一行标签的顶端，居中会让「类型」两个字落在两行 chips 中间
+			align-items: flex-start;
+
+			.title {
+				// 与 chip 的首行文字对齐（chip 高 26、字号 12，差出的 14px 分半）
+				padding-top: 7px;
+			}
 		}
 
 		.status,

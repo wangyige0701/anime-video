@@ -21,16 +21,16 @@
 
 统一用 `usePcOnly()`（设备形态判定，不是宽度），DOM 层面直接不渲染入口，而不是只做禁用态：
 
-| 位置 | 处理 |
-| ---- | ---- |
-| 系列标题 / 季标题 / 集标题 | `:disabled="!pcOnly"` + `:show-edit-icon="pcOnly"` |
-| 简介 | 编辑按钮 `v-if="pcOnly"`，编辑器 `:disabled` 一并收紧 |
-| 状态 | popover `:disabled`，删除按钮不渲染 |
-| 类型 | popover `:disabled` |
-| 上线时间 | popover `:disabled`，重置按钮不渲染 |
-| 集类型标记（+特别篇） | 整个标签 `v-if="pcOnly"` |
-| 图片排序 | 管理按钮 `v-if="pcOnly"` |
-| 季/集拖拽 | 手柄此前已隐藏；没有手柄 vuedraggable 不会响应 |
+| 位置                       | 处理                                                  |
+| -------------------------- | ----------------------------------------------------- |
+| 系列标题 / 季标题 / 集标题 | `:disabled="!pcOnly"` + `:show-edit-icon="pcOnly"`    |
+| 简介                       | 编辑按钮 `v-if="pcOnly"`，编辑器 `:disabled` 一并收紧 |
+| 状态                       | popover `:disabled`，删除按钮不渲染                   |
+| 类型                       | popover `:disabled`                                   |
+| 上线时间                   | popover `:disabled`，重置按钮不渲染                   |
+| 集类型标记（+特别篇）      | 整个标签 `v-if="pcOnly"`                              |
+| 图片排序                   | 管理按钮 `v-if="pcOnly"`                              |
+| 季/集拖拽                  | 手柄此前已隐藏；没有手柄 vuedraggable 不会响应        |
 
 配套的指针样式也收掉：移动端 `.detail-status` / `.detail-date` / `.detail-types` 与
 `.types-container` 都改成 `cursor: default`，并去掉类型标签的悬停底色——否则点上去毫无反应，
@@ -52,28 +52,43 @@ floor 后一定不会切到字。
 
 ## 清理（本轮新增里已无用的部分）
 
-| 位置 | 删除内容 | 原因 |
-| ---- | -------- | ---- |
-| `DetailStatus` | 窄屏 `.del-btn` 的静态定位、`.status-container { position: relative }` | 删除按钮在移动端不再渲染，定位规则成了死代码 |
-| `DetailStatus` | `device.coarse-pointer` 下给 `.kind` 常显 | 集类型标签移动端不渲染，只有 PC 触屏需要，规则本身保留在 `DetailSeason` |
-| `DetailDate` | `.date-container .reset { margin-left: 0 }` | 重置按钮不渲染，为它让位没有意义 |
-| `DetailDescription` | `mask-image` 渐隐 | 高度修准后不需要遮罩，渐隐反而让人以为文字被裁 |
-| `scss/mixin/device.scss` | `@use 'sass:math'` | 未使用 |
+| 位置                     | 删除内容                                                               | 原因                                                                    |
+| ------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `DetailStatus`           | 窄屏 `.del-btn` 的静态定位、`.status-container { position: relative }` | 删除按钮在移动端不再渲染，定位规则成了死代码                            |
+| `DetailStatus`           | `device.coarse-pointer` 下给 `.kind` 常显                              | 集类型标签移动端不渲染，只有 PC 触屏需要，规则本身保留在 `DetailSeason` |
+| `DetailDate`             | `.date-container .reset { margin-left: 0 }`                            | 重置按钮不渲染，为它让位没有意义                                        |
+| `DetailDescription`      | `mask-image` 渐隐                                                      | 高度修准后不需要遮罩，渐隐反而让人以为文字被裁                          |
+| `scss/mixin/device.scss` | `@use 'sass:math'`                                                     | 未使用                                                                  |
 
 另外补上 `DetailDate` 缺失的 `.detail-date { min-height: 0; padding: 0 }`——
 桌面给「标题 + 值」两行留的 45px，在窄屏一行里就是一块空白。
+
+## 补充修正
+
+首版上线后仍有三个问题，一并处理：
+
+1. **拖拽手柄在手机上还在**。原来用 `@include device.coarse-pointer { .drag-handle { display: none } }`
+   隐藏，依赖浏览器的 `(hover: none)` 命中；部分环境（含桌面浏览器开设备模拟）不命中，
+   手柄照常渲染。改成模板层 `v-if="pcOnly"`，与其它只读入口同一套判定，DOM 里直接不存在。
+2. **类型芯片被压成一行**。`.type-selected-item` 没有 `flex-shrink: 0`，一行放不下时被压扁而不是换行；
+   同时 `.detail-types` 的 `align-items: stretch` 与标签容器的 `flex: 1` 形成高度循环，
+   容器高度被 `min-height: 45px` 定住，换行后的内容直接溢出。前者加 `flex: 0 0 auto`，
+   后者在窄屏改成 `align-items: flex-start` 并去掉最小高度。
+3. **三行间距看起来不匀**。行间距 8 → 10；「类型」标签改为与第一行芯片顶端对齐
+   （`align-items: flex-start` + `padding-top`），不再垂直居中于两行芯片之间。
 
 ## 验证
 
 移动端（375×812，Android UA）：
 
-- 标题编辑图标 0、集类型标记 0、图片排序按钮 0、状态 popover 点击不弹（`popoverOpened: 0`）；
+- 标题编辑图标 0、集类型标记 0、图片排序按钮 0、拖拽手柄 0（季与集各计一次）、
+  状态 popover 点击不弹（`popoverOpened: 0`）；
 - 状态背景 `rgba(0,0,0,0)`、pointer 为 `default`；
 - 信息区 199×136（三行）、海报 116×204、简介 `327` 宽整行、折叠 6 行整、`--collapse-height: 126px`（6×21）。
 
 桌面（1440×900）逐项复核未被影响：
 
-- 标题编辑图标 1、集类型标记 8、状态底色 `rgba(117,214,156,0.12)`、pointer 为 `auto`、popover 可弹；
+- 标题编辑图标 1、集类型标记 8、拖拽手柄 1 + 8、状态底色 `rgba(117,214,156,0.12)`、pointer 为 `auto`、popover 可弹；
 - 信息区 780×121、海报 220×360、简介 `max-width: 980px`、`.body` 无 `max-height`（不折叠）。
 
 `vue-tsc`、`web build` 通过；全量 `vitest` 78 文件 / 716 用例通过。

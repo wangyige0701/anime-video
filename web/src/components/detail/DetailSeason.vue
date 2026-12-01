@@ -3,7 +3,7 @@
 		<template #title>
 			<div class="season-title" @click="stopEditClick">
 				<!-- 拖拽季顺序的手柄，独立拦截点击避免触发折叠面板的展开/收起 -->
-				<el-icon class="season-handle" :size="16" @click.stop><Rank /></el-icon>
+				<el-icon v-if="pcOnly" class="season-handle" :size="16" @click.stop><Rank /></el-icon>
 				<TextEditor
 					class="season-name"
 					:value="props.season.title"
@@ -28,7 +28,7 @@
 				>
 					<span class="index">
 						<!-- 手柄独立拦截点击，避免拖动结束时误触发播放 -->
-						<el-icon class="drag-handle" :size="16" @click.stop><Rank /></el-icon>
+						<el-icon v-if="pcOnly" class="drag-handle" :size="16" @click.stop><Rank /></el-icon>
 						第 {{ index + 1 }} 集
 						<!--
 								集类型切换：特别篇常驻显示，正片只在悬停时露出提示，
@@ -533,19 +533,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	opacity: 0.5;
 }
 
-/**
- * 触屏收掉拖拽手柄。
- *
- * 集与季的排序靠按住手柄拖动，手指按住时页面会先滚动、松手又容易误触播放，
- * 实测很难拖准；手柄留着只会挤占「第 N 集」这一行的横向空间。
- * 触屏上的排序走桌面端做完，或者后续换成「长按进入排序模式」。
- */
-@include device.coarse-pointer {
-	.drag-handle,
-	.season-handle {
-		display: none;
-	}
-}
+/** 拖拽手柄只在电脑渲染（见模板的 `pcOnly`）：手机上按住会先滚动页面，松手又容易误触播放 */
 
 /**
  * 窄屏集卡片。

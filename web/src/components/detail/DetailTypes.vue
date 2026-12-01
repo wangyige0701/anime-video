@@ -129,6 +129,8 @@ function isTypesSame() {
 }
 
 .type-selected-item {
+	// 不允许压缩：窄屏一排放不下时应该换行，而不是把「漫画改」挤成「漫»
+	flex: 0 0 auto;
 	line-height: 1;
 	font-size: 0.875rem;
 	padding: 4px 8px;
@@ -179,6 +181,11 @@ function isTypesSame() {
 @include device.mobile {
 	.detail-types {
 		cursor: default;
+		// `align-items: stretch` 会让标签容器去撑满父级高度，而父级高度又等它决定，
+		// 循环下来被 min-height 45px 定住——三个 chip 换行后直接溢出到下一行。
+		// 改成 flex-start 打破循环，高度交给内容
+		align-items: flex-start;
+		min-height: 0;
 	}
 
 	.types-container {

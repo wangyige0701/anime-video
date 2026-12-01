@@ -360,6 +360,7 @@ onBeforeMount(() => {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -387,11 +388,11 @@ onBeforeMount(() => {
 	@media (max-width: 920px) {
 		--count: 3;
 	}
-	@media (max-width: 768px) {
+	@include device.mobile {
 		--count: 2;
-		// 列间距与屏幕左右留白取同一个值（24px，由 `.index` 的窄屏内边距 + 页面留白组成）：
-		// 两列各 1fr，间距越大封面越窄，375 屏下约 151px 宽，比例仍是原来的 2:3
-		column-gap: 24px;
+		// 与 `.index` 的左右留白同源：两列各 1fr，间距越大封面越窄。
+		// 32px 下 375 屏的封面约 139px 宽，比例仍是原来的 2:3
+		column-gap: var(--list-gutter, 32px);
 		row-gap: 16px;
 	}
 }

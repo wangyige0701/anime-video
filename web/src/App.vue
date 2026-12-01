@@ -132,6 +132,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -219,7 +220,7 @@ onBeforeUnmount(() => {
  * 等于拿走三分之一的屏幕，所以这里归零，横向留白改用 `$mobile-padding`。
  * 底部还要垫出标签栏的高度，否则最后一行内容会被压在标签栏下面。
  */
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.header {
 		// 固定定位不跟随容器，刘海屏要自己让开安全区
 		top: env(safe-area-inset-top, 0px);

@@ -65,6 +65,7 @@ function onSelect(range: SeriesDateRange | null) {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -151,7 +152,7 @@ function onSelect(range: SeriesDateRange | null) {
  * 筛选栏内容区在 375 屏只有 327px，再切 52px 给「全部时间」/「清除」，月份刻度会挤成一团、
  * 面板头部的文案也会被挤到换行。清除改由时间轴面板头部的「清除」承担（仅触屏出现）。
  */
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.actions {
 		display: none;
 	}

@@ -70,6 +70,7 @@ async function handleRefresh() {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use '@/scss/token.scss' as token;
 
 .global-actions {
@@ -121,7 +122,7 @@ async function handleRefresh() {
 	}
 }
 
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.global-actions {
 		padding-left: 0;
 	}

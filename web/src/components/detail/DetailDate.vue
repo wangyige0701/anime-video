@@ -89,6 +89,7 @@ async function removeDate() {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 @use './metadata.scss' as *;
@@ -172,6 +173,20 @@ async function removeDate() {
 		color: map.get(token.$theme, 'd-9');
 		background-color: map.get(token.$theme, 'l-9');
 		font-weight: 500;
+	}
+}
+/**
+ * 窄屏：两列各约 92px，「2026 / 10」加 20px 间隔再加 19px 图标放不下，日期会折成两行。
+ * 收紧间隔与字号，让年月保持一行。
+ */
+@include device.mobile {
+	.date-container {
+		gap: 6px;
+		font-size: 0.8125rem;
+	}
+
+	.date-container .reset {
+		margin-left: 0;
 	}
 }
 </style>

@@ -58,7 +58,7 @@ import { groupPlaylist } from '@/player/playlist';
 import { PLAYER_PLAYLIST } from '@/config/symbol';
 import { usePlayerStore } from '@/stores/player';
 import { usePlayerCommands } from '@/player/commands';
-import { useCoarsePointer } from '@/utils/pointer';
+import { useCoarsePointer } from '@/utils/device';
 
 const props = withDefaults(
 	defineProps<{

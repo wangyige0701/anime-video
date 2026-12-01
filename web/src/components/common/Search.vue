@@ -70,6 +70,7 @@ function input() {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use '@/scss/token.scss' as token;
 @use 'sass:map';
 
@@ -89,7 +90,7 @@ function input() {
 }
 
 // 窄屏：输入框撑满中间剩下的空间，两侧按钮才留得住位置
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.search-wrapper {
 		// 必须是 basis 0：留 auto 会先按 450px 的内容宽占位，搜索框把左右两组顶出屏幕
 		flex: 1 1 0;

@@ -50,7 +50,7 @@
 
 <script setup lang="ts">
 import { usePlayerStore } from '@/stores/player';
-import { useCoarsePointer } from '@/utils/pointer';
+import { useCoarsePointer } from '@/utils/device';
 
 const props = withDefaults(
 	defineProps<{

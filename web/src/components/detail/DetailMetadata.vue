@@ -23,6 +23,7 @@ const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -60,6 +61,42 @@ const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
 		.title {
 			color: map.get(token.$theme, 'l-8');
 			font-size: 0.75rem;
+		}
+	}
+
+	/**
+	 * 窄屏：竖线三列在 247px 里每列只剩 82px、再去掉 40px 内边距，
+	 * 类型标签只能竖着一个个排，整块长到六行高。
+	 *
+	 * 改成两行：状态与上线时间并排一行，类型独占一行横向铺开；
+	 * 竖线在这么窄的格子之间只是噪音，一并去掉。
+	 */
+	@include device.mobile {
+		flex-wrap: wrap;
+		gap: 10px;
+		min-height: 0;
+		padding: 12px;
+
+		.item {
+			flex: 1 1 calc(50% - 5px);
+			min-height: 0;
+			padding: 0;
+
+			// 必须带上 `:not(:last-child)`：竖线本身的规则就写在这个选择器下，
+			// 只写 `.item::after` 特异性低一档，去不掉
+			&:not(:last-child)::after {
+				display: none;
+			}
+		}
+
+		.types {
+			flex-basis: 100%;
+			order: 2;
+		}
+
+		.status,
+		.date {
+			order: 1;
 		}
 	}
 }

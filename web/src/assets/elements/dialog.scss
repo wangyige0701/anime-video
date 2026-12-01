@@ -1,5 +1,6 @@
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
+@use '@/scss/mixin/device.scss' as device;
 
 /**
  * Element Plus 对话框的全局主题覆盖。
@@ -83,7 +84,7 @@ body {
 	 * 375px 屏直接横向溢出、页脚按钮跑出可视区。用 `max-width` 收口而不是改每个调用点：
 	 * 宽度上限属于对话框自身的能力，业务传「理想宽度」即可，具体值由这里按视口夹住。
 	 */
-	@media (max-width: #{token.$mobile-width}) {
+	@include device.mobile {
 		.el-dialog {
 			max-width: calc(100vw - 2 * #{token.$mobile-padding});
 		}

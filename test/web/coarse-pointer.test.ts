@@ -13,7 +13,7 @@ describe('粗指针探测', () => {
 	});
 
 	it('没有 window 时按鼠标处理', async () => {
-		const { useCoarsePointer } = await import('@/utils/pointer');
+		const { useCoarsePointer } = await import('@/utils/device');
 		expect(useCoarsePointer().value).toBe(false);
 	});
 
@@ -22,7 +22,7 @@ describe('粗指针探测', () => {
 		vi.stubGlobal('window', {
 			matchMedia: () => ({ matches: true, addEventListener() {} }),
 		});
-		const { useCoarsePointer } = await import('@/utils/pointer');
+		const { useCoarsePointer } = await import('@/utils/device');
 		expect(useCoarsePointer().value).toBe(true);
 	});
 
@@ -31,7 +31,7 @@ describe('粗指针探测', () => {
 		vi.stubGlobal('window', {
 			matchMedia: () => ({ matches: false, addEventListener() {} }),
 		});
-		const { useCoarsePointer } = await import('@/utils/pointer');
+		const { useCoarsePointer } = await import('@/utils/device');
 		expect(useCoarsePointer().value).toBe(false);
 	});
 });

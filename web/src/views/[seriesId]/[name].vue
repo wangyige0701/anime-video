@@ -16,9 +16,14 @@
 					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 				</div>
 				<DetailMetadata />
-				<DetailDescription :series="series.value" :disabled="status.waiting" />
 			</div>
 		</div>
+
+		<!--
+			剧情简介是独立区块，不属于「海报 + 标题 + 元数据」这一行：
+			它常常有整屏长，放在信息列里会被海报挤成一条窄柱，窄屏尤其难读。
+		-->
+		<DetailDescription class="description-block" :series="series.value" :disabled="status.waiting" />
 
 		<el-collapse ref="listRef" v-loading="status.sorting" accordion class="list" v-model="activeSeasonId">
 			<template v-for="season in seasons" :key="season.id">
@@ -497,6 +502,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -512,7 +518,8 @@ onBeforeUnmount(() => {
 	flex-direction: row;
 	flex-wrap: nowrap;
 	gap: 20px;
-	margin-bottom: 30px;
+	// 简介已经独立成块，这里只留区块间距，不再叠加原来给描述用的 30px
+	margin-bottom: 18px;
 	.info {
 		display: flex;
 		flex-direction: column;
@@ -536,6 +543,17 @@ onBeforeUnmount(() => {
 			font-size: 1rem;
 		}
 	}
+}
+
+/**
+ * 剧情简介独立成块后占满整行。
+ *
+ * 1440 桌面下整行约 1210px，一行字数过多反而不好读，按原来信息列的宽度收一档；
+ * 窄屏没有这个上限，`max-width` 只是防止在超宽屏上拉成一条看不到头的地平线。
+ */
+.description-block {
+	max-width: 980px;
+	margin-bottom: 26px;
 }
 
 .list {
@@ -608,7 +626,7 @@ onBeforeUnmount(() => {
  * 所以这里只保留页面自身留白。海报随之缩到 104px 与信息并排，
  * 比竖排一张 220px 大图更省纵向空间，首屏就能看到集数面板。
  */
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.detail {
 		--padding: #{token.$mobile-padding};
 		padding-right: var(--padding);
@@ -616,7 +634,7 @@ onBeforeUnmount(() => {
 
 	.top {
 		gap: 12px;
-		margin-bottom: 16px;
+		margin-bottom: 14px;
 
 		.info {
 			gap: 8px;
@@ -626,6 +644,12 @@ onBeforeUnmount(() => {
 		.title {
 			font-size: 1.15rem;
 		}
+	}
+
+	// 窄屏不留宽度上限：整行宽度才是描述区该有的样子
+	.description-block {
+		max-width: none;
+		margin-bottom: 18px;
 	}
 
 	// 顶部右侧是标题区，窄屏没地方放，移到底部标签栏上方

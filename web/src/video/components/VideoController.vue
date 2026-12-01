@@ -191,6 +191,7 @@ function playbackRateClickHandler() {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -245,7 +246,7 @@ function playbackRateClickHandler() {
  * 按钮内边距从 Element Plus 默认的 `8px 15px` 收到 `6px`、
  * 时间码降一档字号。三者合起来给左右两组腾出足够空间，无需换行。
  */
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.video-controller-container {
 		padding-top: 0.5rem;
 

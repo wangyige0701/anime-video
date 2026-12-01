@@ -155,6 +155,7 @@ function autoChangeImage() {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 @use '@/scss/mixin/image.scss' as image;
@@ -217,7 +218,7 @@ function autoChangeImage() {
 }
 
 // 触屏没有 hover：排序入口常显，否则整块按钮是空的
-@media (hover: none) {
+@include device.coarse-pointer {
 	.manage {
 		opacity: 1;
 		width: 28px;
@@ -248,10 +249,11 @@ function autoChangeImage() {
 	}
 }
 
-// 窄屏与标题并排，220px 会把信息区挤到无路可走
-@media (max-width: #{token.$mobile-width}) {
+// 窄屏与标题并排，220px 会把信息区挤到无路可走。
+// 96px 是「还认得出封面」的下限，再小就只能看到一团色块
+@include device.mobile {
 	.image-container {
-		width: 104px;
+		width: 96px;
 	}
 }
 </style>

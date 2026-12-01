@@ -22,6 +22,7 @@ const props = defineProps<{
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use '@/scss/token.scss' as token;
 @use '@/scss/mixin/text.scss' as text;
 @use 'sass:map';
@@ -69,7 +70,7 @@ const props = defineProps<{
 	@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-6'));
 }
 
-@media (max-width: 720px) {
+@include device.mobile {
 	.field {
 		grid-template-columns: minmax(0, 1fr);
 		align-items: stretch;

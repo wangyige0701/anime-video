@@ -107,6 +107,7 @@ watchEffect(() => {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use '@/scss/token.scss' as token;
 @use '@/scss/mixin/text.scss' as text;
 @use 'sass:map';
@@ -220,7 +221,7 @@ watchEffect(() => {
 }
 
 // 窄屏下侧边菜单横占一列会把面板挤到 400px 以内，改成一行标签
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.setting-body {
 		flex-direction: column;
 		// 纵向排列后交叉轴变成横向：`flex-start` 会让面板按内容宽度收缩，右侧留出一条空白。

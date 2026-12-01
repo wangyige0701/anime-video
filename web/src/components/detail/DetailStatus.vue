@@ -87,7 +87,9 @@ async function removeStatus() {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:color';
+@use '@/scss/token.scss' as token;
 @use './metadata.scss' as *;
 
 $ongoing-color: #75d69c;
@@ -171,7 +173,7 @@ $unaired-color: #f0bb72;
 	}
 
 	// 触屏没有 hover，删除入口常显，否则这个状态标签永远删不掉
-	@media (hover: none) {
+	@include device.coarse-pointer {
 		.del-btn {
 			opacity: 1;
 		}
@@ -225,6 +227,24 @@ $unaired-color: #f0bb72;
 		cursor: not-allowed;
 		&:hover {
 			opacity: 0.6;
+		}
+	}
+}
+
+/**
+ * 窄屏：删除按钮从胶囊右上角挪到行尾。
+ *
+ * 桌面靠悬停才露出，浮在角上不碍事；触屏是常显的，压在「连载中」胶囊右上角
+ * 会像一颗脏点。状态列只有 92px 宽，静态排在文字后面刚好放得下。
+ */
+@include device.mobile {
+	.status-container {
+		position: relative;
+
+		.del-btn {
+			position: static;
+			margin-left: 4px;
+			transform: none;
 		}
 	}
 }

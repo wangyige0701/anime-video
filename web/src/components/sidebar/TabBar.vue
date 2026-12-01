@@ -24,6 +24,7 @@ import { NAV_ITEMS } from './items';
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -111,7 +112,7 @@ import { NAV_ITEMS } from './items';
 }
 
 // 横屏手机可用高度很小，压掉文字只留图标，尽量把高度还给内容
-@media (max-height: 480px) {
+@include device.short-viewport {
 	.tab-bar {
 		height: calc(#{token.$tabbar-height} - 8px + env(safe-area-inset-bottom, 0px));
 	}

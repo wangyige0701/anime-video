@@ -33,6 +33,7 @@ const emit = defineEmits<{
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -87,7 +88,7 @@ const emit = defineEmits<{
 }
 
 // 窄屏底部多了标签栏（+ 安全区）和贴着它的过滤栏，按钮整体上移让开
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.back-to-top {
 		right: 16px;
 		bottom: calc(#{token.$tabbar-height} + env(safe-area-inset-bottom, 0px) + 83px);

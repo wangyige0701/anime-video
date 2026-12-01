@@ -184,6 +184,7 @@ function detach(memberId: string) {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 @use '@/scss/mixin/image.scss' as image;
@@ -499,7 +500,7 @@ function detach(memberId: string) {
  * 封面在窄屏只有约 150px 宽，标题沿用桌面的 14px 会挤成一列，但 12px 又偏小、
  * 在深色底上不易读，取中间一档并把上下留白收到 0.5em。
  */
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.series-card .name {
 		padding: 0.5em 2px;
 		font-size: 0.8125rem;

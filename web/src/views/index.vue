@@ -30,6 +30,7 @@ definePage({
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use '@/scss/token.scss' as token;
 
 .index {
@@ -63,14 +64,16 @@ definePage({
  * 窄屏底部固定了标签栏，`sticky` 的 `bottom` 是按滚动视口算的，
  * 不抬高就会正好贴在标签栏背后，摸不到也看不到。
  */
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.index {
 		--filter-bar-gap: calc(5px + #{token.$tabbar-height} + env(safe-area-inset-bottom, 0px));
 		// 窄屏过滤栏分成两行（分段控件一行、标签或时间轴一行），比桌面的单行高
 		--filter-bar-height: 72px;
-		// 列表与过滤栏共用同一条左右基线：卡片宽度靠列间距收窄，屏幕边到卡片的距离
-		// 必须等于两列之间的距离，否则左紧右松，视觉上整块是歪的
-		padding-inline: #{token.$mobile-padding};
+		// 列表与过滤栏共用同一条左右基线。
+		// `--list-gutter` 同时喂给「屏幕边到卡片」与「两列之间」，改一个数就整体收窄或放宽，
+		// 不会出现左边 24、中间 40 这种错位
+		--list-gutter: 32px;
+		padding-inline: calc(var(--list-gutter) - #{token.$mobile-padding});
 	}
 }
 </style>

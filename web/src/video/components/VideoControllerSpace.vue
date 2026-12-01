@@ -24,7 +24,7 @@
 
 <script setup lang="ts">
 import { Comment } from 'vue';
-import { useCoarsePointer } from '@/utils/pointer';
+import { useCoarsePointer } from '@/utils/device';
 
 const props = withDefaults(
 	defineProps<{

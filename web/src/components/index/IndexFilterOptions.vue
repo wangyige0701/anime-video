@@ -41,7 +41,7 @@
  * 鼠标悬浮时才向上浮出完整标签，交互与时间轴展开一致。
  * 触屏没有悬停能力，改为点「更多」展开、点面板外或「收起」收回。
  */
-import { useCoarsePointer } from '@/utils/pointer';
+import { useCoarsePointer } from '@/utils/device';
 
 const props = defineProps<{
 	/** 可选项目集合 */

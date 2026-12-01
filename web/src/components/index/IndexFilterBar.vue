@@ -83,6 +83,7 @@ function onSortChange(value: string | number | boolean) {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -137,7 +138,7 @@ function onSortChange(value: string | number | boolean) {
  * 分段控件被压成小方块、标签只剩头两个。改成两行后，第一行放两个分段控件，
  * 第二行整行留给标签或时间轴，两边都不再抢宽度。
  */
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.filter-bar {
 		display: grid;
 		grid-template-rows: auto 1fr;

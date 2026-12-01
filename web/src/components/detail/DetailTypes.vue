@@ -87,6 +87,7 @@ function isTypesSame() {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use './metadata.scss' as *;
 @use '@/scss/token.scss' as token;
@@ -165,6 +166,23 @@ function isTypesSame() {
 		color: #fff;
 		background-color: map.get(token.$theme, 'primary');
 		border-color: map.get(token.$theme, 'l-5');
+	}
+}
+
+/**
+ * 窄屏：信息区只有 250px 宽，桌面那套 14px 字 + 10px 间距会把六个标签顶成三行。
+ * 收一档字号与内边距，两行内放完；负位移在窄屏不需要，留着反而让首个标签贴边。
+ */
+@include device.mobile {
+	.types-container {
+		gap: 6px;
+		padding: 2px;
+		transform: none;
+	}
+
+	.type-selected-item {
+		padding: 3px 6px;
+		font-size: 0.75rem;
 	}
 }
 </style>

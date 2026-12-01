@@ -81,7 +81,7 @@ import {
 	rangeToBand,
 	zoomAxisWindow,
 } from '@/utils/timeAxis';
-import { useCoarsePointer } from '@/utils/pointer';
+import { useCoarsePointer } from '@/utils/device';
 import { useTimeAxisSelection, type AxisDragLayout } from './useTimeAxisSelection';
 
 /**
@@ -435,6 +435,7 @@ function barHeight(count: number) {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -511,7 +512,7 @@ function barHeight(count: number) {
  * 展开后 112px 高配 260px 宽会把月份挤成一团、头部文案截成「拖…」。整行宽度下
  * 头部一行放得下，窗口范围文案（`head-window`）就可以省掉——年份行已经说明了范围。
  */
-@media (max-width: #{token.$mobile-width}) {
+@include device.mobile {
 	.time-axis.expanded {
 		// 38px = 过滤栏内边距 8 + 第一行分段控件 24 + 行间 gap 6：让面板底边正好落在
 		// 过滤栏上沿，第一行的「标签 / 状态 / 时间」始终露在外面，随时可以切走

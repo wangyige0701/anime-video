@@ -1,0 +1,57 @@
+@use 'sass:math';
+@use '@/scss/token.scss' as token;
+
+/**
+ * 设备断点的唯一入口。
+ *
+ * 组件里不要再写 `@media (max-width: …)` 字面量：
+ *
+ * - 断点值只有 `token.$mobile-width` 一处，它同时是 `utils/device.ts` 里
+ *   `MOBILE_BREAKPOINT` 的镜像（`test/web/device-breakpoint.test.ts` 会读 SCSS 校验）；
+ * - 「窄屏」与「触屏」是两个正交的维度：横屏手机宽 812 不满足窄屏，但仍然没有鼠标悬停；
+ *   把两者混成一个判断，就会出现「竖屏正常、横屏按钮又变成只能悬停」这类问题。
+ *
+ * 用法：
+ *
+ * ```scss
+ * .card {
+ *   padding: 20px;
+ *
+ *   @include device.mobile {
+ *     padding: 12px;
+ *   }
+ *
+ *   @include device.coarse-pointer {
+ *     // 只在没有悬停能力的设备上生效
+ *   }
+ * }
+ * ```
+ */
+
+/** 窄屏：宽度小于等于 `$mobile-width`（与 JS 的 `isMobileWidth` 同义） */
+@mixin mobile {
+	@media (max-width: #{token.$mobile-width}) {
+		@content;
+	}
+}
+
+/** 桌面：严格大于断点，与 `mobile` 互补，不会在断点上重叠 */
+@mixin desktop {
+	@media (min-width: #{token.$mobile-width + 1px}) {
+		@content;
+	}
+}
+
+/** 触屏：没有悬停能力（`(hover: none)`），横屏手机也命中 */
+@mixin coarse-pointer {
+	@media (hover: none) {
+		@content;
+	}
+}
+
+/** 矮视口：横屏手机可用高度不足，用来压掉底部标签栏的文字 */
+@mixin short-viewport($max-height: 480px) {
+	@media (max-height: #{$max-height}) {
+		@content;
+	}
+}

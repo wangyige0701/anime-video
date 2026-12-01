@@ -259,6 +259,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -375,7 +376,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		grid-template-columns: repeat(1, 1fr);
 	}
 	// 窄屏左右各 20px 太奢侈，和页面留白对齐
-	@media (max-width: #{token.$mobile-width}) {
+	@include device.mobile {
 		gap: 8px;
 		padding: 5px #{token.$mobile-padding};
 	}
@@ -450,7 +451,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	}
 
 	// 触屏没有 hover，集数标记（TV / 特别篇）常显，否则看不见也点不到
-	@media (hover: none) {
+	@include device.coarse-pointer {
 		.kind {
 			opacity: 1;
 		}
@@ -517,5 +518,39 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 // 拖动占位仅降低透明度，避免与卡片自身的 hover 效果叠加
 .episode-ghost {
 	opacity: 0.5;
+}
+
+/**
+ * 触屏收掉拖拽手柄。
+ *
+ * 集与季的排序靠按住手柄拖动，手指按住时页面会先滚动、松手又容易误触播放，
+ * 实测很难拖准；手柄留着只会挤占「第 N 集」这一行的横向空间。
+ * 触屏上的排序走桌面端做完，或者后续换成「长按进入排序模式」。
+ */
+@include device.coarse-pointer {
+	.drag-handle,
+	.season-handle {
+		display: none;
+	}
+}
+
+/**
+ * 窄屏集卡片。
+ *
+ * 行高从桌面的一行文字抬到 52px 以上，行内两行（集号 + 集标题）之间留 6px，
+ * 手指纵向滑动时不容易点到隔壁；字号也抬一档，14px 在手机上偏小。
+ */
+@include device.mobile {
+	.episode {
+		min-height: 52px;
+		padding: 12px;
+		gap: 6px;
+		font-size: 0.9375rem;
+	}
+
+	.kind {
+		padding: 0 6px;
+		font-size: 0.6875rem;
+	}
 }
 </style>

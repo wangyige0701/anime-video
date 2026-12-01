@@ -27,12 +27,28 @@ android/
 
 ## 编译
 
-1. **需要 JDK 17 或 21**（AGP 8.7 的要求）。Android Studio 自带 JBR 即可，无需单独安装。
-2. 用 Android Studio **打开 `android/` 目录**，不要打开仓库根目录——根目录是 pnpm 工作区，没有 Gradle 配置。
-3. 本仓库没有提交 `gradle-wrapper.jar`（二进制，且版本随 Gradle 变化）。首次打开时二选一：
+1. **Gradle 需要一个 JDK 17–22，推荐 21**。注意：Android Studio 2026 自带的 JBR 是 **JDK 25**，不能直接给
+   Gradle 8.9 用——Gradle 官方兼容矩阵里 JVM 25 是「尚不支持运行 Gradle」，实际表现是启动阶段就报
+   `Unsupported class file major version 69`。
+2. **不用去官网装 JDK**，在 Android Studio 里下载即可，不写系统 PATH：
+   `Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK → Download JDK`，
+   选 **21**（Vendor 随意，JetBrains Runtime 或 Temurin 都行），下载后自动装到 `~/.jdks`。
+3. 用 Android Studio **打开 `android/` 目录**，不要打开仓库根目录——根目录是 pnpm 工作区，没有 Gradle 配置。
+4. 本仓库没有提交 `gradle-wrapper.jar`（二进制，且版本随 Gradle 变化）。首次打开时二选一：
     - 在 Android Studio 提示里选 “Use local Gradle distribution”，指向本机 Gradle 8.9+；
     - 或本机装好 Gradle 后执行 `cd android && gradle wrapper --gradle-version 8.9` 生成 wrapper。
-4. `local.properties`（`sdk.dir`）由 Android Studio 自动生成，不入库。
+5. `local.properties`（`sdk.dir`）由 Android Studio 自动生成，不入库。本机 SDK 已有 `platforms/android-35`，
+   `compileSdk 35` 直接可用；`buildToolsVersion` 指定为已装的 `36.0.0`，免得首次构建再去下一个 35。
+
+### 命令行构建时的 JAVA_HOME
+
+Android Studio 里的 Gradle JDK 设置只对 IDE 生效。要在终端跑 `gradlew`，需要自己指过去：
+
+```bash
+# Git Bash
+export JAVA_HOME="$HOME/.jdks/<下载目录名>"
+cd android && ./gradlew assembleDebug
+```
 
 `minSdk 26`（Android 8.0）/ `targetSdk 35`。只依赖 `androidx.core` 与 `androidx.activity`，release 开
 启 R8 后包体约 1–1.5MB。
@@ -66,14 +82,14 @@ IP 变了要重新配对：App 连不上时会给出错误页，点「重新发�
 页面通过 `window.__APP_NATIVE__` 使用原生能力，普通浏览器里这个对象不存在，所有调用点都会退回浏览器
 API（见 `web/src/native/bridge.ts`）。桥方法一律**同步返回 JSON 字符串**：
 
-| 方法                | 入参                  | 返回                             |
-| ------------------- | --------------------- | -------------------------------- |
-| `platform()`        | —                     | `"android"`                      |
-| `appVersion()`      | —                     | 版本号字符串                     |
-| `saveImage(base64)` | 不含 `data:` 前缀     | `{ ok, gallery }`                |
-| `keepScreenOn(on)`  | 布尔                  | `{ ok }`                         |
-| `dbExec(payload)`   | `{ statements: [] }`  | `{ ok, statements }`             |
-| `dbQuery(payload)`  | `{ sql, args }`       | `{ ok, rows }`                   |
+| 方法                | 入参                 | 返回                 |
+| ------------------- | -------------------- | -------------------- |
+| `platform()`        | —                    | `"android"`          |
+| `appVersion()`      | —                    | 版本号字符串         |
+| `saveImage(base64)` | 不含 `data:` 前缀    | `{ ok, gallery }`    |
+| `keepScreenOn(on)`  | 布尔                 | `{ ok }`             |
+| `dbExec(payload)`   | `{ statements: [] }` | `{ ok, statements }` |
+| `dbQuery(payload)`  | `{ sql, args }`      | `{ ok, rows }`       |
 
 数据库桥不实现表结构：页面启动时把 `schema-parser` 生成的 DDL 发过来，两端共用同一份来源。存储优先走
 原生 SQLite，桥不可用或打开失败时自动退回 IndexedDB / localStorage。

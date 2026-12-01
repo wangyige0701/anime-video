@@ -7,6 +7,10 @@ android {
     namespace = "com.animevideo.shell"
     compileSdk = 35
 
+    // 用已安装的 36.0.0，避免首次构建再去下载 AGP 默认的 35.0.0；
+    // build-tools 只向下兼容要求，装更高版本不会影响编译结果
+    buildToolsVersion = "36.0.0"
+
     defaultConfig {
         applicationId = "com.animevideo.shell"
         minSdk = 26

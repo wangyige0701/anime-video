@@ -75,9 +75,8 @@ function input() {
 @use 'sass:map';
 
 .search-wrapper {
-	display: flex;
-	justify-content: center;
-	// 桌面端保持固定 450px 不抢宽度，窄屏再放开
+	// 桌面只是个定位壳：宽度由输入框自己的 450px 决定，不参与弹性分配
+	display: block;
 	flex: 0 1 auto;
 	min-width: 0;
 }
@@ -86,7 +85,6 @@ function input() {
 	--el-input-border-radius: var(--el-component-size);
 	--el-input-bg-color: #{map.get(token.$theme, 'd-3')};
 	width: 450px;
-	max-width: 100%;
 }
 
 // 窄屏：输入框撑满中间剩下的空间，两侧按钮才留得住位置
@@ -98,6 +96,7 @@ function input() {
 
 	.search {
 		width: 100%;
+		max-width: 100%;
 		// 手指点击的输入框比鼠标版本高一档：32px 在手机上偏矮，也难和 40px 的刷新按钮对齐。
 		// 圆角不用另设，桌面那条 `--el-input-border-radius: var(--el-component-size)` 会跟着变
 		--el-component-size: 40px;

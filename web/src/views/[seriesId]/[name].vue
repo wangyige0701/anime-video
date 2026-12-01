@@ -16,14 +16,21 @@
 					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 				</div>
 				<DetailMetadata />
+				<!-- 桌面：简介留在信息列里，紧跟在标题与元数据下面 -->
+				<DetailDescription v-if="!isMobile" :series="series.value" :disabled="status.waiting" />
 			</div>
 		</div>
 
 		<!--
-			剧情简介是独立区块，不属于「海报 + 标题 + 元数据」这一行：
-			它常常有整屏长，放在信息列里会被海报挤成一条窄柱，窄屏尤其难读。
+			窄屏：简介被海报挤在信息列里会变成一条窄柱，长文要读七八行才换一次。
+			这里让它脱离「海报 + 信息」那一行，单独占满整行。
 		-->
-		<DetailDescription class="description-block" :series="series.value" :disabled="status.waiting" />
+		<DetailDescription
+			v-if="isMobile"
+			class="description-block"
+			:series="series.value"
+			:disabled="status.waiting"
+		/>
 
 		<el-collapse ref="listRef" v-loading="status.sorting" accordion class="list" v-model="activeSeasonId">
 			<template v-for="season in seasons" :key="season.id">
@@ -70,6 +77,7 @@ import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
 import { createPlaylist } from '@/player/playlist';
 import { orderDisplayImages, orderMergedSeasons } from '@/utils/seriesMerge';
 import { usePcOnly } from '@/utils/device';
+import { useDeviceStore } from '@/stores/device';
 import { findSeasonIdOfEpisode } from '@/utils/lastWatched';
 import { refreshEmitter } from '@/events/refresh';
 import { openDialog } from '@/utils/dialog';
@@ -91,6 +99,13 @@ const settingsStore = useSettingsStore();
 /** Bangumi 同步只在电脑上开放：它要读写服务端片库的季集标题，手机端连入口都不给 */
 const pcOnly = usePcOnly();
 const showBangumiSync = computed(() => pcOnly.value && settingsStore.syncAvailable);
+
+/**
+ * 简介挂在哪由版面决定：桌面挂在信息列里（标题与元数据下方），窄屏独立成整行。
+ * 用两处 `v-if` 切换 DOM 位置而不是 CSS 位移——两种版面要的是两种结构，
+ * 硬挪必然出现重叠或一大块空白。
+ */
+const { isMobile } = storeToRefs(useDeviceStore());
 const seriesId = useRoute(WebRoute.DETAIL).params.seriesId;
 const status = useVueStatusRef('waiting', 'sorting').onWaiting();
 const videoBoxRef = useTemplateRef('videoBoxRef');
@@ -518,8 +533,7 @@ onBeforeUnmount(() => {
 	flex-direction: row;
 	flex-wrap: nowrap;
 	gap: 20px;
-	// 简介已经独立成块，这里只留区块间距，不再叠加原来给描述用的 30px
-	margin-bottom: 18px;
+	margin-bottom: 30px;
 	.info {
 		display: flex;
 		flex-direction: column;
@@ -546,13 +560,11 @@ onBeforeUnmount(() => {
 }
 
 /**
- * 剧情简介独立成块后占满整行。
+ * 窄屏的剧情简介：独立成块、占满整行。
  *
- * 1440 桌面下整行约 1210px，一行字数过多反而不好读，按原来信息列的宽度收一档；
- * 窄屏没有这个上限，`max-width` 只是防止在超宽屏上拉成一条看不到头的地平线。
+ * 桌面不走这条：简介仍然挂在信息列里（见模板），与标题、元数据同一条竖排。
  */
 .description-block {
-	max-width: 980px;
 	margin-bottom: 26px;
 }
 
@@ -646,9 +658,8 @@ onBeforeUnmount(() => {
 		}
 	}
 
-	// 窄屏不留宽度上限：整行宽度才是描述区该有的样子
+	// 窄屏的简介是整行独立的块：不留宽度上限，与剧集列表保持同一段间距
 	.description-block {
-		max-width: none;
 		margin-bottom: 18px;
 	}
 

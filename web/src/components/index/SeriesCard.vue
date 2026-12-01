@@ -492,6 +492,19 @@ function detach(memberId: string) {
 		border-color: map.get(token.$theme, 'primary');
 	}
 }
+
+/**
+ * 手机上的卡片文字。
+ *
+ * 封面在窄屏只有约 150px 宽，标题沿用桌面的 14px 会挤成一列，但 12px 又偏小、
+ * 在深色底上不易读，取中间一档并把上下留白收到 0.5em。
+ */
+@media (max-width: #{token.$mobile-width}) {
+	.series-card .name {
+		padding: 0.5em 2px;
+		font-size: 0.8125rem;
+	}
+}
 </style>
 
 <style lang="scss">

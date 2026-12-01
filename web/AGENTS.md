@@ -593,6 +593,10 @@ node scripts/check-vue-tags.mjs
 - **视口**：`index.html` 已带 `viewport-fit=cover`（`env(safe-area-inset-*)` 才有值）与 `interactive-widget=resizes-content`（软键盘压缩内容区而不是顶飞页面）。新增固定定位元素时要考虑 `safe-area-inset-top/left/right`。
 - **只在电脑上提供的功能用 `usePcOnly()`**（`utils/device.ts`）：配对码（设置・客户端）、AI 接口与 Bangumi 配置、详情页的 Bangumi 同步。判据是设备形态（UA + 原生桥），不是视口宽度——电脑缩窄窗口不该丢功能，手机横屏也不该多出来。隐藏入口的同时要跳过对应的数据请求，服务端这些接口只接受本机来源，手机上调用会拿 403（`server/middlewares/local-only.ts`）。
 - **`views/setting.vue` 窄屏是纵向堆叠**：`.setting-body` 必须 `align-items: stretch`，否则默认的 `flex-start` 会让面板按内容宽度收缩，右侧空出一条。
+- **筛选栏窄屏是两行网格**：第一行两个分段控件、第二行整行给标签或时间轴（`IndexFilterBar.vue` 的 `.mode-group` / `.sort-group` / `.content` 用显式 `grid-area`，自动放置会把「排序方式」挤到第三行）。高度由 `views/index.vue` 的 `--filter-bar-height`（窄屏 72px）配合。
+- **触屏靠点击展开，不靠悬停**：`IndexFilterOptions` 收起态渲染「更多」、展开态在标签首位渲染「收起」，点面板外也收起；`IndexTimeAxis` 收起态第一下只展开、不划选，展开后有「清除 / 收起」。两处的面板底边都用 `bottom: calc(100% + 38px)` 对齐过滤栏上沿（38 = 内边距 8 + 分段行 24 + 间距 6），避免压住第一行的分段控件。改这三处数值时要一起改。
+- **时间轴在触屏要支持双指缩放**：滚轮缩放没法用在手机上，`IndexTimeAxis` 用 `touchstart/move/end` 实现捏合，饼图上双指落下时先 `cancel()` 掉单指划选，`.time-axis` 的 `touch-action` 必须是 `pan-y`（不能用 `none`，否则纵向滚页面失效）。
+- **列表左右留白与列间距同值**：窄屏两列各约 151px，屏幕边到卡片、两列之间都是 24px（页面 `$mobile-padding` + `.index` 的 `padding-inline`）。只想收窄封面就调 `IndexList` 的 `column-gap`，不要改卡片宽度。
 
 ## 兼容性与修改边界
 

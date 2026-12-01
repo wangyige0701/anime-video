@@ -211,5 +211,10 @@ export function useTimeAxisSelection(options: AxisDragOptions) {
 		removeListeners();
 	});
 
-	return { dragging, previewRange, onPointerDown };
+	/** 外部主动取消当前划选（双指缩放开始时要立刻放弃单指选择） */
+	function cancel() {
+		finish(false);
+	}
+
+	return { dragging, previewRange, onPointerDown, cancel };
 }

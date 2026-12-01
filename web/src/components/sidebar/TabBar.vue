@@ -1,9 +1,11 @@
 <template>
 	<nav class="tab-bar" aria-label="主导航">
 		<router-link v-for="item in NAV_ITEMS" :key="item.name" class="tab-item" :to="{ name: item.name }">
-			<el-icon class="icon" :size="20">
-				<component :is="item.icon"></component>
-			</el-icon>
+			<span class="icon-wrap">
+				<el-icon class="icon" :size="22">
+					<component :is="item.icon"></component>
+				</el-icon>
+			</span>
 			<span class="label">{{ item.label }}</span>
 		</router-link>
 	</nav>
@@ -33,44 +35,77 @@ import { NAV_ITEMS } from './items';
 	align-items: stretch;
 	height: calc(#{token.$tabbar-height} + env(safe-area-inset-bottom, 0px));
 	// 手势条区域不放手势以外的东西，点击目标自动让开
-	padding-bottom: env(safe-area-inset-bottom, 0px);
-	border-top: 1px solid map.get(token.$theme, 'primary');
-	box-shadow: 0 -6px 18px map.get(token.$theme, 'd-3');
-	// 背景带一点透明，滚动内容从下方掠过时不至于像贴了块实心板
-	background-color: color-mix(in srgb, #{map.get(token.$theme, 'sidebar-bg')} 92%, transparent);
-	backdrop-filter: blur(12px);
+	padding: 0 4px env(safe-area-inset-bottom, 0px);
+	// 分界用一道极淡的高光而不是主题色实线：实线会把标签栏切成「贴在页面上的另一块」
+	border-top: 1px solid rgba(255, 255, 255, 0.07);
+	background-color: color-mix(in srgb, #{map.get(token.$theme, 'sidebar-bg')} 82%, transparent);
+	backdrop-filter: blur(20px) saturate(160%);
+	box-shadow: 0 -10px 28px rgba(#000, 0.32);
 }
 
 .tab-item {
-	flex: 1;
-	min-width: 0;
 	display: flex;
+	flex: 1;
 	flex-direction: column;
+	gap: 2px;
 	align-items: center;
 	justify-content: center;
-	gap: 3px;
+	min-width: 0;
 	color: map.get(token.$theme, 'l-6');
-	font-size: 0.75rem;
+	font-size: 0.6875rem;
 	line-height: 1;
 	text-decoration: none;
 	// 触屏不要灰块闪烁，也不要把长按当选字
 	-webkit-tap-highlight-color: transparent;
 	user-select: none;
 	touch-action: manipulation;
-	transition: color 0.2s ease;
+
+	/**
+	 * 图标胶囊。
+	 *
+	 * 选中态用 Material 3 的思路：底色块比只改颜色更容易一眼扫到当前页，
+	 * 也不会像发光描边那样把图标糊成一团（上一版用的就是 drop-shadow）。
+	 */
+	.icon-wrap {
+		display: grid;
+		place-items: center;
+		width: 52px;
+		height: 28px;
+		border-radius: 14px;
+		transition:
+			background-color 0.22s ease,
+			transform 0.16s ease;
+	}
+
+	.icon {
+		transition: color 0.22s ease;
+	}
 
 	.label {
 		max-width: 100%;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+		transition: color 0.22s ease;
+	}
+
+	// 按下反馈：手指落点不确定时，缩放是最直接的「点到了」信号
+	&:active .icon-wrap {
+		transform: scale(0.9);
 	}
 
 	&.router-link-active {
-		color: map.get(token.$theme, 'l-9');
-		font-weight: 500;
+		.icon-wrap {
+			background-color: color-mix(in srgb, #{map.get(token.$theme, 'primary')} 26%, transparent);
+		}
+
 		.icon {
-			filter: drop-shadow(0 0 4px map.get(token.$theme, 'l-9'));
+			color: map.get(token.$theme, 'l-9');
+		}
+
+		.label {
+			color: map.get(token.$theme, 'l-9');
+			font-weight: 600;
 		}
 	}
 }

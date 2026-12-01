@@ -86,6 +86,8 @@ function onSelect(range: SeriesDateRange | null) {
 }
 
 // 固定宽度的操作位：内容在「全部时间」与「清除」之间切换时轴宽不变，刻度不会重新分格
+// 窄屏把这一列收掉：327px 里再切 52px 给文字，轴只剩 260px，月份刻度会挤成一团；
+// 清除按钮随之移进时间轴面板头部（见 `IndexTimeAxis` 的触屏「清除」）
 .actions {
 	flex: 0 0 auto;
 	width: 52px;
@@ -141,5 +143,17 @@ function onSelect(range: SeriesDateRange | null) {
 	padding-left: 4px;
 	font-size: 0.75rem;
 	color: map.get(token.$theme, 'l-6');
+}
+
+/**
+ * 窄屏：收掉右侧操作位。
+ *
+ * 筛选栏内容区在 375 屏只有 327px，再切 52px 给「全部时间」/「清除」，月份刻度会挤成一团、
+ * 面板头部的文案也会被挤到换行。清除改由时间轴面板头部的「清除」承担（仅触屏出现）。
+ */
+@media (max-width: #{token.$mobile-width}) {
+	.actions {
+		display: none;
+	}
 }
 </style>

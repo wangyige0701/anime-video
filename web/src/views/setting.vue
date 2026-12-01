@@ -220,9 +220,12 @@ watchEffect(() => {
 }
 
 // 窄屏下侧边菜单横占一列会把面板挤到 400px 以内，改成一行标签
-@media (max-width: 760px) {
+@media (max-width: #{token.$mobile-width}) {
 	.setting-body {
 		flex-direction: column;
+		// 纵向排列后交叉轴变成横向：`flex-start` 会让面板按内容宽度收缩，右侧留出一条空白。
+		// 改成 stretch 后 `.setting-content` 自然撑满整行，不需要再给它补 `width: 100%`
+		align-items: stretch;
 	}
 
 	.setting-menu {

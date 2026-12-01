@@ -1,7 +1,7 @@
 <template>
 	<div class="filter-bar">
 		<!-- 标签文案说明该分段选择器筛选的是什么，避免只看到「标签/状态/时间」不知含义 -->
-		<div class="group">
+		<div class="group mode-group">
 			<span class="group-label">筛选方式</span>
 			<el-segmented
 				class="switcher mode"
@@ -28,7 +28,7 @@
 			<IndexFilterDate v-else />
 		</div>
 
-		<div class="group">
+		<div class="group sort-group">
 			<span class="group-label">排序方式</span>
 			<el-segmented
 				class="switcher sort"
@@ -128,5 +128,55 @@ function onSortChange(value: string | number | boolean) {
 
 .switcher {
 	flex: 0 0 auto;
+}
+
+/**
+ * 窄屏：从「一行三段」改成「两行」。
+ *
+ * 375 屏里两侧分段控件 + 中间的标签行放不下一行，结果是三段互相挤压：
+ * 分段控件被压成小方块、标签只剩头两个。改成两行后，第一行放两个分段控件，
+ * 第二行整行留给标签或时间轴，两边都不再抢宽度。
+ */
+@media (max-width: #{token.$mobile-width}) {
+	.filter-bar {
+		display: grid;
+		grid-template-rows: auto 1fr;
+		grid-template-columns: 1fr auto;
+		gap: 6px 10px;
+		padding: 8px 10px;
+	}
+
+	// 必须显式定位：中间的 `.content` 要跨两列，自动放置会把「排序方式」挤到第三行
+	.mode-group {
+		grid-area: 1 / 1;
+	}
+
+	.sort-group {
+		grid-area: 1 / 2;
+		justify-self: end;
+	}
+
+	.group {
+		flex-direction: row;
+		align-items: center;
+		gap: 6px;
+	}
+
+	// 窄屏没有余量放标签文案，分段项本身已经说明了筛选维度
+	.group-label {
+		display: none;
+	}
+
+	.content {
+		grid-area: 2 / 1 / 3 / 3;
+		align-items: center;
+		padding-bottom: 0;
+	}
+
+	// 分段控件在窄屏只降字号：内部 padding 由 Element Plus 自己按 small 尺寸算，
+	// 覆写它的私有变量既没有官方保证，也会让两侧控件宽度对不上
+	.switcher {
+		font-size: 0.75rem;
+	}
 }
 </style>

@@ -1,23 +1,37 @@
 <template>
 	<!-- 固定高度的宿主：展开的面板向上溢出，但指针仍在宿主子树内，不会触发 pointerleave 抖动 -->
-	<div class="axis-wrap" @pointerenter="onPointerEnter" @pointerleave="onPointerLeave">
+	<div ref="root" class="axis-wrap" @pointerenter="onPointerEnter" @pointerleave="onPointerLeave">
 		<!-- 收起态：范围文案贴着选区块浮动在轴上方，不占布局宽度，时间轴才能铺满整行 -->
 		<span v-if="!expanded && collapsedTip" class="band-tip" :style="collapsedTip.style">
 			{{ collapsedTip.label }}
 		</span>
 
-		<div class="time-axis" :class="{ expanded, dragging, dense }" @wheel="onWheel">
+		<div
+			class="time-axis"
+			:class="{ expanded, dragging, dense }"
+			@wheel="onWheel"
+			@touchstart="onTouchStart"
+			@touchmove="onTouchMove"
+			@touchend="onTouchEnd"
+			@touchcancel="onTouchEnd"
+		>
 			<div v-if="expanded" class="panel-head">
 				<span class="head-range">{{ rangeLabel }}</span>
 				<span class="head-side">
 					<span class="head-window">{{ windowLabel }}</span>
 					<button v-if="zoomed" type="button" class="head-reset" @click="showAllMonths">显示全部</button>
-					<span v-else class="head-hint">滚轮缩放 · Shift 平移</span>
+					<span v-if="!zoomed && !coarse" class="head-hint">滚轮缩放 · Shift 平移</span>
+					<!-- 窄屏的过滤栏不显示右侧操作位，清除入口挪到这里 -->
+					<button v-if="coarse && props.modelValue" type="button" class="head-reset" @click="clearRange">
+						清除
+					</button>
+					<!-- 触屏收起：手指没有「移出」这个动作，必须给一个明确的退出按钮 -->
+					<button v-if="coarse" type="button" class="head-reset" @click="collapse">收起</button>
 				</span>
 			</div>
 
 			<div ref="viewport" class="viewport">
-				<div class="content" @pointerdown="onPointerDown">
+				<div class="content" @pointerdown="handlePointerDown">
 					<!-- 年份表头与月份刻度共用 flex 权重，保证年份与月份严格对齐 -->
 					<div v-show="expanded" class="years">
 						<div
@@ -67,6 +81,7 @@ import {
 	rangeToBand,
 	zoomAxisWindow,
 } from '@/utils/timeAxis';
+import { useCoarsePointer } from '@/utils/pointer';
 import { useTimeAxisSelection, type AxisDragLayout } from './useTimeAxisSelection';
 
 /**
@@ -92,6 +107,9 @@ const emit = defineEmits<{
 }>();
 
 const viewport = useTemplateRef('viewport');
+const root = useTemplateRef('root');
+/** 触屏：没有悬停，展开与收起都由点击驱动 */
+const coarse = useCoarsePointer();
 /** 可视区宽度，用于把刻度数量换算成刻度宽度 */
 const viewportWidth = ref(0);
 /** 可见窗口，`count` 为 0 表示还没测量到宽度 */
@@ -127,7 +145,7 @@ const zoomed = computed(() => currentView.value.count < total.value);
 /** 刻度柱最大高度，用于把数量映射为柱高；始终按全量统计，缩放时高度不变 */
 const maxCount = computed(() => props.axis.reduce((max, item) => Math.max(max, item.count), 0));
 
-const { dragging, previewRange, onPointerDown } = useTimeAxisSelection({
+const { dragging, previewRange, onPointerDown, cancel } = useTimeAxisSelection({
 	getAxis: () => props.axis,
 	getLayout,
 	onAutoPan,
@@ -256,11 +274,13 @@ onMounted(() => {
 	if (viewport.value) {
 		observer.observe(viewport.value);
 	}
+	document.addEventListener('pointerdown', onDocumentPointerDown);
 });
 
 onBeforeUnmount(() => {
 	observer?.disconnect();
 	observer = void 0;
+	document.removeEventListener('pointerdown', onDocumentPointerDown);
 });
 
 // 全量数据刷新后轴会被重建，窗口按新数据与当前选中范围重新初始化
@@ -276,11 +296,18 @@ watch(
 );
 
 function onPointerEnter() {
+	// 触屏的 `pointerenter` 是手指按下时顺带触发的，照它展开会与「点击展开」重复
+	if (coarse.value) {
+		return;
+	}
 	hovering.value = true;
 	expanded.value = true;
 }
 
 function onPointerLeave() {
+	if (coarse.value) {
+		return;
+	}
 	hovering.value = false;
 	// 拖动中即使指针离开也不能收起，否则刻度高度变化会让范围预览错位
 	if (!dragging.value) {
@@ -288,9 +315,108 @@ function onPointerLeave() {
 	}
 }
 
-// 在轴外松手后指针已经离开，此时补一次收起，避免面板一直挡住列表
+/**
+ * 触屏收起态的第一下只负责展开。
+ *
+ * 收起时刻度只有 18px 高，手指落点必然带偏差；如果直接进入划选，
+ * 用户「想打开看看」这一下就会改掉已选的时间范围。
+ */
+function handlePointerDown(event: PointerEvent) {
+	if (coarse.value && !expanded.value) {
+		expanded.value = true;
+		return;
+	}
+	onPointerDown(event);
+}
+
+/**
+ * 双指缩放。
+ *
+ * 触屏没有滚轮，手机上的时间轴只能靠捏合改变可见月份数。规则与滚轮一致：
+ * 两指张开＝放大（显示更少月份），捏合＝缩小；锚点取两指中点所在的月份，
+ * 缩放时手指底下的月份保持不动。
+ *
+ * 双指一落下就取消单指划选：否则第一根手指已经开启了选区间，面板会跟着乱动。
+ */
+let pinch: { distance: number; count: number; anchor: number } | null = null;
+
+function touchDistance(touches: TouchList) {
+	const [a, b] = [touches[0]!, touches[1]!];
+	return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+}
+
+function onTouchStart(event: TouchEvent) {
+	if (event.touches.length !== 2 || total.value <= 1) {
+		return;
+	}
+	const rect = viewport.value?.getBoundingClientRect();
+	if (!rect || rect.width <= 0) {
+		return;
+	}
+	cancel();
+	expanded.value = true;
+	const current = currentView.value;
+	const middle = (event.touches[0]!.clientX + event.touches[1]!.clientX) / 2;
+	const tick = rect.width / current.count;
+	const local = Math.min(Math.max((middle - rect.left) / tick, 0), current.count);
+	pinch = { distance: touchDistance(event.touches), count: current.count, anchor: current.start + local };
+}
+
+function onTouchMove(event: TouchEvent) {
+	if (!pinch || event.touches.length !== 2) {
+		return;
+	}
+	const distance = touchDistance(event.touches);
+	if (distance <= 0) {
+		return;
+	}
+	// 手指张开 → 距离变大 → factor 小于 1 → 放大
+	const factor = pinch.distance / distance;
+	view.value = zoomAxisWindow(
+		{ start: currentView.value.start, count: pinch.count },
+		factor,
+		pinch.anchor,
+		total.value,
+	);
+	// 双指手势不应触发页面缩放与滚动
+	event.preventDefault();
+}
+
+function onTouchEnd(event: TouchEvent) {
+	if (event.touches.length < 2) {
+		pinch = null;
+	}
+}
+
+/** 触屏清除当前时间范围，并收起面板 */
+function clearRange() {
+	emit('update:modelValue', null);
+	collapse();
+}
+
+/** 触屏收起入口（面板头部的「收起」） */
+function collapse() {
+	if (dragging.value) {
+		return;
+	}
+	expanded.value = false;
+}
+
+/** 点面板外收起：触屏展开的空面板会盖住半张卡片，点空白处是最自然的退出方式 */
+function onDocumentPointerDown(event: PointerEvent) {
+	if (!coarse.value || !expanded.value) {
+		return;
+	}
+	const element = root.value;
+	if (element && !element.contains(event.target as Node)) {
+		collapse();
+	}
+}
+
+// 在轴外松手后指针已经离开，此时补一次收起，避免面板一直挡住列表。
+// 触屏没有悬停，收起交给「收起」按钮或点外部，这里不能自作主张关掉
 watch(dragging, (value) => {
-	if (!value && !hovering.value) {
+	if (!value && !coarse.value && !hovering.value) {
 		expanded.value = false;
 	}
 });
@@ -344,6 +470,9 @@ function barHeight(count: number) {
 	height: 26px;
 	overflow: hidden;
 	user-select: none;
+	// 纵向滚动留给页面；横向划选与双指缩放都由 JS 接管（`touch-action` 不禁用 pinch-zoom 的话
+	// 浏览器会先放大整页，双指事件根本到不了这里）
+	touch-action: pan-y;
 	border-radius: 6px;
 	// 缩放、展开都会改变高度与底色，过渡让状态切换不突兀
 	transition:
@@ -368,6 +497,44 @@ function barHeight(count: number) {
 	}
 	&.dragging {
 		cursor: ew-resize;
+	}
+}
+
+/**
+ * 窄屏：面板整体浮到过滤栏上方，占满整行宽度。
+ *
+ * 桌面面板从刻度条向上长，会压住过滤栏第一行的分段控件；手机上过滤栏只有两行，
+ * 压住半行就没法再切回「标签 / 状态」。改成贴住刻度条上沿（`bottom: 100%`）后，
+ * 面板完全落在过滤栏之外，第一行始终可见、可点。
+ *
+ * 宽度也要放开：桌面面板宽度等于刻度条本身，手机上刻度条原本被右侧操作位切开，
+ * 展开后 112px 高配 260px 宽会把月份挤成一团、头部文案截成「拖…」。整行宽度下
+ * 头部一行放得下，窗口范围文案（`head-window`）就可以省掉——年份行已经说明了范围。
+ */
+@media (max-width: #{token.$mobile-width}) {
+	.time-axis.expanded {
+		// 38px = 过滤栏内边距 8 + 第一行分段控件 24 + 行间 gap 6：让面板底边正好落在
+		// 过滤栏上沿，第一行的「标签 / 状态 / 时间」始终露在外面，随时可以切走
+		bottom: calc(100% + 38px);
+		height: 118px;
+		padding: 8px 10px 6px;
+	}
+
+	.panel-head {
+		// 触屏上的「清除 / 收起」是手指要点的，16px 太小，抬到 24px 并带上内边距
+		height: 24px;
+		gap: 8px;
+		margin-bottom: 6px;
+	}
+
+	.head-reset {
+		height: 24px;
+		padding: 0 8px;
+		font-size: 0.75rem;
+	}
+
+	.head-window {
+		display: none;
 	}
 }
 

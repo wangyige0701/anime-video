@@ -66,6 +66,11 @@ definePage({
 @media (max-width: #{token.$mobile-width}) {
 	.index {
 		--filter-bar-gap: calc(5px + #{token.$tabbar-height} + env(safe-area-inset-bottom, 0px));
+		// 窄屏过滤栏分成两行（分段控件一行、标签或时间轴一行），比桌面的单行高
+		--filter-bar-height: 72px;
+		// 列表与过滤栏共用同一条左右基线：卡片宽度靠列间距收窄，屏幕边到卡片的距离
+		// 必须等于两列之间的距离，否则左紧右松，视觉上整块是歪的
+		padding-inline: #{token.$mobile-padding};
 	}
 }
 </style>

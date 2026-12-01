@@ -229,9 +229,10 @@ onBeforeUnmount(() => {
 		gap: 8px;
 	}
 
-	// 左右两组原来是 flex: 1（basis 0），窄屏下会被搜索框挤到 0 宽并隐藏
-	.header-left,
-	.header-right {
+	// 左右两组原来是 flex: 1（basis 0），窄屏下会被搜索框挤到 0 宽并隐藏。
+	// 选择器必须带 `.header` 前缀：基础样式挂在 `.header .header-left` 上，只写类名压不过它
+	.header .header-left,
+	.header .header-right {
 		flex: 0 0 auto;
 	}
 

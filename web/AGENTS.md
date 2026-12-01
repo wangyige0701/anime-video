@@ -587,7 +587,10 @@ node scripts/check-vue-tags.mjs
 - **页面自带左右留白必须在窄屏重算**：`views/[seriesId]/[name].vue` 的 `.detail` 桌面用 `50px` 左右内边距并再叠加侧边栏偏移，窄屏不覆盖就会溢出（见 `docs/changes/web/2026-12-01-mobile-detail.md`）。
 - **对话框宽度由 `assets/elements/dialog.scss` 收口**：`openDialog()` 传来的固定像素宽在窄屏由 `max-width: calc(100vw - 2 * $mobile-padding)` 夹住，业务侧继续传「理想宽度」，不要在每个调用点写媒体查询。
 - **头部**：`Search` 的根是 `.search-wrapper`（桌面 `flex: 0 1 auto` + 输入框 450px，窄屏 `flex: 1`）；`GlobalActions` 窄屏走 `is-compact` 只留图标，文案交给 `aria-label`。不要给 `.header` 的左右两组恢复 `flex: 1`，那会把搜索框顶成整行。
-- **触控目标**：窄屏可点区域不小于 44×44，交互元素写 `touch-action: manipulation` 并关掉 `-webkit-tap-highlight-color`。
+- **触控目标**：窄屏可点区域不小于 44×44，交互元素写 `touch-action: manipulation`。全局已在 `assets/main.scss` 关掉 `-webkit-tap-highlight-color`，不要再单独关。
+- **靠 hover 才露出的操作入口必须补 `@media (hover: none)` 常显**（现有：`DetailImage` 的排序按钮、`DetailSeason` 的集数标记、`DetailStatus` 的删除按钮）。触屏上 `opacity: 0` 的元素依然占着命中区，用户既看不见也猜不到。
+- **浮层触发看 `useCoarsePointer()`**（`utils/pointer.ts`，查询 `(hover: none)`），不要用宽度判断：横屏手机宽 812 同样没有 hover，按宽度会判成桌面导致面板打不开。弹层写 `:trigger="popoverTrigger"`，tooltip 在触屏上直接不注册。
+- **视口**：`index.html` 已带 `viewport-fit=cover`（`env(safe-area-inset-*)` 才有值）与 `interactive-widget=resizes-content`（软键盘压缩内容区而不是顶飞页面）。新增固定定位元素时要考虑 `safe-area-inset-top/left/right`。
 
 ## 兼容性与修改边界
 

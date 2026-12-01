@@ -169,6 +169,13 @@ $unaired-color: #f0bb72;
 	&:hover .del-btn {
 		opacity: 1;
 	}
+
+	// 触屏没有 hover，删除入口常显，否则这个状态标签永远删不掉
+	@media (hover: none) {
+		.del-btn {
+			opacity: 1;
+		}
+	}
 }
 
 .status {

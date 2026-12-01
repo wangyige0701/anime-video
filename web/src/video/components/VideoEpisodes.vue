@@ -3,6 +3,7 @@
 		<el-popover
 			placement="top"
 			effect="dark"
+			:trigger="popoverTrigger"
 			:fallback-placements="['top']"
 			:offset="25"
 			:show-arrow="false"
@@ -57,6 +58,7 @@ import { groupPlaylist } from '@/player/playlist';
 import { PLAYER_PLAYLIST } from '@/config/symbol';
 import { usePlayerStore } from '@/stores/player';
 import { usePlayerCommands } from '@/player/commands';
+import { useCoarsePointer } from '@/utils/pointer';
 
 const props = withDefaults(
 	defineProps<{
@@ -69,6 +71,13 @@ const props = withDefaults(
 );
 
 const popperOptions = { strategy: 'fixed' as const };
+/**
+ * 触屏改点击触发。
+ *
+ * Element Plus 默认 `hover`，而触屏不会产生 hover，面板等于打不开；
+ * 判定用「有没有悬停能力」而不是宽度，横屏全屏（812px）同样需要点击。
+ */
+const popoverTrigger = computed(() => (useCoarsePointer().value ? 'click' : 'hover'));
 const playerStore = usePlayerStore();
 const { switchEpisode } = usePlayerCommands();
 const activeSeason = ref(playerStore.seasonId);

@@ -449,6 +449,13 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		opacity: 1;
 	}
 
+	// 触屏没有 hover，集数标记（TV / 特别篇）常显，否则看不见也点不到
+	@media (hover: none) {
+		.kind {
+			opacity: 1;
+		}
+	}
+
 	// 悬停才把虚线换成实边、字提亮：虚线本身看不出可点，靠这一下反馈
 	.kind:hover {
 		border-style: solid;

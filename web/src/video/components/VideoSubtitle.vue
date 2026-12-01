@@ -3,6 +3,7 @@
 		<el-popover
 			placement="top"
 			effect="dark"
+			:trigger="popoverTrigger"
 			:fallback-placements="['top']"
 			:offset="25"
 			:show-arrow="false"
@@ -49,6 +50,7 @@
 
 <script setup lang="ts">
 import { usePlayerStore } from '@/stores/player';
+import { useCoarsePointer } from '@/utils/pointer';
 
 const props = withDefaults(
 	defineProps<{
@@ -61,6 +63,8 @@ const props = withDefaults(
 );
 
 const popperOptions = { strategy: 'fixed' as const };
+/** 触屏没有 hover，面板必须靠点击打开，否则永远出不来 */
+const popoverTrigger = computed(() => (useCoarsePointer().value ? 'click' : 'hover'));
 const playerStore = usePlayerStore();
 const subtitleTrack = computed(() => playerStore.subtitleTracks[playerStore.subtitleTrackId]);
 /** 未选字幕或轨道没有名称时统一显示占位文案 */

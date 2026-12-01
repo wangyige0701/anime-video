@@ -221,7 +221,11 @@ onBeforeUnmount(() => {
  */
 @media (max-width: #{token.$mobile-width}) {
 	.header {
-		padding: 0 token.$mobile-padding;
+		// 固定定位不跟随容器，刘海屏要自己让开安全区
+		top: env(safe-area-inset-top, 0px);
+		height: calc(token.$header-height + env(safe-area-inset-top, 0px));
+		padding-left: calc(#{token.$mobile-padding} + env(safe-area-inset-left, 0px));
+		padding-right: calc(#{token.$mobile-padding} + env(safe-area-inset-right, 0px));
 		gap: 8px;
 	}
 
@@ -245,7 +249,7 @@ onBeforeUnmount(() => {
 	}
 
 	.scroll-container {
-		padding-top: calc(token.$mobile-padding + token.$header-height);
+		padding-top: calc(token.$mobile-padding + token.$header-height + env(safe-area-inset-top, 0px));
 	}
 }
 </style>

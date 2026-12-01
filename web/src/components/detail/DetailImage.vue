@@ -216,6 +216,15 @@ function autoChangeImage() {
 	}
 }
 
+// 触屏没有 hover：排序入口常显，否则整块按钮是空的
+@media (hover: none) {
+	.manage {
+		opacity: 1;
+		width: 28px;
+		height: 28px;
+	}
+}
+
 .dots {
 	height: 30px;
 	display: flex;

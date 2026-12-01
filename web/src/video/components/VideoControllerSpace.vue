@@ -4,7 +4,7 @@
 			<el-tooltip
 				ref="tooltips"
 				:content="vnode.props?.['data-tooltip'] || ''"
-				:disabled="props.disabled || (vnode.props?.['data-disabled'] ?? !vnode.props?.['data-tooltip'])"
+				:disabled="tooltipDisabled || (vnode.props?.['data-disabled'] ?? !vnode.props?.['data-tooltip'])"
 				:placement="vnode.props?.['data-placement'] ?? 'top'"
 				:append-to="props.tooltipContainer || 'body'"
 				:hide-after="0"
@@ -24,6 +24,7 @@
 
 <script setup lang="ts">
 import { Comment } from 'vue';
+import { useCoarsePointer } from '@/utils/pointer';
 
 const props = withDefaults(
 	defineProps<{
@@ -41,6 +42,12 @@ const props = withDefaults(
 const slots = useSlots();
 const tooltips = useTemplateRef('tooltips');
 const popperOptions = { strategy: 'fixed' as const };
+
+/**
+ * 触屏上没有 hover，tooltip 只会在点击后闪一下再赖着不走；
+ * 文案本身是快捷键提示，手机上也没有意义，索性整个不注册。
+ */
+const tooltipDisabled = computed(() => props.disabled || useCoarsePointer().value);
 
 const render = computed(() => {
 	if (!slots.default) {

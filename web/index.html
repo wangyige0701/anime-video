@@ -3,7 +3,17 @@
 	<head>
 		<meta charset="UTF-8" />
 		<link rel="icon" href="/favicon.ico" />
-		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<!--
+			viewport-fit=cover：让 `env(safe-area-inset-*)` 有值，否则播放器与底部标签栏
+			在刘海/手势条屏上取到的永远是 0。
+			interactive-widget=resizes-content：软键盘弹出时压缩内容区，而不是把整页顶上去，
+			搜索框不会被键盘推出视口。
+			不写 maximum-scale / user-scalable=no：那会禁掉双指缩放，属于无障碍问题。
+		-->
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+		/>
 		<title>动画管理服务</title>
 	</head>
 	<body>

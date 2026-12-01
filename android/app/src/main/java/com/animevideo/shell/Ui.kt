@@ -40,3 +40,15 @@ internal fun Context.cardBackground(): GradientDrawable = GradientDrawable().app
     setColor(color(R.color.shell_surface))
     setStroke(dp(1), color(R.color.shell_stroke))
 }
+
+/**
+ * 输入框底。
+ *
+ * `EditText` 的默认背景是 Material 下划线，和卡片、按钮的圆角风格不一致；
+ * 统一成圆角面板后，输入区在视觉上才是一块「可填写的地方」。
+ */
+internal fun Context.fieldBackground(): GradientDrawable = GradientDrawable().apply {
+    cornerRadius = dp(12).toFloat()
+    setColor(color(R.color.shell_surface))
+    setStroke(dp(1), color(R.color.shell_stroke))
+}

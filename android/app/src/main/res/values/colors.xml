@@ -6,4 +6,5 @@
     <color name="shell_text">#E8EAED</color>
     <color name="shell_muted">#9AA0A6</color>
     <color name="shell_accent">#4C8DFF</color>
+    <color name="shell_danger">#F2545B</color>
 </resources>

@@ -7,12 +7,13 @@
     <string name="discover_scanning">正在搜索…</string>
     <string name="discover_empty">没有发现服务。确认电脑上的服务已启动，或手动输入地址。</string>
     <string name="manual_title">手动输入</string>
-    <string name="manual_hint">电脑 IP，例如 192.168.1.10</string>
+    <string name="manual_hint">如 192.168.1.10</string>
+    <string name="manual_example">电脑的局域网 IP；要指定端口就写成 192.168.1.10:47824，不填按默认 47824。</string>
     <string name="manual_button">连接</string>
     <string name="pair_title">输入配对码</string>
-    <string name="pair_hint">电脑上执行 pair code 得到的 6 位数字</string>
+    <string name="pair_hint">6 位数字</string>
     <string name="pair_button">配对并进入</string>
-    <string name="pair_help">配对码在电脑上通过「设置 → 客户端」或 pnpm server cli pair code 查看，5 分钟有效，用一次即失效。</string>
-    <string name="pair_fingerprint_hint">首次连接请核对证书指纹与电脑上的一致（cert status）。指纹不符可能是同网段的其它设备。</string>
+    <string name="pair_help">配对码在电脑上获取：在仓库根目录执行 pnpm server cli pair code。5 分钟内有效，用一次即失效。</string>
+    <string name="pair_fingerprint_hint">首次连接请核对证书指纹与电脑上的一致（pnpm server cli cert status），不一致可能是同网段的其它设备。</string>
     <string name="loading">正在连接…</string>
 </resources>

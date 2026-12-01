@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.wifi.WifiManager
 import android.os.Bundle
+import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -63,23 +64,28 @@ class ConnectActivity : ComponentActivity() {
     private fun buildContentView(): View {
         val scroll = ScrollView(this).apply {
             isFillViewport = true
+            isVerticalScrollBarEnabled = false
             setBackgroundColor(color(R.color.shell_background))
+            // 键盘弹出时把聚焦的输入框滚进可视区，配页下方还有按钮要露出来
+            isScrollbarFadingEnabled = true
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(48), dp(24), dp(32))
+            setPadding(dp(20), dp(36), dp(20), dp(40))
         }
         scroll.addView(root)
 
         root.addView(header(), matchWrap())
 
-        discoverButton = actionButton(getString(R.string.discover_button)) { startDiscovery() }
-        root.addView(discoverButton, matchWrap())
+        discoverButton = outlineButton(getString(R.string.discover_button)) { startDiscovery() }
+        root.addView(discoverButton, matchWrap(top = 24, height = 48))
 
         resultsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(resultsContainer, matchWrap(top = 12))
+        root.addView(resultsContainer, matchWrap(top = 8))
 
-        root.addView(sectionTitle(getString(R.string.manual_title)), matchWrap(top = 28))
+        root.addView(orDivider(), matchWrap(top = 22))
+
+        root.addView(sectionTitle(getString(R.string.manual_title)), matchWrap(top = 22))
 
         val manualRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -89,23 +95,37 @@ class ConnectActivity : ComponentActivity() {
             hint = getString(R.string.manual_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine()
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(color(R.color.shell_text))
             setHintTextColor(color(R.color.shell_muted))
+            background = fieldBackground()
+            setPadding(dp(14), 0, dp(14), 0)
         }
         manualRow.addView(
             manualInput,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) },
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(10) },
         )
-        manualRow.addView(actionButton(getString(R.string.manual_button)) { connectManually() })
-        root.addView(manualRow, matchWrap(top = 12))
+        manualRow.addView(
+            primaryButton(getString(R.string.manual_button)) { connectManually() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)),
+        )
+        root.addView(manualRow, matchWrap(top = 10))
+
+        root.addView(
+            label(getString(R.string.manual_example), 11f, color(R.color.shell_muted)).apply {
+                setPadding(0, dp(8), 0, 0)
+            },
+            matchWrap(),
+        )
 
         statusView = label("", 13f, color(R.color.shell_muted)).apply {
-            setPadding(0, dp(16), 0, 0)
+            setPadding(0, dp(12), 0, 0)
         }
         root.addView(statusView, matchWrap())
 
         pairingGroup = buildPairingGroup()
-        root.addView(pairingGroup, matchWrap(top = 20))
+        root.addView(pairingGroup, matchWrap(top = 24))
 
         return scroll
     }
@@ -114,40 +134,72 @@ class ConnectActivity : ComponentActivity() {
         // 本方法不是 Context 扩展，样式函数必须显式指定 receiver
         val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         container.addView(
-            label(getString(R.string.connect_title), 24f, color(R.color.shell_text), bold = true),
+            label(getString(R.string.connect_title), 26f, color(R.color.shell_text), bold = true),
         )
         container.addView(
             label(getString(R.string.connect_subtitle), 13f, color(R.color.shell_muted)).apply {
-                setPadding(0, dp(10), 0, dp(24))
+                setPadding(0, dp(10), 0, 0)
+                setLineSpacing(0f, 1.4f)
             },
         )
         return container
     }
 
-    /** 分区小标题：比正文小一号、用弱化色，避免和标题抢层级 */
-    private fun sectionTitle(text: CharSequence): TextView = label(text, 13f, color(R.color.shell_muted), bold = true)
+    /** 分区小标题：比正文小一号、加字距，做成「标签」而不是「标题」，不与主标题抢层级 */
+    private fun sectionTitle(text: CharSequence): TextView =
+        label(text, 12f, color(R.color.shell_muted), bold = true).apply {
+            letterSpacing = 0.08f
+        }
+
+    /**
+     * 「或」分隔。
+     *
+     * 搜索与手动输入是并列的两条路，原来上下紧挨着、又没有过渡，
+     * 看上去像是「填 IP → 点搜索」的先后关系。
+     */
+    private fun orDivider(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val lineParams = LinearLayout.LayoutParams(0, dp(1), 1f)
+        row.addView(View(this).apply { setBackgroundColor(color(R.color.shell_stroke)) }, lineParams)
+        row.addView(
+            label("或", 11f, color(R.color.shell_muted)).apply { setPadding(dp(12), 0, dp(12), 0) },
+        )
+        row.addView(View(this).apply { setBackgroundColor(color(R.color.shell_stroke)) }, lineParams)
+        return row
+    }
 
     private fun buildPairingGroup(): LinearLayout {
         val group = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             background = cardBackground()
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setPadding(dp(18), dp(18), dp(18), dp(18))
         }
         group.addView(label(getString(R.string.pair_title), 15f, color(R.color.shell_text), bold = true))
 
-        pairingTarget = label("", 13f, color(R.color.shell_text)).apply { setPadding(0, dp(10), 0, 0) }
+        pairingTarget = label("", 13f, color(R.color.shell_text)).apply { setPadding(0, dp(8), 0, 0) }
         group.addView(pairingTarget, matchWrap())
 
-        pairingFingerprint = label("", 11f, color(R.color.shell_muted)).apply {
+        /*
+         * 证书指纹 95 个字符，整段铺开要占四行还压掉下面所有内容。
+         * 默认单行、中间省略（保留首尾两组便于人眼比对），点一下展开全部。
+         */
+        pairingFingerprint = label("", 10f, color(R.color.shell_muted)).apply {
             typeface = android.graphics.Typeface.MONOSPACE
-            setPadding(0, dp(6), 0, 0)
+            setPadding(0, dp(8), 0, 0)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            setOnClickListener { toggleFingerprint() }
         }
         group.addView(pairingFingerprint, matchWrap())
 
         group.addView(
             label(getString(R.string.pair_fingerprint_hint), 11f, color(R.color.shell_muted)).apply {
                 setPadding(0, dp(8), 0, 0)
+                setLineSpacing(0f, 1.35f)
             },
             matchWrap(),
         )
@@ -156,15 +208,36 @@ class ConnectActivity : ComponentActivity() {
             hint = getString(R.string.pair_hint)
             inputType = InputType.TYPE_CLASS_NUMBER
             setSingleLine()
+            filters = arrayOf(InputFilter.LengthFilter(PAIRING_CODE_LENGTH))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22f)
+            gravity = Gravity.CENTER
+            letterSpacing = 0.3f
             setTextColor(color(R.color.shell_text))
             setHintTextColor(color(R.color.shell_muted))
-            setPadding(0, dp(20), 0, 0)
+            background = fieldBackground()
+            setPadding(0, dp(12), 0, dp(12))
         }
-        group.addView(pairingCode, matchWrap())
+        group.addView(pairingCode, matchWrap(top = 16))
 
         pairingButton = primaryButton(getString(R.string.pair_button)) { submitPairing() }
-        group.addView(pairingButton, matchWrap(top = 16))
+        group.addView(pairingButton, matchWrap(top = 14, height = 48))
+
+        // 配对码从哪来必须写在这一屏：用户拿不到码就卡死在这里
+        group.addView(
+            label(getString(R.string.pair_help), 11f, color(R.color.shell_muted)).apply {
+                setPadding(0, dp(14), 0, 0)
+                setLineSpacing(0f, 1.35f)
+            },
+            matchWrap(),
+        )
         return group
+    }
+
+    /** 指纹在「一行省略」与「全部展开」之间切换，展开后高度变化由 ScrollView 吸收 */
+    private fun toggleFingerprint() {
+        val expanded = pairingFingerprint.maxLines != 1
+        pairingFingerprint.maxLines = if (expanded) 1 else 8
+        pairingFingerprint.ellipsize = if (expanded) android.text.TextUtils.TruncateAt.MIDDLE else null
     }
 
     private fun startDiscovery() {
@@ -225,7 +298,7 @@ class ConnectActivity : ComponentActivity() {
     private fun connectManually() {
         val input = manualInput.text?.toString()?.trim().orEmpty()
         if (input.isEmpty()) {
-            setStatus("请先填写电脑的 IP 地址")
+            setStatus("请先填写电脑的 IP 地址", error = true)
             return
         }
         val host = input.substringBefore(':').trim()
@@ -247,7 +320,7 @@ class ConnectActivity : ComponentActivity() {
                 result.onSuccess { fingerprint ->
                     showPairing(ServerConfig(name, host, webPort, apiPort, fingerprint))
                 }.onFailure { error ->
-                    setStatus("连接失败：${error.message ?: "未知错误"}")
+                    setStatus("连接失败：${error.message ?: "未知错误"}", error = true)
                 }
             }
         }.start()
@@ -257,8 +330,11 @@ class ConnectActivity : ComponentActivity() {
         target = config
         resultsContainer.removeAllViews()
         pairingGroup.visibility = View.VISIBLE
-        pairingTarget.text = "目标：${config.host}:${config.webPort}"
+        // 端口分行写：连错端口是最常见的失败原因，把 Web 与接口两个端口都摊开
+        pairingTarget.text = "目标：${config.host}\nWeb ${config.webPort} · 接口 ${config.apiPort}"
         pairingFingerprint.text = config.fingerprint
+        pairingFingerprint.maxLines = 1
+        pairingFingerprint.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         pairingCode.text?.clear()
         setStatus("")
         pairingCode.requestFocus()
@@ -268,7 +344,7 @@ class ConnectActivity : ComponentActivity() {
         val config = target ?: return
         val code = pairingCode.text?.toString()?.trim().orEmpty()
         if (code.length != PAIRING_CODE_LENGTH || code.any { !it.isDigit() }) {
-            setStatus("配对码是 $PAIRING_CODE_LENGTH 位数字")
+            setStatus("配对码是 $PAIRING_CODE_LENGTH 位数字", error = true)
             return
         }
         if (busy) {
@@ -288,7 +364,7 @@ class ConnectActivity : ComponentActivity() {
                     writeCookie(config, token)
                     openPlayer()
                 }.onFailure { error ->
-                    setStatus(error.message ?: "配对失败")
+                    setStatus(error.message ?: "配对失败", error = true)
                 }
             }
         }.start()
@@ -307,8 +383,15 @@ class ConnectActivity : ComponentActivity() {
         finish()
     }
 
-    private fun setStatus(text: String) {
+    /**
+     * 状态行。
+     *
+     * 失败用红色、过程提示用弱化色：原来两者同一个灰，出错时和「正在连接…」长得一样，
+     * 用户分不清是卡住了还是报错了。
+     */
+    private fun setStatus(text: String, error: Boolean = false) {
         statusView.text = text
+        statusView.setTextColor(color(if (error) R.color.shell_danger else R.color.shell_muted))
     }
 
     /** 广播接收：部分 ROM 只在持有 MulticastLock 时才把广播交给应用 */
@@ -336,16 +419,24 @@ class ConnectActivity : ComponentActivity() {
         }
     }
 
-    private fun matchWrap(top: Int = 0) =
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+    private fun matchWrap(top: Int = 0, height: Int = ViewGroup.LayoutParams.WRAP_CONTENT) =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height).apply {
             topMargin = dp(top)
         }
 
+    /** 发现结果里的候选项：整行可点，左对齐，像一条列表项而不是操作按钮 */
     private fun actionButton(text: CharSequence, onClick: () -> Unit): Button = Button(this).apply {
         this.text = text
         isAllCaps = false
+        gravity = Gravity.CENTER_VERTICAL or Gravity.START
         setTextColor(color(R.color.shell_text))
-        setPadding(dp(16), dp(12), dp(16), dp(12))
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+        setPadding(dp(16), 0, dp(16), 0)
+        minHeight = 0
+        minimumHeight = 0
+        minWidth = 0
+        minimumWidth = 0
+        stateListAnimator = null
         background = GradientDrawable().apply {
             cornerRadius = dp(10).toFloat()
             setColor(color(R.color.shell_surface))
@@ -354,13 +445,44 @@ class ConnectActivity : ComponentActivity() {
         setOnClickListener { onClick() }
     }
 
+    /**
+     * 描边按钮（次要操作）。
+     *
+     * 「搜索局域网服务」原来和列表项同一个灰底样式，看起来像一块只读区域，
+     * 换成主题色描边 + 主题色文字，明确「这个能点」，又不与主按钮抢红色。
+     */
+    private fun outlineButton(text: CharSequence, onClick: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        setTextColor(color(R.color.shell_accent))
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+        setPadding(dp(16), 0, dp(16), 0)
+        minHeight = 0
+        minimumHeight = 0
+        minWidth = 0
+        minimumWidth = 0
+        stateListAnimator = null
+        background = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(1), color(R.color.shell_accent))
+        }
+        setOnClickListener { onClick() }
+    }
+
     private fun primaryButton(text: CharSequence, onClick: () -> Unit): Button = Button(this).apply {
         this.text = text
         isAllCaps = false
         setTextColor(Color.WHITE)
-        setPadding(dp(16), dp(12), dp(16), dp(12))
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+        setPadding(dp(20), 0, dp(20), 0)
+        minHeight = 0
+        minimumHeight = 0
+        minWidth = 0
+        minimumWidth = 0
+        stateListAnimator = null
         background = GradientDrawable().apply {
-            cornerRadius = dp(10).toFloat()
+            cornerRadius = dp(12).toFloat()
             setColor(color(R.color.shell_accent))
         }
         setOnClickListener { onClick() }

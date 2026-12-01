@@ -11,7 +11,7 @@
 				</div>
 			</el-header>
 			<el-main class="main">
-				<el-scrollbar ref="scrollbar" view-class="main-container" @scroll="onScroll" @end-reached="endReached">
+				<el-scrollbar ref="scrollbar" view-class="main-container" @scroll="onScroll">
 					<div class="scroll-container">
 						<router-view v-slot="{ Component }">
 							<keep-alive :include="[WebRoute.INDEX]">
@@ -32,7 +32,6 @@
 </template>
 
 <script setup lang="ts">
-import type { ScrollbarDirection } from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { onBeforeMount, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 import { WebRoute } from '~shared/web-route-config';
@@ -43,6 +42,7 @@ import { useThemeStore } from './stores/theme';
 import { useSystemStore } from './stores/system';
 import { routeLoading } from './router/loading';
 import { setScrollTarget } from './router/scroll';
+import { scrollHeightGap } from './utils/scroll';
 import BackToTop from './components/common/BackToTop.vue';
 
 useThemeStore().initialize();
@@ -64,6 +64,7 @@ const scrolled = ref(0);
 
 function onScroll({ scrollTop }: { scrollTop: number }) {
 	scrolled.value = scrollTop;
+	notifyEndReached(scrollTop);
 }
 
 /** 内容已经滑到 header 下方，需要更明确的分层 */
@@ -117,8 +118,45 @@ const loadingTip = computed(() => {
 	return '';
 });
 
-function endReached(direction: ScrollbarDirection) {
-	endReachedEmitter.emit('endReached', { direction });
+/**
+ * 触底判定的距离：离底部还有这么多像素就当作到底。
+ *
+ * 不能只留 1px 容差。手机上 `clientHeight` 是取整值，而容器实际高度带小数
+ * （`1067.333`），浏览器允许的最大 `scrollTop` 也是小数，于是
+ * `scrollTop + clientHeight` 永远比 `scrollHeight` 少零点几像素——el-scrollbar 自带的
+ * `end-reached` 用严格比较（`scrollHeight <= clientHeight + scrollTop`），
+ * 在 dpr ≠ 1 的屏幕上滚动到底也一次都不会触发，桌面（dpr = 1）却是好的。
+ *
+ * 提前 32px 触发既是容差，也让加载在「快到底」时就开始，不会滑到手指抵住边缘才出内容。
+ */
+const END_REACHED_DISTANCE = 32;
+
+/** 本轮是否已经因为触底发过请求；离开底部区域后重置，避免在底部反复滚动重复翻页 */
+let endReachedLatched = false;
+
+/**
+ * 触底通知。
+ *
+ * 不用 el-scrollbar 的 `end-reached`：它的判定缺浮点容差（见上），
+ * 而且 `distance > 0` 时它自己还有一套「同方向只触发一次」的状态锁，
+ * 加载完继续往下滑反而再也不会触发。这里只按几何位置判断，语义简单。
+ */
+function notifyEndReached(scrollTop: number) {
+	const wrap = scrollbarRef.value?.wrapRef;
+	if (!wrap) {
+		return;
+	}
+	// 用 rect 的精确高度：`clientHeight` 取整会正好吃掉上面那零点几像素
+	const height = wrap.getBoundingClientRect().height;
+	if (scrollHeightGap(wrap.scrollHeight, scrollTop, height) > END_REACHED_DISTANCE) {
+		endReachedLatched = false;
+		return;
+	}
+	if (endReachedLatched) {
+		return;
+	}
+	endReachedLatched = true;
+	endReachedEmitter.emit('endReached', { direction: 'bottom' });
 }
 
 onBeforeMount(async () => {

@@ -1,5 +1,5 @@
 <template>
-	<div ref="root" class="filter-bar" :class="{ 'is-collapsed': collapsed }">
+	<div ref="root" class="filter-bar" :class="{ 'is-collapsed': contentCollapsed }">
 		<!-- 标签文案说明该分段选择器筛选的是什么，避免只看到「标签/状态/时间」不知含义 -->
 		<div class="group mode-group">
 			<span class="group-label">筛选方式</span>
@@ -12,25 +12,25 @@
 			/>
 		</div>
 
-		<!-- 默认铺开，但必须留一个明确的收起入口：手机上一整块筛选常驻会吃掉小半屏 -->
+		<!-- 默认收起，展开与收起都由这个按钮控制：手机上一整块筛选常驻会吃掉小半屏 -->
 		<button
 			v-if="compact"
 			type="button"
 			class="collapse-toggle"
-			:aria-expanded="!collapsed"
-			:aria-label="collapsed ? '展开筛选面板' : '收起筛选面板'"
-			:title="collapsed ? '展开筛选面板' : '收起筛选面板'"
+			:aria-expanded="!contentCollapsed"
+			:aria-label="contentCollapsed ? '展开筛选面板' : '收起筛选面板'"
+			:title="contentCollapsed ? '展开筛选面板' : '收起筛选面板'"
 			@click="collapsed = !collapsed"
 		>
 			<el-icon :size="14">
-				<ArrowUp v-if="collapsed" />
+				<ArrowUp v-if="contentCollapsed" />
 				<ArrowDown v-else />
 			</el-icon>
-			<!-- 收起后看不见标签与时间轴，用角标说明「还剩几条筛选在生效」 -->
-			<span v-if="activeCount > 0" class="collapse-badge">{{ activeCount }}</span>
+			<!-- 只在收起态提示「还剩几条筛选在生效」：展开时标签本身就看得到，数字反而挡着箭头 -->
+			<span v-if="contentCollapsed && activeCount > 0" class="collapse-badge">{{ activeCount }}</span>
 		</button>
 
-		<div v-show="!collapsed" class="content">
+		<div v-show="!contentCollapsed" class="content">
 			<IndexFilterOptions
 				v-if="filter.mode === 'types'"
 				:options="typeOptions"
@@ -76,8 +76,8 @@ import { seriesTypes } from '~shared/series-types';
  *   标签全部铺开（超出的部分在栏内滚动），没有任何浮层。手机屏幕本来就窄，
  *   再叠一层浮在列表和过滤栏之间的面板，层级和触控都会打架。
  *
- * 紧凑版面默认铺开，右上角有收起按钮：一整块筛选常驻会吃掉小半屏，
- * 用户看完/选完需要能把它收回去。
+ * 紧凑版面默认收起，只留第一行的分段控件与展开按钮：一整块筛选常驻会吃掉小半屏，
+ * 手机上一进首页就该先看内容。点右侧箭头展开，展开态再点收回。
  */
 
 const filter = useIndexFilterStore();
@@ -85,8 +85,16 @@ const filter = useIndexFilterStore();
 /** 紧凑版面：窄屏或触屏。只有这里才有「收起 / 展开」，桌面跟随悬停 */
 const compact = useCompactLayout();
 
-/** 紧凑版面下第二行（标签 / 时间轴）是否收起 */
-const collapsed = ref(false);
+/** 第二行（标签 / 时间轴）是否收起，紧凑版面的初始值 */
+const collapsed = ref(true);
+
+/**
+ * 实际是否收起。
+ *
+ * `collapsed` 只对紧凑版面有意义：桌面没有展开按钮，标签靠悬停浮出，
+ * 若把收起态直接套到桌面，`.content` 会被 `v-show` 整个藏掉，PC 上就只剩两个分段控件了。
+ */
+const contentCollapsed = computed(() => compact.value && collapsed.value);
 
 /** 生效中的筛选条数：标签 + 状态 + 时间范围，收起时用角标提示还有多少在起作用 */
 const activeCount = computed(() => filter.types.length + filter.statuses.length + (filter.dateRange ? 1 : 0));

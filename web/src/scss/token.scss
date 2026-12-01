@@ -24,4 +24,11 @@ $header-height: 60px;
 $menu-width: 100px;
 $main-padding: 30px;
 
+// 窄屏断点：必须与 `web/src/utils/device.ts` 的 MOBILE_BREAKPOINT 一致（有测试守着）
+$mobile-width: 768px;
+// 移动端底部标签栏高度（不含安全区），主区留白与悬浮按钮用它避让
+$tabbar-height: 56px;
+// 窄屏下页面左右留白，替代桌面的 $main-padding
+$mobile-padding: 12px;
+
 $image-radio: 150%;

@@ -575,6 +575,17 @@ node scripts/check-vue-tags.mjs
 - 不得在组件中硬编码仅适配某一个主题的主色。新增或修改主题变量后，至少检查全部现有主题类下的可读性、对比度和切换效果。
 - Element Plus 的组件适配集中在 `src/assets/elements/`（一个组件一个文件，`elements.scss` 汇总登记），页面与业务组件只写布局、不再覆盖 `--el-*` 变量；滚动区域统一用 `el-scrollbar`，不使用原生滚动条。职责划分、`d-*`/`l-*` 变量语义与三个权重陷阱见 `docs/modules/web/element-theme.md`。
 
+## 移动端适配
+
+- **断点只有一个来源**：`src/utils/device.ts` 的 `MOBILE_BREAKPOINT = 768`（`isMobileWidth()` 为「小于等于」，与 CSS 的 `max-width` 同义）。`src/scss/token.scss` 的 `$mobile-width` 必须与它相等，`test/web/device-breakpoint.test.ts` 会读 SCSS 校验。禁止在组件里另写 `768`。
+- **JS 只决定渲染哪套导航**，版面一律用 `@media (max-width: #{$token.$mobile-width})`。`stores/device.ts` 的 `mobile` / `desktop` 类名是语义标记，不要用它做布局切换（首帧之后才稳定）。
+- **导航两套**：桌面 `sidebar/Struct.vue`（左侧浮动条），窄屏 `sidebar/TabBar.vue`（底部标签栏），由 `sidebar/Sidebar.vue` 按 `isMobile` 用 `v-if` 二选一。入口列表统一在 `sidebar/items.ts`，新增页面只改那一处。
+- **主区留白**：桌面 `.main` 的 `padding-left` 预留 `$menu-width + $main-padding`；窄屏归零、横向改用 `$mobile-padding`，并在 `.main-container` 底部垫出 `$tabbar-height + env(safe-area-inset-bottom)`，否则最后一行被标签栏压住。
+- **让开标签栏**：任何 `position: fixed` 落在底部、或 `position: sticky; bottom` 的元素都要加上标签栏与安全区的高度（现有：`BackToTop`、首页 `.filter`）。页面如果再引入自己的吸底栏，同规则处理。
+- **页面自带左右留白必须在窄屏重算**：`views/[seriesId]/[name].vue` 的 `.detail` 桌面用 `50px` 左右内边距并再叠加侧边栏偏移，窄屏不覆盖就会溢出（见 `docs/changes/web/2026-12-01-mobile-detail.md`）。
+- **头部**：`Search` 的根是 `.search-wrapper`（桌面 `flex: 0 1 auto` + 输入框 450px，窄屏 `flex: 1`）；`GlobalActions` 窄屏走 `is-compact` 只留图标，文案交给 `aria-label`。不要给 `.header` 的左右两组恢复 `flex: 1`，那会把搜索框顶成整行。
+- **触控目标**：窄屏可点区域不小于 44×44，交互元素写 `touch-action: manipulation` 并关掉 `-webkit-tap-highlight-color`。
+
 ## 兼容性与修改边界
 
 一切修改必须保持现有功能和外部接口不变，除非需求明确要求改变。修改播放器时尤其要检查主视频播放、seek、缓冲区、字幕、音量、倍速、全屏、截图、剧集切换、自动连播和快捷键行为。

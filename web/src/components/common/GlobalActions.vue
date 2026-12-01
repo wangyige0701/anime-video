@@ -1,14 +1,19 @@
 <template>
 	<div class="global-actions" role="toolbar" aria-label="全局操作">
-		<el-tooltip
-			:content="isDetail ? '扫描并同步当前系列的视频数据' : '扫描并同步所有系列的视频数据'"
-			placement="bottom"
-		>
-			<el-button class="global-action" type="primary" plain :loading="status.refresh" @click="handleRefresh">
+		<el-tooltip :content="tooltip" placement="bottom">
+			<el-button
+				class="global-action"
+				:class="{ 'is-compact': compact }"
+				type="primary"
+				plain
+				:loading="status.refresh"
+				:aria-label="label"
+				@click="handleRefresh"
+			>
 				<template #icon>
 					<el-icon><Refresh /></el-icon>
 				</template>
-				{{ status.refresh ? '正在同步' : isDetail ? '刷新当前系列' : '同步视频库' }}
+				<template v-if="!compact">{{ label }}</template>
 			</el-button>
 		</el-tooltip>
 	</div>
@@ -17,13 +22,30 @@
 <script setup lang="ts">
 import { Refresh } from '@element-plus/icons-vue';
 import { usePlayerStore } from '@/stores/player';
+import { useDeviceStore } from '@/stores/device';
 import { refreshEmitter } from '@/events/refresh';
 import { useVideoStore } from '@/stores/video';
 
 const playerStore = usePlayerStore();
 const videoStore = useVideoStore();
+const { isMobile } = storeToRefs(useDeviceStore());
 const status = useVueStatusRef('refresh');
 const isDetail = computed(() => !!playerStore.seriesId);
+
+/**
+ * 窄屏只留图标。
+ *
+ * 刷新按钮在手机上排在搜索框左边，带文字的版本最少要 120px，
+ * 375px 屏里会把搜索框挤成一条缝；图标 + `aria-label` 保留语义。
+ */
+const compact = computed(() => isMobile.value);
+const label = computed(() => {
+	if (status.refresh) {
+		return '正在同步';
+	}
+	return isDetail.value ? '刷新当前系列' : '同步视频库';
+});
+const tooltip = computed(() => (isDetail.value ? '扫描并同步当前系列的视频数据' : '扫描并同步所有系列的视频数据'));
 
 async function handleRefresh() {
 	if (status.refresh) {
@@ -48,6 +70,8 @@ async function handleRefresh() {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/token.scss' as token;
+
 .global-actions {
 	display: flex;
 	align-items: center;
@@ -73,5 +97,17 @@ async function handleRefresh() {
 	min-width: 120px;
 	border-radius: 10px;
 	font-weight: 500;
+
+	// 图标态不参与 120px 的最小宽度竞争，否则窄屏上搜索框没地方站
+	&.is-compact {
+		min-width: 0;
+		padding: 8px 12px;
+	}
+}
+
+@media (max-width: #{token.$mobile-width}) {
+	.global-actions {
+		padding-left: 0;
+	}
 }
 </style>

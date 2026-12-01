@@ -85,4 +85,12 @@ const emit = defineEmits<{
 	opacity: 0;
 	transform: translateY(8px);
 }
+
+// 窄屏底部多了标签栏（+ 安全区）和贴着它的过滤栏，按钮整体上移让开
+@media (max-width: #{token.$mobile-width}) {
+	.back-to-top {
+		right: 16px;
+		bottom: calc(#{token.$tabbar-height} + env(safe-area-inset-bottom, 0px) + 83px);
+	}
+}
 </style>

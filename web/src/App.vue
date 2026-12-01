@@ -211,4 +211,41 @@ onBeforeUnmount(() => {
 	flex: auto;
 	padding-top: calc(token.$main-padding + token.$header-height);
 }
+
+/**
+ * 窄屏：导航移到底部，左侧不再为浮动侧边栏留白。
+ *
+ * 桌面版把侧边栏的开销（100 + 30）写进 `.main` 的 padding，手机上这笔开销
+ * 等于拿走三分之一的屏幕，所以这里归零，横向留白改用 `$mobile-padding`。
+ * 底部还要垫出标签栏的高度，否则最后一行内容会被压在标签栏下面。
+ */
+@media (max-width: #{token.$mobile-width}) {
+	.header {
+		padding: 0 token.$mobile-padding;
+		gap: 8px;
+	}
+
+	// 左右两组原来是 flex: 1（basis 0），窄屏下会被搜索框挤到 0 宽并隐藏
+	.header-left,
+	.header-right {
+		flex: 0 0 auto;
+	}
+
+	.main {
+		padding-left: 0;
+
+		:deep(.el-scrollbar__wrap) {
+			padding-left: token.$mobile-padding;
+		}
+
+		:deep(.main-container) {
+			padding-right: token.$mobile-padding;
+			padding-bottom: calc(#{token.$tabbar-height} + env(safe-area-inset-bottom, 0px) + #{token.$mobile-padding});
+		}
+	}
+
+	.scroll-container {
+		padding-top: calc(token.$mobile-padding + token.$header-height);
+	}
+}
 </style>

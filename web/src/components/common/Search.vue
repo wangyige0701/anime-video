@@ -1,5 +1,5 @@
 <template>
-	<div>
+	<div class="search-wrapper">
 		<el-input
 			class="search"
 			placeholder="搜索"
@@ -73,9 +73,25 @@ function input() {
 @use '@/scss/token.scss' as token;
 @use 'sass:map';
 
+.search-wrapper {
+	display: flex;
+	justify-content: center;
+	// 桌面端保持固定 450px 不抢宽度，窄屏再放开
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
 .search {
 	--el-input-border-radius: var(--el-component-size);
 	--el-input-bg-color: #{map.get(token.$theme, 'd-3')};
 	width: 450px;
+	max-width: 100%;
+}
+
+// 窄屏：输入框撑满中间剩下的空间，两侧按钮才留得住位置
+@media (max-width: #{token.$mobile-width}) {
+	.search-wrapper {
+		flex: 1 1 auto;
+	}
 }
 </style>

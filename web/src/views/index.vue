@@ -30,6 +30,8 @@ definePage({
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/token.scss' as token;
+
 .index {
 	// 过滤栏需要容纳两个分段选择器上方的标签文案，高度比只放控件时更高
 	--filter-bar-height: 62px;
@@ -55,5 +57,15 @@ definePage({
 	// 这些 z-index 挂在 `.series-card`（未建立层叠上下文）的子元素上，会与外层直接比较，
 	// 过滤栏只给 2 时会被滚到底部的卡片整块盖住。低于拖拽浮层（2600）与弹层。
 	z-index: 100;
+}
+
+/**
+ * 窄屏底部固定了标签栏，`sticky` 的 `bottom` 是按滚动视口算的，
+ * 不抬高就会正好贴在标签栏背后，摸不到也看不到。
+ */
+@media (max-width: #{token.$mobile-width}) {
+	.index {
+		--filter-bar-gap: calc(5px + #{token.$tabbar-height} + env(safe-area-inset-bottom, 0px));
+	}
 }
 </style>

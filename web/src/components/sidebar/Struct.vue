@@ -1,6 +1,6 @@
 <template>
 	<div class="sidebar-container">
-		<template v-for="item in items" :key="item.name">
+		<template v-for="item in NAV_ITEMS" :key="item.name">
 			<router-link class="sidebar-item" :to="{ name: item.name }">
 				<el-icon size="1.2rem" class="icon">
 					<component :is="item.icon"></component>
@@ -12,31 +12,7 @@
 </template>
 
 <script setup lang="ts">
-import type { SidebarItem } from '@/@types/sidebar';
-import { Clock, HomeFilled, Setting, Star } from '@element-plus/icons-vue';
-
-const items: Array<SidebarItem> = [
-	{
-		label: '首页',
-		name: 'Index',
-		icon: HomeFilled,
-	},
-	{
-		label: '收藏',
-		name: 'Collect',
-		icon: Star,
-	},
-	{
-		label: '历史',
-		name: 'History',
-		icon: Clock,
-	},
-	{
-		label: '设置',
-		name: 'Setting',
-		icon: Setting,
-	},
-];
+import { NAV_ITEMS } from './items';
 </script>
 
 <style scoped lang="scss">

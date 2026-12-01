@@ -485,6 +485,8 @@ function barHeight(count: number) {
  *
  * 桌面那一套「矮刻度条 + 悬浮浮出」在手机上不成立：过滤栏自己向上撑开，
  * 刻度就长在栏里，既不用悬停也不用点击展开，更不会有浮层压在列表上。
+ *
+ * 这一块放在样式表末尾的原因见文件末尾的说明。
  */
 @include device.mobile {
 	.axis-wrap {
@@ -495,25 +497,8 @@ function barHeight(count: number) {
 	.time-axis.expanded {
 		// 桌面是绝对定位向上长出来的浮层，这里回到文档流
 		position: static;
-		height: 118px;
+		height: 132px;
 		padding: 8px 10px 6px;
-	}
-
-	.panel-head {
-		// 触屏上的「清除 / 显示全部」是手指要点的，16px 太小，抬到 24px 并带上内边距
-		height: 24px;
-		gap: 8px;
-		margin-bottom: 6px;
-	}
-
-	.head-reset {
-		height: 24px;
-		padding: 0 8px;
-		font-size: 0.75rem;
-	}
-
-	.head-window {
-		display: none;
 	}
 }
 
@@ -720,6 +705,34 @@ function barHeight(count: number) {
 	}
 	.month.selected & {
 		color: map.get(token.$theme, 'l-9');
+	}
+}
+
+/**
+ * 紧凑版面里「手指要点的东西」的尺寸。
+ *
+ * 必须写在所有基础规则之后：`@include device.mobile` 只是把规则包进媒体查询，
+ * 特异性不变，写在 `.panel-head` / `.head-reset` 定义之前会被它们原样覆盖
+ * （表现为手机上按钮还是 16px 高、贴着面板上沿，看着像没居中）。
+ */
+@include device.mobile {
+	.panel-head {
+		// 触屏上的「显示全部 / 清除」是手指要点的，16px 太小
+		height: auto;
+		min-height: 32px;
+		gap: 8px;
+		margin-bottom: 6px;
+	}
+
+	.head-reset {
+		height: 30px;
+		padding: 0 10px;
+		font-size: 0.75rem;
+		border-radius: 6px;
+	}
+
+	.head-window {
+		display: none;
 	}
 }
 </style>

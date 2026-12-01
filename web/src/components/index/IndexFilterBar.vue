@@ -26,6 +26,8 @@
 				<ArrowUp v-if="collapsed" />
 				<ArrowDown v-else />
 			</el-icon>
+			<!-- 收起后看不见标签与时间轴，用角标说明「还剩几条筛选在生效」 -->
+			<span v-if="activeCount > 0" class="collapse-badge">{{ activeCount }}</span>
 		</button>
 
 		<div v-show="!collapsed" class="content">
@@ -85,6 +87,9 @@ const compact = useCompactLayout();
 
 /** 紧凑版面下第二行（标签 / 时间轴）是否收起 */
 const collapsed = ref(false);
+
+/** 生效中的筛选条数：标签 + 状态 + 时间范围，收起时用角标提示还有多少在起作用 */
+const activeCount = computed(() => filter.types.length + filter.statuses.length + (filter.dateRange ? 1 : 0));
 
 const root = useTemplateRef('root');
 
@@ -191,6 +196,7 @@ function onSortChange(value: string | number | boolean) {
 
 // 收起 / 展开：只在紧凑版面出现，用方向明确的小按钮，不占用第二行的空间
 .collapse-toggle {
+	position: relative;
 	flex: 0 0 auto;
 	display: inline-flex;
 	align-items: center;
@@ -206,6 +212,26 @@ function onSortChange(value: string | number | boolean) {
 	&:active {
 		background-color: rgba(#000, 0.16);
 	}
+}
+
+// 收起态的筛选条数：不起眼但一眼能看出「还有东西生效」
+.collapse-badge {
+	position: absolute;
+	top: -5px;
+	right: -5px;
+	min-width: 15px;
+	height: 15px;
+	padding: 0 3px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 0.625rem;
+	line-height: 1;
+	color: #fff;
+	background-color: map.get(token.$theme, 'primary');
+	border: 1px solid map.get(token.$theme, 'sidebar-bg');
+	border-radius: 8px;
+	pointer-events: none;
 }
 
 /**
@@ -242,6 +268,12 @@ function onSortChange(value: string | number | boolean) {
 		&.is-collapsed {
 			grid-template-rows: var(--filter-row-h);
 			row-gap: 0;
+			// 宽度收到内容为止并居中：收起态只剩三个控件，
+			// 撑满整行会变成一条空白横幅，贴左又会显得整条栏歪了
+			width: fit-content;
+			max-width: 100%;
+			margin-inline: auto;
+			padding-block: 4px;
 		}
 	}
 

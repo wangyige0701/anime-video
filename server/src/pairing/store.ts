@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PAIRING_CODE_LENGTH } from '~shared/pairing';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
@@ -30,6 +30,8 @@ interface PairingState {
 }
 
 let state: PairingState | null = null;
+// 上次读盘时文件的 mtime：CLI 在另一个进程里改过 pairing.json 时靠它发现
+let stateMtimeMs = 0;
 // 所有写操作串行：配对与校验可能来自不同请求，避免互相覆盖
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -37,8 +39,25 @@ function filePath() {
 	return path.join(getDataDirectory(), FILE_NAME);
 }
 
+async function fileMtimeMs() {
+	try {
+		return (await stat(filePath())).mtimeMs;
+	} catch {
+		return 0;
+	}
+}
+
+/**
+ * 读取配对状态，文件被别的进程改过就重新读。
+ *
+ * `pair code` 是一条独立命令：它在自己的进程里生成配对码并写盘，而服务进程
+ * 早就把配对状态读进内存了。只做一次性缓存的话，用户在终端拿到的码服务端
+ * 根本「看不见」，配对必然失败且看不出原因。这里用 mtime 判断是否需要重读：
+ * 自己的写入会在 `persist()` 里同步 mtime，不会触发多余的 IO。
+ */
 async function ensureState(): Promise<PairingState> {
-	if (state) {
+	const mtime = await fileMtimeMs();
+	if (state && mtime === stateMtimeMs) {
 		return state;
 	}
 	try {
@@ -51,6 +70,7 @@ async function ensureState(): Promise<PairingState> {
 		// 文件不存在或内容损坏都按「没有任何配对」处理，下一次写入会重建它
 		state = { code: null, tokens: [] };
 	}
+	stateMtimeMs = mtime;
 	return state;
 }
 
@@ -60,6 +80,8 @@ async function persist(current: PairingState) {
 	const temporary = `${filePath()}.tmp`;
 	await writeFile(temporary, JSON.stringify(current), { encoding: 'utf8', mode: 0o600 });
 	await rename(temporary, filePath());
+	// 自己的写入同步 mtime，下一次 `ensureState()` 不会把自己刚写的内容再读一遍
+	stateMtimeMs = await fileMtimeMs();
 }
 
 /** 串行执行，保证并发请求不会把对方刚写入的状态覆盖掉 */
@@ -164,5 +186,6 @@ export function getPairingSummary() {
 /** 仅供测试：丢弃内存缓存，下一次调用重新读盘 */
 export function resetPairingStateCache() {
 	state = null;
+	stateMtimeMs = 0;
 	queue = Promise.resolve();
 }

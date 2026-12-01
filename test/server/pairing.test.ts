@@ -67,6 +67,24 @@ describe('配对码', () => {
 		expect(await consumePairingCode(value)).toBe(true);
 		expect(await consumePairingCode(value)).toBe(false);
 	});
+
+	/**
+	 * `pair code` 是独立进程：它直接写 `pairing.json`，而服务端早就把状态读进内存了。
+	 * 只用一次性缓存的话，终端里显示的码服务端看不见，配对会失败且查不出原因。
+	 */
+	it('另一个进程写入的配对码，服务端下一次请求就能校验通过', async () => {
+		const generated = await getPairingCode(300_000);
+		const external = generated.value === '246813' ? '135792' : '246813';
+		const file = path.join(dataDirectory, 'pairing.json');
+		const expiresAt = Date.now() + 300_000;
+		await fs.writeFile(file, JSON.stringify({ code: { value: external, expiresAt }, tokens: [] }), 'utf8');
+		// 单独进程写盘与本地缓存可能落在同一毫秒，显式推后 mtime 模拟「更新的写入」
+		await fs.utimes(file, new Date(), new Date(Date.now() + 5_000));
+
+		expect(await getPairingSummary()).toMatchObject({ codeExpiresAt: expiresAt });
+		expect(await consumePairingCode(external)).toBe(true);
+		expect(await consumePairingCode(generated.value)).toBe(false);
+	});
 });
 
 describe('长期 token', () => {

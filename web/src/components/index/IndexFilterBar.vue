@@ -1,5 +1,5 @@
 <template>
-	<div class="filter-bar">
+	<div ref="root" class="filter-bar">
 		<!-- 标签文案说明该分段选择器筛选的是什么，避免只看到「标签/状态/时间」不知含义 -->
 		<div class="group mode-group">
 			<span class="group-label">筛选方式</span>
@@ -50,11 +50,42 @@ import { seriesTypes } from '~shared/series-types';
 /**
  * 首页底部过滤栏。
  *
- * 固定占据列表底部预留的高度，过滤组件在内容区展开（向上浮出），
- * 因此切换过滤方式、选中标签、展开时间轴都不会改变视频列表区域的高度与位置。
+ * 两种版面是两套形态，不是同一套缩放：
+ * - 桌面：一条单行栏，标签只露一行，鼠标悬浮时在栏**上方**浮出完整标签；
+ * - 紧凑版面（窄屏 / 触屏）：整条栏自身向上撑开，分段控件一行、标签或时间轴一行，
+ *   标签全部铺开（超出的部分在栏内滚动），没有任何浮层、没有「展开」按钮。
+ *   手机屏幕本来就窄，再叠一层浮在列表和过滤栏之间的面板，层级和触控都会打架。
  */
 
 const filter = useIndexFilterStore();
+
+const root = useTemplateRef('root');
+
+/**
+ * 把过滤栏的实际高度发布到 `:root`，供全局悬浮件避让。
+ *
+ * 窄屏下这条栏随标签数量整体撑开（标签多就高、状态少就矮），而「回到顶部」按钮
+ * 是 `position: fixed` 的全局浮件，不在这一栏的 DOM 里，拿不到它的尺寸；
+ * 在样式里写死一个数字必然随标签数量与视口漂移，所以这里量出来交给 `--filter-sheet-h`。
+ */
+let sheetObserver: ResizeObserver | undefined;
+
+onMounted(() => {
+	const publish = () => {
+		document.documentElement.style.setProperty('--filter-sheet-h', `${root.value?.offsetHeight ?? 0}px`);
+	};
+	sheetObserver = new ResizeObserver(publish);
+	if (root.value) {
+		sheetObserver.observe(root.value);
+	}
+	publish();
+});
+
+onBeforeUnmount(() => {
+	sheetObserver?.disconnect();
+	sheetObserver = void 0;
+	document.documentElement.style.removeProperty('--filter-sheet-h');
+});
 
 const modeOptions: Array<{ label: string; value: SeriesFilterMode }> = [
 	{ label: '标签', value: 'types' },
@@ -132,28 +163,43 @@ function onSortChange(value: string | number | boolean) {
 }
 
 /**
- * 窄屏：从「一行三段」改成「两行」。
+ * 紧凑版面：整条栏向上撑开成一块「筛选面板」。
  *
  * 375 屏里两侧分段控件 + 中间的标签行放不下一行，结果是三段互相挤压：
  * 分段控件被压成小方块、标签只剩头两个。改成两行后，第一行放两个分段控件，
  * 第二行整行留给标签或时间轴，两边都不再抢宽度。
+ *
+ * 第二行不由栏高决定，而是由内容撑开（标签多就高、状态少就矮），
+ * 只有超出 `--filter-content-max` 时才在栏内滚动——所以栏是「整体向上展开」的，
+ * 列表让出高度，而不是被一层浮窗盖住。
+ *
+ * 这里的尺寸变量是过滤栏的唯一真源，标签与时间轴都按它们排。
  */
 @include device.mobile {
 	.filter-bar {
+		--filter-pad-x: 10px;
+		--filter-pad-y: 8px;
+		// 两行等高：标签要够手指点
+		--filter-row-h: 32px;
+		--filter-gap: 6px;
+		// 标签铺开的极限高度，超过后栏内滚动（26vh 在 812 屏上约五行）
+		--filter-content-max: 26vh;
+
 		display: grid;
-		grid-template-rows: auto 1fr;
-		grid-template-columns: 1fr auto;
-		gap: 6px 10px;
-		padding: 8px 10px;
+		grid-template-rows: var(--filter-row-h) auto;
+		// 两侧按内容宽度、中间一列吃掉余量：分段控件不会被拉伸变形
+		grid-template-columns: auto 1fr auto;
+		gap: var(--filter-gap) var(--filter-pad-x);
+		padding: var(--filter-pad-y) var(--filter-pad-x);
 	}
 
-	// 必须显式定位：中间的 `.content` 要跨两列，自动放置会把「排序方式」挤到第三行
+	// 必须显式定位：中间的 `.content` 要跨三列，自动放置会把「排序方式」挤到第三行
 	.mode-group {
 		grid-area: 1 / 1;
 	}
 
 	.sort-group {
-		grid-area: 1 / 2;
+		grid-area: 1 / 3;
 		justify-self: end;
 	}
 
@@ -169,9 +215,14 @@ function onSortChange(value: string | number | boolean) {
 	}
 
 	.content {
-		grid-area: 2 / 1 / 3 / 3;
-		align-items: center;
+		grid-area: 2 / 1 / 3 / 4;
+		height: auto;
+		max-height: var(--filter-content-max);
+		align-items: flex-start;
 		padding-bottom: 0;
+		// 标签铺不下时在这里滚，分段控件始终留在原位
+		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 
 	// 分段控件在窄屏只降字号：内部 padding 由 Element Plus 自己按 small 尺寸算，

@@ -87,11 +87,15 @@ const emit = defineEmits<{
 	transform: translateY(8px);
 }
 
-// 窄屏底部多了标签栏（+ 安全区）和贴着它的过滤栏，按钮整体上移让开
+// 窄屏底部多了标签栏（+ 安全区）和贴着它的过滤栏，按钮整体上移让开。
+// 首页的过滤栏会随标签数量整体向上撑开，高度由 `IndexFilterBar` 量出来挂在
+// `--filter-sheet-h` 上；取不到（别的页面）时按桌面那条 62px 的栏兜底。
 @include device.mobile {
 	.back-to-top {
 		right: 16px;
-		bottom: calc(#{token.$tabbar-height} + env(safe-area-inset-bottom, 0px) + 83px);
+		bottom: calc(
+			#{token.$tabbar-height} + env(safe-area-inset-bottom, 0px) + 5px + var(--filter-sheet-h, 61px) + 12px
+		);
 	}
 }
 </style>

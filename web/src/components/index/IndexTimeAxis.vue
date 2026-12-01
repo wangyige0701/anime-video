@@ -1,6 +1,6 @@
 <template>
 	<!-- 固定高度的宿主：展开的面板向上溢出，但指针仍在宿主子树内，不会触发 pointerleave 抖动 -->
-	<div ref="root" class="axis-wrap" @pointerenter="onPointerEnter" @pointerleave="onPointerLeave">
+	<div class="axis-wrap" @pointerenter="onPointerEnter" @pointerleave="onPointerLeave">
 		<!-- 收起态：范围文案贴着选区块浮动在轴上方，不占布局宽度，时间轴才能铺满整行 -->
 		<span v-if="!expanded && collapsedTip" class="band-tip" :style="collapsedTip.style">
 			{{ collapsedTip.label }}
@@ -20,18 +20,16 @@
 				<span class="head-side">
 					<span class="head-window">{{ windowLabel }}</span>
 					<button v-if="zoomed" type="button" class="head-reset" @click="showAllMonths">显示全部</button>
-					<span v-if="!zoomed && !coarse" class="head-hint">滚轮缩放 · Shift 平移</span>
-					<!-- 窄屏的过滤栏不显示右侧操作位，清除入口挪到这里 -->
-					<button v-if="coarse && props.modelValue" type="button" class="head-reset" @click="clearRange">
+					<span v-if="!zoomed && !compact" class="head-hint">滚轮缩放 · Shift 平移</span>
+					<!-- 紧凑版面没有悬停，收起不会自己发生；清除入口也从右侧操作位挪到这里 -->
+					<button v-if="compact && props.modelValue" type="button" class="head-reset" @click="clearRange">
 						清除
 					</button>
-					<!-- 触屏收起：手指没有「移出」这个动作，必须给一个明确的退出按钮 -->
-					<button v-if="coarse" type="button" class="head-reset" @click="collapse">收起</button>
 				</span>
 			</div>
 
 			<div ref="viewport" class="viewport">
-				<div class="content" @pointerdown="handlePointerDown">
+				<div class="content" @pointerdown="onPointerDown">
 					<!-- 年份表头与月份刻度共用 flex 权重，保证年份与月份严格对齐 -->
 					<div v-show="expanded" class="years">
 						<div
@@ -81,14 +79,16 @@ import {
 	rangeToBand,
 	zoomAxisWindow,
 } from '@/utils/timeAxis';
-import { useCoarsePointer } from '@/utils/device';
+import { useCompactLayout } from '@/utils/device';
 import { useTimeAxisSelection, type AxisDragLayout } from './useTimeAxisSelection';
 
 /**
  * 上线时间筛选轴。
  *
- * 默认是过滤栏内的一条矮刻度条，鼠标悬浮时向上展开成完整面板；
- * 两种状态共用同一份「可见窗口」，因此展开、缩放、收起都不会丢失当前位置。
+ * 两种形态共用同一份「可见窗口」，因此展开、缩放、收起都不会丢失当前位置：
+ * - 桌面：过滤栏里的一条矮刻度条，鼠标悬浮时向上浮出完整面板；
+ * - 紧凑版面（窄屏 / 触屏）：过滤栏自己向上撑开，刻度条直接以完整形态铺在第二行，
+ *   没有浮层、没有「展开」这一步。
  *
  * 交互：
  * - 点击选中单月，拖动划选区间，拖到两侧外沿会自动平移窗口；
@@ -107,18 +107,15 @@ const emit = defineEmits<{
 }>();
 
 const viewport = useTemplateRef('viewport');
-const root = useTemplateRef('root');
-/** 触屏：没有悬停，展开与收起都由点击驱动 */
-const coarse = useCoarsePointer();
+/** 紧凑版面：窄屏或触屏，时间轴常驻完整形态 */
+const compact = useCompactLayout();
 /** 可视区宽度，用于把刻度数量换算成刻度宽度 */
 const viewportWidth = ref(0);
 /** 可见窗口，`count` 为 0 表示还没测量到宽度 */
 const view = ref<AxisWindow>({ start: 0, count: 0 });
 
-/** 指针是否停在时间轴上，用于判断展开后能否收起 */
+/** 指针是否停在时间轴上（桌面悬停展开用） */
 const hovering = ref(false);
-/** 是否展开为完整时间轴 */
-const expanded = ref(false);
 
 const total = computed(() => props.axis.length);
 /** 收敛后的可见窗口，越界或数据变化后自动贴合有效范围 */
@@ -154,6 +151,14 @@ const { dragging, previewRange, onPointerDown, cancel } = useTimeAxisSelection({
 
 // 拖动期间展示预览范围，静态展示已提交的范围
 const activeRange = computed(() => (dragging.value ? previewRange.value : props.modelValue));
+
+/**
+ * 是否呈现完整形态。
+ *
+ * 紧凑版面常驻；桌面由悬停驱动，拖动期间保持展开——松手前收起会让刻度高度变化，
+ * 区间预览随之错位。
+ */
+const expanded = computed(() => compact.value || hovering.value || dragging.value);
 
 /** 面板与过滤栏共用的范围文案：拖动时实时更新，松手后显示已提交值 */
 const rangeLabel = computed(() => formatAxisRange(activeRange.value, '拖动选择时间范围'));
@@ -274,13 +279,11 @@ onMounted(() => {
 	if (viewport.value) {
 		observer.observe(viewport.value);
 	}
-	document.addEventListener('pointerdown', onDocumentPointerDown);
 });
 
 onBeforeUnmount(() => {
 	observer?.disconnect();
 	observer = void 0;
-	document.removeEventListener('pointerdown', onDocumentPointerDown);
 });
 
 // 全量数据刷新后轴会被重建，窗口按新数据与当前选中范围重新初始化
@@ -296,37 +299,18 @@ watch(
 );
 
 function onPointerEnter() {
-	// 触屏的 `pointerenter` 是手指按下时顺带触发的，照它展开会与「点击展开」重复
-	if (coarse.value) {
+	// 紧凑版面常驻完整形态，`pointerenter` 还会在手指按下时顺带触发，不要它
+	if (compact.value) {
 		return;
 	}
 	hovering.value = true;
-	expanded.value = true;
 }
 
 function onPointerLeave() {
-	if (coarse.value) {
+	if (compact.value) {
 		return;
 	}
 	hovering.value = false;
-	// 拖动中即使指针离开也不能收起，否则刻度高度变化会让范围预览错位
-	if (!dragging.value) {
-		expanded.value = false;
-	}
-}
-
-/**
- * 触屏收起态的第一下只负责展开。
- *
- * 收起时刻度只有 18px 高，手指落点必然带偏差；如果直接进入划选，
- * 用户「想打开看看」这一下就会改掉已选的时间范围。
- */
-function handlePointerDown(event: PointerEvent) {
-	if (coarse.value && !expanded.value) {
-		expanded.value = true;
-		return;
-	}
-	onPointerDown(event);
 }
 
 /**
@@ -354,7 +338,6 @@ function onTouchStart(event: TouchEvent) {
 		return;
 	}
 	cancel();
-	expanded.value = true;
 	const current = currentView.value;
 	const middle = (event.touches[0]!.clientX + event.touches[1]!.clientX) / 2;
 	const tick = rect.width / current.count;
@@ -388,38 +371,10 @@ function onTouchEnd(event: TouchEvent) {
 	}
 }
 
-/** 触屏清除当前时间范围，并收起面板 */
+/** 清除当前时间范围 */
 function clearRange() {
 	emit('update:modelValue', null);
-	collapse();
 }
-
-/** 触屏收起入口（面板头部的「收起」） */
-function collapse() {
-	if (dragging.value) {
-		return;
-	}
-	expanded.value = false;
-}
-
-/** 点面板外收起：触屏展开的空面板会盖住半张卡片，点空白处是最自然的退出方式 */
-function onDocumentPointerDown(event: PointerEvent) {
-	if (!coarse.value || !expanded.value) {
-		return;
-	}
-	const element = root.value;
-	if (element && !element.contains(event.target as Node)) {
-		collapse();
-	}
-}
-
-// 在轴外松手后指针已经离开，此时补一次收起，避免面板一直挡住列表。
-// 触屏没有悬停，收起交给「收起」按钮或点外部，这里不能自作主张关掉
-watch(dragging, (value) => {
-	if (!value && !coarse.value && !hovering.value) {
-		expanded.value = false;
-	}
-});
 
 /** 数量映射为柱高：收起时 1 - 18px，展开时 2 - 40px；空档月份保留一根短刻度维持节奏 */
 function barHeight(count: number) {
@@ -502,27 +457,26 @@ function barHeight(count: number) {
 }
 
 /**
- * 窄屏：面板整体浮到过滤栏上方，占满整行宽度。
+ * 紧凑版面：时间轴常驻完整形态，作为过滤栏第二行的内容参与布局。
  *
- * 桌面面板从刻度条向上长，会压住过滤栏第一行的分段控件；手机上过滤栏只有两行，
- * 压住半行就没法再切回「标签 / 状态」。改成贴住刻度条上沿（`bottom: 100%`）后，
- * 面板完全落在过滤栏之外，第一行始终可见、可点。
- *
- * 宽度也要放开：桌面面板宽度等于刻度条本身，手机上刻度条原本被右侧操作位切开，
- * 展开后 112px 高配 260px 宽会把月份挤成一团、头部文案截成「拖…」。整行宽度下
- * 头部一行放得下，窗口范围文案（`head-window`）就可以省掉——年份行已经说明了范围。
+ * 桌面那一套「矮刻度条 + 悬浮浮出」在手机上不成立：过滤栏自己向上撑开，
+ * 刻度就长在栏里，既不用悬停也不用点击展开，更不会有浮层压在列表上。
  */
 @include device.mobile {
+	.axis-wrap {
+		position: static;
+		height: auto;
+	}
+
 	.time-axis.expanded {
-		// 38px = 过滤栏内边距 8 + 第一行分段控件 24 + 行间 gap 6：让面板底边正好落在
-		// 过滤栏上沿，第一行的「标签 / 状态 / 时间」始终露在外面，随时可以切走
-		bottom: calc(100% + 38px);
+		// 桌面是绝对定位向上长出来的浮层，这里回到文档流
+		position: static;
 		height: 118px;
 		padding: 8px 10px 6px;
 	}
 
 	.panel-head {
-		// 触屏上的「清除 / 收起」是手指要点的，16px 太小，抬到 24px 并带上内边距
+		// 触屏上的「清除 / 显示全部」是手指要点的，16px 太小，抬到 24px 并带上内边距
 		height: 24px;
 		gap: 8px;
 		margin-bottom: 6px;

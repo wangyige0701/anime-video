@@ -60,20 +60,28 @@ definePage({
 	z-index: 100;
 }
 
-/**
- * 窄屏底部固定了标签栏，`sticky` 的 `bottom` 是按滚动视口算的，
- * 不抬高就会正好贴在标签栏背后，摸不到也看不到。
- */
 @include device.mobile {
 	.index {
 		--filter-bar-gap: calc(5px + #{token.$tabbar-height} + env(safe-area-inset-bottom, 0px));
-		// 窄屏过滤栏分成两行（分段控件一行、标签或时间轴一行），比桌面的单行高
-		--filter-bar-height: 72px;
-		// 列表与过滤栏共用同一条左右基线。
-		// `--list-gutter` 同时喂给「屏幕边到卡片」与「两列之间」，改一个数就整体收窄或放宽，
-		// 不会出现左边 24、中间 40 这种错位
+		// 列表与它自己内部的列间距共用同一条基线：
+		// `--list-gutter` 同时喂给「屏幕边到卡片」与「两列之间」，改一个数就整体收窄或放宽
 		--list-gutter: 32px;
+		// 过滤栏比列表内容再宽 12px：底部这条栏不需要和卡片留白对齐，
+		// 贴边一点更稳，也不会在窄屏上显得被两侧挤扁
+		--filter-bar-inset: 8px;
+		// 留白不再由 `.index` 统一持有：过滤栏与列表的左右基线已经不同了
+		padding-inline: 0;
+	}
+
+	// 卡片的左右留白仍由 `--list-gutter` 决定，减去页面容器自身的 `$mobile-padding`
+	.list {
 		padding-inline: calc(var(--list-gutter) - #{token.$mobile-padding});
+	}
+
+	// 高度交给内容：栏自己向上撑开（标签多就高），列表让出空间，不是浮在列表上
+	.filter {
+		height: auto;
+		padding-inline: var(--filter-bar-inset);
 	}
 }
 </style>

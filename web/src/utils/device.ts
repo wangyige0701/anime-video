@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue';
+import { computed, ref, type Ref } from 'vue';
 
 /**
  * 设备能力的唯一判定入口。
@@ -25,32 +25,56 @@ export function isMobileWidth(width: number) {
 
 export const COARSE_POINTER_QUERY = '(hover: none)';
 
+/** 窄屏媒体查询：与 `scss/mixin/device.scss` 的 `device.mobile` 完全等价 */
+export const NARROW_VIEWPORT_QUERY = `(max-width: ${MOBILE_BREAKPOINT}px)`;
+
+/**
+ * 订阅一条媒体查询，返回响应式的匹配结果。
+ *
+ * 做成模块级单例：`matchMedia` 的结果与视口无关、监听器只需要注册一次，
+ * 每个组件各建一份既浪费又容易在卸载时漏摘。
+ */
+function createMediaRef(query: string): Ref<boolean> {
+	if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+		return ref(false);
+	}
+	const media = window.matchMedia(query);
+	const matches = ref(media.matches);
+	media.addEventListener('change', (event) => {
+		matches.value = event.matches;
+	});
+	return matches;
+}
+
 /**
  * 粗指针（触屏）探测。
  *
  * 用 `(hover: none)` 而不是「宽度小于 768」：横屏手机宽 812，按宽度会判成桌面，
  * 而它同样没有鼠标悬停能力。这里只回答「有没有真正的 hover」。
- *
- * 做成模块级单例：`matchMedia` 的结果与视口无关、监听器只需要注册一次，
- * 每个组件各建一份既浪费又容易在卸载时漏摘。
  */
-function createCoarsePointerRef() {
-	if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-		return ref(false);
-	}
-	const query = window.matchMedia(COARSE_POINTER_QUERY);
-	const coarse = ref(query.matches);
-	query.addEventListener('change', (event) => {
-		coarse.value = event.matches;
-	});
-	return coarse;
-}
-
-const coarsePointer = createCoarsePointerRef();
+const coarsePointer = createMediaRef(COARSE_POINTER_QUERY);
 
 /** 是否处于「没有 hover」的触屏环境 */
 export function useCoarsePointer() {
 	return coarsePointer;
+}
+
+/** 是否处于窄屏版面（宽度小于等于断点） */
+const narrowViewport = createMediaRef(NARROW_VIEWPORT_QUERY);
+
+/**
+ * 紧凑版面：窄屏**或**触屏。
+ *
+ * 「能不能悬停」与「版面宽不宽」是两个正交的事实，但浮动面板的交互必须二选一：
+ * - 宽屏桌面：指针有 hover，悬停即展开，不需要额外按钮；
+ * - 其余情况（手机、平板、以及把窗口拖窄的桌面浏览器）：一律点击展开，
+ *   否则面板会自己冒出来、还盖住过滤栏里的分段控件。
+ *
+ * 只看 `(hover: none)` 会漏掉后者的后半段：窄窗口里版面已经是紧凑的两行，
+ * 但鼠标仍然有 hover，于是「悬停展开」和「点击展开」同时存在、互相打架。
+ */
+export function useCompactLayout() {
+	return computed(() => narrowViewport.value || coarsePointer.value);
 }
 
 /**

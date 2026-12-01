@@ -1,6 +1,6 @@
 <template>
 	<div class="date-filter">
-		<!-- 时间轴内联在过滤栏里，悬浮向上展开，不占用列表高度 -->
+		<!-- 时间轴内联在过滤栏里：桌面悬浮向上展开，紧凑版面直接铺开成整块刻度 -->
 		<div v-if="axis.length" class="axis-host">
 			<IndexTimeAxis :axis="axis" :model-value="filter.dateRange" @update:model-value="onSelect" />
 		</div>
@@ -27,9 +27,11 @@ import { buildMonthAxis } from '@/utils/timeAxis';
 /**
  * 上线时间过滤入口。
  *
- * 刻度轴直接内联在过滤栏内容区：收起时只显示一条矮柱状概览，
+ * 刻度轴直接内联在过滤栏内容区：桌面收起时只显示一条矮柱状概览，
  * 悬浮后向上展开成完整刻度轴（与浏览器控制台的时间轴一致），
  * 因此打开/收起都不会推挤视频列表，列表高度与滚动位置保持不变。
+ *
+ * 紧凑版面的过滤栏自己向上撑开，时间轴直接以完整形态铺在第二行。
  *
  * 收起态也保留当前范围文案：时间轴只画位置，具体年月由文案说明。
  */
@@ -147,12 +149,20 @@ function onSelect(range: SeriesDateRange | null) {
 }
 
 /**
- * 窄屏：收掉右侧操作位。
+ * 紧凑版面：收掉右侧操作位，整块时间轴直接铺开。
  *
  * 筛选栏内容区在 375 屏只有 327px，再切 52px 给「全部时间」/「清除」，月份刻度会挤成一团、
  * 面板头部的文案也会被挤到换行。清除改由时间轴面板头部的「清除」承担（仅触屏出现）。
  */
 @include device.mobile {
+	.date-filter {
+		height: auto;
+	}
+
+	.axis-host {
+		height: auto;
+	}
+
 	.actions {
 		display: none;
 	}

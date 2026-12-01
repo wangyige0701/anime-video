@@ -2,15 +2,11 @@
 	<div
 		ref="root"
 		class="filter-options"
-		:class="{ expandable: canExpand, expanded: expanded, 'is-touch': coarse }"
+		:class="{ expandable: canExpand, expanded, 'is-compact': compact }"
 		@pointerenter="onPointerEnter"
 		@pointerleave="onPointerLeave"
 	>
 		<div ref="row" class="row">
-			<!-- 收起按钮混排在标签里：不与面板外的任何定位打架，手指也不用伸到屏幕边缘 -->
-			<button v-if="coarse && expanded" type="button" class="option collapse" @click.stop="pinned = false">
-				收起
-			</button>
 			<button
 				v-for="option in props.options"
 				:key="option.id"
@@ -22,11 +18,6 @@
 				{{ option.name }}
 			</button>
 		</div>
-
-		<!-- 触屏没有 hover：收起时给一个明确的入口，否则第二行的标签永远看不到 -->
-		<button v-if="coarse && canExpand && !expanded" type="button" class="more" @click.stop="pinned = true">
-			更多
-		</button>
 	</div>
 </template>
 
@@ -37,11 +28,12 @@
  * 标签过滤与状态过滤的交互完全一致，只差数据源，因此抽成同一组件，
  * 由调用方传入选项集合与当前选中值。
  *
- * 标签数量变多后不能把过滤栏撑高：默认只显示一行（超出部分裁掉），
- * 鼠标悬浮时才向上浮出完整标签，交互与时间轴展开一致。
- * 触屏没有悬停能力，改为点「更多」展开、点面板外或「收起」收回。
+ * 两种版面两种行为：
+ * - 桌面：标签只露一行，放不下时右侧渐隐，鼠标悬浮在栏上方浮出完整标签；
+ * - 紧凑版面（窄屏 / 触屏）：不裁切、不浮出，标签全部铺开，由过滤栏自己滚动。
+ *   手机上不叠浮层——浮层会盖住过滤栏里的分段控件，层级也说不清。
  */
-import { useCoarsePointer } from '@/utils/device';
+import { useCompactLayout } from '@/utils/device';
 
 const props = defineProps<{
 	/** 可选项目集合 */
@@ -58,50 +50,29 @@ const root = useTemplateRef('root');
 const row = useTemplateRef('row');
 /** 指针是否停在标签组上 */
 const hovering = ref(false);
-/** 触屏下点击「更多」后的展开态：触摸没有悬停，只能用点击表达「我想看全部」 */
-const pinned = ref(false);
-/** 标签是否超过一行，只有超过时才需要展开 */
+/** 标签是否超过一行，只有超过时才需要悬浮展开 */
 const expandable = ref(false);
 
 /**
- * 触屏与鼠标是两条通道。
+ * 紧凑版面：窄屏或触屏。
  *
  * 触屏上 `pointerenter` 会在手指按下时触发、抬手后立刻 `pointerleave`，
- * 沿用 hover 的话面板会闪一下就消失，标签根本选不到。
+ * 沿用 hover 的话面板会闪一下就消失；窄窗口里的鼠标悬停同样会把面板
+ * 盖到过滤栏自己的控件上，所以两者都不走悬停。
  */
-const coarse = useCoarsePointer();
+const compact = useCompactLayout();
 
-/**
- * 是否提供展开入口。
- *
- * 桌面按实际测量：标签一行放得下就没有展开的必要。
- * 触屏一律提供：手机字体、滚动条宽度、系统字号缩放都会影响换行判断，
- * 一旦测偏（判定为「放得下」），被裁掉的标签就再也没有入口可点。
- */
-const canExpand = computed(() => (coarse.value ? props.options.length > 0 : expandable.value));
-const expanded = computed(() => canExpand.value && (coarse.value ? pinned.value : hovering.value));
+const canExpand = computed(() => expandable.value);
+const expanded = computed(() => expandable.value && hovering.value);
 
 function onPointerEnter() {
-	if (!coarse.value) {
+	if (!compact.value) {
 		hovering.value = true;
 	}
 }
 
 function onPointerLeave() {
-	if (!coarse.value) {
-		hovering.value = false;
-	}
-}
-
-/** 点面板外收起：触屏展开的面板会盖住半张卡片，不给个关闭手势很难退回去 */
-function onDocumentPointerDown(event: PointerEvent) {
-	if (!pinned.value) {
-		return;
-	}
-	const element = root.value;
-	if (element && !element.contains(event.target as Node)) {
-		pinned.value = false;
-	}
+	hovering.value = false;
 }
 
 /**
@@ -113,7 +84,7 @@ function onDocumentPointerDown(event: PointerEvent) {
  */
 function measure() {
 	const element = row.value;
-	if (!element || expanded.value) {
+	if (!element || expanded.value || compact.value) {
 		return;
 	}
 	expandable.value = element.scrollHeight > element.clientHeight + 1;
@@ -128,13 +99,11 @@ onMounted(() => {
 	if (root.value) {
 		observer.observe(root.value);
 	}
-	document.addEventListener('pointerdown', onDocumentPointerDown);
 });
 
 onBeforeUnmount(() => {
 	observer?.disconnect();
 	observer = void 0;
-	document.removeEventListener('pointerdown', onDocumentPointerDown);
 });
 
 // 选项集合变化后按钮数量改变，需要重新判断是否超出单行
@@ -142,6 +111,13 @@ watch(
 	() => props.options.length,
 	() => nextTick(measure),
 );
+
+// 收起后回到「一行裁切」的形态，展开期间跳过的测量要补上
+watch(expanded, (value) => {
+	if (!value) {
+		nextTick(measure);
+	}
+});
 
 /** 点击切换选中状态：已选中则移除，未选中则追加 */
 function toggle(id: number) {
@@ -203,61 +179,6 @@ function toggle(id: number) {
 	pointer-events: none;
 }
 
-// 触屏收起态的入口：渐隐只是「还有更多」的暗示，手指需要的是能点的东西
-.filter-options.is-touch.expandable:not(.expanded)::after {
-	display: none;
-}
-
-.more {
-	position: absolute;
-	top: 0;
-	right: 0;
-	z-index: 1;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	height: 26px;
-	padding: 0 10px;
-	font-size: 0.75rem;
-	color: map.get(token.$theme, 'l-8');
-	background-color: map.get(token.$theme, 'sidebar-bg');
-	border: 1px solid map.get(token.$theme, 'd-5');
-	border-radius: 13px;
-	// 与左侧被裁掉的标签之间留一条缝，否则文字会粘在一起
-	box-shadow: -8px 0 10px map.get(token.$theme, 'sidebar-bg');
-
-	&:active {
-		color: map.get(token.$theme, 'l-9');
-		border-color: map.get(token.$theme, 'l-4');
-	}
-}
-
-// 触屏展开面板：底边对齐过滤栏上沿，并限高滚动。
-// 标签最多时接近 50 个，全部铺开会占到屏幕六成；限到 40vh 后一次能看到十几项，
-// 剩下的手指滑动，面板也不会盖住过滤栏第一行的分段控件。
-.filter-options.is-touch.expanded .row {
-	// 38px = 过滤栏内边距 8 + 第一行分段控件 24 + 行间 gap 6
-	bottom: calc(100% + 38px);
-	max-height: 40vh;
-	padding: 10px;
-	gap: 8px;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-}
-
-.filter-options.is-touch .option {
-	min-height: 32px;
-	padding: 0 12px;
-}
-
-// 收起按钮跟着标签混排，用虚线边与「可多选」的标签区分开。
-// 只在触屏渲染（`coarse` 为真），所以不需要 hover 态——触屏没有悬停
-.option.collapse {
-	color: map.get(token.$theme, 'l-6');
-	border-style: dashed;
-	background-color: transparent;
-}
-
 .option {
 	flex: 0 0 auto;
 	cursor: pointer;
@@ -281,6 +202,33 @@ function toggle(id: number) {
 		color: #fff;
 		background-color: map.get(token.$theme, 'primary');
 		border-color: map.get(token.$theme, 'l-5');
+	}
+}
+
+/**
+ * 紧凑版面：不裁切、不浮出，标签全部铺开。
+ *
+ * 过滤栏的第二行由内容撑开（最高 `--filter-content-max`，超出在栏内滚动），
+ * 所以这里只需要把「一行裁切」和「悬浮浮层」这两条桌面规则撤掉。
+ */
+.filter-options.is-compact {
+	position: static;
+	height: auto;
+
+	.row {
+		max-height: none;
+		overflow: visible;
+	}
+
+	// 手指要点的东西，撑到整行高
+	.option {
+		min-height: var(--filter-row-h, 32px);
+		padding: 0 12px;
+	}
+
+	// 有整行宽度铺开，不再需要「右边渐隐」这种只可意会的暗示
+	&.expandable:not(.expanded)::after {
+		display: none;
 	}
 }
 </style>

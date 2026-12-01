@@ -35,3 +35,44 @@ describe('粗指针探测', () => {
 		expect(useCoarsePointer().value).toBe(false);
 	});
 });
+
+/**
+ * 紧凑版面 = 窄屏 **或** 触屏。
+ *
+ * 首页过滤栏靠它决定「栏自己向上撑开」还是「悬停浮出」：
+ * 只看 `(hover: none)` 会让窄窗口里的鼠标也走悬停，浮层就会盖住过滤栏自己的控件。
+ */
+describe('紧凑版面判定', () => {
+	const stub = (narrow: boolean, coarse: boolean) => {
+		vi.resetModules();
+		vi.stubGlobal('window', {
+			matchMedia: (query: string) => ({
+				matches: query.includes('max-width') ? narrow : coarse,
+				addEventListener() {},
+			}),
+		});
+	};
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.resetModules();
+	});
+
+	it('宽屏 + 有 hover：不紧凑', async () => {
+		stub(false, false);
+		const { useCompactLayout } = await import('@/utils/device');
+		expect(useCompactLayout().value).toBe(false);
+	});
+
+	it('窄屏 + 有 hover：仍按紧凑处理', async () => {
+		stub(true, false);
+		const { useCompactLayout } = await import('@/utils/device');
+		expect(useCompactLayout().value).toBe(true);
+	});
+
+	it('宽屏 + 触屏（横屏手机）：按紧凑处理', async () => {
+		stub(false, true);
+		const { useCompactLayout } = await import('@/utils/device');
+		expect(useCompactLayout().value).toBe(true);
+	});
+});

@@ -67,6 +67,8 @@ anime-video/
 
 `android/` 不在 pnpm workspace 里，构建方式是 Android Studio 打开该目录，或用自带的 wrapper 在命令行构建（`./gradlew :app:assembleDebug`，需要 JDK 17–22；AS 2026 自带的 JBR 是 25，Gradle 8.9 跑不了）。依赖仓库优先走阿里云镜像，Gradle 分发指向腾讯云镜像。它不打包前端产物、不内置服务，只做 WebView 容器；页面通过 `window.__APP_NATIVE__` 使用原生能力，接口契约见 `web/src/native/bridge.ts`，编译与使用说明见 `android/README.md`。改动壳的桥方法时必须同步改这个类型定义与 `test/web/native-bridge.test.ts`。
 
+命令行预览不需要 Android Studio：`./gradlew :app:assembleDebug` 后用 `adb install -r app/build/outputs/apk/debug/app-debug.apk`、`adb shell am start -n com.animevideo.shell/.MainActivity` 即可。两个 Activity 都在清单里锁了 `screenOrientation="portrait"`（壳按手机竖屏设计，横向会命中网页的桌面断点），只有播放器全屏在 `onShowCustomView` 里运行时切 `SENSOR_LANDSCAPE`，退出全屏显式恢复竖屏。注意壳里的地址写死 `https://` + `47823`/`47824`，dev 态（http + 3020/3021）的服务器它连不上；只想看网页的移动端排版时，直接在模拟器浏览器里打开开发服务器地址更快。
+
 ## pnpm Monorepo
 
 ### Workspace 边界

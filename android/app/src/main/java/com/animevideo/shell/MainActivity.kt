@@ -239,7 +239,9 @@ class MainActivity : ComponentActivity() {
         root?.removeView(container)
         fullscreenContainer = null
         webView.visibility = View.VISIBLE
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        // 恢复成与清单一致的竖屏：用 UNSPECIFIED 会交还给传感器，
+        // 在横置的平板/模拟器上退出全屏后又躺回去
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         showSystemBars()
         if (notifyWebView) {
             fullscreenCallback?.onCustomViewHidden()

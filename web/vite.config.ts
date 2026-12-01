@@ -73,6 +73,21 @@ export default defineConfig(({ command }) => {
 			}),
 		],
 		server: {
+			/**
+			 * 绑定到所有网卡：手机、模拟器（10.0.2.2 走宿主机 IPv4）都要能打开开发页面。
+			 * 默认只监听 localhost，在部分机器上会解析成 `::1`，模拟器从 IPv4 侧根本连不上。
+			 */
+			host: true,
+			/**
+			 * 端口优先取 `WEB_PORT`（`front.cmd` 注入 3021），与 API 广播给客户端的 webPort 保持一致；
+			 * 没注入时用配置里的 devWebPort（5173）。
+			 *
+			 * 两者不一致的后果很隐蔽：发现广播里说的是 3021，实际 vite 在 5173，
+			 * 客户端按 3021 去连必然失败。
+			 */
+			port: Number(process.env.WEB_PORT) || config.web.devWebPort,
+			// 端口被占用时直接失败，不静默换端口——换了端口就等于广播里那个值又变成错的
+			strictPort: true,
 			fs: {
 				allow: [path.resolve(searchForWorkspaceRoot(process.cwd()), '..')],
 			},

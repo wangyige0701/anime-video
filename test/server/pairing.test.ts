@@ -9,6 +9,7 @@ import {
 	issueToken,
 	resetPairingStateCache,
 	revokeTokens,
+	rotatePairingCode,
 	verifyToken,
 } from '~server/src/pairing/store';
 import {
@@ -66,6 +67,15 @@ describe('配对码', () => {
 		expect(await consumePairingCode('000000' === value ? '111111' : '000000')).toBe(false);
 		expect(await consumePairingCode(value)).toBe(true);
 		expect(await consumePairingCode(value)).toBe(false);
+	});
+
+	it('强制换码后旧码立即失效', async () => {
+		const first = await getPairingCode(300_000);
+		const rotated = await rotatePairingCode(300_000);
+		expect(rotated.value).toMatch(/^\d{6}$/);
+		expect(rotated.value).not.toBe(first.value);
+		expect(await consumePairingCode(first.value)).toBe(false);
+		expect(await consumePairingCode(rotated.value)).toBe(true);
 	});
 
 	/**

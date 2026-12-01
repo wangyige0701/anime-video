@@ -110,8 +110,23 @@ export function getPairingCode(ttlMs: number) {
 	});
 }
 
-/** 校验并消耗配对码：一次性，成功即失效 */
-export function consumePairingCode(input: string) {
+/**
+ * 强制换一个新码，旧的立即作废。
+ *
+ * `getPairingCode()` 在有效期内会返回原来那个码——这是「查看配对码」该有的语义。
+ * 面板上的「重新生成」要的是相反的结果：不管旧码还剩多久，都换成新的。
+ */
+export function rotatePairingCode(ttlMs: number) {
+	return enqueue(async () => {
+		const current = await ensureState();
+		const value = String(randomInt(0, 10 ** PAIRING_CODE_LENGTH)).padStart(PAIRING_CODE_LENGTH, '0');
+		current.code = { value, expiresAt: Date.now() + ttlMs };
+		await persist(current);
+		return { ...current.code };
+	});
+}
+
+/** 校验并消耗配对码：一次性，成功即失效 */ export function consumePairingCode(input: string) {
 	return enqueue(async () => {
 		const current = await ensureState();
 		const now = Date.now();

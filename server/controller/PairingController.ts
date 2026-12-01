@@ -13,6 +13,7 @@ import {
 	getPairingSummary,
 	issueToken,
 	revokeTokens,
+	rotatePairingCode,
 	verifyToken,
 } from '~server/src/pairing/store';
 import { pairingRequestSchema } from '~server/src/schema/pairing';
@@ -75,6 +76,23 @@ export class PairingController {
 		}
 		const ttlSeconds = __APP_CONFIG__.pairing.codeTtlSeconds;
 		const { value, expiresAt } = await getPairingCode(ttlSeconds * 1000);
+		return ctx.Success({ code: value, expiresAt, ttlSeconds });
+	}
+
+	/**
+	 * 强制换一个新码，旧的立即作废。
+	 *
+	 * 与 GET 分开：GET 的语义是「看看现在的码」，有效期内必须返回同一个值，
+	 * 否则每次刷新页面都会把用户刚发给手机的码换掉。面板上的「重新生成」要的是真的换。
+	 */
+	@HttpMethod.Post('/code')
+	public async rotateCode(@Context() ctx: Koa.Context) {
+		if (!isLoopbackRequest(ctx)) {
+			throw new ApiError(Status.Forbidden, '配对码只能在运行服务的电脑上查看');
+		}
+		const ttlSeconds = __APP_CONFIG__.pairing.codeTtlSeconds;
+		const { value, expiresAt } = await rotatePairingCode(ttlSeconds * 1000);
+		ctx.log.info({ event: 'pairing.code_rotated' }, 'Pairing code rotated');
 		return ctx.Success({ code: value, expiresAt, ttlSeconds });
 	}
 

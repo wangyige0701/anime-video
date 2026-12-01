@@ -32,7 +32,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import SettingSection from '@/components/setting/SettingSection.vue';
 import SettingField from '@/components/setting/SettingField.vue';
-import { getPairingCode, getPairingStatus, resetPairing } from '@/api/pairing';
+import { getPairingCode, getPairingStatus, regeneratePairingCode, resetPairing } from '@/api/pairing';
 import { formatDuration } from '@/utils/duration';
 
 /**
@@ -100,9 +100,18 @@ async function loadStatus() {
 }
 
 async function reloadCode() {
-	await loadCode();
-	if (code.value) {
+	refreshing.value = true;
+	try {
+		// 必须走「强制换新」的接口：GET 在有效期内返回的还是原来那个码
+		const view = await regeneratePairingCode();
+		code.value = view.code;
+		expiresAt.value = view.expiresAt;
+		now.value = Date.now();
 		ElMessage.success('已生成新的配对码');
+	} catch {
+		ElMessage.error('生成失败，请确认是在运行服务的这台电脑上操作');
+	} finally {
+		refreshing.value = false;
 	}
 }
 

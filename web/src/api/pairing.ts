@@ -29,6 +29,16 @@ export function getPairingCode() {
 	return API.get<any, PairingCodeView>(`${PAIRING_URL}/code`, {});
 }
 
+/**
+ * 强制换一个新码，旧的立即作废。
+ *
+ * 与 `getPairingCode()` 的区别：后者在有效期内返回的是同一个码（页面刷新不该换掉
+ * 刚发给用户的码），所以「重新生成」必须走这个 POST。
+ */
+export function regeneratePairingCode() {
+	return API.post<any, PairingCodeView>(`${PAIRING_URL}/code`, null, {});
+}
+
 export function getPairingStatus() {
 	return API.get<any, PairingStatusView>(`${PAIRING_URL}/status`, {});
 }

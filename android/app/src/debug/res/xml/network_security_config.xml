@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  仅 debug 构建生效（同名资源放在 src/debug 会覆盖 src/main）。
+
+  用途：连开发态的 http 服务（后端 3020 / 前端 3021）。壳本身仍然只说 https，
+  这条明文通路只对 **debug 包** 打开，发布包用的是 src/main 下那份，明文一律禁止。
+  同时信任用户证书，方便在模拟器/真机浏览器里访问 https 自签页面时也不再报警告。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

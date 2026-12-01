@@ -14,11 +14,21 @@ data class ServerConfig(
     val webPort: Int,
     val apiPort: Int,
     val fingerprint: String,
+    /**
+     * 是否走 https。
+     *
+     * 只有 **debug 构建** 连开发态 http 服务时才可能为 false：发布包在
+     * `ConnectActivity` 里强制回 true，明文通路由 `src/debug` 的网络安全配置放开，
+     * 发布包里那两项都不存在。
+     */
+    val secure: Boolean = true,
 ) {
-    val webUrl: String get() = "https://$host:$webPort/"
+    private val scheme: String get() = if (secure) "https" else "http"
+
+    val webUrl: String get() = "$scheme://$host:$webPort/"
 
     /** cookie 按 origin 写入，端口不参与 cookie 作用域，因此页面与接口共用一份 */
-    val apiOrigin: String get() = "https://$host:$apiPort"
+    val apiOrigin: String get() = "$scheme://$host:$apiPort"
 }
 
 /**
@@ -34,6 +44,7 @@ object DeviceStore {
     private const val KEY_WEB_PORT = "server.webPort"
     private const val KEY_API_PORT = "server.apiPort"
     private const val KEY_FINGERPRINT = "server.fingerprint"
+    private const val KEY_SECURE = "server.secure"
     private const val KEY_TOKEN = "pairing.token"
 
     fun save(context: Context, config: ServerConfig, token: String) {
@@ -44,6 +55,7 @@ object DeviceStore {
             .putInt(KEY_WEB_PORT, config.webPort)
             .putInt(KEY_API_PORT, config.apiPort)
             .putString(KEY_FINGERPRINT, config.fingerprint)
+            .putBoolean(KEY_SECURE, config.secure)
             .putString(KEY_TOKEN, TokenCipher.encrypt(token))
             .apply()
     }
@@ -58,6 +70,8 @@ object DeviceStore {
             webPort = prefs.getInt(KEY_WEB_PORT, 47823),
             apiPort = prefs.getInt(KEY_API_PORT, 47824),
             fingerprint = fingerprint,
+            // 老版本没有这个键，默认 true：升级上来的用户一定还是 https
+            secure = prefs.getBoolean(KEY_SECURE, true),
         )
     }
 

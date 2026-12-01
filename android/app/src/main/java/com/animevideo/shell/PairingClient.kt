@@ -30,18 +30,45 @@ class PairingException(message: String) : Exception(message)
 object PairingClient {
     private const val TIMEOUT_MS = 8000
 
+    /** 提交配对码的地址：`@Controller('/pair')` + `@HttpMethod.Post('/')` */
+    private const val PATH_PAIR = "/pair/"
+
+    /** 查询配对状态：不校验 token，用来触发一次握手或简单探活 */
+    private const val PATH_STATUS = "/pair/status"
+
     /**
      * 只拿到 IP 时先握一次手，把服务器证书指纹取回来让用户确认（TOFU）。
      *
      * 这一步的 TrustManager 接受任何证书，因此**必须**紧跟一个「用户确认指纹」的
      * 界面，确认后的指纹才用于后续固定校验。仅用于首次连接。
+     *
+     * `secure = false` 是 debug 构建连开发态 http 服务用的：没有 TLS，也就没有证书，
+     * 返回空指纹，调用方按明文连接继续（发布包不会传 false）。
      */
-    fun probe(host: String, apiPort: Int): String {
+    fun probe(host: String, apiPort: Int, secure: Boolean): String {
+        if (!secure) {
+            val plain = open(host, apiPort, null, PATH_STATUS)
+            try {
+                plain.requestMethod = "GET"
+                plain.setRequestProperty("Accept", "application/json")
+                val status = plain.responseCode
+                if (status >= 500) {
+                    throw PairingException("服务端返回了 $status")
+                }
+            } catch (error: PairingException) {
+                throw error
+            } catch (error: Exception) {
+                throw PairingException(describe(error))
+            } finally {
+                plain.disconnect()
+            }
+            return ""
+        }
         val capture = CaptureTrustManager()
         val context = SSLContext.getInstance("TLS").apply {
             init(null, arrayOf<TrustManager>(capture), SecureRandom())
         }
-        val connection = open(host, apiPort, context)
+        val connection = open(host, apiPort, context, PATH_STATUS)
         try {
             connection.requestMethod = "GET"
             connection.setRequestProperty("Accept", "application/json")
@@ -62,8 +89,8 @@ object PairingClient {
     }
 
     /** 提交配对码换长期 token；失败抛 [PairingException]，message 直接可展示 */
-    fun pair(host: String, apiPort: Int, fingerprint: String, code: String): String {
-        val connection = open(host, apiPort, CertTrust.pinnedContext(fingerprint))
+    fun pair(host: String, apiPort: Int, fingerprint: String, code: String, secure: Boolean): String {
+        val connection = open(host, apiPort, if (secure) CertTrust.pinnedContext(fingerprint) else null, PATH_PAIR)
         try {
             connection.requestMethod = "POST"
             connection.doOutput = true
@@ -101,12 +128,21 @@ object PairingClient {
         }
     }
 
-    private fun open(host: String, apiPort: Int, context: SSLContext): HttpsURLConnection {
-        val url = URL("https://$host:$apiPort/pair/status")
-        val connection = url.openConnection() as HttpsURLConnection
-        connection.sslSocketFactory = context.socketFactory
-        // 见类注释：身份由指纹固定，地址会变，主机名校验在这里没有意义
-        connection.hostnameVerifier = HostnameVerifier { _, _ -> true }
+    /**
+     * 建连接。`context == null` 表示明文 http（debug 连开发服务端才走这条）。
+     *
+     * 两个一次性请求不值得引 OkHttp；这里只是把「https + 指纹固定」与「http」两种
+     * 打开方式收在一个函数里，避免调用方各写一遍超时与重定向配置。
+     */
+    private fun open(host: String, apiPort: Int, context: SSLContext?, path: String): HttpURLConnection {
+        val url = URL("${if (context == null) "http" else "https"}://$host:$apiPort$path")
+        // 两种 scheme 都实现 HttpURLConnection，https 那一支再往上转成 HttpsURLConnection
+        val connection = url.openConnection() as HttpURLConnection
+        if (connection is HttpsURLConnection && context != null) {
+            connection.sslSocketFactory = context.socketFactory
+            // 见类注释：身份由指纹固定，地址会变，主机名校验在这里没有意义
+            connection.hostnameVerifier = HostnameVerifier { _, _ -> true }
+        }
         connection.connectTimeout = TIMEOUT_MS
         connection.readTimeout = TIMEOUT_MS
         connection.instanceFollowRedirects = false

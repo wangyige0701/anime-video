@@ -8,6 +8,7 @@ import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -38,6 +39,7 @@ class ConnectActivity : ComponentActivity() {
     private lateinit var pairingFingerprint: TextView
     private lateinit var pairingCode: EditText
     private lateinit var pairingButton: Button
+    private lateinit var scrollView: ScrollView
 
     private var target: ServerConfig? = null
     private var busy = false
@@ -70,12 +72,15 @@ class ConnectActivity : ComponentActivity() {
 
     private fun buildContentView(): View {
         val scroll = ScrollView(this).apply {
-            isFillViewport = true
+            /*
+             * 不要开 `isFillViewport`：它会在内容比视口矮时用「视口高度」重新测量子布局，
+             * 子布局被钉成固定高之后，最后一个卡片只能拿到剩余空间，卡片里的输入框
+             * 与按钮会被压成 0 高（配对卡片正好是最后一个）。
+             */
             isVerticalScrollBarEnabled = false
             setBackgroundColor(color(R.color.shell_background))
-            // 键盘弹出时把聚焦的输入框滚进可视区，配页下方还有按钮要露出来
-            isScrollbarFadingEnabled = true
         }
+        scrollView = scroll
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(36), dp(20), dp(40))
@@ -94,13 +99,13 @@ class ConnectActivity : ComponentActivity() {
                 ?.let { saved ->
                     root.addView(
                         secondaryButton(getString(R.string.continue_label, saved.host)) { openPlayer() },
-                        matchWrap(top = 20, height = 48),
+                        matchWrap(top = 20, height = dp(48)),
                     )
                 }
         }
 
         discoverButton = primaryButton(getString(R.string.discover_button)) { startDiscovery() }
-        root.addView(discoverButton, matchWrap(top = 20, height = 48))
+        root.addView(discoverButton, matchWrap(top = 20, height = dp(48)))
 
         resultsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(resultsContainer, matchWrap(top = 8))
@@ -238,11 +243,21 @@ class ConnectActivity : ComponentActivity() {
             setHintTextColor(color(R.color.shell_muted))
             background = fieldBackground()
             setPadding(0, dp(12), 0, dp(12))
+            // 输入 6 位后直接按键盘的「完成」提交，不用再把键盘收起来找按钮
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    submitPairing()
+                    true
+                } else {
+                    false
+                }
+            }
         }
         group.addView(pairingCode, matchWrap(top = 16))
 
         pairingButton = primaryButton(getString(R.string.pair_button)) { submitPairing() }
-        group.addView(pairingButton, matchWrap(top = 14, height = 48))
+        group.addView(pairingButton, matchWrap(top = 14, height = dp(48)))
 
         // 配对码从哪来必须写在这一屏：用户拿不到码就卡死在这里
         group.addView(
@@ -300,7 +315,7 @@ class ConnectActivity : ComponentActivity() {
         for (server in found) {
             val announcement = server.announcement
             val title = "${announcement.name} · ${server.address}:${announcement.webPort}"
-            resultsContainer.addView(actionButton(title) { chooseServer(server) }, matchWrap(top = 8, height = 48))
+            resultsContainer.addView(actionButton(title) { chooseServer(server) }, matchWrap(top = 8, height = dp(48)))
         }
         // 只发现一台时直接选中：局域网里通常就一台，自动匹配不该还要求再点一次
         if (found.size == 1) {
@@ -310,47 +325,64 @@ class ConnectActivity : ComponentActivity() {
 
     private fun chooseServer(server: DiscoveredServer) {
         val announcement = server.announcement
-        val fingerprint = announcement.fingerprint
-        if (fingerprint != null) {
-            showPairing(
-                ServerConfig(
-                    name = announcement.name,
-                    host = server.address,
-                    webPort = announcement.webPort,
-                    apiPort = announcement.apiPort,
-                    fingerprint = fingerprint,
-                ),
-            )
+        // 明文只对 debug 包开放：发布包无论广播说什么都按 https 连
+        val secure = if (BuildConfig.DEBUG) announcement.secure else true
+        val fingerprint = announcement.fingerprint.orEmpty()
+        if (secure && fingerprint.isBlank()) {
+            // https 但广播里没有指纹（服务端还没签发证书）：握手一次把证书取回来再确认
+            probeAndPrepare(server.address, announcement.apiPort, announcement.name, announcement.webPort, secure = true)
             return
         }
-        // 广播里没有指纹（服务端还没签发证书）：握手一次把证书取回来再让用户确认
-        probeAndPrepare(server.address, announcement.apiPort, announcement.name, announcement.webPort)
+        showPairing(
+            ServerConfig(
+                name = announcement.name,
+                host = server.address,
+                webPort = announcement.webPort,
+                apiPort = announcement.apiPort,
+                fingerprint = fingerprint,
+                secure = secure,
+            ),
+        )
     }
 
     private fun connectManually() {
         val input = manualInput.text?.toString()?.trim().orEmpty()
         if (input.isEmpty()) {
-            setStatus("请先填写电脑的 IP 地址", error = true)
+            setStatus("请先填写服务端的 IP 地址", error = true)
             return
         }
-        val host = input.substringBefore(':').trim()
-        val apiPort = input.substringAfter(':', "").toIntOrNull() ?: DEFAULT_API_PORT
+        // 允许显式写 http:// 走明文（仅 debug）；不写就按 https 处理
+        val plain = input.startsWith("http://", ignoreCase = true)
+        if (plain && !BuildConfig.DEBUG) {
+            setStatus("发布版只支持 https 连接", error = true)
+            return
+        }
+        val rest = input
+            .removePrefix("https://").removePrefix("http://")
+            .removePrefix("HTTPS://").removePrefix("HTTP://")
+            .substringBefore('/')
+        val host = rest.substringBefore(':').trim()
+        if (host.isEmpty()) {
+            setStatus("地址格式不对，填 IP 或 IP:端口", error = true)
+            return
+        }
+        val apiPort = rest.substringAfter(':', "").toIntOrNull() ?: DEFAULT_API_PORT
         // 只给了 IP 时按默认端口推断：两个端口连号，web = api - 1
-        probeAndPrepare(host, apiPort, "anime-video", apiPort - 1)
+        probeAndPrepare(host, apiPort, "anime-video", apiPort - 1, secure = !plain)
     }
 
-    private fun probeAndPrepare(host: String, apiPort: Int, name: String, webPort: Int) {
+    private fun probeAndPrepare(host: String, apiPort: Int, name: String, webPort: Int, secure: Boolean) {
         if (busy) {
             return
         }
         busy = true
         setStatus(getString(R.string.loading))
         Thread {
-            val result = runCatching { PairingClient.probe(host, apiPort) }
+            val result = runCatching { PairingClient.probe(host, apiPort, secure) }
             postUi {
                 busy = false
                 result.onSuccess { fingerprint ->
-                    showPairing(ServerConfig(name, host, webPort, apiPort, fingerprint))
+                    showPairing(ServerConfig(name, host, webPort, apiPort, fingerprint, secure))
                 }.onFailure { error ->
                     setStatus("连接失败：${error.message ?: "未知错误"}", error = true)
                 }
@@ -362,13 +394,19 @@ class ConnectActivity : ComponentActivity() {
         target = config
         pairingGroup.visibility = View.VISIBLE
         // 端口分行写：连错端口是最常见的失败原因，把 Web 与接口两个端口都摊开
-        pairingTarget.text = "目标：${config.host}\nWeb ${config.webPort} · 接口 ${config.apiPort}"
-        pairingFingerprint.text = config.fingerprint
+        val marker = if (config.secure) "" else "\n明文连接（debug）· 不校验证书"
+        pairingTarget.text = "目标：${config.host}\nWeb ${config.webPort} · 接口 ${config.apiPort}$marker"
+        pairingFingerprint.text = config.fingerprint.ifBlank { "—" }
         pairingFingerprint.maxLines = 1
         pairingFingerprint.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         pairingCode.text?.clear()
         setStatus("")
         pairingCode.requestFocus()
+        /*
+         * 输入框聚焦后软键盘会把窗口压矮（`adjustResize`），配对卡片的下半截（输入框与
+         * 「配对并进入」）会被裁掉。等这一轮布局结束后把卡片滚到可视区底部。
+         */
+        scrollView.post { scrollView.smoothScrollTo(0, pairingGroup.bottom) }
     }
 
     private fun submitPairing() {
@@ -386,7 +424,9 @@ class ConnectActivity : ComponentActivity() {
         setStatus(getString(R.string.loading))
 
         Thread {
-            val result = runCatching { PairingClient.pair(config.host, config.apiPort, config.fingerprint, code) }
+            val result = runCatching {
+                PairingClient.pair(config.host, config.apiPort, config.fingerprint, code, config.secure)
+            }
             postUi {
                 busy = false
                 pairingButton.isEnabled = true
@@ -454,6 +494,8 @@ class ConnectActivity : ComponentActivity() {
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height).apply {
             topMargin = dp(top)
         }
+
+    // 注意：`height` 是像素值，要用 dp(48) 传进来，直接写 48 在 240dpi 上只有 32dp
 
     /** 发现结果里的候选项：整行可点，左对齐，像一条列表项而不是操作按钮 */
     private fun actionButton(text: CharSequence, onClick: () -> Unit): Button = Button(this).apply {

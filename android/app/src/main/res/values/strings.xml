@@ -1,19 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Anime Video</string>
-    <string name="connect_title">连接到电脑</string>
-    <string name="connect_subtitle">页面与服务都跑在电脑上，这里只是把它打开。手机与电脑需要在同一个局域网。</string>
+    <string name="connect_title">连接到服务</string>
+    <string name="connect_subtitle">页面与服务都由服务端提供，这里只是把它打开。手机与服务端需要在同一个局域网。</string>
     <string name="discover_button">搜索局域网服务</string>
-    <string name="discover_scanning">正在搜索…</string>
-    <string name="discover_empty">没有发现服务。确认电脑上的服务已启动，或手动输入地址。</string>
+    <string name="discover_scanning">正在搜索服务…</string>
+    <string name="discover_empty">没有发现服务。确认服务端已启动，或手动输入地址。</string>
+    <string name="continue_label">继续连接 %1$s</string>
     <string name="manual_title">手动输入</string>
     <string name="manual_hint">如 192.168.1.10</string>
-    <string name="manual_example">电脑的局域网 IP；要指定端口就写成 192.168.1.10:47824，不填按默认 47824。</string>
+    <string name="manual_example">服务端的局域网 IP；要指定端口就写成 192.168.1.10:47824，不填按默认 47824。</string>
     <string name="manual_button">连接</string>
     <string name="pair_title">输入配对码</string>
     <string name="pair_hint">6 位数字</string>
     <string name="pair_button">配对并进入</string>
-    <string name="pair_help">配对码在电脑上获取：在仓库根目录执行 pnpm server cli pair code。5 分钟内有效，用一次即失效。</string>
-    <string name="pair_fingerprint_hint">首次连接请核对证书指纹与电脑上的一致（pnpm server cli cert status），不一致可能是同网段的其它设备。</string>
+    <string name="pair_help">配对码在服务端获取：在仓库根目录执行 pnpm server cli pair code。5 分钟内有效，用一次即失效。</string>
+    <string name="pair_fingerprint_hint">首次连接请核对证书指纹与服务端一致（pnpm server cli cert status），不一致可能是同网段的其它设备。</string>
+    <string name="pair_expired">配对已失效，请在服务端重新获取配对码。</string>
     <string name="loading">正在连接…</string>
 </resources>

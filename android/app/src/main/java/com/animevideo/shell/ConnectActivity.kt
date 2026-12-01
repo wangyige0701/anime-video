@@ -42,18 +42,25 @@ class ConnectActivity : ComponentActivity() {
     private var target: ServerConfig? = null
     private var busy = false
     private var multicastLock: WifiManager.MulticastLock? = null
+    /** 由主界面因 401/403 踢回来：token 失效，此时不能再提供「继续连接」入口，否则来回弹 */
+    private var pairingExpired = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val force = intent.getBooleanExtra(EXTRA_RECONNECT, false)
-        if (!force) {
-            // 已经配对过就直接进主界面，连接页只在必要时出现
-            DeviceStore.loadConfig(this)?.let {
-                openPlayer()
-                return
-            }
+        pairingExpired = intent.getBooleanExtra(EXTRA_PAIRING_EXPIRED, false)
+        // 配置与 token 都在才算「配对过」：只有配置没有 token 时进主界面也会被立刻踢回来
+        if (!force && DeviceStore.loadConfig(this) != null && DeviceStore.loadToken(this) != null) {
+            openPlayer()
+            return
         }
         setContentView(buildContentView())
+        if (pairingExpired) {
+            setStatus(getString(R.string.pair_expired), error = true)
+        }
+        // 进页面自动搜一次：多数场景服务端就在同一个局域网里，
+        // 不该让用户先点一下才知道能不能连上
+        startDiscovery()
     }
 
     override fun onDestroy() {
@@ -77,8 +84,23 @@ class ConnectActivity : ComponentActivity() {
 
         root.addView(header(), matchWrap())
 
-        discoverButton = outlineButton(getString(R.string.discover_button)) { startDiscovery() }
-        root.addView(discoverButton, matchWrap(top = 24, height = 48))
+        /*
+         * 已经配对过、只是这次没连上的情况：给一条「继续连接」的捷径。
+         * token 还留着，回去不需要重新输入配对码——这正是二次进入不该再要码的地方。
+         */
+        if (!pairingExpired) {
+            DeviceStore.loadConfig(this)
+                ?.takeIf { DeviceStore.loadToken(this) != null }
+                ?.let { saved ->
+                    root.addView(
+                        secondaryButton(getString(R.string.continue_label, saved.host)) { openPlayer() },
+                        matchWrap(top = 20, height = 48),
+                    )
+                }
+        }
+
+        discoverButton = primaryButton(getString(R.string.discover_button)) { startDiscovery() }
+        root.addView(discoverButton, matchWrap(top = 20, height = 48))
 
         resultsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(resultsContainer, matchWrap(top = 8))
@@ -107,7 +129,7 @@ class ConnectActivity : ComponentActivity() {
             LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(10) },
         )
         manualRow.addView(
-            primaryButton(getString(R.string.manual_button)) { connectManually() },
+            secondaryButton(getString(R.string.manual_button)) { connectManually() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)),
         )
         root.addView(manualRow, matchWrap(top = 10))
@@ -248,7 +270,10 @@ class ConnectActivity : ComponentActivity() {
         discoverButton.isEnabled = false
         discoverButton.text = getString(R.string.discover_scanning)
         resultsContainer.removeAllViews()
-        setStatus("")
+        // 配对失效的提示要留到用户看到配对卡片为止，别被这次自动扫描的占位文案冲掉
+        if (!pairingExpired) {
+            setStatus("")
+        }
         acquireMulticastLock()
 
         Thread {
@@ -266,13 +291,20 @@ class ConnectActivity : ComponentActivity() {
     private fun renderResults(found: List<DiscoveredServer>) {
         resultsContainer.removeAllViews()
         if (found.isEmpty()) {
-            setStatus(getString(R.string.discover_empty))
+            // 同上：配对失效时保留原因，比「没发现服务」更有用
+            if (!pairingExpired) {
+                setStatus(getString(R.string.discover_empty))
+            }
             return
         }
         for (server in found) {
             val announcement = server.announcement
             val title = "${announcement.name} · ${server.address}:${announcement.webPort}"
-            resultsContainer.addView(actionButton(title) { chooseServer(server) }, matchWrap(top = 8))
+            resultsContainer.addView(actionButton(title) { chooseServer(server) }, matchWrap(top = 8, height = 48))
+        }
+        // 只发现一台时直接选中：局域网里通常就一台，自动匹配不该还要求再点一次
+        if (found.size == 1) {
+            chooseServer(found.first())
         }
     }
 
@@ -328,7 +360,6 @@ class ConnectActivity : ComponentActivity() {
 
     private fun showPairing(config: ServerConfig) {
         target = config
-        resultsContainer.removeAllViews()
         pairingGroup.visibility = View.VISIBLE
         // 端口分行写：连错端口是最常见的失败原因，把 Web 与接口两个端口都摊开
         pairingTarget.text = "目标：${config.host}\nWeb ${config.webPort} · 接口 ${config.apiPort}"
@@ -446,15 +477,15 @@ class ConnectActivity : ComponentActivity() {
     }
 
     /**
-     * 描边按钮（次要操作）。
+     * 次要按钮（手动连接、继续连接）。
      *
-     * 「搜索局域网服务」原来和列表项同一个灰底样式，看起来像一块只读区域，
-     * 换成主题色描边 + 主题色文字，明确「这个能点」，又不与主按钮抢红色。
+     * 用实心面板 + 描边而不是「透明底 + 主题色描边」：描边空心的方块和下面的输入框
+     * 长得几乎一样，用户会以为那是一块可填写的区域。
      */
-    private fun outlineButton(text: CharSequence, onClick: () -> Unit): Button = Button(this).apply {
+    private fun secondaryButton(text: CharSequence, onClick: () -> Unit): Button = Button(this).apply {
         this.text = text
         isAllCaps = false
-        setTextColor(color(R.color.shell_accent))
+        setTextColor(color(R.color.shell_text))
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
         setPadding(dp(16), 0, dp(16), 0)
         minHeight = 0
@@ -464,8 +495,8 @@ class ConnectActivity : ComponentActivity() {
         stateListAnimator = null
         background = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
-            setColor(Color.TRANSPARENT)
-            setStroke(dp(1), color(R.color.shell_accent))
+            setColor(color(R.color.shell_surface))
+            setStroke(dp(1), color(R.color.shell_stroke))
         }
         setOnClickListener { onClick() }
     }
@@ -491,6 +522,9 @@ class ConnectActivity : ComponentActivity() {
     companion object {
         /** 传入 true 表示「用户主动要求重新连接」，忽略本地已保存的配置 */
         const val EXTRA_RECONNECT = "reconnect"
+
+        /** 主界面因 401/403 踢回来：token 已失效，需要重新配对 */
+        const val EXTRA_PAIRING_EXPIRED = "pairingExpired"
 
         private const val DEFAULT_API_PORT = 47824
         private const val PAIRING_CODE_LENGTH = 6

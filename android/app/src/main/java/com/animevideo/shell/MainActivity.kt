@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
         // 直接回连接页重新配对；壳没法用其他方式判断服务端是否还需要 token
         val token = DeviceStore.loadToken(this)
         if (token == null) {
-            goToConnect(force = true)
+            goToConnect(force = true, expired = true)
             return
         }
         // 整页就是播放器，进入即常亮；页面还会通过桥按播放状态开关一次，两者不冲突
@@ -138,8 +138,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun goToConnect(force: Boolean) {
-        startActivity(Intent(this, ConnectActivity::class.java).putExtra(ConnectActivity.EXTRA_RECONNECT, force))
+    private fun goToConnect(force: Boolean, expired: Boolean = false) {
+        startActivity(
+            Intent(this, ConnectActivity::class.java)
+                .putExtra(ConnectActivity.EXTRA_RECONNECT, force)
+                .putExtra(ConnectActivity.EXTRA_PAIRING_EXPIRED, expired),
+        )
         finish()
     }
 
@@ -196,9 +200,10 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            // 主文档被拒只可能是服务端配置或配对状态出了问题，直接回连接页
+            // 主文档被拒只可能是服务端配置或配对状态出了问题，直接回连接页；
+            // 带上 expired 让连接页提示「重新配对」并收起「继续连接」，否则会来回弹
             if (request.isForMainFrame && response.statusCode in 400..403) {
-                goToConnect(force = true)
+                goToConnect(force = true, expired = true)
             }
         }
     }

@@ -5,7 +5,7 @@
 			<span class="title">剧情简介</span>
 			<!-- 进入编辑或保存中时隐藏入口，保存完成后再出现 -->
 			<el-button
-				v-if="!editing && !status.modifyDescription"
+				v-if="!editing && !status.modifyDescription && pcOnly"
 				class="edit"
 				text
 				size="small"
@@ -28,7 +28,7 @@
 				v-model:editing="editing"
 				:value="props.series.description"
 				:loading="status.modifyDescription"
-				:disabled="props.disabled"
+				:disabled="props.disabled || !pcOnly"
 				:hide-edit-icon="editing || status.modifyDescription"
 				@blur="endEditDescription"
 			/>
@@ -43,6 +43,7 @@
 <script setup lang="ts">
 import type { Series } from '@/data/series';
 import { Edit } from '@element-plus/icons-vue';
+import { usePcOnly } from '@/utils/device';
 
 const props = defineProps<{
 	series: Series;
@@ -50,6 +51,8 @@ const props = defineProps<{
 }>();
 
 const status = useVueStatusRef('modifyDescription');
+/** 简介编辑同样是电脑上的操作，手机端只读 */
+const pcOnly = usePcOnly();
 /** 编辑器是否处于编辑态，由 TextEditor 的 v-model:editing 回传 */
 const editing = ref(false);
 /** 编辑器实例，仅用于从标题旁的按钮触发编辑 */
@@ -74,13 +77,42 @@ function measure() {
 	if (!element) {
 		return;
 	}
-	const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight) || 22;
-	const limit = Math.round(lineHeight * COLLAPSE_LINES);
+	/*
+	 * 行高要问文本节点，不是外层 div。
+	 *
+	 * `.body` 只是包裹层，`line-height` 是 `normal`，`getComputedStyle` 拿到的是字符串
+	 * 「normal」，`parseFloat` 得到 NaN、退回 22px 的猜测值。实际行高 27px 时，
+	 * 6 行的高度按 22×6=132 裁，正好切在第六行中间——截断处露出半行字。
+	 */
+	/*
+	 * 行高不能读 `getComputedStyle`：这里的 `line-height` 是 `normal`，返回的是字符串
+	 * 「normal」，只能靠字号去猜，猜大猜小都会让最后一行被切掉半行。
+	 * 用文本的行框直接量：`getClientRects()` 一行一个矩形，相邻两行的顶边差就是真实行高。
+	 */
+	const text = element.querySelector('.content') ?? element;
+	const lineHeight = measureLineHeight(text);
+	if (lineHeight <= 0) {
+		return;
+	}
+	// 向下取整到整行：`27.17 × 6 = 163.02` 取 163 仍会差出半个像素，floor 后一定不切字
+	const limit = Math.floor(lineHeight) * COLLAPSE_LINES;
 	element.style.setProperty('--collapse-height', `${limit}px`);
-	needsToggle.value = element.scrollHeight > limit + 4;
+	needsToggle.value = element.scrollHeight > limit + 2;
 	if (needsToggle.value) {
 		collapsed.value = true;
 	}
+}
+
+/** 实测单行高度：优先用相邻行矩形差，单行时退化为矩形高度 */
+function measureLineHeight(target: Element) {
+	const range = document.createRange();
+	range.selectNodeContents(target);
+	const rects = Array.from(range.getClientRects()).filter((rect) => rect.height > 0);
+	range.detach?.();
+	if (rects.length >= 2) {
+		return rects[1]!.top - rects[0]!.top;
+	}
+	return rects[0]?.height ?? 0;
 }
 
 onMounted(() => {
@@ -183,8 +215,6 @@ async function endEditDescription(value: string) {
 		.body.collapsed {
 			max-height: var(--collapse-height, 8.4em);
 			overflow: hidden;
-			// 最后一行渐隐，明确「下面还有」；直接硬切会被当成描述到这就结束了
-			mask-image: linear-gradient(180deg, #000 78%, transparent);
 		}
 	}
 }

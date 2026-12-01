@@ -9,7 +9,7 @@
 			transition="popover-dropdown"
 			:show-after="0"
 			:hide-after="0"
-			:disabled="series.typesRef"
+			:disabled="series.typesRef || !pcOnly"
 			:width="350"
 			v-model:visible="visible"
 			@hide="updateTypes"
@@ -42,9 +42,12 @@
 import type { Series } from '@/data/series';
 import { DETAIL_SERIES_DATA } from '@/config/symbol';
 import { seriesTypes } from '~shared/series-types';
+import { usePcOnly } from '@/utils/device';
 
 const popover = useTemplateRef('popover');
 const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
+/** 类型属于系列元数据，手机端只读：点开选择器改分类是电脑上的操作 */
+const pcOnly = usePcOnly();
 const visible = ref(false);
 const types = ref<number[]>([]);
 const selectedTypes = ref<number[]>([]);
@@ -174,10 +177,20 @@ function isTypesSame() {
  * 收一档字号与内边距，两行内放完；负位移在窄屏不需要，留着反而让首个标签贴边。
  */
 @include device.mobile {
+	.detail-types {
+		cursor: default;
+	}
+
 	.types-container {
+		// 手机上不弹选择器，鼠标指针与悬停底色会让人以为能点
+		cursor: default;
 		gap: 6px;
 		padding: 2px;
 		transform: none;
+
+		&:hover {
+			background-color: transparent;
+		}
 	}
 
 	.type-selected-item {

@@ -8,7 +8,8 @@
 					class="season-name"
 					:value="props.season.title"
 					:loading="props.season.titleRef"
-					show-edit-icon
+					:disabled="!pcOnly"
+					:show-edit-icon="pcOnly"
 					@blur="updateSeasonTitle"
 				/>
 				<span class="count">（共 {{ seasonCount }} 集）</span>
@@ -33,7 +34,9 @@
 								集类型切换：特别篇常驻显示，正片只在悬停时露出提示，
 								避免每张卡片都挂一个「标为特别篇」显得吵。
 							-->
+						<!-- 集类型标记是写操作，手机端不提供 -->
 						<span
+							v-if="pcOnly"
 							class="kind"
 							:class="{ 'kind--special': episode.kind === 'special', 'kind--busy': episode.kindRef }"
 							:title="episode.kind === 'special' ? '点击标为正片' : '点击标为特别篇'"
@@ -53,7 +56,7 @@
 							:hide-after="0"
 							:enterable="false"
 						>
-							<el-icon class="last-episode" size="1.5rem">
+							<el-icon class="last-episode" :class="{ 'push-right': !pcOnly }" size="1.5rem">
 								<LastViewedIcon />
 							</el-icon>
 						</el-tooltip>
@@ -62,7 +65,8 @@
 						<TextEditor
 							:value="episode.title"
 							:loading="episode.titleRef"
-							show-edit-icon
+							:disabled="!pcOnly"
+							:show-edit-icon="pcOnly"
 							@blur="updateEpisodeTitle(episode, $event)"
 						/>
 					</div>
@@ -77,6 +81,7 @@ import { isUndefined } from '@wang-yige/utils';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
 import { Rank } from '@element-plus/icons-vue';
+import { usePcOnly } from '@/utils/device';
 import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
 import { useDraggable } from 'vue-draggable-plus';
 
@@ -94,6 +99,9 @@ const props = withDefaults(
 		groupTitle: '',
 	},
 );
+/** 标题编辑、集类型标记都是写操作，手机端只读 */
+const pcOnly = usePcOnly();
+
 defineEmits<{
 	(e: 'play', episode: Episode): void;
 }>();
@@ -493,6 +501,11 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		// 与集类型标签同一行，靠右排列；不参与压缩，避免标签挤压时图标变形
 		flex-shrink: 0;
 		color: map.get(token.$theme, 'l-9');
+
+		// 手机端不渲染「特别篇」按钮，这个图标就没有靠右的推力了，自己顶到行尾
+		&.push-right {
+			margin-left: auto;
+		}
 	}
 }
 

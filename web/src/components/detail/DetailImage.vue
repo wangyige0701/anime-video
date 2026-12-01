@@ -39,7 +39,7 @@
 				必须 stop 掉 click，否则会同时触发 el-image 的大图预览。
 			-->
 			<button
-				v-if="props.images.length > 1"
+				v-if="props.images.length > 1 && pcOnly"
 				type="button"
 				class="manage"
 				title="调整图片顺序"
@@ -64,6 +64,7 @@
 
 <script setup lang="ts">
 import { Sort } from '@element-plus/icons-vue';
+import { usePcOnly } from '@/utils/device';
 import { getSeriesPath } from '@/utils/series';
 import { getImageUrl } from '~shared/server-route-config';
 
@@ -75,6 +76,9 @@ const props = withDefaults(
 		images: () => [],
 	},
 );
+/** 图片排序只在电脑上提供 */
+const pcOnly = usePcOnly();
+
 defineEmits<{
 	/** 请求调整图片顺序，由详情页打开排序面板 */
 	(e: 'manage'): void;
@@ -250,10 +254,10 @@ function autoChangeImage() {
 }
 
 // 窄屏与标题并排，220px 会把信息区挤到无路可走。
-// 96px 是「还认得出封面」的下限，再小就只能看到一团色块
+// 116px 是「看得出封面细节」与「信息区还剩 223px」之间的平衡点
 @include device.mobile {
 	.image-container {
-		width: 96px;
+		width: 116px;
 	}
 }
 </style>

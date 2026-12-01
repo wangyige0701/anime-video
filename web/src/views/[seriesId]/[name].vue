@@ -8,8 +8,8 @@
 						class="title"
 						:value="series.value.title"
 						:loading="series.value.titleRef"
-						:disabled="status.waiting"
-						show-edit-icon
+						:disabled="status.waiting || !pcOnly"
+						:show-edit-icon="pcOnly"
 						@blur="updateSeriesTitle"
 					/>
 					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机端同样不开放 -->

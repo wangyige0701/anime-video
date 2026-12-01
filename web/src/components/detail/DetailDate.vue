@@ -9,7 +9,7 @@
 			transition="popover-dropdown"
 			:show-after="0"
 			:hide-after="0"
-			:disabled="series.dateRef"
+			:disabled="series.dateRef || !pcOnly"
 			width="auto"
 			v-model:visible="visible"
 			@hide="updateDate"
@@ -18,7 +18,7 @@
 				<div v-if="isPlaceholder" class="placeholder">选择上线时间</div>
 				<div v-else class="date-container" :class="{ hover: visible }">
 					<span>{{ date[0] }} / {{ date[1]?.toString().padStart(2, '0') }}</span>
-					<el-button v-if="!visible" class="reset" text @click.stop="removeDate" title="重置">
+					<el-button v-if="!visible && pcOnly" class="reset" text @click.stop="removeDate" title="重置">
 						<el-icon :class="{ loading: status.loading }" size="1.2rem"><RefreshLeft /></el-icon>
 					</el-button>
 				</div>
@@ -34,6 +34,7 @@
 <script setup lang="ts">
 import type { Series } from '@/data/series';
 import { DETAIL_SERIES_DATA } from '@/config/symbol';
+import { usePcOnly } from '@/utils/device';
 import { isNumber } from '@wang-yige/utils';
 import { toMonthDate } from '@/utils/date';
 import { RefreshLeft } from '@element-plus/icons-vue';
@@ -41,6 +42,7 @@ import { RefreshLeft } from '@element-plus/icons-vue';
 const popover = useTemplateRef('popover');
 const status = useVueStatusRef('loading');
 const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
+const pcOnly = usePcOnly();
 const visible = ref(false);
 const date = ref<[number?, number?]>([]);
 const isPlaceholder = computed(() => !isNumber(date.value[0]) || !isNumber(date.value[1]));
@@ -180,13 +182,17 @@ async function removeDate() {
  * 收紧间隔与字号，让年月保持一行。
  */
 @include device.mobile {
-	.date-container {
-		gap: 6px;
-		font-size: 0.8125rem;
+	// 桌面给「标题 + 值」两行留的 45px 最小高度，在窄屏一行里是多余的空白
+	.detail-date {
+		min-height: 0;
+		padding: 0;
+		cursor: default;
 	}
 
-	.date-container .reset {
-		margin-left: 0;
+	.date-container {
+		cursor: default;
+		gap: 6px;
+		font-size: 0.8125rem;
 	}
 }
 </style>

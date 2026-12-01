@@ -73,14 +73,28 @@ const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
 	 */
 	@include device.mobile {
 		flex-wrap: wrap;
-		gap: 10px;
+		// 行间距与列间距分开：上下是两段信息，左右只是同一行的两块
+		gap: 8px 14px;
 		min-height: 0;
-		padding: 12px;
+		padding: 10px 12px;
 
 		.item {
-			flex: 1 1 calc(50% - 5px);
-			min-height: 0;
+			// 三块各占一整行：状态与上线时间的值有长有短，并排时总有一边被压窄
+			flex: 1 1 100%;
+			flex-direction: row;
+			align-items: center;
+			gap: 6px;
+			// 固定行高，标签（12px）与值（14px）才在同一条视平线上
+			min-height: 24px;
 			padding: 0;
+
+			// 标签是「状态」「上线时间」这类短词，任何情况下都不该折行。
+			// 颜色比桌面再退一档：值才是要读的信息，标签和值同色时整行糊成一片
+			.title {
+				line-height: 1;
+				white-space: nowrap;
+				color: map.get(token.$theme, 'l-6');
+			}
 
 			// 必须带上 `:not(:last-child)`：竖线本身的规则就写在这个选择器下，
 			// 只写 `.item::after` 特异性低一档，去不掉
@@ -90,8 +104,8 @@ const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
 		}
 
 		.types {
-			flex-basis: 100%;
 			order: 2;
+			flex-basis: 100%;
 		}
 
 		.status,

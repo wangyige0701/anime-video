@@ -1,3 +1,5 @@
+import com.android.build.api.variant.impl.VariantOutputImpl
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -47,6 +49,25 @@ android {
     packaging {
         resources {
             excludes += setOf("META-INF/*.kotlin_module", "META-INF/*.version", "kotlin/**")
+        }
+    }
+}
+
+/**
+ * 产物文件名。
+ *
+ * 默认是 `app-release.apk`，和「本地动画」这个叫法对不上，也不方便在下载目录里认出来。
+ * 这里只改输出文件名，包名（`applicationId`）与资源都不动；debug 包加后缀，
+ * 避免和正式包在同一个 `outputs/` 目录里互相覆盖。
+ *
+ * 服务端下载页固定取数据目录下的 `app.apk`（`server/src/download/info.ts`），
+ * 部署时把正式包拷过去并按该名字存放即可，不必改服务端。
+ */
+androidComponents {
+    onVariants { variant ->
+        val suffix = if (variant.buildType == "debug") "-debug" else ""
+        variant.outputs.forEach { output ->
+            (output as? VariantOutputImpl)?.outputFileName?.set("本地动画$suffix.apk")
         }
     }
 }

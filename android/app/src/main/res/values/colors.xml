@@ -7,4 +7,6 @@
     <color name="shell_muted">#9AA0A6</color>
     <color name="shell_accent">#4C8DFF</color>
     <color name="shell_danger">#F2545B</color>
+    <!-- 启动图标背景：取桌面图标（desktop/assets/icon.png）的平均色，裁切露边时不与前景冲突 -->
+    <color name="ic_launcher_background">#CEADC8</color>
 </resources>

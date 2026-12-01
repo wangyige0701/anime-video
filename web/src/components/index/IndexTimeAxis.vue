@@ -6,15 +6,7 @@
 			{{ collapsedTip.label }}
 		</span>
 
-		<div
-			class="time-axis"
-			:class="{ expanded, dragging, dense }"
-			@wheel="onWheel"
-			@touchstart="onTouchStart"
-			@touchmove="onTouchMove"
-			@touchend="onTouchEnd"
-			@touchcancel="onTouchEnd"
-		>
+		<div class="time-axis" :class="{ expanded, dragging, dense }" @wheel="onWheel">
 			<div v-if="expanded" class="panel-head">
 				<span class="head-range">{{ rangeLabel }}</span>
 				<span class="head-side">
@@ -279,11 +271,20 @@ onMounted(() => {
 	if (viewport.value) {
 		observer.observe(viewport.value);
 	}
+	// 双指手势订阅在 document 上：手指可能落在面板外，绑在元素上会丢手势
+	document.addEventListener('touchstart', onTouchStart, { passive: false });
+	document.addEventListener('touchmove', onTouchMove, { passive: false });
+	document.addEventListener('touchend', onTouchEnd);
+	document.addEventListener('touchcancel', onTouchEnd);
 });
 
 onBeforeUnmount(() => {
 	observer?.disconnect();
 	observer = void 0;
+	document.removeEventListener('touchstart', onTouchStart);
+	document.removeEventListener('touchmove', onTouchMove);
+	document.removeEventListener('touchend', onTouchEnd);
+	document.removeEventListener('touchcancel', onTouchEnd);
 });
 
 // 全量数据刷新后轴会被重建，窗口按新数据与当前选中范围重新初始化
@@ -321,12 +322,25 @@ function onPointerLeave() {
  * 缩放时手指底下的月份保持不动。
  *
  * 双指一落下就取消单指划选：否则第一根手指已经开启了选区间，面板会跟着乱动。
+ *
+ * 手势挂在 `document` 上而不是面板元素上：捏合起手两指必然张开，而这块面板只有 118px 高，
+ * 缩小（从张开捏到合拢）时手指几乎一定有一根落在面板外——绑在元素上就整段收不到，
+ * 表现就是「只能放大不能缩小」。改为订阅全局触摸，按**两指中点**是否落在刻度附近判断。
  */
 let pinch: { distance: number; count: number; anchor: number } | null = null;
+
+/** 两指中点的判定半径：中点落在面板外这么近的范围内也算在操作这条轴 */
+const PINCH_REACH = 24;
 
 function touchDistance(touches: TouchList) {
 	const [a, b] = [touches[0]!, touches[1]!];
 	return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+}
+
+/** 两指中点 */
+function touchCenter(touches: TouchList) {
+	const [a, b] = [touches[0]!, touches[1]!];
+	return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
 }
 
 function onTouchStart(event: TouchEvent) {
@@ -337,12 +351,22 @@ function onTouchStart(event: TouchEvent) {
 	if (!rect || rect.width <= 0) {
 		return;
 	}
+	const center = touchCenter(event.touches);
+	if (
+		center.x < rect.left - PINCH_REACH ||
+		center.x > rect.right + PINCH_REACH ||
+		center.y < rect.top - PINCH_REACH ||
+		center.y > rect.bottom + PINCH_REACH
+	) {
+		return;
+	}
 	cancel();
 	const current = currentView.value;
-	const middle = (event.touches[0]!.clientX + event.touches[1]!.clientX) / 2;
 	const tick = rect.width / current.count;
-	const local = Math.min(Math.max((middle - rect.left) / tick, 0), current.count);
+	const local = Math.min(Math.max((center.x - rect.left) / tick, 0), current.count);
 	pinch = { distance: touchDistance(event.touches), count: current.count, anchor: current.start + local };
+	// 手势已经归这条轴所有：拦掉浏览器的滚动与页面缩放，否则移动一半就被 touchcancel 打断
+	event.preventDefault();
 }
 
 function onTouchMove(event: TouchEvent) {

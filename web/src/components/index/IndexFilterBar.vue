@@ -1,5 +1,5 @@
 <template>
-	<div ref="root" class="filter-bar">
+	<div ref="root" class="filter-bar" :class="{ 'is-collapsed': collapsed }">
 		<!-- 标签文案说明该分段选择器筛选的是什么，避免只看到「标签/状态/时间」不知含义 -->
 		<div class="group mode-group">
 			<span class="group-label">筛选方式</span>
@@ -12,7 +12,23 @@
 			/>
 		</div>
 
-		<div class="content">
+		<!-- 默认铺开，但必须留一个明确的收起入口：手机上一整块筛选常驻会吃掉小半屏 -->
+		<button
+			v-if="compact"
+			type="button"
+			class="collapse-toggle"
+			:aria-expanded="!collapsed"
+			:aria-label="collapsed ? '展开筛选面板' : '收起筛选面板'"
+			:title="collapsed ? '展开筛选面板' : '收起筛选面板'"
+			@click="collapsed = !collapsed"
+		>
+			<el-icon :size="14">
+				<ArrowUp v-if="collapsed" />
+				<ArrowDown v-else />
+			</el-icon>
+		</button>
+
+		<div v-show="!collapsed" class="content">
 			<IndexFilterOptions
 				v-if="filter.mode === 'types'"
 				:options="typeOptions"
@@ -42,8 +58,10 @@
 </template>
 
 <script setup lang="ts">
+import { ArrowDown, ArrowUp } from '@element-plus/icons-vue';
 import type { SeriesFilterMode, SeriesSortMode } from '@/utils/seriesQuery';
 import { useIndexFilterStore } from '@/stores/indexFilter';
+import { useCompactLayout } from '@/utils/device';
 import { writableSeriesStatus } from '~shared/series-status';
 import { seriesTypes } from '~shared/series-types';
 
@@ -53,11 +71,20 @@ import { seriesTypes } from '~shared/series-types';
  * 两种版面是两套形态，不是同一套缩放：
  * - 桌面：一条单行栏，标签只露一行，鼠标悬浮时在栏**上方**浮出完整标签；
  * - 紧凑版面（窄屏 / 触屏）：整条栏自身向上撑开，分段控件一行、标签或时间轴一行，
- *   标签全部铺开（超出的部分在栏内滚动），没有任何浮层、没有「展开」按钮。
- *   手机屏幕本来就窄，再叠一层浮在列表和过滤栏之间的面板，层级和触控都会打架。
+ *   标签全部铺开（超出的部分在栏内滚动），没有任何浮层。手机屏幕本来就窄，
+ *   再叠一层浮在列表和过滤栏之间的面板，层级和触控都会打架。
+ *
+ * 紧凑版面默认铺开，右上角有收起按钮：一整块筛选常驻会吃掉小半屏，
+ * 用户看完/选完需要能把它收回去。
  */
 
 const filter = useIndexFilterStore();
+
+/** 紧凑版面：窄屏或触屏。只有这里才有「收起 / 展开」，桌面跟随悬停 */
+const compact = useCompactLayout();
+
+/** 紧凑版面下第二行（标签 / 时间轴）是否收起 */
+const collapsed = ref(false);
 
 const root = useTemplateRef('root');
 
@@ -162,6 +189,25 @@ function onSortChange(value: string | number | boolean) {
 	flex: 0 0 auto;
 }
 
+// 收起 / 展开：只在紧凑版面出现，用方向明确的小按钮，不占用第二行的空间
+.collapse-toggle {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 26px;
+	padding: 0;
+	color: map.get(token.$theme, 'l-8');
+	background-color: rgba(#fff, 0.1);
+	border: 1px solid map.get(token.$theme, 'd-4');
+	border-radius: 13px;
+	cursor: pointer;
+	&:active {
+		background-color: rgba(#000, 0.16);
+	}
+}
+
 /**
  * 紧凑版面：整条栏向上撑开成一块「筛选面板」。
  *
@@ -188,12 +234,18 @@ function onSortChange(value: string | number | boolean) {
 		display: grid;
 		grid-template-rows: var(--filter-row-h) auto;
 		// 两侧按内容宽度、中间一列吃掉余量：分段控件不会被拉伸变形
-		grid-template-columns: auto 1fr auto;
+		grid-template-columns: auto 1fr auto auto;
 		gap: var(--filter-gap) var(--filter-pad-x);
 		padding: var(--filter-pad-y) var(--filter-pad-x);
+
+		// 收起后第二行整块消失，行距也要跟着去掉，否则会留一条空缝
+		&.is-collapsed {
+			grid-template-rows: var(--filter-row-h);
+			row-gap: 0;
+		}
 	}
 
-	// 必须显式定位：中间的 `.content` 要跨三列，自动放置会把「排序方式」挤到第三行
+	// 必须显式定位：中间的 `.content` 要跨四列，自动放置会把「排序方式」挤到第三行
 	.mode-group {
 		grid-area: 1 / 1;
 	}
@@ -201,6 +253,10 @@ function onSortChange(value: string | number | boolean) {
 	.sort-group {
 		grid-area: 1 / 3;
 		justify-self: end;
+	}
+
+	.collapse-toggle {
+		grid-area: 1 / 4;
 	}
 
 	.group {
@@ -215,7 +271,7 @@ function onSortChange(value: string | number | boolean) {
 	}
 
 	.content {
-		grid-area: 2 / 1 / 3 / 4;
+		grid-area: 2 / 1 / 3 / 5;
 		height: auto;
 		max-height: var(--filter-content-max);
 		align-items: flex-start;

@@ -221,7 +221,13 @@ function autoChangeImage() {
 	}
 }
 
-// 触屏没有 hover：排序入口常显，否则整块按钮是空的
+/**
+ * 没有悬停能力的设备上常显。
+ *
+ * 手机上这个入口根本不渲染（模板由 `pcOnly` 控制），这条规则是给
+ * 「触屏电脑」用的：Windows 平板模式下 `(hover: none)` 成立，
+ * 只靠 hover 显示的话整个按钮永远是空的。
+ */
 @include device.coarse-pointer {
 	.manage {
 		opacity: 1;

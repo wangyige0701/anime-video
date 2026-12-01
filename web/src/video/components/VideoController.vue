@@ -214,7 +214,7 @@ function playbackRateClickHandler() {
 		cursor: pointer;
 		font-size: v-bind('ICON_SIZE');
 		transition: transform 0.3s ease;
-		&:not(.no-hover):hover {
+		&:hover {
 			transform: scale(1.1);
 		}
 	}

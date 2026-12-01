@@ -58,6 +58,30 @@ describe('手持设备判定', () => {
 		expect(isHandheldDevice()).toBe(true);
 	});
 
+	/**
+	 * iPadOS 13 起 Safari 发的是桌面 UA，UA 里没有 `iPad`。
+	 * 只按关键字判会把 iPad 当成 Mac，仅限电脑的入口就会出现在平板上。
+	 */
+	it('iPad 桌面 UA（Macintosh + 多点触摸）算手持设备', async () => {
+		vi.stubGlobal('navigator', {
+			userAgent:
+				'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15',
+			maxTouchPoints: 5,
+		});
+		const { isHandheldDevice } = await import('@/utils/device');
+		expect(isHandheldDevice()).toBe(true);
+	});
+
+	it('Mac 桌面 UA 没有触摸点，不算手持设备', async () => {
+		vi.stubGlobal('navigator', {
+			userAgent:
+				'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15',
+			maxTouchPoints: 0,
+		});
+		const { isHandheldDevice } = await import('@/utils/device');
+		expect(isHandheldDevice()).toBe(false);
+	});
+
 	it('与视口宽度无关：电脑缩小窗口仍算电脑', async () => {
 		vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0' });
 		const { isHandheldDevice, isMobileWidth } = await import('@/utils/device');

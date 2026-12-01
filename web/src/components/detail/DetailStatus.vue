@@ -175,7 +175,12 @@ $unaired-color: #f0bb72;
 		opacity: 1;
 	}
 
-	// 触屏没有 hover，删除入口常显，否则这个状态标签永远删不掉
+	/**
+	 * 没有悬停能力的设备上常显。
+	 *
+	 * 手机上删除按钮不渲染（模板由 `pcOnly` 控制），这条是给触屏电脑的：
+	 * 只靠 hover 显示的话，这个状态永远删不掉。
+	 */
 	@include device.coarse-pointer {
 		.del-btn {
 			opacity: 1;
@@ -210,9 +215,6 @@ $unaired-color: #f0bb72;
 	&.status-id-4 {
 		--color: var(--unaired-color);
 		--hover-color: var(--unaired-color-hover);
-	}
-	&.status-id-4 {
-		--color: var(--unaired-color);
 	}
 	&::before {
 		content: '';

@@ -458,7 +458,12 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		opacity: 1;
 	}
 
-	// 触屏没有 hover，集数标记（TV / 特别篇）常显，否则看不见也点不到
+	/**
+	 * 没有悬停能力的设备上常显。
+	 *
+	 * 手机上标记不渲染（模板由 `pcOnly` 控制），这条是给触屏电脑的：
+	 * 只靠 hover 显示的话，「特别篇」标记永远看不见也点不到。
+	 */
 	@include device.coarse-pointer {
 		.kind {
 			opacity: 1;

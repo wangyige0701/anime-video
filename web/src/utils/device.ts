@@ -102,7 +102,18 @@ export function isHandheldDevice() {
 	if (typeof window !== 'undefined' && window.__APP_NATIVE__) {
 		return true;
 	}
-	return HANDHELD_UA.test(navigator.userAgent);
+	if (HANDHELD_UA.test(navigator.userAgent)) {
+		return true;
+	}
+	/*
+	 * iPadOS 13 起 Safari 默认发送桌面 UA（`Macintosh; Intel Mac OS X`），
+	 * 上面那条正则里的 `iPad` 永远匹配不到，于是平板上会把「配对码 / AI / Bangumi」
+	 * 这些仅限电脑的入口渲染出来——点开只会在服务端的本机校验上失败。
+	 *
+	 * 触摸点数是可靠的区分：Mac 没有触摸屏（0），iPad 至少 5 点。
+	 * Windows 触屏本虽然也有多点触摸，但 UA 不含 `Macintosh`，不会误判。
+	 */
+	return /Macintosh/.test(navigator.userAgent) && (navigator.maxTouchPoints ?? 0) > 1;
 }
 
 /** 只读判定，供模板条件渲染；UA 不会变，不需要响应式 */

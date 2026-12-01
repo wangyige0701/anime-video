@@ -78,16 +78,11 @@ function measure() {
 		return;
 	}
 	/*
-	 * 行高要问文本节点，不是外层 div。
+	 * 行高不能读 `getComputedStyle`：`.body` 只是包裹层，`line-height` 是 `normal`，
+	 * 拿到的是字符串「normal」，`parseFloat` 得 NaN、退回猜测值。实际 27px 行高按 22px 裁，
+	 * 正好切在第六行中间，截断处会露出半行字。
 	 *
-	 * `.body` 只是包裹层，`line-height` 是 `normal`，`getComputedStyle` 拿到的是字符串
-	 * 「normal」，`parseFloat` 得到 NaN、退回 22px 的猜测值。实际行高 27px 时，
-	 * 6 行的高度按 22×6=132 裁，正好切在第六行中间——截断处露出半行字。
-	 */
-	/*
-	 * 行高不能读 `getComputedStyle`：这里的 `line-height` 是 `normal`，返回的是字符串
-	 * 「normal」，只能靠字号去猜，猜大猜小都会让最后一行被切掉半行。
-	 * 用文本的行框直接量：`getClientRects()` 一行一个矩形，相邻两行的顶边差就是真实行高。
+	 * 用文本行框直接量：`getClientRects()` 一行一个矩形，相邻两行顶边差就是真实行高。
 	 */
 	const text = element.querySelector('.content') ?? element;
 	const lineHeight = measureLineHeight(text);
@@ -210,6 +205,10 @@ async function endEditDescription(value: string) {
 	@include device.mobile {
 		.toggle {
 			display: inline-flex;
+			// 20px 高的文字链在手机上太难点，抬到 32px 的整行点击区
+			min-height: 32px;
+			align-items: center;
+			padding: 0;
 		}
 
 		.body.collapsed {

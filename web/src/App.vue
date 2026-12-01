@@ -34,6 +34,7 @@
 <script setup lang="ts">
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { onBeforeMount, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
+import { useRoute } from 'vue-router';
 import { WebRoute } from '~shared/web-route-config';
 import { useVideoStore } from './stores/video';
 import { useDeviceStore } from './stores/device';
@@ -61,6 +62,7 @@ const HEADER_SCROLLED_THRESHOLD = 8;
 
 const scrollbarRef = useTemplateRef('scrollbar');
 const scrolled = ref(0);
+const route = useRoute();
 
 function onScroll({ scrollTop }: { scrollTop: number }) {
 	scrolled.value = scrollTop;
@@ -133,6 +135,20 @@ const END_REACHED_DISTANCE = 32;
 
 /** 本轮是否已经因为触底发过请求；离开底部区域后重置，避免在底部反复滚动重复翻页 */
 let endReachedLatched = false;
+
+/**
+ * 换页时一定要解锁。
+ *
+ * 新页面可能一打开就贴在底部（内容不足一屏、或路由切换时滚动位置尚未归零），
+ * 此时不会产生「离开底部区域」的滚动事件，锁会一直带到下一页，
+ * 那一页再怎么滚到底都不会加载。
+ */
+watch(
+	() => route.fullPath,
+	() => {
+		endReachedLatched = false;
+	},
+);
 
 /**
  * 触底通知。

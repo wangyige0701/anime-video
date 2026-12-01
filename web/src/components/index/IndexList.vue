@@ -265,7 +265,14 @@ watch(
 	},
 );
 
-endReachedEmitter.on('endReached', (event) => {
+/**
+ * 触底后翻下一页。
+ *
+ * 用具名函数而不是内联箭头函数：`endReachedEmitter` 是模块级单例，
+ * 搜索页每次进入都会新建一个 `IndexList`，匿名函数无法解绑，
+ * 退出后监听会一直累积并继续持有已卸载组件的状态（每滚一次就多翻一页）。
+ */
+function onEndReached(event: { direction: string }) {
 	if (status.over || status.loading) {
 		return;
 	}
@@ -274,7 +281,7 @@ endReachedEmitter.on('endReached', (event) => {
 	}
 	page.value++;
 	void load(false);
-});
+}
 
 /**
  * 全量刷新后重新计算已加载页数内的数据。
@@ -282,7 +289,7 @@ endReachedEmitter.on('endReached', (event) => {
  * 刷新事件给出的是完整未过滤列表，必须按当前条件重新过滤排序后再截取，
  * 否则会把不符合过滤条件的系列塞回列表。
  */
-refreshEmitter.on('series', (series) => {
+function onSeriesRefreshed(series: SeriesModel[]) {
 	// 全量数据是叠层与成员面板的唯一来源，先更新它再重算列表
 	allSeries.value = series;
 	// 被合并的系列在这里同样要剔除，否则刚合并完的成员会立即被刷新事件重新塞回列表。
@@ -292,6 +299,14 @@ refreshEmitter.on('series', (series) => {
 	if (items.length < total) {
 		status.offOver();
 	}
+}
+
+endReachedEmitter.on('endReached', onEndReached);
+refreshEmitter.on('series', onSeriesRefreshed);
+
+onScopeDispose(() => {
+	endReachedEmitter.off('endReached', onEndReached);
+	refreshEmitter.off('series', onSeriesRefreshed);
 });
 
 /**

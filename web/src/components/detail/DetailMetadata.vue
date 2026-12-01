@@ -68,7 +68,7 @@ const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
 	 * 窄屏：竖线三列在 247px 里每列只剩 82px、再去掉 40px 内边距，
 	 * 类型标签只能竖着一个个排，整块长到六行高。
 	 *
-	 * 改成两行：状态与上线时间并排一行，类型独占一行横向铺开；
+	 * 改成三块各占一整行（状态、上线时间、类型），标签与值并排；
 	 * 竖线在这么窄的格子之间只是噪音，一并去掉。
 	 */
 	@include device.mobile {

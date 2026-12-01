@@ -591,6 +591,8 @@ node scripts/check-vue-tags.mjs
 - **靠 hover 才露出的操作入口必须补 `@media (hover: none)` 常显**（现有：`DetailImage` 的排序按钮、`DetailSeason` 的集数标记、`DetailStatus` 的删除按钮）。触屏上 `opacity: 0` 的元素依然占着命中区，用户既看不见也猜不到。
 - **浮层触发看 `useCoarsePointer()`**（`utils/pointer.ts`，查询 `(hover: none)`），不要用宽度判断：横屏手机宽 812 同样没有 hover，按宽度会判成桌面导致面板打不开。弹层写 `:trigger="popoverTrigger"`，tooltip 在触屏上直接不注册。
 - **视口**：`index.html` 已带 `viewport-fit=cover`（`env(safe-area-inset-*)` 才有值）与 `interactive-widget=resizes-content`（软键盘压缩内容区而不是顶飞页面）。新增固定定位元素时要考虑 `safe-area-inset-top/left/right`。
+- **只在电脑上提供的功能用 `usePcOnly()`**（`utils/device.ts`）：配对码（设置・客户端）、AI 接口与 Bangumi 配置、详情页的 Bangumi 同步。判据是设备形态（UA + 原生桥），不是视口宽度——电脑缩窄窗口不该丢功能，手机横屏也不该多出来。隐藏入口的同时要跳过对应的数据请求，服务端这些接口只接受本机来源，手机上调用会拿 403（`server/middlewares/local-only.ts`）。
+- **`views/setting.vue` 窄屏是纵向堆叠**：`.setting-body` 必须 `align-items: stretch`，否则默认的 `flex-start` 会让面板按内容宽度收缩，右侧空出一条。
 
 ## 兼容性与修改边界
 

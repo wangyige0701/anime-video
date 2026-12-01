@@ -1,0 +1,108 @@
+import os from 'node:os';
+import { describe, expect, it, vi } from 'vitest';
+import { isLocalOnlyRequest, isLocalRequest, localOnly } from '~server/middlewares/local-only';
+
+/**
+ * 本机专属接口。
+ *
+ * 手机端收掉入口只是「看不见」，这条中间件负责「做不到」：配对后的手机拿到 token
+ * 后仍然可以直连接口，凭据读写与 Bangumi 同步必须只认本机来源。
+ */
+function createContext(options: { method?: string; path?: string; address?: string }) {
+	return {
+		method: options.method ?? 'GET',
+		path: options.path ?? '/data/settings',
+		request: { socket: { remoteAddress: options.address ?? '127.0.0.1' } },
+	};
+}
+
+async function run(options: Parameters<typeof createContext>[0]) {
+	const next = vi.fn(async () => void 0);
+	const ctx = createContext(options);
+	await localOnly()(ctx as never, next);
+	return next;
+}
+
+/** 取一个真实的网卡 IPv4，用来验证「本机用内网 IP 打开」的情况 */
+function lanAddress() {
+	for (const entries of Object.values(os.networkInterfaces())) {
+		for (const entry of entries ?? []) {
+			if (entry.family === 'IPv4' && !entry.internal) {
+				return entry.address;
+			}
+		}
+	}
+	return null;
+}
+
+describe('本机专属接口规则', () => {
+	it('写设置、读设置、连通性探测、Bangumi 三段式都在范围内', () => {
+		expect(isLocalOnlyRequest('PUT', '/data/settings')).toBe(true);
+		// 读也拦：回显的就是 AI 与 Bangumi 两组配置
+		expect(isLocalOnlyRequest('GET', '/data/settings')).toBe(true);
+		expect(isLocalOnlyRequest('POST', '/data/settings/ai/probe')).toBe(true);
+		expect(isLocalOnlyRequest('POST', '/data/settings/bangumi/probe')).toBe(true);
+		expect(isLocalOnlyRequest('POST', '/data/series/123/bangumi/match')).toBe(true);
+		expect(isLocalOnlyRequest('POST', '/data/series/123/bangumi/preview')).toBe(true);
+		expect(isLocalOnlyRequest('POST', '/data/series/123/bangumi/apply')).toBe(true);
+	});
+
+	it('业务数据与日常操作不受限', () => {
+		expect(isLocalOnlyRequest('PUT', '/data/series/123/title')).toBe(false);
+		expect(isLocalOnlyRequest('POST', '/data/series/123/episodes/1/title')).toBe(false);
+		expect(isLocalOnlyRequest('GET', '/data/series')).toBe(false);
+		// 方法不符不算命中：GET 不可能触发探测
+		expect(isLocalOnlyRequest('GET', '/data/settings/ai/probe')).toBe(false);
+	});
+});
+
+describe('本机来源判定', () => {
+	it('回环地址算本机', () => {
+		for (const address of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+			expect(isLocalRequest(createContext({ address }) as never)).toBe(true);
+		}
+	});
+
+	it('局域网来源不算本机', () => {
+		expect(isLocalRequest(createContext({ address: '192.168.1.20' }) as never)).toBe(false);
+	});
+
+	it('本机用自己的网卡 IP 访问仍算本机', () => {
+		const address = lanAddress();
+		if (!address) {
+			return;
+		}
+		expect(isLocalRequest(createContext({ address }) as never)).toBe(true);
+	});
+});
+
+describe('拦截行为', () => {
+	it('本机改设置放行', async () => {
+		expect(await run({ method: 'PUT', path: '/data/settings' })).toHaveBeenCalledTimes(1);
+	});
+
+	it('手机改设置被拒', async () => {
+		await expect(run({ method: 'PUT', path: '/data/settings', address: '192.168.1.20' })).rejects.toMatchObject({
+			code: 403,
+		});
+	});
+
+	it('手机触发 Bangumi 同步被拒', async () => {
+		await expect(
+			run({ method: 'POST', path: '/data/series/123/bangumi/apply', address: '192.168.1.20' }),
+		).rejects.toMatchObject({ code: 403 });
+	});
+
+	it('手机读设置被拒：回显的就是那两组配置', async () => {
+		await expect(run({ method: 'GET', path: '/data/settings', address: '192.168.1.20' })).rejects.toMatchObject({
+			code: 403,
+		});
+	});
+
+	it('手机日常操作不受影响', async () => {
+		expect(await run({ method: 'GET', path: '/data/series', address: '192.168.1.20' })).toHaveBeenCalledTimes(1);
+		expect(
+			await run({ method: 'PUT', path: '/data/series/123/title', address: '192.168.1.20' }),
+		).toHaveBeenCalledTimes(1);
+	});
+});

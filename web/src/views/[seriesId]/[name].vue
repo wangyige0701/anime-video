@@ -12,8 +12,8 @@
 						show-edit-icon
 						@blur="updateSeriesTitle"
 					/>
-					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页 -->
-					<BangumiSync v-if="settingsStore.syncAvailable" :series-id="seriesId" @applied="handleApplied" />
+					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机端同样不开放 -->
+					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 				</div>
 				<DetailMetadata />
 				<DetailDescription :series="series.value" :disabled="status.waiting" />
@@ -64,6 +64,7 @@ import DetailImageManage from '@/components/detail/DetailImageManage.vue';
 import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
 import { createPlaylist } from '@/player/playlist';
 import { orderDisplayImages, orderMergedSeasons } from '@/utils/seriesMerge';
+import { usePcOnly } from '@/utils/device';
 import { findSeasonIdOfEpisode } from '@/utils/lastWatched';
 import { refreshEmitter } from '@/events/refresh';
 import { openDialog } from '@/utils/dialog';
@@ -82,6 +83,9 @@ route.meta.setTitle!(name);
 let isUnmounted = false;
 const playerStore = usePlayerStore();
 const settingsStore = useSettingsStore();
+/** Bangumi 同步只在电脑上开放：它要读写服务端片库的季集标题，手机端连入口都不给 */
+const pcOnly = usePcOnly();
+const showBangumiSync = computed(() => pcOnly.value && settingsStore.syncAvailable);
 const seriesId = useRoute(WebRoute.DETAIL).params.seriesId;
 const status = useVueStatusRef('waiting', 'sorting').onWaiting();
 const videoBoxRef = useTemplateRef('videoBoxRef');
@@ -457,7 +461,10 @@ function play(episode: Episode, season: Season, series: Series) {
 
 onMounted(async () => {
 	// 与详情请求并行：同步入口只依赖设置状态，不必等它返回再加载页面
-	void settingsStore.ensure();
+	// 手机端不开放同步，也就不必拉设置：该接口只接受本机来源，拉了只会弹一次 403
+	if (pcOnly.value) {
+		void settingsStore.ensure();
+	}
 	try {
 		const info = await useVideoStore().getSeriesDetail(seriesId);
 		series.value = info;

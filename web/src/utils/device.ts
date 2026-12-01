@@ -1,3 +1,5 @@
+import { computed } from 'vue';
+
 /**
  * 窄屏断点。
  *
@@ -11,4 +13,37 @@ export const MOBILE_BREAKPOINT = 768;
 
 export function isMobileWidth(width: number) {
 	return width <= MOBILE_BREAKPOINT;
+}
+
+/**
+ * 手机 / 平板的 UA 特征。
+ *
+ * 不看宽度：横屏手机（812px）比不少平板还宽，按宽度判会把它当成电脑。
+ * Android 平板通常不带 `Mobile`，但一定带 `Android`。
+ */
+const HANDHELD_UA = /Android|iPhone|iPad|iPod|HarmonyOS|Mobile/i;
+
+/**
+ * 是否是手持设备（手机 / 平板 / 安卓壳）。
+ *
+ * 用于「只在电脑上提供的功能」：AI 接口配置、Bangumi 配置与数据同步、配对码查看。
+ * 这些操作要么需要文件系统，要么属于服务端管理员的事，手机上不该有入口。
+ *
+ * 判定只看设备形态，不看窗口大小：把电脑浏览器缩小成手机宽度不该丢功能，
+ * 反过来手机横屏也不该多出功能。
+ */
+export function isHandheldDevice() {
+	if (typeof navigator === 'undefined') {
+		return false;
+	}
+	// 原生壳只跑在手机上：UA 可以被定制，桥对象是更直接的证据
+	if (typeof window !== 'undefined' && window.__APP_NATIVE__) {
+		return true;
+	}
+	return HANDHELD_UA.test(navigator.userAgent);
+}
+
+/** 只读判定，供模板条件渲染；UA 不会变，不需要响应式 */
+export function usePcOnly() {
+	return computed(() => !isHandheldDevice());
 }

@@ -5,7 +5,7 @@
 		<div class="setting-body">
 			<!-- 每个分组是独立子路由，刷新后仍停留在当前分组 -->
 			<nav class="setting-menu">
-				<div v-for="group in groups" :key="group.label" class="menu-group">
+				<div v-for="group in visibleGroups" :key="group.label" class="menu-group">
 					<span class="group-label">{{ group.label }}</span>
 					<router-link
 						v-for="item in group.items"
@@ -29,6 +29,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue';
 import { Brush, Cellphone, Connection, MagicStick, VideoPlay } from '@element-plus/icons-vue';
+import { usePcOnly } from '@/utils/device';
 
 definePage({
 	name: 'Setting',
@@ -71,6 +72,38 @@ const groups: SettingGroup[] = [
 		],
 	},
 ];
+
+/**
+ * 只在电脑上开放的分组。
+ *
+ * 「客户端」显示一次性配对码，「外部服务」要填服务端凭据、还要读写片库的季集标题，
+ * 都属于服务端管理员的操作。手机端连入口一起收掉：能点开却只能看到「不可用」，
+ * 比看不到更让人困惑；服务端另有本机校验兜底（`server/middlewares/local-only.ts`）。
+ */
+const PC_ONLY_ROUTES: SettingRouteName[] = ['SettingClient', 'SettingAi', 'SettingBangumi'];
+
+const pcOnly = usePcOnly();
+const router = useRouter();
+const route = useRoute();
+
+const visibleGroups = computed(() => {
+	if (pcOnly.value) {
+		return groups;
+	}
+	return groups
+		.map((group) => ({ ...group, items: group.items.filter((item) => !PC_ONLY_ROUTES.includes(item.name)) }))
+		.filter((group) => group.items.length > 0);
+});
+
+// 直接输入地址进到被收掉的分组时退回外观，否则手机上会停在空白页
+watchEffect(() => {
+	if (pcOnly.value) {
+		return;
+	}
+	if (PC_ONLY_ROUTES.includes(String(route.name ?? '') as SettingRouteName)) {
+		void router.replace({ name: 'SettingAppearance' });
+	}
+});
 </script>
 
 <style scoped lang="scss">

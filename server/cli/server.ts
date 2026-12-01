@@ -11,15 +11,23 @@ import { createShutdownHandler } from './shutdown';
 // @ts-expect-error
 globalThis.__APP_CONFIG__ = config;
 
-const [{ response }, { error }, { closeLogger, createLogger, logger, requestLog }, { csrf }, { cors }, { appToken }] =
-	await Promise.all([
-		import('~server/middlewares/response'),
-		import('~server/middlewares/error'),
-		import('~server/middlewares/logger'),
-		import('~server/src/security/csrf'),
-		import('~server/middlewares/cors'),
-		import('~server/middlewares/app-token'),
-	]);
+const [
+	{ response },
+	{ error },
+	{ closeLogger, createLogger, logger, requestLog },
+	{ csrf },
+	{ cors },
+	{ appToken },
+	{ localOnly },
+] = await Promise.all([
+	import('~server/middlewares/response'),
+	import('~server/middlewares/error'),
+	import('~server/middlewares/logger'),
+	import('~server/src/security/csrf'),
+	import('~server/middlewares/cors'),
+	import('~server/middlewares/app-token'),
+	import('~server/middlewares/local-only'),
+]);
 
 const SERVER = __APP_CONFIG__.server;
 const DISCOVERY = __APP_CONFIG__.discovery;
@@ -45,6 +53,8 @@ export default function getInstance() {
 		.use(cors())
 		// 配对校验在 CSRF 之前：没配对的设备先被挡掉，不必再解释令牌为什么不合法
 		.use(appToken())
+		// 配过对的手机也不该改服务端凭据或触发 Bangumi 同步：这几类接口只认本机来源
+		.use(localOnly())
 		// CSRF 必须在路由之前：拒绝要发生在进入 controller 与数据层之前
 		.use(csrf())
 		.use(decorator.middleware())

@@ -583,6 +583,7 @@ node scripts/check-vue-tags.mjs
 - **主区留白**：桌面 `.main` 的 `padding-left` 预留 `$menu-width + $main-padding`；窄屏归零、横向改用 `$mobile-padding`，并在 `.main-container` 底部垫出 `$tabbar-height + env(safe-area-inset-bottom)`，否则最后一行被标签栏压住。
 - **让开标签栏**：任何 `position: fixed` 落在底部、或 `position: sticky; bottom` 的元素都要加上标签栏与安全区的高度（现有：`BackToTop`、首页 `.filter`）。页面如果再引入自己的吸底栏，同规则处理。
 - **页面自带左右留白必须在窄屏重算**：`views/[seriesId]/[name].vue` 的 `.detail` 桌面用 `50px` 左右内边距并再叠加侧边栏偏移，窄屏不覆盖就会溢出（见 `docs/changes/web/2026-12-01-mobile-detail.md`）。
+- **对话框宽度由 `assets/elements/dialog.scss` 收口**：`openDialog()` 传来的固定像素宽在窄屏由 `max-width: calc(100vw - 2 * $mobile-padding)` 夹住，业务侧继续传「理想宽度」，不要在每个调用点写媒体查询。
 - **头部**：`Search` 的根是 `.search-wrapper`（桌面 `flex: 0 1 auto` + 输入框 450px，窄屏 `flex: 1`）；`GlobalActions` 窄屏走 `is-compact` 只留图标，文案交给 `aria-label`。不要给 `.header` 的左右两组恢复 `flex: 1`，那会把搜索框顶成整行。
 - **触控目标**：窄屏可点区域不小于 44×44，交互元素写 `touch-action: manipulation` 并关掉 `-webkit-tap-highlight-color`。
 

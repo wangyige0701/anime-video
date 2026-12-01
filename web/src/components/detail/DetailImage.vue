@@ -238,4 +238,11 @@ function autoChangeImage() {
 		transform: scale(1.2);
 	}
 }
+
+// 窄屏与标题并排，220px 会把信息区挤到无路可走
+@media (max-width: #{token.$mobile-width}) {
+	.image-container {
+		width: 104px;
+	}
+}
 </style>

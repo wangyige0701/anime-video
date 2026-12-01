@@ -75,4 +75,23 @@ body {
 			padding-top: 15px;
 		}
 	}
+
+	/**
+	 * 窄屏。
+	 *
+	 * 各处 `openDialog()` 传的是固定像素宽（860 / 720），Element Plus 不会自适应，
+	 * 375px 屏直接横向溢出、页脚按钮跑出可视区。用 `max-width` 收口而不是改每个调用点：
+	 * 宽度上限属于对话框自身的能力，业务传「理想宽度」即可，具体值由这里按视口夹住。
+	 */
+	@media (max-width: #{token.$mobile-width}) {
+		.el-dialog {
+			max-width: calc(100vw - 2 * #{token.$mobile-padding});
+		}
+
+		.el-dialog__body {
+			// 窄屏内容本来就长，横向再留 20px 会让表格/表单挤在一起
+			padding-left: #{token.$mobile-padding};
+			padding-right: #{token.$mobile-padding};
+		}
+	}
 }

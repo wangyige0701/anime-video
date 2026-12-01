@@ -592,4 +592,40 @@ onBeforeUnmount(() => {
 .season-ghost {
 	opacity: 0.5;
 }
+
+/**
+ * 窄屏。
+ *
+ * 桌面版右侧那笔 `$menu-width + $main-padding` 是给浮动侧边栏让位的，
+ * 窄屏导航已经移到底部，这笔内边距会直接把内容挤成一条缝（375px 下只剩 15px），
+ * 所以这里只保留页面自身留白。海报随之缩到 104px 与信息并排，
+ * 比竖排一张 220px 大图更省纵向空间，首屏就能看到集数面板。
+ */
+@media (max-width: #{token.$mobile-width}) {
+	.detail {
+		--padding: #{token.$mobile-padding};
+		padding-right: var(--padding);
+	}
+
+	.top {
+		gap: 12px;
+		margin-bottom: 16px;
+
+		.info {
+			gap: 8px;
+			font-size: 0.875rem;
+		}
+
+		.title {
+			font-size: 1.15rem;
+		}
+	}
+
+	// 顶部右侧是标题区，窄屏没地方放，移到底部标签栏上方
+	.collapse-all {
+		top: auto;
+		right: 12px;
+		bottom: calc(#{token.$tabbar-height} + env(safe-area-inset-bottom, 0px) + 12px);
+	}
+}
 </style>

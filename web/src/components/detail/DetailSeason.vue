@@ -374,6 +374,11 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	@media (max-width: 950px) {
 		grid-template-columns: repeat(1, 1fr);
 	}
+	// 窄屏左右各 20px 太奢侈，和页面留白对齐
+	@media (max-width: #{token.$mobile-width}) {
+		gap: 8px;
+		padding: 5px #{token.$mobile-padding};
+	}
 }
 
 .episode {

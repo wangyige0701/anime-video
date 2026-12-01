@@ -87,7 +87,13 @@ object PairingClient {
         } catch (error: PairingException) {
             throw error
         } catch (error: SSLException) {
-            throw PairingException("证书校验失败：服务器证书可能已重新签发")
+            /*
+             * 指纹不符不会走到这里：`CertTrust` 会先抛带「期望/实际指纹」的 CertificateException，
+             * 被下面的分支兜住。能到这里说明握手本身没建立起来，最常见的是目标端口跑着明文 http
+             * （开发态 3020/3021），所以文案要把这个可能说出来，别再让人以为是证书问题。
+             */
+            val reason = error.message?.takeIf { it.isNotBlank() } ?: "握手失败"
+            throw PairingException("TLS 握手失败（$reason）：确认服务端以 https 启动，且该端口不是明文 http")
         } catch (error: Exception) {
             throw PairingException(describe(error))
         } finally {

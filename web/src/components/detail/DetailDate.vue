@@ -9,7 +9,7 @@
 			transition="popover-dropdown"
 			:show-after="0"
 			:hide-after="0"
-			:disabled="series.dateRef || !pcOnly"
+			:disabled="series.dateRef || !editable"
 			width="auto"
 			v-model:visible="visible"
 			@hide="updateDate"
@@ -18,7 +18,7 @@
 				<div v-if="isPlaceholder" class="placeholder">选择上线时间</div>
 				<div v-else class="date-container" :class="{ hover: visible }">
 					<span>{{ date[0] }} / {{ date[1]?.toString().padStart(2, '0') }}</span>
-					<el-button v-if="!visible && pcOnly" class="reset" text @click.stop="removeDate" title="重置">
+					<el-button v-if="!visible && editable" class="reset" text @click.stop="removeDate" title="重置">
 						<el-icon :class="{ loading: status.loading }" size="1.2rem"><RefreshLeft /></el-icon>
 					</el-button>
 				</div>
@@ -34,7 +34,7 @@
 <script setup lang="ts">
 import type { Series } from '@/data/series';
 import { DETAIL_SERIES_DATA } from '@/config/symbol';
-import { usePcOnly } from '@/utils/device';
+import { useEditable } from '@/utils/permission';
 import { isNumber } from '@wang-yige/utils';
 import { toMonthDate } from '@/utils/date';
 import { RefreshLeft } from '@element-plus/icons-vue';
@@ -42,7 +42,7 @@ import { RefreshLeft } from '@element-plus/icons-vue';
 const popover = useTemplateRef('popover');
 const status = useVueStatusRef('loading');
 const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
-const pcOnly = usePcOnly();
+const editable = useEditable();
 const visible = ref(false);
 const date = ref<[number?, number?]>([]);
 const isPlaceholder = computed(() => !isNumber(date.value[0]) || !isNumber(date.value[1]));

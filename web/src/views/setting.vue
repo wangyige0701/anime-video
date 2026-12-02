@@ -29,7 +29,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue';
 import { Brush, Cellphone, Connection, MagicStick, VideoPlay } from '@element-plus/icons-vue';
-import { usePcOnly } from '@/utils/device';
+import { useEditable } from '@/utils/permission';
 
 definePage({
 	name: 'Setting',
@@ -74,20 +74,21 @@ const groups: SettingGroup[] = [
 ];
 
 /**
- * 只在电脑上开放的分组。
+ * 只在可编辑的电脑上开放的分组。
  *
  * 「客户端」显示一次性配对码，「外部服务」要填服务端凭据、还要读写片库的季集标题，
- * 都属于服务端管理员的操作。手机端连入口一起收掉：能点开却只能看到「不可用」，
- * 比看不到更让人困惑；服务端另有本机校验兜底（`server/middlewares/local-only.ts`）。
+ * 都属于服务端管理员的操作。手机与「只读配对」的设备连入口一起收掉：能点开却只能
+ * 看到「不可用」或一步一个 403，比看不到更让人困惑；服务端另有本机校验兜底
+ * （`server/middlewares/local-only.ts`）。
  */
 const PC_ONLY_ROUTES: SettingRouteName[] = ['SettingClient', 'SettingAi', 'SettingBangumi'];
 
-const pcOnly = usePcOnly();
+const editable = useEditable();
 const router = useRouter();
 const route = useRoute();
 
 const visibleGroups = computed(() => {
-	if (pcOnly.value) {
+	if (editable.value) {
 		return groups;
 	}
 	return groups
@@ -95,9 +96,9 @@ const visibleGroups = computed(() => {
 		.filter((group) => group.items.length > 0);
 });
 
-// 直接输入地址进到被收掉的分组时退回外观，否则手机上会停在空白页
+// 直接输入地址进到被收掉的分组时退回外观，否则会停在空白页
 watchEffect(() => {
-	if (pcOnly.value) {
+	if (editable.value) {
 		return;
 	}
 	if (PC_ONLY_ROUTES.includes(String(route.name ?? '') as SettingRouteName)) {

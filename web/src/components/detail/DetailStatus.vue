@@ -10,14 +10,14 @@
 			transition="popover-dropdown"
 			:show-after="0"
 			:hide-after="0"
-			:disabled="series.statusRef || !pcOnly"
+			:disabled="series.statusRef || !editable"
 			v-model:visible="visible"
 		>
 			<template #reference>
 				<div v-if="!statusName" class="placeholder">选择状态</div>
 				<div v-else class="status-container" :class="[statusClass(currentStatus), visible ? 'hover' : '']">
 					<span>{{ statusName }}</span>
-					<el-button v-if="!visible && pcOnly" text class="del-btn" @click.stop="removeStatus" title="删除">
+					<el-button v-if="!visible && editable" text class="del-btn" @click.stop="removeStatus" title="删除">
 						<template #icon>
 							<el-icon size="1.1rem"><CircleCloseFilled /></el-icon>
 						</template>
@@ -44,7 +44,7 @@
 <script setup lang="ts">
 import type { Series } from '@/data/series';
 import { DETAIL_SERIES_DATA } from '@/config/symbol';
-import { usePcOnly } from '@/utils/device';
+import { useEditable } from '@/utils/permission';
 import { writableSeriesStatus } from '~shared/series-status';
 import { CircleCloseFilled } from '@element-plus/icons-vue';
 
@@ -52,7 +52,7 @@ const popover = useTemplateRef('popover');
 const detailStatuses = writableSeriesStatus;
 const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
 /** 状态同样只读：手机上误触会把整季标成「已完结」之类 */
-const pcOnly = usePcOnly();
+const editable = useEditable();
 const visible = ref(false);
 const currentStatus = ref(series.value.status);
 const statusName = computed(() => detailStatuses.find((item) => item.id === currentStatus.value)?.name);
@@ -178,7 +178,7 @@ $unaired-color: #f0bb72;
 	/**
 	 * 没有悬停能力的设备上常显。
 	 *
-	 * 手机上删除按钮不渲染（模板由 `pcOnly` 控制），这条是给触屏电脑的：
+	 * 手机与只读设备上删除按钮不渲染（模板由 `editable` 控制），这条是给触屏电脑的：
 	 * 只靠 hover 显示的话，这个状态永远删不掉。
 	 */
 	@include device.coarse-pointer {
@@ -260,7 +260,7 @@ $unaired-color: #f0bb72;
 		background: none;
 		font-weight: 500;
 		line-height: 1;
-		// 删除按钮在手机上不渲染（见模板的 pcOnly），这里也不再需要为它留定位
+		// 删除按钮在手机与只读设备上不渲染（见模板的 editable），这里也不再需要为它留定位
 		cursor: default;
 	}
 }

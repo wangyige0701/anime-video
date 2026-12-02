@@ -5,7 +5,7 @@
 			<span class="title">剧情简介</span>
 			<!-- 进入编辑或保存中时隐藏入口，保存完成后再出现 -->
 			<el-button
-				v-if="!editing && !status.modifyDescription && pcOnly"
+				v-if="!editing && !status.modifyDescription && editable"
 				class="edit"
 				text
 				size="small"
@@ -28,7 +28,7 @@
 				v-model:editing="editing"
 				:value="props.series.description"
 				:loading="status.modifyDescription"
-				:disabled="props.disabled || !pcOnly"
+				:disabled="props.disabled || !editable"
 				:hide-edit-icon="editing || status.modifyDescription"
 				@blur="endEditDescription"
 			/>
@@ -43,7 +43,7 @@
 <script setup lang="ts">
 import type { Series } from '@/data/series';
 import { Edit } from '@element-plus/icons-vue';
-import { usePcOnly } from '@/utils/device';
+import { useEditable } from '@/utils/permission';
 
 const props = defineProps<{
 	series: Series;
@@ -51,8 +51,8 @@ const props = defineProps<{
 }>();
 
 const status = useVueStatusRef('modifyDescription');
-/** 简介编辑同样是电脑上的操作，手机端只读 */
-const pcOnly = usePcOnly();
+/** 简介编辑是写操作：手机与只读设备上只读 */
+const editable = useEditable();
 /** 编辑器是否处于编辑态，由 TextEditor 的 v-model:editing 回传 */
 const editing = ref(false);
 /** 编辑器实例，仅用于从标题旁的按钮触发编辑 */

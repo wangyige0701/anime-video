@@ -53,6 +53,7 @@ import { useVideoStore } from '@/stores/video';
 import { buildIndexPage, groupSeriesByMonth } from '@/utils/seriesQuery';
 import { buildMergeOwnerIndex, getGroupMembers, getMergeCovers } from '@/utils/seriesMerge';
 import { getSeriesCoverUrl } from '@/utils/series';
+import { useCanManage } from '@/utils/permission';
 import { useSeriesDrag } from './useSeriesDrag';
 
 /** 列表渲染片段：分割线或单个系列卡片 */
@@ -77,6 +78,8 @@ const props = withDefaults(
 
 const filter = useIndexFilterStore();
 const status = useVueStatusRef('loading', 'over');
+/** 拖动卡片即合并系列（写操作），只读设备上不开启拖拽 */
+const canManage = useCanManage();
 const datas = shallowReactive<Series[]>([]);
 const page = ref(1);
 /** 已生效的关键词，随 props 变化重新加载 */
@@ -196,6 +199,11 @@ function coverOf(series: Series) {
  * 角标与成员面板标记了 `data-no-drag`，按下时直接放行，避免点「脱离」被当成拖拽起点。
  */
 function onPointerDown(event: PointerEvent) {
+	// 拖拽的唯一用途是把两个系列合并（写操作）：只读设备按下就当普通点击，
+	// 否则拖到一半才在服务端吃 403，浮层还得自己收尾
+	if (!canManage.value) {
+		return;
+	}
 	const target = event.target as HTMLElement | null;
 	if (!target || target.closest('[data-no-drag]')) {
 		return;

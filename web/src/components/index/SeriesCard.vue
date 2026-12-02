@@ -68,7 +68,14 @@
 				<div v-for="member in members" :key="member.id" class="merge-member">
 					<img class="member-cover" :src="coverOf(member)" alt="" />
 					<span class="member-title" :title="member.title">{{ member.title }}</span>
-					<button type="button" class="member-detach" data-no-drag @click.stop="detach(member.id)">
+					<!-- 脱离合并是写操作：只读设备上成员照旧可见，只是不能改动分组 -->
+					<button
+						v-if="canManage"
+						type="button"
+						class="member-detach"
+						data-no-drag
+						@click.stop="detach(member.id)"
+					>
 						脱离
 					</button>
 				</div>
@@ -83,6 +90,7 @@ import { Files } from '@element-plus/icons-vue';
 import { getMergeCovers, MERGE_STACK_LIMIT } from '@/utils/seriesMerge';
 import { getSeriesCoverUrl } from '@/utils/series';
 import { WebRoute } from '~shared/web-route-config';
+import { useCanManage } from '@/utils/permission';
 
 /**
  * 视频系列卡片。
@@ -177,6 +185,8 @@ function layerStyle(index: number) {
 		zIndex: 20 - index,
 	};
 }
+
+const canManage = useCanManage();
 
 function detach(memberId: string) {
 	emit('detach', memberId);

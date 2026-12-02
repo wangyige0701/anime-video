@@ -44,6 +44,7 @@ import { useSystemStore } from './stores/system';
 import { routeLoading } from './router/loading';
 import { setScrollTarget } from './router/scroll';
 import { scrollHeightGap } from './utils/scroll';
+import { ensurePermission } from './utils/permission';
 import BackToTop from './components/common/BackToTop.vue';
 
 useThemeStore().initialize();
@@ -177,6 +178,9 @@ function notifyEndReached(scrollTop: number) {
 
 onBeforeMount(async () => {
 	systemStore.start();
+	// 与首次数据请求并行：只读设备要在渲染详情/设置之前就知道自己没有编辑权限，
+	// 否则入口会先出现再收起
+	void ensurePermission();
 	await videoStore.initialize();
 });
 

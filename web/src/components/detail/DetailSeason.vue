@@ -3,13 +3,13 @@
 		<template #title>
 			<div class="season-title" @click="stopEditClick">
 				<!-- 拖拽季顺序的手柄，独立拦截点击避免触发折叠面板的展开/收起 -->
-				<el-icon v-if="pcOnly" class="season-handle" :size="16" @click.stop><Rank /></el-icon>
+				<el-icon v-if="editable" class="season-handle" :size="16" @click.stop><Rank /></el-icon>
 				<TextEditor
 					class="season-name"
 					:value="props.season.title"
 					:loading="props.season.titleRef"
-					:disabled="!pcOnly"
-					:show-edit-icon="pcOnly"
+					:disabled="!editable"
+					:show-edit-icon="editable"
 					@blur="updateSeasonTitle"
 				/>
 				<span class="count">（共 {{ seasonCount }} 集）</span>
@@ -28,15 +28,15 @@
 				>
 					<span class="index">
 						<!-- 手柄独立拦截点击，避免拖动结束时误触发播放 -->
-						<el-icon v-if="pcOnly" class="drag-handle" :size="16" @click.stop><Rank /></el-icon>
+						<el-icon v-if="editable" class="drag-handle" :size="16" @click.stop><Rank /></el-icon>
 						第 {{ index + 1 }} 集
 						<!--
 								集类型切换：特别篇常驻显示，正片只在悬停时露出提示，
 								避免每张卡片都挂一个「标为特别篇」显得吵。
 							-->
-						<!-- 集类型标记是写操作，手机端不提供 -->
+						<!-- 集类型标记是写操作，手机与只读设备不提供 -->
 						<span
-							v-if="pcOnly"
+							v-if="editable"
 							class="kind"
 							:class="{ 'kind--special': episode.kind === 'special', 'kind--busy': episode.kindRef }"
 							:title="episode.kind === 'special' ? '点击标为正片' : '点击标为特别篇'"
@@ -56,7 +56,7 @@
 							:hide-after="0"
 							:enterable="false"
 						>
-							<el-icon class="last-episode" :class="{ 'push-right': !pcOnly }" size="1.5rem">
+							<el-icon class="last-episode" :class="{ 'push-right': !editable }" size="1.5rem">
 								<LastViewedIcon />
 							</el-icon>
 						</el-tooltip>
@@ -65,8 +65,8 @@
 						<TextEditor
 							:value="episode.title"
 							:loading="episode.titleRef"
-							:disabled="!pcOnly"
-							:show-edit-icon="pcOnly"
+							:disabled="!editable"
+							:show-edit-icon="editable"
 							@blur="updateEpisodeTitle(episode, $event)"
 						/>
 					</div>
@@ -81,7 +81,7 @@ import { isUndefined } from '@wang-yige/utils';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
 import { Rank } from '@element-plus/icons-vue';
-import { usePcOnly } from '@/utils/device';
+import { useEditable } from '@/utils/permission';
 import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
 import { useDraggable } from 'vue-draggable-plus';
 
@@ -99,8 +99,8 @@ const props = withDefaults(
 		groupTitle: '',
 	},
 );
-/** 标题编辑、集类型标记都是写操作，手机端只读 */
-const pcOnly = usePcOnly();
+/** 标题编辑、集类型标记都是写操作，手机与只读设备上只读 */
+const editable = useEditable();
 
 defineEmits<{
 	(e: 'play', episode: Episode): void;
@@ -461,7 +461,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	/**
 	 * 没有悬停能力的设备上常显。
 	 *
-	 * 手机上标记不渲染（模板由 `pcOnly` 控制），这条是给触屏电脑的：
+	 * 手机与只读设备上标记不渲染（模板由 `editable` 控制），这条是给触屏电脑的：
 	 * 只靠 hover 显示的话，「特别篇」标记永远看不见也点不到。
 	 */
 	@include device.coarse-pointer {
@@ -507,7 +507,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		flex-shrink: 0;
 		color: map.get(token.$theme, 'l-9');
 
-		// 手机端不渲染「特别篇」按钮，这个图标就没有靠右的推力了，自己顶到行尾
+		// 手机与只读设备不渲染「特别篇」按钮，这个图标就没有靠右的推力了，自己顶到行尾
 		&.push-right {
 			margin-left: auto;
 		}
@@ -538,7 +538,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	opacity: 0.5;
 }
 
-/** 拖拽手柄只在电脑渲染（见模板的 `pcOnly`）：手机上按住会先滚动页面，松手又容易误触播放 */
+/** 拖拽手柄只对可编辑的电脑渲染（见模板的 `editable`）：手机上按住会先滚动页面，松手又容易误触播放 */
 
 /**
  * 窄屏集卡片。

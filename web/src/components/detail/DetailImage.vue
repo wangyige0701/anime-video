@@ -39,7 +39,7 @@
 				必须 stop 掉 click，否则会同时触发 el-image 的大图预览。
 			-->
 			<button
-				v-if="props.images.length > 1 && pcOnly"
+				v-if="props.images.length > 1 && editable"
 				type="button"
 				class="manage"
 				title="调整图片顺序"
@@ -64,7 +64,7 @@
 
 <script setup lang="ts">
 import { Sort } from '@element-plus/icons-vue';
-import { usePcOnly } from '@/utils/device';
+import { useEditable } from '@/utils/permission';
 import { getSeriesPath } from '@/utils/series';
 import { getImageUrl } from '~shared/server-route-config';
 
@@ -76,8 +76,8 @@ const props = withDefaults(
 		images: () => [],
 	},
 );
-/** 图片排序只在电脑上提供 */
-const pcOnly = usePcOnly();
+/** 图片排序是写操作：手机与只读设备上不提供 */
+const editable = useEditable();
 
 defineEmits<{
 	/** 请求调整图片顺序，由详情页打开排序面板 */
@@ -224,7 +224,7 @@ function autoChangeImage() {
 /**
  * 没有悬停能力的设备上常显。
  *
- * 手机上这个入口根本不渲染（模板由 `pcOnly` 控制），这条规则是给
+ * 手机与只读设备上这个入口根本不渲染（模板由 `editable` 控制），这条规则是给
  * 「触屏电脑」用的：Windows 平板模式下 `(hover: none)` 成立，
  * 只靠 hover 显示的话整个按钮永远是空的。
  */

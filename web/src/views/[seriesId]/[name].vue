@@ -8,11 +8,11 @@
 						class="title"
 						:value="series.value.title"
 						:loading="series.value.titleRef"
-						:disabled="status.waiting || !pcOnly"
-						:show-edit-icon="pcOnly"
+						:disabled="status.waiting || !editable"
+						:show-edit-icon="editable"
 						@blur="updateSeriesTitle"
 					/>
-					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机端同样不开放 -->
+					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
 					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 				</div>
 				<DetailMetadata />
@@ -76,7 +76,7 @@ import DetailImageManage from '@/components/detail/DetailImageManage.vue';
 import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
 import { createPlaylist } from '@/player/playlist';
 import { orderDisplayImages, orderMergedSeasons } from '@/utils/seriesMerge';
-import { usePcOnly } from '@/utils/device';
+import { useEditable } from '@/utils/permission';
 import { useDeviceStore } from '@/stores/device';
 import { findSeasonIdOfEpisode } from '@/utils/lastWatched';
 import { refreshEmitter } from '@/events/refresh';
@@ -96,9 +96,9 @@ route.meta.setTitle!(name);
 let isUnmounted = false;
 const playerStore = usePlayerStore();
 const settingsStore = useSettingsStore();
-/** Bangumi 同步只在电脑上开放：它要读写服务端片库的季集标题，手机端连入口都不给 */
-const pcOnly = usePcOnly();
-const showBangumiSync = computed(() => pcOnly.value && settingsStore.syncAvailable);
+/** Bangumi 同步要读写服务端片库的季集标题，手机与只读设备上连入口都不给 */
+const editable = useEditable();
+const showBangumiSync = computed(() => editable.value && settingsStore.syncAvailable);
 
 /**
  * 简介挂在哪由版面决定：桌面挂在信息列里（标题与元数据下方），窄屏独立成整行。
@@ -481,8 +481,8 @@ function play(episode: Episode, season: Season, series: Series) {
 
 onMounted(async () => {
 	// 与详情请求并行：同步入口只依赖设置状态，不必等它返回再加载页面
-	// 手机端不开放同步，也就不必拉设置：该接口只接受本机来源，拉了只会弹一次 403
-	if (pcOnly.value) {
+	// 手机与只读设备不开放同步，也就不必拉设置：该接口只接受本机来源，拉了只会弹一次 403
+	if (editable.value) {
 		void settingsStore.ensure();
 	}
 	try {

@@ -9,7 +9,7 @@
 			transition="popover-dropdown"
 			:show-after="0"
 			:hide-after="0"
-			:disabled="series.typesRef || !pcOnly"
+			:disabled="series.typesRef || !editable"
 			:width="350"
 			v-model:visible="visible"
 			@hide="updateTypes"
@@ -42,12 +42,12 @@
 import type { Series } from '@/data/series';
 import { DETAIL_SERIES_DATA } from '@/config/symbol';
 import { seriesTypes } from '~shared/series-types';
-import { usePcOnly } from '@/utils/device';
+import { useEditable } from '@/utils/permission';
 
 const popover = useTemplateRef('popover');
 const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
-/** 类型属于系列元数据，手机端只读：点开选择器改分类是电脑上的操作 */
-const pcOnly = usePcOnly();
+/** 类型属于系列元数据，手机与只读设备上只读：点开选择器改分类是管理端操作 */
+const editable = useEditable();
 const visible = ref(false);
 const types = ref<number[]>([]);
 const selectedTypes = ref<number[]>([]);

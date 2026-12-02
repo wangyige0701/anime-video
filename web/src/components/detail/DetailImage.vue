@@ -265,5 +265,53 @@ function autoChangeImage() {
 	.image-container {
 		width: 116px;
 	}
+
+	/**
+	 * 单张图片没有分页器，不预留它的高度。
+	 *
+	 * `.more-margin` 的 30px 是为了让「只有一张图」的图文块与「多图 + 圆点」时一样高，
+	 * 桌面两栏并排时对齐用得上。手机上它是海报下方凭空多出来的一条空白，会把
+	 * 「剧情简介」整段往下推，所以只在窄屏收回；多图时圆点压在封面上（见下）。
+	 */
+	.image-wrap.more-margin {
+		margin-bottom: 0;
+	}
+
+	/**
+	 * 分页器压在封面底部。
+	 *
+	 * 手机上封面只有 116px 宽、174px 高，分页器却要占 30px 行高：图文块被顶得比
+	 * 右边的信息列还高，看着像封面被挤小了一圈，底下还多出一条空白。
+	 * 改成绝对定位叠在封面上——不占行高，封面能占满整列；圆点同时收到 6px。
+	 */
+	.image-container {
+		position: relative;
+		// 不拉伸到信息列的高度，否则圆点会跑到信息列底部去
+		align-self: flex-start;
+	}
+
+	.dots {
+		position: absolute;
+		left: 50%;
+		bottom: 6px;
+		transform: translateX(-50%);
+		height: auto;
+		gap: 5px;
+		padding: 3px 6px;
+		border-radius: 999px;
+		// 封面上半部分常常是浅色，白点直接压上去会看不见
+		background-color: rgba(#000, 0.35);
+	}
+
+	.dot {
+		--size: 6px;
+		position: relative;
+		// 视觉只有 6px，手指按不准：把热区扩到 18px
+		&::after {
+			content: '';
+			position: absolute;
+			inset: -6px;
+		}
+	}
 }
 </style>

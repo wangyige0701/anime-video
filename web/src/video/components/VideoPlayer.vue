@@ -1,6 +1,7 @@
 <template>
 	<div class="video-player-container">
-		<video ref="video" class="video-target" playsinline preload="metadata"></video>
+		<!-- poster 必须给：Android WebView 会给没有 poster 的 video 画默认的大播放按钮占位图 -->
+		<video ref="video" class="video-target" :poster="TRANSPARENT_POSTER" playsinline preload="metadata"></video>
 		<div v-if="playerStore.isLoading" class="video-loading">
 			<el-icon size="8rem">
 				<PlayerLoading />
@@ -21,6 +22,17 @@ import { useHlsImagePreview } from '@/video/hooks/useHlsImagePreview';
 const props = defineProps<{
 	container?: HTMLElement;
 }>();
+
+/**
+ * 透明占位图（1×1 PNG）。
+ *
+ * Android WebView 会给**没有 poster** 的 `<video>` 画一张默认占位图——一个很大的播放按钮，
+ * 加载期间压在画面上，和播放器自己的加载动画叠在一起。`poster=""` 会被浏览器忽略，
+ * 只能给一张真正透明的图；原生壳另外重写了 `WebChromeClient.getDefaultVideoPoster()`，
+ * 两道保险覆盖「页面更新了但壳没更新」和「壳更新了但页面是旧缓存」两种情况。
+ */
+const TRANSPARENT_POSTER =
+	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
 
 let transport: MediaTransport | null = null;
 let isMetadataLoaded = false;

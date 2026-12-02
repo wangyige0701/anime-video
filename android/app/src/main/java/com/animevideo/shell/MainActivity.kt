@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
@@ -209,6 +210,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private inner class ShellChromeClient : WebChromeClient() {
+
+        /**
+         * WebView 会给**没有 poster** 的 `<video>` 画一张默认占位图（一个大播放按钮），
+         * 加载期间就压在画面上，和页面自己的加载动画叠在一起。返回 1×1 透明图即等于不画。
+         *
+         * 页面侧同时给 video 设了透明 poster（见 `web/src/video/components/VideoPlayer.vue`）：
+         * 老版本壳没更新时也能挡住，两处是同一件事的两道保险。
+         */
+        override fun getDefaultVideoPoster(): Bitmap? =
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
         override fun onShowCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
             if (fullscreenContainer != null) {

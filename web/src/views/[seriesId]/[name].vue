@@ -48,13 +48,23 @@
 	<!--
 		全部关闭：与「回到顶部」同一套悬浮按钮样式，固定在右侧留白区。
 		面板是 accordion，一次只会打开一个，所以只提供关闭、不提供全部展开。
+
+		提示用原生 `title` 而不是 `el-tooltip`：`Transition` 要求子节点是元素，
+		而 `ElTooltip` 的根是 popper（内容 teleport 到 body），Vue 会报
+		「Component inside <Transition> renders non-element root node」并且进出场动画失效。
+		`BackToTop` 用的是同一个按钮形态，也走原生 title。
 	-->
 	<Transition name="collapse-all">
-		<el-tooltip v-if="activeSeasonId" content="全部关闭" placement="left" :show-after="300">
-			<button type="button" class="collapse-all" aria-label="全部关闭" @click="activeSeasonId = ''">
-				<el-icon :size="18"><Fold /></el-icon>
-			</button>
-		</el-tooltip>
+		<button
+			v-if="activeSeasonId"
+			type="button"
+			class="collapse-all"
+			title="全部关闭"
+			aria-label="全部关闭"
+			@click="activeSeasonId = ''"
+		>
+			<el-icon :size="18"><Fold /></el-icon>
+		</button>
 	</Transition>
 
 	<!-- 视频播放器 -->

@@ -1,5 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -11,6 +12,7 @@ import {
 	revokeTokens,
 	rotatePairingCode,
 	verifyToken,
+	verifyTokenScope,
 } from '~server/src/pairing/store';
 import {
 	isAttemptBlocked,
@@ -64,9 +66,9 @@ describe('配对码', () => {
 
 	it('只能使用一次，错误的码不消耗有效码', async () => {
 		const { value } = await getPairingCode(300_000);
-		expect(await consumePairingCode('000000' === value ? '111111' : '000000')).toBe(false);
-		expect(await consumePairingCode(value)).toBe(true);
-		expect(await consumePairingCode(value)).toBe(false);
+		expect(await consumePairingCode('000000' === value ? '111111' : '000000')).toBeNull();
+		expect(await consumePairingCode(value)).toBe('read');
+		expect(await consumePairingCode(value)).toBeNull();
 	});
 
 	it('强制换码后旧码立即失效', async () => {
@@ -74,8 +76,8 @@ describe('配对码', () => {
 		const rotated = await rotatePairingCode(300_000);
 		expect(rotated.value).toMatch(/^\d{6}$/);
 		expect(rotated.value).not.toBe(first.value);
-		expect(await consumePairingCode(first.value)).toBe(false);
-		expect(await consumePairingCode(rotated.value)).toBe(true);
+		expect(await consumePairingCode(first.value)).toBeNull();
+		expect(await consumePairingCode(rotated.value)).toBe('read');
 	});
 
 	/**
@@ -92,8 +94,8 @@ describe('配对码', () => {
 		await fs.utimes(file, new Date(), new Date(Date.now() + 5_000));
 
 		expect(await getPairingSummary()).toMatchObject({ codeExpiresAt: expiresAt });
-		expect(await consumePairingCode(external)).toBe(true);
-		expect(await consumePairingCode(generated.value)).toBe(false);
+		expect(await consumePairingCode(external)).toBe('read');
+		expect(await consumePairingCode(generated.value)).toBeNull();
 	});
 });
 
@@ -125,6 +127,60 @@ describe('长期 token', () => {
 		expect(await revokeTokens()).toBe(2);
 		expect(await verifyToken(first.token)).toBe(false);
 		expect(await verifyToken(second.token)).toBe(false);
+	});
+});
+
+describe('设备权限', () => {
+	it('默认签发只读 token', async () => {
+		const { token, scope } = await issueToken();
+		expect(scope).toBe('read');
+		expect(await verifyTokenScope(token)).toBe('read');
+	});
+
+	it('管理 token 带 admin 权限，两者各自独立', async () => {
+		const read = await issueToken('read');
+		const admin = await issueToken('admin');
+		expect(await verifyTokenScope(read.token)).toBe('read');
+		expect(await verifyTokenScope(admin.token)).toBe('admin');
+		expect((await getPairingSummary()).adminTokenCount).toBe(1);
+	});
+
+	it('无效 token 返回 null，而不是默认只读', async () => {
+		expect(await verifyTokenScope('not-a-token')).toBeNull();
+		expect(await verifyTokenScope('')).toBeNull();
+	});
+
+	/** 升级前的 `pairing.json` 里没有 scope 字段，那些 token 都是「只能看」的年代产物 */
+	it('旧 token 缺 scope 字段时按只读处理', async () => {
+		const legacy = 'legacy-token-value';
+		const file = path.join(dataDirectory, 'pairing.json');
+		const hash = createHash('sha256').update(legacy).digest('hex');
+		await fs.writeFile(
+			file,
+			JSON.stringify({ code: null, tokens: [{ hash, createdAt: Date.now(), lastSeenAt: Date.now() }] }),
+			'utf8',
+		);
+		await fs.utimes(file, new Date(), new Date(Date.now() + 5_000));
+		expect(await verifyTokenScope(legacy)).toBe('read');
+	});
+
+	it('配对码携带权限，配出来的 token 继承它', async () => {
+		const adminCode = await rotatePairingCode(300_000, 'admin');
+		expect(adminCode.scope).toBe('admin');
+		expect(await consumePairingCode(adminCode.value)).toBe('admin');
+
+		const readCode = await rotatePairingCode(300_000, 'read');
+		expect(readCode.scope).toBe('read');
+		expect(await consumePairingCode(readCode.value)).toBe('read');
+	});
+
+	/** 屏幕上显示的那串数字必须只对应一种权限，否则用户没法从码判断自己拿到什么 */
+	it('请求另一种权限时换码，不复用当前码', async () => {
+		const readCode = await getPairingCode(300_000, 'read');
+		const adminCode = await getPairingCode(300_000, 'admin');
+		expect(adminCode.value).not.toBe(readCode.value);
+		expect(await consumePairingCode(readCode.value)).toBeNull();
+		expect(await consumePairingCode(adminCode.value)).toBe('admin');
 	});
 });
 

@@ -7,7 +7,10 @@
 		:meta="meta"
 		:loading="loading"
 	>
-		<SettingField label="配对码" hint="5 分钟内有效，用一次即失效；只在运行服务的这台电脑上显示">
+		<SettingField
+			label="配对码"
+			hint="5 分钟内有效，用一次即失效。这是只读码；要从另一台电脑管理片库，用 CLI 的 pair code --admin 生成管理码"
+		>
 			<div class="pair-code">
 				<span class="code" :class="{ expired: expired }">{{ codeText }}</span>
 				<span class="countdown">{{ countdownText }}</span>
@@ -47,6 +50,7 @@ const resetting = ref(false);
 const code = ref('');
 const expiresAt = ref(0);
 const tokenCount = ref(0);
+const adminTokenCount = ref(0);
 const pairingRequired = ref(true);
 const now = ref(Date.now());
 
@@ -62,7 +66,13 @@ const countdownText = computed(() => {
 	return expired.value ? '已过期，请重新生成' : `剩余 ${formatDuration(remainingSeconds.value)}`;
 });
 
-const tokenCountText = computed(() => (tokenCount.value > 0 ? `${tokenCount.value} 台` : '暂无'));
+/** 只读设备与可管理设备分开数：排查「谁能改数据」时这个数比总数有用 */
+const tokenCountText = computed(() => {
+	if (tokenCount.value <= 0) {
+		return '暂无';
+	}
+	return adminTokenCount.value > 0 ? `${tokenCount.value} 台（管理 ${adminTokenCount.value}）` : `${tokenCount.value} 台`;
+});
 const statusText = computed(() => (pairingRequired.value ? '配对已开启' : '配对已关闭'));
 const meta = computed(() => [
 	{ label: '已配对', value: tokenCountText.value },
@@ -91,9 +101,11 @@ async function loadStatus() {
 		const view = await getPairingStatus();
 		pairingRequired.value = view.required;
 		tokenCount.value = view.tokenCount ?? 0;
+		adminTokenCount.value = view.adminTokenCount ?? 0;
 	} catch {
 		pairingRequired.value = true;
 		tokenCount.value = 0;
+		adminTokenCount.value = 0;
 	} finally {
 		loading.value = false;
 	}

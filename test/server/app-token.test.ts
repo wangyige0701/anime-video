@@ -38,6 +38,8 @@ function createContext(options: {
 		method: options.method ?? 'GET',
 		path: options.path ?? '/data/series',
 		request: { socket: { remoteAddress: options.address ?? '192.168.1.20' } },
+		// 校验通过后中间件会写 `pairingScope`，后续的 localOnly 靠它判断权限
+		state: {} as { pairingScope?: 'read' | 'admin' },
 		get(name: string) {
 			return headers.get(name.toLowerCase()) ?? '';
 		},

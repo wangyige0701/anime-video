@@ -18,8 +18,15 @@ export interface PairingStatusView {
 	required: boolean;
 	/** 当前设备是否已通过（本机查看时恒为 true） */
 	paired: boolean;
+	/**
+	 * 当前设备的权限：`admin` 可修改片库与配置，`read` 只能浏览与播放。
+	 * 本机访问恒为 `admin`；局域网设备未配对时为 `null`。
+	 */
+	scope: 'read' | 'admin' | null;
 	/** 已配对设备数，非本机查看时为 null */
 	tokenCount: number | null;
+	/** 其中持有管理权限的设备数，非本机查看时为 null */
+	adminTokenCount: number | null;
 	codeExpiresAt: number | null;
 }
 

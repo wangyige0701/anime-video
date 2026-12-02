@@ -2,7 +2,7 @@ import type { Context, Middleware } from 'koa';
 import { APP_TOKEN_COOKIE, APP_TOKEN_HEADER, PAIRING_ROOT, isPairingPath } from '~shared/pairing';
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
-import { verifyToken } from '~server/src/pairing/store';
+import { verifyTokenScope } from '~server/src/pairing/store';
 import { isLoopbackRequest } from '~server/src/security/local-host';
 
 /**
@@ -49,7 +49,10 @@ export function appToken(): Middleware {
 		if (isPairingPath(ctx.path)) {
 			return await next();
 		}
-		if (await verifyToken(readClientToken(ctx))) {
+		const scope = await verifyTokenScope(readClientToken(ctx));
+		if (scope) {
+			// 权限交给后面的 `localOnly()`：管理码配对的设备可以改服务端数据
+			ctx.state.pairingScope = scope;
 			return await next();
 		}
 		throw new ApiError(

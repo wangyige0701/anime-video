@@ -56,12 +56,21 @@ export function isLocalOnlyRequest(method: string, path: string) {
 /**
  * 必须注册在 `appToken()` 之后：先确认设备配过对，再谈这台设备能做什么。
  * 未配对的手机会被前一层挡掉，不会走到这里。
+ *
+ * 放行两类：本机（回环或本机网卡 IP），以及**用管理码配对**的局域网设备。
+ * 后者是给部署在 NAS / 无头服务器上的场景留的——那台机器上没有浏览器，管理只能
+ * 从另一台 PC 做。权限绑在 token 上而不是网段上，同网段没配对码的设备依然拿不到。
  */
 export function localOnly(): Middleware {
 	return async (ctx, next) => {
-		if (!isLocalOnlyRequest(ctx.method, ctx.path) || isLocalRequest(ctx)) {
+		if (!isLocalOnlyRequest(ctx.method, ctx.path) || isLocalRequest(ctx) || ctx.state.pairingScope === 'admin') {
 			return await next();
 		}
-		throw new ApiError(Status.Forbidden, REJECT_MESSAGE, REJECT_MESSAGE);
+		// 已配对的只读设备收到「只能在电脑上操作」会一头雾水，直接告诉它缺什么权限、怎么补
+		const message =
+			ctx.state.pairingScope === 'read'
+				? '本设备是只读权限：请用管理码（pnpm server cli pair code --admin）重新配对后再操作'
+				: REJECT_MESSAGE;
+		throw new ApiError(Status.Forbidden, message, message);
 	};
 }

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { PAIRING_CODE_LENGTH } from '~shared/pairing';
+import { PAIRING_CODE_LENGTH, type PairingScope } from '~shared/pairing';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
 
 /**
@@ -22,10 +22,15 @@ interface StoredToken {
 	hash: string;
 	createdAt: number;
 	lastSeenAt: number;
+	/**
+	 * 该设备的权限。缺省按只读处理：这个字段是后加的，升级前的 `pairing.json` 里没有，
+	 * 而那些 token 都是当时「局域网设备只能看」的产物。
+	 */
+	scope?: PairingScope;
 }
 
 interface PairingState {
-	code: { value: string; expiresAt: number } | null;
+	code: { value: string; expiresAt: number; scope?: PairingScope } | null;
 	tokens: StoredToken[];
 }
 
@@ -95,18 +100,27 @@ function hashToken(token: string) {
 	return createHash('sha256').update(token).digest('hex');
 }
 
-/** 取当前配对码；不存在或已过期时生成新的 */
-export function getPairingCode(ttlMs: number) {
+function randomCode() {
+	return String(randomInt(0, 10 ** PAIRING_CODE_LENGTH)).padStart(PAIRING_CODE_LENGTH, '0');
+}
+
+/**
+ * 取当前配对码；不存在或已过期时生成新的。
+ *
+ * 权限不同就换码：屏幕上显示的那串数字对应的权限必须唯一，否则「查看配对码」拿到一个
+ * 只读码、再用管理码的语义去配对，用户没法从码本身判断自己拿到的是哪一种。
+ */
+export function getPairingCode(ttlMs: number, scope: PairingScope = 'read') {
 	return enqueue(async () => {
 		const current = await ensureState();
 		const now = Date.now();
-		if (current.code && current.code.expiresAt > now) {
-			return { ...current.code };
+		if (current.code && current.code.expiresAt > now && (current.code.scope ?? 'read') === scope) {
+			return { ...current.code, scope };
 		}
-		const value = String(randomInt(0, 10 ** PAIRING_CODE_LENGTH)).padStart(PAIRING_CODE_LENGTH, '0');
-		current.code = { value, expiresAt: now + ttlMs };
+		const value = randomCode();
+		current.code = { value, expiresAt: now + ttlMs, scope };
 		await persist(current);
-		return { ...current.code };
+		return { ...current.code, scope };
 	});
 }
 
@@ -116,62 +130,78 @@ export function getPairingCode(ttlMs: number) {
  * `getPairingCode()` 在有效期内会返回原来那个码——这是「查看配对码」该有的语义。
  * 面板上的「重新生成」要的是相反的结果：不管旧码还剩多久，都换成新的。
  */
-export function rotatePairingCode(ttlMs: number) {
+export function rotatePairingCode(ttlMs: number, scope: PairingScope = 'read') {
 	return enqueue(async () => {
 		const current = await ensureState();
-		const value = String(randomInt(0, 10 ** PAIRING_CODE_LENGTH)).padStart(PAIRING_CODE_LENGTH, '0');
-		current.code = { value, expiresAt: Date.now() + ttlMs };
+		const value = randomCode();
+		current.code = { value, expiresAt: Date.now() + ttlMs, scope };
 		await persist(current);
-		return { ...current.code };
+		return { ...current.code, scope };
 	});
 }
 
-/** 校验并消耗配对码：一次性，成功即失效 */ export function consumePairingCode(input: string) {
+/** 校验并消耗配对码：一次性，成功即失效。返回码携带的权限，失败返回 `null` */
+export function consumePairingCode(input: string): Promise<PairingScope | null> {
 	return enqueue(async () => {
 		const current = await ensureState();
 		const now = Date.now();
 		if (!current.code || current.code.expiresAt <= now || current.code.value !== input.trim()) {
-			return false;
+			return null;
 		}
+		const scope = current.code.scope ?? 'read';
 		current.code = null;
 		await persist(current);
-		return true;
+		return scope;
 	});
 }
 
-/** 签发长期 token，只在签发时返回明文 */
-export function issueToken() {
+/** 签发长期 token，只在签发时返回明文。权限随码走，调用方不能自行放大 */
+export function issueToken(scope: PairingScope = 'read') {
 	return enqueue(async () => {
 		const current = await ensureState();
 		const token = randomBytes(32).toString('base64url');
 		const now = Date.now();
-		current.tokens = [...current.tokens, { hash: hashToken(token), createdAt: now, lastSeenAt: now }];
+		current.tokens = [...current.tokens, { hash: hashToken(token), createdAt: now, lastSeenAt: now, scope }];
 		await persist(current);
-		return { token, createdAt: now };
+		return { token, createdAt: now, scope };
 	});
 }
 
-/** 校验 token；命中时更新最近活跃时间（节流写盘） */
+/** 在已加载的状态里按哈希查找 token，命中则更新活跃时间（节流写盘） */
+async function lookupToken(current: PairingState, token: string) {
+	if (!token) {
+		return null;
+	}
+	const digest = Buffer.from(hashToken(token), 'hex');
+	const matched = current.tokens.find((item) => {
+		const stored = Buffer.from(item.hash, 'hex');
+		return stored.length === digest.length && timingSafeEqual(stored, digest);
+	});
+	if (!matched) {
+		return null;
+	}
+	const now = Date.now();
+	if (now - matched.lastSeenAt > TOUCH_INTERVAL_MS) {
+		matched.lastSeenAt = now;
+		await persist(current);
+	}
+	return matched;
+}
+
+/** 校验 token 是否有效 */
 export function verifyToken(token: string) {
 	return enqueue(async () => {
-		if (!token) {
-			return false;
-		}
 		const current = await ensureState();
-		const digest = Buffer.from(hashToken(token), 'hex');
-		const matched = current.tokens.find((item) => {
-			const stored = Buffer.from(item.hash, 'hex');
-			return stored.length === digest.length && timingSafeEqual(stored, digest);
-		});
-		if (!matched) {
-			return false;
-		}
-		const now = Date.now();
-		if (now - matched.lastSeenAt > TOUCH_INTERVAL_MS) {
-			matched.lastSeenAt = now;
-			await persist(current);
-		}
-		return true;
+		return Boolean(await lookupToken(current, token));
+	});
+}
+
+/** 校验 token 并给出权限；无效返回 `null`。缺省权限按只读处理 */
+export function verifyTokenScope(token: string): Promise<PairingScope | null> {
+	return enqueue(async () => {
+		const current = await ensureState();
+		const matched = await lookupToken(current, token);
+		return matched ? (matched.scope ?? 'read') : null;
 	});
 }
 
@@ -193,6 +223,8 @@ export function getPairingSummary() {
 		const now = Date.now();
 		return {
 			tokenCount: current.tokens.length,
+			// 分权之后需要知道「有几台管理设备」，排查「谁能改数据」时直接看这个数
+			adminTokenCount: current.tokens.filter((token) => token.scope === 'admin').length,
 			codeExpiresAt: current.code && current.code.expiresAt > now ? current.code.expiresAt : null,
 		};
 	});

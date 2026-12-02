@@ -8,11 +8,13 @@ import { isLocalOnlyRequest, isLocalRequest, localOnly } from '~server/middlewar
  * 手机端收掉入口只是「看不见」，这条中间件负责「做不到」：配对后的手机拿到 token
  * 后仍然可以直连接口，凭据读写与 Bangumi 同步必须只认本机来源。
  */
-function createContext(options: { method?: string; path?: string; address?: string }) {
+function createContext(options: { method?: string; path?: string; address?: string; scope?: 'read' | 'admin' }) {
 	return {
 		method: options.method ?? 'GET',
 		path: options.path ?? '/data/settings',
 		request: { socket: { remoteAddress: options.address ?? '127.0.0.1' } },
+		// `appToken()` 校验通过后会写这个字段，管理码配对的设备靠它放行
+		state: { pairingScope: options.scope },
 	};
 }
 
@@ -116,6 +118,18 @@ describe('拦截行为', () => {
 			run({ method: 'POST', path: '/data/series/refresh', address: '192.168.1.20' }),
 		).rejects.toMatchObject({ code: 403 });
 		await expect(run({ method: 'PUT', path: '/data/directories', address: '192.168.1.20' })).rejects.toMatchObject({
+			code: 403,
+		});
+	});
+
+	it('管理码配对的局域网设备可以写：NAS 场景下的管理入口', async () => {
+		const address = '192.168.1.20';
+		expect(await run({ method: 'PUT', path: '/data/series/123/title', address, scope: 'admin' })).toHaveBeenCalledTimes(
+			1,
+		);
+		expect(await run({ method: 'PUT', path: '/data/settings', address, scope: 'admin' })).toHaveBeenCalledTimes(1);
+		// 只读 token 依旧被拒：权限来自配对码，不能靠请求本身声明
+		await expect(run({ method: 'PUT', path: '/data/settings', address, scope: 'read' })).rejects.toMatchObject({
 			code: 403,
 		});
 	});

@@ -23,6 +23,18 @@ export const APP_TOKEN_COOKIE = 'anime-video-token';
 /** 配对码位数 */
 export const PAIRING_CODE_LENGTH = 6;
 
+/**
+ * 设备权限。
+ *
+ * - `read`：浏览片库、播放、读接口（手机就是这个档位）；
+ * - `admin`：额外允许修改服务端数据——片库字段、刷新、合并、AI / Bangumi 配置。
+ *
+ * 权限由**配对码**决定，不能由设备自己声明：只读码产出只读 token，管理码
+ * （`pnpm server cli pair code --admin`）产出管理 token。这样局域网里没有配对码的人
+ * 无法通过改请求参数把自己升成管理员。
+ */
+export type PairingScope = 'read' | 'admin';
+
 /** 配对相关路径；这些路径不走 token 与 CSRF 校验，由控制器自己校验配对码 */
 export const PAIRING_ROOT = '/pair';
 

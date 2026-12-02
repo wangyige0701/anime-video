@@ -1,7 +1,7 @@
 import type Koa from 'koa';
 import { Context, Controller, HttpMethod, Singleton } from 'koa-use-decorator-router';
 import { Status } from '~shared/http-status';
-import { APP_TOKEN_COOKIE, APP_TOKEN_HEADER } from '~shared/pairing';
+import { APP_TOKEN_COOKIE, APP_TOKEN_HEADER, type PairingScope } from '~shared/pairing';
 import { ServerRoot } from '~shared/server-route-config';
 import { Validate } from '~server/decorators/validate';
 import { readClientToken } from '~server/middlewares/app-token';
@@ -15,12 +15,23 @@ import {
 	issueToken,
 	revokeTokens,
 	rotatePairingCode,
-	verifyToken,
+	verifyTokenScope,
 } from '~server/src/pairing/store';
 import { pairingRequestSchema } from '~server/src/schema/pairing';
 
 /** cookie 有效期取 10 年：配对属于「这台设备长期可用」，不该过一段时间就失效 */
 const TOKEN_MAX_AGE_MS = 10 * 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * 从查询串里取要签发哪种码。
+ *
+ * 只有本机能调用，所以「用 `?scope=admin` 把自己升级」这条路走不通——非本机在
+ * `getCode` / `rotateCode` 里已经被 `isLocalRequest()` 拦掉了。管理码的常规用法是
+ * 在无头设备上 `pnpm server cli pair code --admin`。
+ */
+function scopeFromQuery(ctx: Koa.Context): PairingScope {
+	return ctx.query.scope === 'admin' ? 'admin' : 'read';
+}
 
 /**
  * 设备配对。
@@ -48,7 +59,9 @@ export class PairingController {
 		}
 
 		const { code } = ctx.request.body as { code: string };
-		if (!(await consumePairingCode(code))) {
+		// 权限由配对码决定：客户端提交的只是那 6 位数字，不能自己声明想要什么权限
+		const scope = await consumePairingCode(code);
+		if (!scope) {
 			recordAttemptFailure(source);
 			ctx.log.warn({ event: 'pairing.failed', source }, 'Pairing failed');
 			throw new ApiError(
@@ -59,7 +72,7 @@ export class PairingController {
 		}
 
 		recordAttemptSuccess(source);
-		const { token } = await issueToken();
+		const { token } = await issueToken(scope);
 		ctx.cookies.set(APP_TOKEN_COOKIE, token, {
 			httpOnly: true,
 			sameSite: 'strict',
@@ -68,20 +81,21 @@ export class PairingController {
 			maxAge: TOKEN_MAX_AGE_MS,
 			overwrite: true,
 		});
-		ctx.log.info({ event: 'pairing.paired', source }, 'Device paired');
+		ctx.log.info({ event: 'pairing.paired', source, scope }, 'Device paired');
 		// 浏览器用 cookie，原生客户端取这里的 token 放进请求头
-		return ctx.Success({ token, header: APP_TOKEN_HEADER });
+		return ctx.Success({ token, header: APP_TOKEN_HEADER, scope });
 	}
 
-	/** 配对码只能在运行服务的电脑上查看：它就是「人在机器前」的证明 */
+	/** 配对码只能在本机查看：它就是「人在机器前」的证明 */
 	@HttpMethod.Get('/code')
 	public async getCode(@Context() ctx: Koa.Context) {
 		if (!isLocalRequest(ctx)) {
 			throw new ApiError(Status.Forbidden, '配对码只能在运行服务的电脑上查看');
 		}
 		const ttlSeconds = __APP_CONFIG__.pairing.codeTtlSeconds;
-		const { value, expiresAt } = await getPairingCode(ttlSeconds * 1000);
-		return ctx.Success({ code: value, expiresAt, ttlSeconds });
+		const scope = scopeFromQuery(ctx);
+		const { value, expiresAt } = await getPairingCode(ttlSeconds * 1000, scope);
+		return ctx.Success({ code: value, expiresAt, ttlSeconds, scope });
 	}
 
 	/**
@@ -96,22 +110,26 @@ export class PairingController {
 			throw new ApiError(Status.Forbidden, '配对码只能在运行服务的电脑上查看');
 		}
 		const ttlSeconds = __APP_CONFIG__.pairing.codeTtlSeconds;
-		const { value, expiresAt } = await rotatePairingCode(ttlSeconds * 1000);
-		ctx.log.info({ event: 'pairing.code_rotated' }, 'Pairing code rotated');
-		return ctx.Success({ code: value, expiresAt, ttlSeconds });
+		const scope = scopeFromQuery(ctx);
+		const { value, expiresAt } = await rotatePairingCode(ttlSeconds * 1000, scope);
+		ctx.log.info({ event: 'pairing.code_rotated', scope }, 'Pairing code rotated');
+		return ctx.Success({ code: value, expiresAt, ttlSeconds, scope });
 	}
 
 	@HttpMethod.Get('/status')
 	public async getStatus(@Context() ctx: Koa.Context) {
 		const required = __APP_CONFIG__.pairing.enabled;
 		const local = isLocalRequest(ctx);
-		const paired = !required || local || (await verifyToken(readClientToken(ctx)));
+		// 本机天然是管理员；局域网设备看自己的 token 权限，没用 token 就是 null
+		const scope: PairingScope | null = local ? 'admin' : await verifyTokenScope(readClientToken(ctx));
 		const summary = await getPairingSummary();
 		// 本机额外给出 token 数量，方便排查「到底配对过几台设备」
 		return ctx.Success({
 			required,
-			paired,
+			paired: !required || Boolean(scope),
+			scope,
 			tokenCount: local ? summary.tokenCount : null,
+			adminTokenCount: local ? summary.adminTokenCount : null,
 			codeExpiresAt: local ? summary.codeExpiresAt : null,
 		});
 	}

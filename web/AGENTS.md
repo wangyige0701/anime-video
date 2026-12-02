@@ -581,9 +581,9 @@ node scripts/check-vue-tags.mjs
 
 - **断点只有一个来源**：`src/utils/device.ts` 的 `MOBILE_BREAKPOINT = 768`（`isMobileWidth()` 为「小于等于」，与 CSS 的 `max-width` 同义）。`src/scss/token.scss` 的 `$mobile-width` 必须与它相等，`test/web/device-breakpoint.test.ts` 会读 SCSS 校验。禁止在组件里另写 `768`。
 - **样式媒体查询走 `scss/mixin/device.scss`**：`@include device.mobile { … }`、`device.desktop`、`device.coarse-pointer`、`device.short-viewport`。组件里不要再出现 `@media (max-width: …)` 字面量，也不要写 `720px` 这类「差不多」的断点——两套值迟早会分叉。
-- **JS 判定统一在 `utils/device.ts`**：`isMobileWidth()`（版面）、`useCoarsePointer()`（有没有 hover）、`isHandheldDevice()`（是不是手机）、`usePcOnly()`（能否用电脑端功能）。原来单独的 `utils/pointer.ts` 已合并进来，不要再新建按能力拆分的判定文件。
+- **JS 判定统一在 `utils/device.ts`**：`isMobileWidth()`（同步判宽度）、`useMobileWidth()`（同一断点的响应式版本，走 `useMediaQuery`）、`useCoarsePointer()`（有没有 hover）、`isHandheldDevice()`（是不是手机）、`usePcOnly()`（能否用电脑端功能）。原来单独的 `utils/pointer.ts` 已合并进来，不要再新建按能力拆分的判定文件。
 - **三个维度不要互相替代**：横屏手机宽 812 不满足窄屏，但仍然没有悬停；电脑浏览器缩到 375 满足窄屏，但仍然是电脑。判断「用什么交互」用 `useCoarsePointer()`，判断「给不给这个功能」用 `usePcOnly()`，判断「排几列」才用宽度。
-- **JS 只决定渲染哪套导航**，版面一律用 `@media (max-width: #{$token.$mobile-width})`。`stores/device.ts` 的 `mobile` / `desktop` 类名是语义标记，不要用它做布局切换（首帧之后才稳定）。
+- **JS 只决定渲染哪套导航**，版面一律用 `@media (max-width: #{$token.$mobile-width})`。`stores/device.ts` 的 `mobile` / `desktop` 类名是语义标记，不要用它做布局切换。store 的判定来自媒体查询（`useMobileWidth()`），窗口或设备模拟切换时即时更新；不要再退回「监听 `resize` + 节流」，节流器丢掉唯一一次 `resize` 会让布局卡在旧形态。
 - **导航两套**：桌面 `sidebar/Struct.vue`（左侧浮动条），窄屏 `sidebar/TabBar.vue`（底部标签栏），由 `sidebar/Sidebar.vue` 按 `isMobile` 用 `v-if` 二选一。入口列表统一在 `sidebar/items.ts`，新增页面只改那一处。
 - **主区留白**：桌面 `.main` 的 `padding-left` 预留 `$menu-width + $main-padding`；窄屏归零、横向改用 `$mobile-padding`，并在 `.main-container` 底部垫出 `$tabbar-height + env(safe-area-inset-bottom)`，否则最后一行被标签栏压住。
 - **让开标签栏**：任何 `position: fixed` 落在底部、或 `position: sticky; bottom` 的元素都要加上标签栏与安全区的高度（现有：`BackToTop`、首页 `.filter`）。页面如果再引入自己的吸底栏，同规则处理。

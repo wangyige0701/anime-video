@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+/** 假视口：`useMediaQuery` 只用到 `window.matchMedia` 与它的 `change` 事件 */
+function stubWindow(media: (query: string) => { matches: boolean }) {
+	vi.stubGlobal('window', {
+		matchMedia: (query: string) => ({ ...media(query), addEventListener() {} }),
+	});
+}
+
 /**
  * 触屏判定。
  *
@@ -19,18 +26,14 @@ describe('粗指针探测', () => {
 
 	it('hover: none 环境按触屏处理', async () => {
 		vi.resetModules();
-		vi.stubGlobal('window', {
-			matchMedia: () => ({ matches: true, addEventListener() {} }),
-		});
+		stubWindow(() => ({ matches: true }));
 		const { useCoarsePointer } = await import('@/utils/device');
 		expect(useCoarsePointer().value).toBe(true);
 	});
 
 	it('有 hover 能力时仍走悬停', async () => {
 		vi.resetModules();
-		vi.stubGlobal('window', {
-			matchMedia: () => ({ matches: false, addEventListener() {} }),
-		});
+		stubWindow(() => ({ matches: false }));
 		const { useCoarsePointer } = await import('@/utils/device');
 		expect(useCoarsePointer().value).toBe(false);
 	});
@@ -45,12 +48,7 @@ describe('粗指针探测', () => {
 describe('紧凑版面判定', () => {
 	const stub = (narrow: boolean, coarse: boolean) => {
 		vi.resetModules();
-		vi.stubGlobal('window', {
-			matchMedia: (query: string) => ({
-				matches: query.includes('max-width') ? narrow : coarse,
-				addEventListener() {},
-			}),
-		});
+		stubWindow((query) => ({ matches: query.includes('max-width') ? narrow : coarse }));
 	};
 
 	afterEach(() => {

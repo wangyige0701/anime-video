@@ -1,4 +1,5 @@
-import { computed, ref, type Ref } from 'vue';
+import { computed } from 'vue';
+import { useMediaQuery } from '@vueuse/core';
 
 /**
  * 设备能力的唯一判定入口。
@@ -29,30 +30,22 @@ export const COARSE_POINTER_QUERY = '(hover: none)';
 export const NARROW_VIEWPORT_QUERY = `(max-width: ${MOBILE_BREAKPOINT}px)`;
 
 /**
- * 订阅一条媒体查询，返回响应式的匹配结果。
- *
- * 做成模块级单例：`matchMedia` 的结果与视口无关、监听器只需要注册一次，
- * 每个组件各建一份既浪费又容易在卸载时漏摘。
- */
-function createMediaRef(query: string): Ref<boolean> {
-	if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-		return ref(false);
-	}
-	const media = window.matchMedia(query);
-	const matches = ref(media.matches);
-	media.addEventListener('change', (event) => {
-		matches.value = event.matches;
-	});
-	return matches;
-}
-
-/**
  * 粗指针（触屏）探测。
  *
  * 用 `(hover: none)` 而不是「宽度小于 768」：横屏手机宽 812，按宽度会判成桌面，
  * 而它同样没有鼠标悬停能力。这里只回答「有没有真正的 hover」。
+ *
+ * 媒体查询的订阅交给 VueUse 的 `useMediaQuery`：`matchMedia` 缺失时的降级、SSR 默认值、
+ * `change` 监听与卸载清理它都处理了，自己包一层只会多一份要维护的实现。
+ * 两个判定都放在模块级：视口与指针能力是全局事实，监听器注册一次就够。
+ *
+ * 显式传 `window` 而不是用它的默认值：`useMediaQuery` 的默认 window 取自
+ * `@vueuse/core` 模块加载那一刻，测试里后桩的 window 就赶不上；这里按本模块导入时
+ * 的全局对象取，应用与测试看到的是同一个。
  */
-const coarsePointer = createMediaRef(COARSE_POINTER_QUERY);
+const browserWindow = typeof window === 'undefined' ? undefined : window;
+
+const coarsePointer = useMediaQuery(COARSE_POINTER_QUERY, { window: browserWindow });
 
 /** 是否处于「没有 hover」的触屏环境 */
 export function useCoarsePointer() {
@@ -60,7 +53,20 @@ export function useCoarsePointer() {
 }
 
 /** 是否处于窄屏版面（宽度小于等于断点） */
-const narrowViewport = createMediaRef(NARROW_VIEWPORT_QUERY);
+const narrowViewport = useMediaQuery(NARROW_VIEWPORT_QUERY, { window: browserWindow });
+
+/**
+ * 窄屏版面判定，供设备形态 store（`stores/device.ts`）使用。
+ *
+ * 用 `matchMedia` 而不是「监听 `resize` + 读 `window.innerWidth`」：`resize` 在窗口
+ * 拖拽时一帧派发多次，实现里通常会套节流，而节流器会把窗口期内的事件直接丢掉
+ * （不补一次尾调用）。从手机尺寸切回桌面尺寸只派发一次事件，被吞掉之后版面就一直
+ * 停在旧的移动端形态，要再拖一下窗口才更新。媒体查询的 `change` 每个真实变化只来一次，
+ * 不需要防抖，也不会漏。
+ */
+export function useMobileWidth() {
+	return narrowViewport;
+}
 
 /**
  * 紧凑版面：窄屏**或**触屏。

@@ -10,6 +10,7 @@ import { createPromise } from '@wang-yige/utils';
 import { runtimePath } from '~shared/runtime';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
 import { downloadFiles } from '~server/src/download/route';
+import { hostGuard } from '~server/middlewares/host-guard';
 import { createAppServer, describeListenError, type AppServer } from './listen';
 import { createShutdownHandler } from './shutdown';
 
@@ -68,6 +69,10 @@ export default function getInstance() {
 			}
 		}
 	});
+
+	// 静态资源也校验 Host：rebinding 能在这台端口上读到页面源码，而页面里带着 CSRF 令牌。
+	// API 侧同样的校验会让令牌失去用武之地，这里是纵深的一道，顺带挡住对 /download 的读取
+	app.use(hostGuard());
 
 	// 必须在 history fallback 之前：否则 /download 会被改写成前端路由的 index.html
 	app.use(downloadFiles());

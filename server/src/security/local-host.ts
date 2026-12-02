@@ -1,0 +1,85 @@
+import { hostname as machineName, networkInterfaces } from 'node:os';
+
+/**
+ * 本机可达主机名的白名单。
+ *
+ * 存在的理由是防 DNS rebinding：攻击者把自己的域名短 TTL 解析到 `127.0.0.1` 后，
+ * 浏览器发来的请求**源地址就是回环**，`isLoopbackRequest()` 与 `isLocalRequest()`
+ * 都会放行；而 `Origin` 与 `Host` 都是攻击者的域名，`isAllowedSource()` 里
+ * 「origin.hostname === host.hostname」同样成立。也就是说，只看源地址与来源，
+ * 三层防护会被一个域名同时绕过。
+ *
+ * `Host` 头由浏览器按请求 URL 填写，脚本改不了——`fetch('http://evil.com:47824/…')`
+ * 的 Host 必然是 `evil.com`。因此校验 Host 是唯一能识破 rebinding 的地方：真实
+ * 用户从 `localhost` 或局域网 IP 打开页面，Host 一定落在本机自己的名字里。
+ */
+
+/**
+ * Android 模拟器把宿主回环映射成这个地址（AVD 的 `10.0.2.2`），从模拟器里打开页面时
+ * Host 就是它，宿主的网卡列表里当然没有。
+ *
+ * 放行它不会削弱上面的防护：rebinding 攻击的 Host 永远是攻击者域名，不可能是这个 IP。
+ */
+const EMULATOR_HOST_ALIASES = ['10.0.2.2'];
+
+/** 网卡与计算机名会随网络切换变化，缓存一小段，避免每个请求都枚举一次网卡 */
+const CACHE_TTL = 10 * 1000;
+
+let cache: { names: Set<string>; at: number } | null = null;
+
+/** 本机全部可用的主机名：回环、网卡地址、计算机名、模拟器别名 */
+export function localHostnames() {
+	if (cache && Date.now() - cache.at < CACHE_TTL) {
+		return cache.names;
+	}
+	const names = new Set<string>(['localhost', '127.0.0.1', '::1', ...EMULATOR_HOST_ALIASES]);
+	for (const entries of Object.values(networkInterfaces())) {
+		for (const entry of entries ?? []) {
+			names.add(entry.address.toLowerCase());
+		}
+	}
+	// 用计算机名访问（`http://my-pc:47823`）也是正常用法；Windows 上返回大写，统一小写比较
+	const name = machineName();
+	if (name) {
+		names.add(name.toLowerCase());
+	}
+	cache = { names, at: Date.now() };
+	return names;
+}
+
+/** 仅测试用：丢弃缓存，让下一次调用重新枚举 */
+export function resetLocalHostnames() {
+	cache = null;
+}
+
+/**
+ * 从 `Host` 头里取出主机名：去掉端口、IPv6 方括号与结尾的点。
+ *
+ * 三种形态都要认：`localhost:47824`、`[::1]:47824`、裸 IPv6 的 `::1`。
+ */
+export function hostNameOf(hostHeader: string | undefined) {
+	const value = (hostHeader ?? '').trim();
+	if (!value) {
+		return '';
+	}
+	let name: string;
+	if (value.startsWith('[')) {
+		const end = value.indexOf(']');
+		if (end <= 1) {
+			return '';
+		}
+		name = value.slice(1, end);
+	} else {
+		const first = value.indexOf(':');
+		// 恰好一个冒号才是「主机:端口」；`::1` 这种裸 IPv6 保留整串
+		name = first >= 0 && first === value.lastIndexOf(':') ? value.slice(0, first) : value;
+	}
+	// `http://localhost.:47824` 带尾点的写法一样能用，去掉再比较
+	return name.toLowerCase().replace(/\.+$/, '');
+}
+
+/** Host 头是否指向本机 */
+export function isAllowedHost(hostHeader: string | undefined, allowed = localHostnames()) {
+	const name = hostNameOf(hostHeader);
+	return !!name && allowed.has(name);
+}

@@ -19,6 +19,7 @@ const [
 	{ cors },
 	{ appToken },
 	{ localOnly },
+	{ hostGuard },
 ] = await Promise.all([
 	import('~server/middlewares/response'),
 	import('~server/middlewares/error'),
@@ -27,6 +28,7 @@ const [
 	import('~server/middlewares/cors'),
 	import('~server/middlewares/app-token'),
 	import('~server/middlewares/local-only'),
+	import('~server/middlewares/host-guard'),
 ]);
 
 const SERVER = __APP_CONFIG__.server;
@@ -49,6 +51,9 @@ export default function getInstance() {
 		.use(error())
 		.use(body())
 		.use(response())
+		// Host 校验放在最前：DNS rebinding 能让源地址与请求来源都看起来合法，
+		// 只有 Host 头骗不过去。命中非法 Host 时不回 CORS 头，跨站页面读不到任何东西
+		.use(hostGuard())
 		// CORS 在 CSRF 之前：被拒绝的响应也要带上来源头，浏览器才能读到 403 的原因
 		.use(cors())
 		// 配对校验在 CSRF 之前：没配对的设备先被挡掉，不必再解释令牌为什么不合法

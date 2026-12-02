@@ -93,6 +93,7 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `data/`：扫描允许的视频目录，构建 Series/Season/Episode 数据树，维护实例缓存、排序及 `.video.json` 配置持久化；`data/entity.ts` 提供字段派生、写入与失效的公共基类。
 - `src/hls.ts`：原生 HLS 实例、分片预加载、TS/图片缓存和生命周期管理。
 - `src/security/csrf.ts`：CSRF 来源规则与令牌校验中间件；令牌签发在 `shared/csrf-secret.ts`。
+- `src/security/local-host.ts`：本机主机名白名单（回环、网卡地址、计算机名、模拟器别名）与 `Host` 头解析，供 `middlewares/host-guard.ts` 判断请求是否指向本机，防 DNS rebinding。
 - `src/error/`：`ApiError`、`NotFoundError` 等 HTTP 错误类型。
 - `src/integrations/`：外部服务整合层。`http.ts` 是共用的 HTTP 基础设施，`bangumi/` 与 `ai/` 是两个互不引用的独立模块，配置都从 `src/settings/store.ts` 读取。
 - `src/utils/`：文件系统和通用判断工具；`user-data-dir.ts` 是应用数据目录（`settings.json` 与目录白名单）的唯一解析入口。
@@ -282,10 +283,14 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 2. `error()`：捕获 `ApiError` 和未知异常，映射状态、类型与响应体。
 3. `koa-body`：解析请求体。
 4. `response()`：挂载 `ctx.Success()`、`ctx.Failed()` 等统一 JSON 响应辅助。
-5. `csrf()`：来源与 CSRF 令牌校验，必须在路由之前，详见「CSRF 防护」。
-6. `decorator.middleware()` 与 `allowedMethods()`：执行自动扫描到的装饰器路由和方法检查。
+5. `hostGuard()`：`Host` 头必须是本机名字，挡住 DNS rebinding，详见「Host 校验」。
+6. `cors()`：只回显与 API 同主机的来源；放在 CSRF 之前，被拒绝的响应也能带上来源头。
+7. `appToken()`：设备配对校验，回环、`OPTIONS` 与 `/pair` 路径放行。
+8. `localOnly()`：AI / Bangumi 凭据与同步只认本机来源。
+9. `csrf()`：来源与 CSRF 令牌校验，必须在路由之前，详见「CSRF 防护」。
+10. `decorator.middleware()` 与 `allowedMethods()`：执行自动扫描到的装饰器路由和方法检查。
 
-中间件顺序影响日志、异常和 context 扩展的可用性，除非需求明确涉及全局请求链路，不要调整顺序。
+中间件顺序影响日志、异常和 context 扩展的可用性，除非需求明确涉及全局请求链路，不要调整顺序。`hostGuard()` 必须排在 `cors()` 之前：命中非法 `Host` 时连 CORS 头都不能回，否则跨站页面仍能读到「被拒绝」这件事。
 
 ### 装饰器控制器
 
@@ -299,6 +304,28 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - 普通 API 返回 `ctx.Success(data)` 等统一结构；媒体、SSE、文件流等协议响应按现有接口直接返回或操作 ctx。
 
 参数校验应在进入数据/HLS 核心逻辑前完成。可复用校验放入装饰器或明确的校验函数；业务不存在使用 `ApiError`/`NotFoundError` 交给 error 中间件，不能在每个接口里自行拼接不同格式的错误响应。
+
+## Host 校验（DNS rebinding）
+
+`middlewares/host-guard.ts` 校验 `Host` 头，判定逻辑在 `src/security/local-host.ts`。
+
+**为什么必须有这一层**：其余防护都建立在「源地址」与「请求来源」上，而 DNS rebinding 能让这两者同时看起来合法——攻击者把自己的域名短 TTL 解析到 `127.0.0.1`，其页面发出的请求源地址就是回环（`appToken()` / `localOnly()` 放行），`Origin` 与 `Host` 又都是攻击者自己的域名（`isAllowedSource()` 里两者相等，也放行）。结果是三层防护被一个域名同时绕过，攻击者可以读片库、读 `GET /pair/code` 的配对码、篡改 AI / Bangumi 配置。
+
+`Host` 头由浏览器按请求 URL 填写，脚本改不了，是唯一露馅的地方：
+
+| 访问方式                        | `Host`          | 结果             |
+| ------------------------------- | --------------- | ---------------- |
+| PC 用 `localhost` / `127.0.0.1` | 同名            | 放行             |
+| PC 或手机用局域网 IP            | 本机网卡地址    | 放行             |
+| 用计算机名                      | `os.hostname()` | 放行             |
+| Android 模拟器                  | `10.0.2.2`      | 放行（显式别名） |
+| rebinding / 反向代理域名        | 攻击者的域名    | 403              |
+
+- 白名单由 `networkInterfaces()` 与本机主机名动态生成，缓存 10 秒（`resetLocalHostnames()` 供测试清缓存）。**不要改成「不校验」或「只校验格式像不像 IP」**：域名同样能被解析到 `127.0.0.1`，只有白名单能分辨。
+- `isAllowedHost()` 放行 `10.0.2.2` 不削弱防护：rebinding 的 `Host` 永远是域名，不可能是这个 IP。
+- 拒绝时直接写 `403` + `text/plain`，不抛 `ApiError`——`cli/web.ts` 没有 `error()` 中间件，两个服务要行为一致。同时不返回 `Access-Control-Allow-Origin`。
+- `cli/web.ts`（静态资源端口）同样注册了 `hostGuard()`：rebinding 能在那台端口上读到 `index.html` 里的 CSRF 令牌，纵深上要一起挡。
+- **部署在反向代理之后会让这一层失效**（代理通常把 `Host` 改写或透传自己的域名，且源地址变成回环）。本项目当前是客户端直连，没有这种部署；将来若引入，必须把代理对外暴露的主机名补进白名单，而不是关掉校验。
 
 ## CSRF 防护
 

@@ -76,8 +76,8 @@ android {
  * 这里只改输出文件名，包名（`applicationId`）与资源都不动；debug 包加后缀，
  * 避免和正式包在同一个 `outputs/` 目录里互相覆盖。
  *
- * 服务端下载页固定取数据目录下的 `app.apk`（`server/src/download/info.ts`），
- * 部署时把正式包拷过去并按该名字存放即可，不必改服务端。
+ * 服务端下载目录认任何 `.apk`（`app.apk` 优先，否则取最新的，见 `server/src/download/info.ts`），
+ * 部署时把这个产物直接拷进去即可，不必改名。
  */
 androidComponents {
     onVariants { variant ->

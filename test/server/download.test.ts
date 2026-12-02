@@ -34,6 +34,22 @@ async function writeApk(content: Buffer, version?: { version: string; notes: str
 	resetDownloadCache();
 }
 
+/**
+ * 写入指定文件名的安装包。
+ *
+ * `mtime` 用来固定「最新」的判定：文件系统时间精度各平台不同，靠写入顺序不可靠。
+ */
+async function writeNamedApk(name: string, content: Buffer, mtime?: Date) {
+	const directory = getDownloadDirectory();
+	await fs.mkdir(directory, { recursive: true });
+	const file = path.join(directory, name);
+	await fs.writeFile(file, content);
+	if (mtime) {
+		await fs.utimes(file, mtime, mtime);
+	}
+	resetDownloadCache();
+}
+
 async function removeDownloads() {
 	await fs.rm(getDownloadDirectory(), { recursive: true, force: true });
 	resetDownloadCache();
@@ -92,6 +108,49 @@ describe('安装包信息', () => {
 	});
 });
 
+/**
+ * 安装包选择。
+ *
+ * 构建产物叫 `本地动画.apk`，旧实现固定读 `app.apk`，忘了改名下载页就一直说
+ * 「尚未提供安装包」。现在目录里任何 `.apk` 都认，规则见 `resolveApk()`。
+ */
+describe('安装包选择', () => {
+	it('文件名不是 app.apk 也能分发，且按原名返回', async () => {
+		await removeDownloads();
+		await writeNamedApk('本地动画.apk', Buffer.from('release-apk'));
+		const info = await readDownloadInfo();
+		expect(info.available).toBe(true);
+		expect(info.fileName).toBe('本地动画.apk');
+		expect(info.filePath).toBe(path.join(getDownloadDirectory(), '本地动画.apk'));
+	});
+
+	it('多个安装包时取修改时间最新的', async () => {
+		await removeDownloads();
+		await writeNamedApk('旧版.apk', Buffer.from('old'), new Date('2026-01-01T00:00:00Z'));
+		await writeNamedApk('新版.apk', Buffer.from('new-content'), new Date('2026-06-01T00:00:00Z'));
+		const info = await readDownloadInfo();
+		expect(info.fileName).toBe('新版.apk');
+		expect(info.sizeBytes).toBe(Buffer.byteLength('new-content'));
+	});
+
+	it('明确放了 app.apk 就以它为准', async () => {
+		await removeDownloads();
+		await writeNamedApk('app.apk', Buffer.from('pinned'), new Date('2026-01-01T00:00:00Z'));
+		await writeNamedApk('本地动画.apk', Buffer.from('newer'), new Date('2026-06-01T00:00:00Z'));
+		const info = await readDownloadInfo();
+		expect(info.fileName).toBe('app.apk');
+	});
+
+	it('只认 .apk：其它文件再新也不分发', async () => {
+		await removeDownloads();
+		await writeNamedApk('安装包.zip', Buffer.from('zip'));
+		await writeNamedApk('app.apk.bak', Buffer.from('bak'));
+		const info = await readDownloadInfo();
+		expect(info.available).toBe(false);
+		expect(info.filePath).toBeNull();
+	});
+});
+
 describe('下载页', () => {
 	it('有安装包时给出版本、大小与下载入口', async () => {
 		await writeApk(Buffer.alloc(2 * 1024 * 1024, 1), { version: '2.0.0', notes: '首个版本' });
@@ -132,7 +191,20 @@ describe('下载中间件', () => {
 		expect(ctx.status).toBe(200);
 		expect(ctx.type).toBe('application/vnd.android.package-archive');
 		expect(ctx.length).toBe(1024);
+		// `filename=` 是 ASCII 兜底，真实文件名（可能是中文）放在 `filename*`
 		expect(ctx.headers.get('content-disposition')).toContain('anime-video-1.3.0.apk');
+		expect(ctx.headers.get('content-disposition')).toContain("filename*=UTF-8''app.apk");
+	});
+
+	it('中文文件名的包：附件名按原名给，ASCII 兜底仍在', async () => {
+		await removeDownloads();
+		await writeNamedApk('本地动画.apk', Buffer.alloc(64, 1));
+		const ctx = createContext('GET', '/download/app.apk');
+		await downloadFiles()(ctx as never, vi.fn());
+		expect(ctx.status).toBe(200);
+		const disposition = ctx.headers.get('content-disposition') ?? '';
+		expect(disposition).toContain(`filename*=UTF-8''${encodeURIComponent('本地动画.apk')}`);
+		expect(disposition).toContain('filename="anime-video-latest.apk"');
 	});
 
 	it('非 GET/HEAD 直接 405', async () => {

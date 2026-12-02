@@ -221,7 +221,7 @@ pnpm --dir hls run build:q
 - Vite 开发服务由 `web` 的 `dev` 脚本启动，固定开发端口配置为 `5173`。
 - `server/cli/web.ts` 在 `47823` 提供静态资源与 history fallback，与 API 共用同一张证书（证书不含端口）。静态目录由 `config.yaml` 中的 `web.webBundleDir` 配置，相对路径基于 `server/cli/` 解析；当前没有根脚本自动把 `web/dist` 部署到该位置，修改构建或部署流程时必须显式维护这一步。
 - `server/src/discovery/` 在 API 进程内监听 `47825/udp`：收到固定探测包就**单播**回一段 JSON（应用名、版本、两个端口、证书 SHA-256 指纹、是否需要配对），同一来源有 1 秒间隔限制，不做广播应答。API 停止时发现随之停止。
-- `server/src/download/` 在 Web 服务上提供 `/download/`（页面）、`/download/app.apk`（安装包）、`/download/version.json`（版本与 SHA-256）。安装包放在应用数据目录的 `download/`，不放随包的 `www`：换包不需要重新打包安装程序。该中间件必须注册在 history fallback 之前。
+- `server/src/download/` 在 Web 服务上提供 `/download/`（页面）、`/download/app.apk`（安装包）、`/download/version.json`（版本与 SHA-256）。安装包放在应用数据目录的 `download/`，不放随包的 `www`：换包不需要重新打包安装程序。目录里任何 `.apk` 都能分发（`app.apk` 优先，否则取修改时间最新的），URL 仍只有固定路径、不接受文件名。该中间件必须注册在 history fallback 之前。
 - `server/middlewares/app-token.ts` 在 CSRF 之前校验配对：回环地址、`OPTIONS`、`/pair` 开头的路径放行，其余局域网请求必须带有效 token（`x-app-token` 头或同站 HttpOnly cookie）。页面与接口不同端口，因此前端与 hls.js 都以 credentials 模式发请求，CORS 相应回 `Access-Control-Allow-Credentials`。
 - `server/middlewares/local-only.ts` 在 `appToken()` 之后、`csrf()` 之前，只放行本机来源访问 AI / Bangumi 配置（`GET|PUT /data/settings`、两个 `probe`）与 Bangumi 三段式同步。**配过对的手机同样会被拒**——token 说明「这台设备能看片库」，不等于「它能改服务端凭据」。本机判定是回环地址或源地址等于本机网卡 IPv4（同一台机器用内网 IP 打开网页仍算本机）。前端 `utils/permission.ts` 的 `useEditable()`（电脑形态 + 管理权限）负责把这些入口隐藏，`utils/device.ts` 的 `usePcOnly()` 只管设备形态，两层必须一起改。
 

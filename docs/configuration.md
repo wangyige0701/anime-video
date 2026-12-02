@@ -92,16 +92,16 @@ AI 接口与 Bangumi 的地址、密钥、代理、超时**不在 `config.yaml`*
 
 ## 安装包下载
 
-`web.downloadDir` 相对**应用数据目录**解析，里面只认两个文件：
+`web.downloadDir` 相对**应用数据目录**解析，里面认两种文件：
 
-- `app.apk`：安装包本体；
+- `*.apk`：安装包本体。有 `app.apk` 就用它，否则取**修改时间最新**的那个（构建产物直接拷进来，不用改名）；同目录其它扩展名一律不分发；
 - `version.json`：`{ "version": "1.2.0", "notes": "更新说明" }`，可省略。
 
 访问 `https://<主机>:47823/download/` 会看到下载页，`/download/app.apk` 直接下载，`/download/version.json` 给客户端做版本判断（含大小与 SHA-256）。
 
 放在数据目录而不是随包的 `www`：APK 的更新频率远高于服务端安装包，每次换包都重新打包一次安装程序并不合理；数据目录里的文件可以直接替换，服务不用重启（每次请求重新读目录）。
 
-开发态是 `server/download/`，安装版是 `%LOCALAPPDATA%\Anime Video\download\`。目录不存在或没有 `app.apk` 时，下载页显示「尚未提供安装包」。
+开发态是 `server/download/`，安装版是 `%LOCALAPPDATA%\Anime Video\download\`。目录不存在或里面没有 `.apk` 时，下载页显示「尚未提供安装包」。下载时存下的文件名就是目录里那个包的名字（比如 `本地动画.apk`）。
 
 ## 发现与配对
 

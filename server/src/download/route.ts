@@ -1,5 +1,5 @@
 import type { Middleware } from 'koa';
-import { getApkPath, openDownloadStream, readDownloadInfo } from './info';
+import { openDownloadStream, readDownloadInfo } from './info';
 import { renderDownloadPage } from './page';
 
 /**
@@ -62,17 +62,19 @@ export function downloadFiles(): Middleware {
 			return;
 		}
 
-		if (!info.available) {
+		if (!info.available || !info.filePath) {
 			ctx.status = 404;
 			ctx.body = '安装包尚未提供';
 			return;
 		}
 
-		const fileName = `anime-video-${info.version ?? 'latest'}.apk`;
+		// 附件名用目录里那个包的本名（`本地动画.apk`），用户拿到的文件和构建产物同名；
+		// `filename=` 是给不认 `filename*` 的老客户端的 ASCII 兜底，中文只放进后者
+		const asciiName = `anime-video-${info.version ?? 'latest'}.apk`;
 		ctx.type = 'application/vnd.android.package-archive';
 		ctx.set(
 			'Content-Disposition',
-			`attachment; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+			`attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(info.fileName)}`,
 		);
 		if (ctx.method === 'HEAD') {
 			// Koa 把 null body 归一成 204，HEAD 要的是「200 + 正确的 Content-Length」
@@ -83,6 +85,7 @@ export function downloadFiles(): Middleware {
 		}
 		ctx.status = 200;
 		ctx.length = info.sizeBytes;
-		ctx.body = openDownloadStream(getApkPath());
+		// 路径由 `readDownloadInfo()` 在服务端选定，URL 里没有文件名可拼
+		ctx.body = openDownloadStream(info.filePath);
 	};
 }

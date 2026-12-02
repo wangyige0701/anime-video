@@ -84,12 +84,28 @@ describe('配对校验中间件', () => {
 		expect(await run({ method: 'GET', path: '/pair/code' })).toHaveBeenCalledTimes(1);
 	});
 
-	it('关闭配对校验后全部放行', async () => {
+	it('关闭局域网访问后，局域网请求一律拒绝，带 token 也不例外', async () => {
 		const config = __APP_CONFIG__ as { pairing: { enabled: boolean } };
 		const original = config.pairing.enabled;
 		config.pairing.enabled = false;
 		try {
-			expect(await run({})).toHaveBeenCalledTimes(1);
+			await expect(run({})).rejects.toMatchObject({ code: 403 });
+			await expect(run({ headers: { [APP_TOKEN_HEADER]: token } })).rejects.toMatchObject({ code: 403 });
+			// 关闭后不再签发新 token，配对入口本身也要拒绝
+			await expect(run({ method: 'POST', path: '/pair' })).rejects.toMatchObject({ code: 403 });
+		} finally {
+			config.pairing.enabled = original;
+		}
+	});
+
+	it('关闭局域网访问后，本机仍可用，配对状态仍可查询', async () => {
+		const config = __APP_CONFIG__ as { pairing: { enabled: boolean } };
+		const original = config.pairing.enabled;
+		config.pairing.enabled = false;
+		try {
+			expect(await run({ address: '127.0.0.1' })).toHaveBeenCalledTimes(1);
+			// 客户端要靠状态接口判断「这台机器不用配对」，它必须留在门外可读
+			expect(await run({ path: '/pair/status' })).toHaveBeenCalledTimes(1);
 		} finally {
 			config.pairing.enabled = original;
 		}

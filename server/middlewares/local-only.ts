@@ -1,15 +1,15 @@
-import type { Context, Middleware } from 'koa';
-import { networkInterfaces } from 'node:os';
+import type { Middleware } from 'koa';
 import { ServerRoot } from '~shared/server-route-config';
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
+import { isLocalRequest } from '~server/src/security/local-host';
 
 /**
  * 本机专属操作的访问控制。
  *
- * 手机上不该出现的能力有三类：查看一次性配对码、填写 AI / Bangumi 凭据、发起
- * Bangumi 数据同步。前端的入口已经按设备形态收掉了（`utils/device.ts` 的
- * `usePcOnly`），但 UI 只是提示，真正的拦截放在这里，避免「绕过界面直接打接口」。
+ * 局域网设备（含已配对的手机）只应**读**片库、播放视频；凡是改动服务端数据的操作，
+ * 都只能在运行服务的这台电脑上做。前端的入口已经按设备形态收掉了（`utils/device.ts`
+ * 的 `usePcOnly`），但 UI 只是提示，真正的拦截放在这里，避免「绕过界面直接打接口」。
  *
  * 判定标准是「请求是不是从运行服务的这台电脑发出来的」，与配对码接口一致：
  *
@@ -20,53 +20,37 @@ import { ApiError } from '~server/src/error';
  * 手机走局域网进来，源地址是手机自己，两者都不命中，因此一律拒绝。
  */
 
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-
 const REJECT_MESSAGE = '该功能只能在运行服务的电脑上操作';
+
+/** 地址判定与 Host 校验共用一套口径，避免两处对「本机」的理解分叉 */
+export { isLocalRequest };
 
 /**
  * 规则表：HTTP 方法 + 路径。
  *
- * 只列与「AI 接口 / Bangumi」相关的接口，业务数据（片库、集数、播放进度）不在其中：
- * 读写设置、连通性探测、Bangumi 三段式同步。只读的 `GET /settings` 也拦，
- * 因为它回显的就是这两组配置（密钥虽已脱敏，模型名、代理地址、Bangumi 用户名都还在）。
+ * 口径是「`/data` 下的写操作 + 设置的读」：
+ *
+ * - `GET /data/**` 不拦：手机要浏览片库、拉 HLS 播放列表，读是它的正常用途；
+ * - `PUT/POST/DELETE /data/**` 全拦：`/data` 下没有任何「手机自己产生」的数据。
+ *   播放进度、收藏、历史都存在**设备本地**（前端 `storage` 的 IndexedDB / 原生 SQLite），
+ *   不经服务端。所以这里的写操作全部属于片库管理：标题、简介、状态、上线时间、类型、
+ *   图片排序、目录配置、刷新、合并，以及 AI / Bangumi 凭据与同步。
+ * - `GET /data/settings` 虽然只是读，也拦：它回显 AI / Bangumi 配置（密钥虽已脱敏到
+ *   尾部四位，但 baseUrl、模型名、代理地址、Bangumi 用户名都在）。
  *
  * 路径带 `ServerRoot.DATA` 前缀，与控制器注册的前缀保持一致。
  */
 const LOCAL_ONLY_RULES: Array<{ method: string; path: RegExp }> = [
 	{ method: 'GET', path: new RegExp(`^${ServerRoot.DATA}/settings$`) },
-	{ method: 'PUT', path: new RegExp(`^${ServerRoot.DATA}/settings$`) },
-	{ method: 'POST', path: new RegExp(`^${ServerRoot.DATA}/settings/(ai|bangumi)/probe$`) },
-	{ method: 'POST', path: new RegExp(`^${ServerRoot.DATA}/series/[^/]+/bangumi/(match|preview|apply)$`) },
+	{ method: 'PUT', path: new RegExp(`^${ServerRoot.DATA}/`) },
+	{ method: 'POST', path: new RegExp(`^${ServerRoot.DATA}/`) },
+	{ method: 'DELETE', path: new RegExp(`^${ServerRoot.DATA}/`) },
 ];
 
 /** 拆出来只为可测：中间件本身不承担规则判断以外的逻辑 */
 export function isLocalOnlyRequest(method: string, path: string) {
 	const upper = method.toUpperCase();
 	return LOCAL_ONLY_RULES.some((rule) => rule.method === upper && rule.path.test(path));
-}
-
-/** 本机网卡上的 IPv4；不分请求缓存，网卡变化只在启动期，重复计算可以忽略 */
-function localIPv4Addresses() {
-	const addresses: string[] = [];
-	for (const entries of Object.values(networkInterfaces())) {
-		for (const entry of entries ?? []) {
-			if (entry.family === 'IPv4' && !entry.internal) {
-				addresses.push(entry.address);
-			}
-		}
-	}
-	return addresses;
-}
-
-export function isLocalRequest(ctx: Context) {
-	const address = ctx.request.socket.remoteAddress ?? '';
-	if (LOOPBACK_ADDRESSES.has(address)) {
-		return true;
-	}
-	// 双栈监听时 IPv4 客户端可能以 `::ffff:192.168.1.5` 的形式出现
-	const ipv4 = address.startsWith('::ffff:') ? address.slice(7) : address;
-	return localIPv4Addresses().includes(ipv4);
 }
 
 /**

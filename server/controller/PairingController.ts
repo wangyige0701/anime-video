@@ -4,7 +4,8 @@ import { Status } from '~shared/http-status';
 import { APP_TOKEN_COOKIE, APP_TOKEN_HEADER } from '~shared/pairing';
 import { ServerRoot } from '~shared/server-route-config';
 import { Validate } from '~server/decorators/validate';
-import { isLoopbackRequest, readClientToken } from '~server/middlewares/app-token';
+import { readClientToken } from '~server/middlewares/app-token';
+import { isLocalRequest } from '~server/src/security/local-host';
 import { ApiError } from '~server/src/error';
 import { isAttemptBlocked, recordAttemptFailure, recordAttemptSuccess } from '~server/src/pairing/attempts';
 import {
@@ -37,6 +38,10 @@ export class PairingController {
 	@HttpMethod.Post('/')
 	@Validate(() => pairingRequestSchema)
 	public async pair(@Context() ctx: Koa.Context) {
+		// 关闭配对等同于不允许局域网设备接入，此时不该再签发新 token
+		if (!__APP_CONFIG__.pairing.enabled) {
+			throw new ApiError(Status.Forbidden, '服务未开放局域网访问', '服务未开放局域网访问');
+		}
 		const source = ctx.request.socket.remoteAddress ?? 'unknown';
 		if (isAttemptBlocked(source)) {
 			throw new ApiError(Status.Forbidden, '配对尝试过于频繁，请稍后再试', '配对尝试过于频繁，请稍后再试');
@@ -71,7 +76,7 @@ export class PairingController {
 	/** 配对码只能在运行服务的电脑上查看：它就是「人在机器前」的证明 */
 	@HttpMethod.Get('/code')
 	public async getCode(@Context() ctx: Koa.Context) {
-		if (!isLoopbackRequest(ctx)) {
+		if (!isLocalRequest(ctx)) {
 			throw new ApiError(Status.Forbidden, '配对码只能在运行服务的电脑上查看');
 		}
 		const ttlSeconds = __APP_CONFIG__.pairing.codeTtlSeconds;
@@ -87,7 +92,7 @@ export class PairingController {
 	 */
 	@HttpMethod.Post('/code')
 	public async rotateCode(@Context() ctx: Koa.Context) {
-		if (!isLoopbackRequest(ctx)) {
+		if (!isLocalRequest(ctx)) {
 			throw new ApiError(Status.Forbidden, '配对码只能在运行服务的电脑上查看');
 		}
 		const ttlSeconds = __APP_CONFIG__.pairing.codeTtlSeconds;
@@ -99,7 +104,7 @@ export class PairingController {
 	@HttpMethod.Get('/status')
 	public async getStatus(@Context() ctx: Koa.Context) {
 		const required = __APP_CONFIG__.pairing.enabled;
-		const local = isLoopbackRequest(ctx);
+		const local = isLocalRequest(ctx);
 		const paired = !required || local || (await verifyToken(readClientToken(ctx)));
 		const summary = await getPairingSummary();
 		// 本机额外给出 token 数量，方便排查「到底配对过几台设备」
@@ -114,7 +119,7 @@ export class PairingController {
 	/** 清除全部配对（换手机、怀疑被陌生设备配过时使用） */
 	@HttpMethod.Post('/reset')
 	public async reset(@Context() ctx: Koa.Context) {
-		if (!isLoopbackRequest(ctx)) {
+		if (!isLocalRequest(ctx)) {
 			throw new ApiError(Status.Forbidden, '只能在运行服务的电脑上清除配对');
 		}
 		const revoked = await revokeTokens();

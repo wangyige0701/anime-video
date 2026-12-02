@@ -131,7 +131,7 @@ discovery:
 pairing:
     enabled:
         value: true
-        comment: 是否要求局域网设备先配对才能访问接口；服务所在电脑上的访问始终放行
+        comment: 是否允许局域网设备访问。开启时需配对；关闭后只有运行服务的电脑能访问
     codeTtlSeconds:
         value: 300
         comment: 配对码有效期（秒），过期后重新生成

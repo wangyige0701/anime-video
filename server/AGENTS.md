@@ -81,7 +81,7 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `src/discovery/`：`protocol.ts` 定义探测包与应答结构，`identity.ts` 组装应答（含证书 SHA-256 指纹），`service.ts` 是 UDP socket 的生命周期与限流。发现挂在 API 进程内，不单独起进程。
 - `src/pairing/`：`store.ts` 管理配对码与长期 token（只存 SHA-256、写入串行化、`pairing.json` 落在数据目录），`attempts.ts` 按来源地址限流配对尝试。
 - `src/download/`：安装包分发的读取、页面渲染与路由（`/download/`、`/download/app.apk`、`/download/version.json`）。文件放在应用数据目录，`server/cli/web.ts` 里必须注册在 history fallback **之前**，否则会被改写成前端路由。
-- `middlewares/app-token.ts`：在 CSRF 之前校验配对，回环地址与 `/pair` 路径放行；`controller/PairingController.ts` 提供 `POST /pair`、`GET /pair/code|status`、`POST /pair/reset`。
+- `middlewares/app-token.ts`：在 CSRF 之前校验配对，回环地址与 `/pair` 路径放行。`pairing.enabled = false` 表示**不允许局域网访问**（局域网一律 403，仅回环可用），不是「免配对」，见「访问控制」；`controller/PairingController.ts` 提供 `POST /pair`、`GET /pair/code|status`、`POST /pair/reset`。
 - `cli/server.ts`：API 实现，创建 Koa 和装饰器路由扫描器，按顺序注册请求日志、错误、body、响应辅助和路由中间件。
 - `cli/web.ts`：静态 Web 实现，托管构建产物并提供 history fallback；相对静态目录基于该模块所在目录解析。返回 `index.html` 时注入运行时配置与 CSRF 令牌（令牌随页面下发，不开接口）。
 - `cli/shutdown.ts`：注册进程信号处理，关闭 HTTP 连接并调用服务的关闭回调；独立开发入口的关闭回调会退出进程，未来管理 worker 需复用资源关闭步骤但由 worker 入口决定是否退出。
@@ -285,8 +285,8 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 4. `response()`：挂载 `ctx.Success()`、`ctx.Failed()` 等统一 JSON 响应辅助。
 5. `hostGuard()`：`Host` 头必须是本机名字，挡住 DNS rebinding，详见「Host 校验」。
 6. `cors()`：只回显与 API 同主机的来源；放在 CSRF 之前，被拒绝的响应也能带上来源头。
-7. `appToken()`：设备配对校验，回环、`OPTIONS` 与 `/pair` 路径放行。
-8. `localOnly()`：AI / Bangumi 凭据与同步只认本机来源。
+7. `appToken()`：设备配对校验，回环与 `OPTIONS` 放行；`pairing.enabled=false` 时局域网全拒（仅放行 `/pair/status`）。
+8. `localOnly()`：`/data` 下的写操作与 `GET /data/settings` 只认本机来源。
 9. `csrf()`：来源与 CSRF 令牌校验，必须在路由之前，详见「CSRF 防护」。
 10. `decorator.middleware()` 与 `allowedMethods()`：执行自动扫描到的装饰器路由和方法检查。
 
@@ -304,6 +304,24 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - 普通 API 返回 `ctx.Success(data)` 等统一结构；媒体、SSE、文件流等协议响应按现有接口直接返回或操作 ctx。
 
 参数校验应在进入数据/HLS 核心逻辑前完成。可复用校验放入装饰器或明确的校验函数；业务不存在使用 `ApiError`/`NotFoundError` 交给 error 中间件，不能在每个接口里自行拼接不同格式的错误响应。
+
+## 访问控制
+
+服务没有账号体系，边界只有「运行服务的这台电脑」和「配对过的局域网设备」。四层叠加后的效果：
+
+| 来源                                 | `GET /data/**` | `PUT/POST/DELETE /data/**` | `GET /data/settings` | `/pair/code`、`/pair/reset` | `/pair`、`/pair/status`            |
+| ------------------------------------ | -------------- | -------------------------- | -------------------- | --------------------------- | ---------------------------------- |
+| 本机（回环或本机网卡 IP）            | 放行           | 放行                       | 放行                 | 放行                        | 放行                               |
+| 已配对设备                           | 放行           | 403                        | 403                  | 403                         | `/pair` 校验配对码，`/status` 放行 |
+| 未配对设备                           | 401            | 401                        | 401                  | 403                         | `/pair` 校验配对码，`/status` 放行 |
+| `pairing.enabled=false` 的局域网设备 | 403            | 403                        | 403                  | 403                         | 仅 `/pair/status`                  |
+
+要点：
+
+- **关闭配对不等于开放**：`enabled=false` 只影响局域网，回环照常；此时也不再签发新 token（`POST /pair` 直接 403），已配对设备同样被拒。
+- **`/data` 下没有「客户端自己产生」的写数据**：播放进度、收藏、历史都存在设备本地（前端 `storage` 的 IndexedDB，安卓壳走原生 SQLite），服务端只存片库。所以把 `/data` 的全部写操作收给本机不影响手机功能。新增写接口默认继承这条规则，不需要单独登记；新增只读接口也默认对局域网开放。
+- **配对 token 的权限是「读整个片库 + 播放」**，不含任何写操作，有效期 10 年、只存 SHA-256。要给设备降权只能 `pair reset` 后重新配对。
+- 判定「本机」统一走 `src/security/local-host.ts` 的 `isLocalRequest()`，不要再各处手写回环判断。
 
 ## Host 校验（DNS rebinding）
 

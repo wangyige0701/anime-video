@@ -47,10 +47,15 @@ describe('本机专属接口规则', () => {
 		expect(isLocalOnlyRequest('POST', '/data/series/123/bangumi/apply')).toBe(true);
 	});
 
-	it('业务数据与日常操作不受限', () => {
-		expect(isLocalOnlyRequest('PUT', '/data/series/123/title')).toBe(false);
-		expect(isLocalOnlyRequest('POST', '/data/series/123/episodes/1/title')).toBe(false);
+	it('片库读操作不受限，写操作一律纳入', () => {
 		expect(isLocalOnlyRequest('GET', '/data/series')).toBe(false);
+		expect(isLocalOnlyRequest('GET', '/data/series/123')).toBe(false);
+		expect(isLocalOnlyRequest('PUT', '/data/series/123/title')).toBe(true);
+		expect(isLocalOnlyRequest('PUT', '/data/series/123/description')).toBe(true);
+		expect(isLocalOnlyRequest('PUT', '/data/episode/1/sort')).toBe(true);
+		expect(isLocalOnlyRequest('DELETE', '/data/series/123/status')).toBe(true);
+		expect(isLocalOnlyRequest('POST', '/data/series/refresh')).toBe(true);
+		expect(isLocalOnlyRequest('PUT', '/data/directories')).toBe(true);
 		// 方法不符不算命中：GET 不可能触发探测
 		expect(isLocalOnlyRequest('GET', '/data/settings/ai/probe')).toBe(false);
 	});
@@ -99,10 +104,19 @@ describe('拦截行为', () => {
 		});
 	});
 
-	it('手机日常操作不受影响', async () => {
+	it('手机只能读片库，任何写操作都被拒', async () => {
 		expect(await run({ method: 'GET', path: '/data/series', address: '192.168.1.20' })).toHaveBeenCalledTimes(1);
-		expect(
-			await run({ method: 'PUT', path: '/data/series/123/title', address: '192.168.1.20' }),
-		).toHaveBeenCalledTimes(1);
+		expect(await run({ method: 'GET', path: '/data/series/123', address: '192.168.1.20' })).toHaveBeenCalledTimes(
+			1,
+		);
+		await expect(
+			run({ method: 'PUT', path: '/data/series/123/title', address: '192.168.1.20' }),
+		).rejects.toMatchObject({ code: 403 });
+		await expect(
+			run({ method: 'POST', path: '/data/series/refresh', address: '192.168.1.20' }),
+		).rejects.toMatchObject({ code: 403 });
+		await expect(run({ method: 'PUT', path: '/data/directories', address: '192.168.1.20' })).rejects.toMatchObject({
+			code: 403,
+		});
 	});
 });

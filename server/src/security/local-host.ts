@@ -1,3 +1,4 @@
+import type { Context } from 'koa';
 import { hostname as machineName, networkInterfaces } from 'node:os';
 
 /**
@@ -82,4 +83,29 @@ export function hostNameOf(hostHeader: string | undefined) {
 export function isAllowedHost(hostHeader: string | undefined, allowed = localHostnames()) {
 	const name = hostNameOf(hostHeader);
 	return !!name && allowed.has(name);
+}
+
+/** 回环地址（已去掉 `::ffff:` 前缀的形式） */
+const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1']);
+
+/** 取客户端地址，双栈监听时 IPv4 会以 `::ffff:192.168.1.5` 的形式出现，统一剥掉前缀 */
+function remoteAddress(ctx: Context) {
+	const address = (ctx.request.socket.remoteAddress ?? '').toLowerCase();
+	return address.startsWith('::ffff:') ? address.slice(7) : address;
+}
+
+/** 请求是否来自回环地址（本机进程） */
+export function isLoopbackRequest(ctx: Context) {
+	return LOOPBACK_ADDRESSES.has(remoteAddress(ctx));
+}
+
+/**
+ * 请求是否来自本机：回环地址，或本机某个网卡地址。
+ *
+ * 用内网 IP 打开页面时源地址是自己的网卡 IP，仍然是本机操作。局域网其他设备无法伪造
+ * 这个源地址——TCP 三次握手要收到回包，伪造了也建立不了连接。
+ */
+export function isLocalRequest(ctx: Context) {
+	const address = remoteAddress(ctx);
+	return !!address && localHostnames().has(address);
 }

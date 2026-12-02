@@ -28,7 +28,25 @@ const CACHE_TTL = 10 * 1000;
 
 let cache: { names: Set<string>; at: number } | null = null;
 
-/** 本机全部可用的主机名：回环、网卡地址、计算机名、模拟器别名 */
+/**
+ * 扩展点：自定义域名 / 反向代理。**当前没有实现，故意留空。**
+ *
+ * 名单里只装「本机自己的名字」，所以局域网里用 IP、`localhost`、计算机名都能过，而
+ * `http://nas.lan:47823` 这种自己起名的域名会被 403。以后要支持（比如部署到 NAS），
+ * 校验逻辑不用动，三步就够：
+ *
+ * 1. `shared/config.d.ts` 的 `server` 段加 `allowedHosts: string[]`，含义是
+ *    「额外放行的主机名，不含端口」（同段已有 `allowedImageExtensions` 可作写法参考）；
+ * 2. `config.yaml` 里给默认空列表——解析器会遍历配置字段自动带上
+ *    `SERVER_ALLOWED_HOSTS` 环境变量与 `--server.allowedHosts` 命令行覆盖，不用另写代码；
+ * 3. 本函数把配置值 `toLowerCase()`、去掉结尾的点后并进 `names`；`isAllowedHost()`
+ *    与 `hostGuard()` 一个字都不用改。
+ *
+ * 放宽的代价要记住：域名只要能解析到本机，DNS rebinding 也能借它进来，所以这份列表
+ * 必须是用户自己写的字面量，绝不能取自请求头或任何客户端可控的输入。
+ *
+ * 本机全部可用的主机名：回环、网卡地址、计算机名、模拟器别名
+ */
 export function localHostnames() {
 	if (cache && Date.now() - cache.at < CACHE_TTL) {
 		return cache.names;

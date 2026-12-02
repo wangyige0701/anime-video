@@ -22,8 +22,8 @@ import { isAllowedHost } from '~server/src/security/local-host';
  * 跨站页面连「被拒绝」都读不到。
  *
  * 不放行的情况里没有业务正常路径——PC 用 `localhost`/本机 IP、手机用局域网 IP、
- * 模拟器用 `10.0.2.2`，都在白名单内。若部署在反向代理之后，需要把代理对外暴露的
- * 主机名补进白名单，本项目当前没有这种部署方式。
+ * 模拟器用 `10.0.2.2`，都在白名单内。将来要支持自建域名 / 反向代理，
+ * 扩展方式写在 `security/local-host.ts` 的 `localHostnames()` 上方，这里不需要改。
  */
 
 const REJECT_MESSAGE = '请通过 localhost 或本机 IP 访问本服务';

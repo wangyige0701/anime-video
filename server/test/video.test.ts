@@ -512,12 +512,14 @@ describe('Video Data Config', () => {
 		} catch (error) {
 			throw error;
 		} finally {
-			try {
-				await fs.unlink(testImagePath1);
-				await fs.unlink(testImagePath2);
-				await fs.rm(path.join(dir, '视频1', '第一季', 'temporary.webm'), { force: true });
-				await fs.rm(path.join(dir, '视频1', '第一季', 'metadata.txt'), { force: true });
-			} catch (error) {}
+			// 逐个 force 删除，不用 `unlink` 串联：文件可能已被前面的断言移走，`unlink` 抛 ENOENT 会
+			// 中断后面的清理，上次失败留下的 `temporary.webm` 就会让下一次跑出「多出一集」的假失败
+			await Promise.allSettled([
+				fs.rm(testImagePath1, { force: true }),
+				fs.rm(testImagePath2, { force: true }),
+				fs.rm(path.join(dir, '视频1', '第一季', 'temporary.webm'), { force: true }),
+				fs.rm(path.join(dir, '视频1', '第一季', 'metadata.txt'), { force: true }),
+			]);
 		}
 	});
 

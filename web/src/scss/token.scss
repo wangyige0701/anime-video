@@ -28,6 +28,9 @@ $main-padding: 30px;
 $mobile-width: 768px;
 // 移动端底部标签栏高度（不含安全区），主区留白与悬浮按钮用它避让
 $tabbar-height: 56px;
+// 移动端顶栏高度：60px 在手机上太占地方（搜索框 40 + 上下各 10），收到 48 后
+// 搜索框与刷新按钮用 34px，上下各留 7px。内容区的顶部留白与季标题吸顶都用它
+$mobile-header-height: 48px;
 // 窄屏下页面左右留白，替代桌面的 $main-padding
 $mobile-padding: 12px;
 

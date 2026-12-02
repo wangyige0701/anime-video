@@ -105,16 +105,17 @@ async function handleRefresh() {
 	// 图标态不参与 120px 的最小宽度竞争，否则窄屏上搜索框没地方站
 	&.is-compact {
 		flex: none;
-		// 做成正方形：宽度靠 padding 撑时按钮不是正方，图标看着会偏左上
-		width: 40px;
-		height: 40px;
-		min-width: 40px;
+		// 做成正方形：宽度靠 padding 撑时按钮不是正方，图标看着会偏左上。
+		// 34px 与窄屏顶栏里的搜索框同高（见 Search.vue）
+		width: 34px;
+		height: 34px;
+		min-width: 34px;
 		padding: 0;
 
 		// 图标插槽自带 6px 右外边距（给后面的文字留位），没有文字时它会把图标顶偏 3px
 		:deep(.el-icon) {
 			margin: 0;
-			font-size: 17px;
+			font-size: 16px;
 		}
 
 		// 没有文字时 Element Plus 仍会渲染一个空文字容器，它带 6px 左外边距，

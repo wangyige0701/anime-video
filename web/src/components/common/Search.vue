@@ -97,9 +97,9 @@ function input() {
 	.search {
 		width: 100%;
 		max-width: 100%;
-		// 手指点击的输入框比鼠标版本高一档：32px 在手机上偏矮，也难和 40px 的刷新按钮对齐。
+		// 与刷新按钮同高（34px），一起塞进 48px 的窄屏顶栏；再高就把顶栏撑回桌面尺寸了。
 		// 圆角不用另设，桌面那条 `--el-input-border-radius: var(--el-component-size)` 会跟着变
-		--el-component-size: 40px;
+		--el-component-size: 34px;
 	}
 }
 </style>

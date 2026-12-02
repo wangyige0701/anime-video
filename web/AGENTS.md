@@ -71,7 +71,7 @@
 
 「最后观看」标注不是进入详情时的一次性快照：`DetailSeason` 的 `lastEpisodeId` 跟随 `playerStore.lastEpisodeId`，播放器每次 `setVideo()`（详情页点击、播放器内选集、自动连播）都会实时移动标注；标注换到别的季时详情页同时展开对应面板。该记录是全局的，`utils/lastWatched.ts` 的 `findSeasonIdOfEpisode()` 负责过滤出落在本页季列表里的集，避免串用其它系列的位置。进入详情时仍从 `getLastEpisodeId()` / `getLastSeasonId()` 恢复一次，作为没有实时记录时的兜底。关闭播放器不会清除该记录，标注必须一直保留到下一次播放或重新进入详情。图标与集类型标签同在集号行右侧，不要用绝对定位放到卡片右上角——特别篇标签常驻显示，两者会重叠。
 
-季面板不做内部滚动，集全部铺在页面主滚动容器里，高度随集数量增长。季标题 `position: sticky` 吸在全局 header（`token.$header-height`）底边：间距用标题栏自身的 `padding-top` 表达，不要用 `top` 偏移留缝——缝隙会让滚动内容从标题和 header 之间穿过去。因此 `.season` 不能加 `overflow: hidden`（祖先裁剪溢出会让 sticky 失效），圆角由标题栏顶部和内容区底部分别声明。
+季面板不做内部滚动，集全部铺在页面主滚动容器里，高度随集数量增长。季标题 `position: sticky` 吸在全局 header 底边（`token.$header-height`，窄屏是更矮的 `$mobile-header-height`，媒体查询里同步覆盖）：间距用标题栏自身的 `padding-top` 表达，不要用 `top` 偏移留缝——缝隙会让滚动内容从标题和 header 之间穿过去。因此 `.season` 不能加 `overflow: hidden`（祖先裁剪溢出会让 sticky 失效），圆角由标题栏顶部和内容区底部分别声明。
 
 标题栏与内容区必须用**同一个不透明底色**：半透明会让滚过的集卡片从标题下面透出来，而两块区域颜色不一致会直接看出分层。底色取 `d-2`，与页面渐变有区分但同色系，不要用更亮的 `l-*`（对比过强）。hover 只改边框、不改背景；层次感用标题栏底部 10px 的向下渐变，只在吸顶时显示——CSS 没有「已粘住」伪类，用 `getBoundingClientRect().top` 与 sticky 阈值比较（滚动回调经 rAF 合并）驱动 `is-stuck` 类。不要用 `box-shadow` 做这个阴影，它会在标题左右两侧发灰。收起态（`.season:not(.is-active)`）要给标题栏补回四角圆角和底部边框。
 

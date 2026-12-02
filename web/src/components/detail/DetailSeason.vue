@@ -547,6 +547,57 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
  * 手指纵向滑动时不容易点到隔壁；字号也抬一档，14px 在手机上偏小。
  */
 @include device.mobile {
+	.season {
+		:deep(.el-collapse-item__header) {
+			// 顶栏在窄屏更矮，吸顶偏移要跟着走，否则会压住顶栏下面 12px 的内容
+			top: token.$mobile-header-height;
+			// 桌面给标题栏留了 26px 上内边距（配合吸顶的呼吸感），手机上一行标题撑不起这块空白
+			padding: 12px #{token.$mobile-padding} 10px;
+		}
+	}
+
+	/**
+	 * 季标题在窄屏拆成两行：标题独占一行，集数落到下一行。
+	 *
+	 * 原来是「标题 + 集数 + 折叠箭头」挤一行：长标题被压成两行，集数还会被拆成
+	 * 「（共 25 / 集）」，机型窄一点或系统字号大一点就更乱。改成 grid 后集数固定
+	 * 在标题下方，宽度再窄也只是标题多折一行，两者不会互相挤压。
+	 *
+	 * 只写在窄屏块里，桌面仍是原来的单行（`display: flex`）。
+	 */
+	.season-title {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: center;
+		gap: 2px 6px;
+		line-height: 1.3;
+
+		.season-handle {
+			grid-column: 1;
+			grid-row: 1;
+			align-self: center;
+		}
+
+		.season-name {
+			grid-column: 2;
+			grid-row: 1;
+			min-width: 0;
+		}
+
+		.count {
+			grid-column: 2;
+			grid-row: 2;
+			justify-self: start;
+			font-size: 0.8125rem;
+		}
+
+		.group {
+			grid-column: 2;
+			grid-row: 3;
+			justify-self: start;
+		}
+	}
+
 	.episode {
 		min-height: 52px;
 		padding: 12px;

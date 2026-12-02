@@ -34,6 +34,22 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            /*
+             * 个人自用：正式包直接复用 debug 签名。
+             *
+             * 不配这一行，`assembleRelease` 产出的是**未签名**包，`adb install` 直接报
+             * `Missing META-INF/MANIFEST.MF`，装不进去。配了之后 release 与 debug 共用同一把 key，
+             * 而且两者 `applicationId` 相同，可以互相覆盖安装。
+             *
+             * 代价要说清楚：debug key 由 Android 工具链在缺失时自动生成（默认
+             * `~/.android/debug.keystore`），不属于「需要长期保管」的文件——换电脑、重装 SDK、
+             * 清理用户目录都可能让它重新生成。一旦指纹变了，手机上已装的旧版就装不上新包
+             * （INSTALL_FAILED_UPDATE_INCOMPATIBLE），只能卸载重装，数据随卸载清空。
+             *
+             * 只给自己装时这个代价可以接受（重配一次而已）。要分发给别人之前，必须先换成
+             * 正式 keystore，见 `android/README.md` 的「签名」一节。
+             */
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

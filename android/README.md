@@ -47,15 +47,47 @@ android/
 export JAVA_HOME="/d/Program Files/Android/jdks"   # 必须是 17–22，不能用 AS 自带的 JBR 25
 export GRADLE_USER_HOME="/d/DevTools/gradle-home"  # 缓存放 D 盘，避免占 C 盘
 cd android
-./gradlew :app:assembleDebug      # → app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:assembleRelease    # → app/build/outputs/apk/release/app-release-unsigned.apk
+./gradlew :app:assembleDebug      # → app/build/outputs/apk/debug/本地动画-debug.apk
+./gradlew :app:assembleRelease    # → app/build/outputs/apk/release/本地动画.apk（已签名，可直接装）
 ```
 
 `GRADLE_USER_HOME` 里可以放一份 `gradle.properties` 配代理（`systemProp.https.proxyHost` 等），
 那属于本机配置，不要写进仓库的 `gradle.properties`。
 
 `minSdk 26`（Android 8.0）/ `targetSdk 35`。只依赖 `androidx.core` 与 `androidx.activity`，release 开
-启 R8 后包体约 1–1.5MB。
+启 R8 后约 210KB（debug 约 2.9MB，主要差在未混淆的 Kotlin 运行时）。
+
+## APK 签名
+
+`release` 复用 `debug` 签名（`app/build.gradle.kts` 里的 `signingConfig = signingConfigs.getByName("debug")`），
+因此 `assembleRelease` 产出的是**可直接安装**的包，不需要事先准备 keystore。这是按「只给自己装」的前提做的取舍。
+
+- 用的 key：`~/.android/debug.keystore`（Windows 上是 `C:\Users\<用户名>\.android\debug.keystore`），
+  alias `androiddebugkey`，口令固定 `android`，证书 DN 是 `CN=Android Debug`。
+  指纹用 `apksigner verify --print-certs 本地动画.apk` 复核（当前 SHA-256 以 `b063996c` 开头；`debug.keystore`
+  一旦重新生成就会变）。
+- release 与 debug 两个包签名相同、`applicationId` 相同，可以互相覆盖安装（`adb install -r`）。
+
+**这个 keystore 文件值得备份。** 它由 Android 工具链在缺失时自动生成，换电脑、重装 SDK、清理用户目录都可能
+让它重新生成。指纹一变，手机上已装的旧版就装不上新包（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），只能卸载
+重装，数据随卸载清空（片库索引、服务端地址、配对 token 全部要重来）。复制一份到网盘或另一台机器即可规避。
+
+### 要分发给别人之前
+
+必须换成正式 keystore，且**必须在第一次把包发给别人之前**完成——已经有人装了 debug 签名版之后再换，
+所有人都得卸载重装。
+
+```bash
+keytool -genkeypair -v -keystore release.jks -alias animevideo \
+  -keyalg RSA -keysize 2048 -validity 36500 \
+  -dname "CN=Local Anime, O=anime-video, C=CN"
+```
+
+然后在 `build.gradle.kts` 里声明 `signingConfigs` 并把 `release` 的 `signingConfig` 指向它，口令从
+`keystore.properties`（记得加进 `.gitignore`）或环境变量读，不要写进仓库。`.jks` 文件与两个口令都要保管好：
+keystore 没有「找回口令」这回事，丢了只能重新签发，等价于让所有人重装。
+
+另外应用商店一律拒收 debug 签名包。
 
 ## 首次使用
 
@@ -101,7 +133,8 @@ API（见 `web/src/native/bridge.ts`）。桥方法一律**同步返回 JSON 字
 ## 构建验证
 
 `./gradlew :app:assembleDebug` 与 `:app:assembleRelease` 均通过（Gradle 8.9 + JDK 21 + AGP 8.7.3）。
-产物：debug **2.1MB**、release（R8 + shrinkResources）**91KB**；`aapt2 dump badging` 确认
+产物：debug **2.9MB**、release（R8 + shrinkResources）**212KB**，`apksigner verify` 通过（debug 签名）；
+`aapt2 dump badging` 确认 `application-label = 本地动画`、
 `launchable-activity = MainActivity`、`minSdk 26`、`targetSdk 35`、四项权限齐全；`classes.dex` 里
 `saveImage` / `dbExec` / `dbQuery` / `keepScreenOn` / `__APP_NATIVE__` 都在，未被 R8 裁掉。
 

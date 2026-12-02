@@ -77,7 +77,27 @@ await writeFile(
 const compiler = await findInnoSetupCompiler();
 await run(compiler, [scriptPath]);
 await rm(stagingDirectory, { recursive: true, force: true });
+const bundledApks = await listBundledApks();
+if (bundledApks.length) {
+	console.log(`安装包已包含安卓安装包: ${bundledApks.join('、')}（装好后下载页可直接下载）`);
+} else {
+	console.warn(
+		'注意：dist/server/download 下没有 APK，本次安装包的下载页会显示「尚未提供安装包」；' +
+			'需要包含时先运行 pnpm run build:android（或直接重跑 pnpm build）',
+	);
+}
 console.log(`安装包已生成到 ${join(distDirectory, '动画管理服务安装程序.exe')}`);
+
+/**
+ * 安装包里带了哪些 APK。
+ *
+ * 只做提示、不拦截：`copyServerWithoutHls` 会把 `dist/server` 整个搬进安装目录，
+ * 所以判断依据就是源目录里有没有 `.apk`。没配安卓环境的机器上桌面端照样能出包。
+ */
+async function listBundledApks() {
+	const entries = await readdir(join(serverSource, 'download')).catch(() => []);
+	return entries.filter((entry) => entry.toLowerCase().endsWith('.apk'));
+}
 
 async function requireFile(path, label) {
 	try {

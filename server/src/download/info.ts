@@ -2,14 +2,20 @@ import { createHash } from 'node:crypto';
 import { createReadStream, type Stats } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { getServerRoot } from '~server/cli/manager/paths';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
 
 /**
  * 安装包分发。
  *
- * 放在**应用数据目录**而不是随包分发的 `www`：APK 的更新频率远高于服务端安装包，
- * 每次重新打包安装程序只为换一个 APK 并不合理；数据目录里的文件可以直接替换，
- * 服务不用重启也能生效（每次请求重新读目录）。
+ * 候选目录有两个，按顺序找，第一个有包的胜出：
+ *
+ * 1. **应用数据目录**的 `download/`：日常换包放这里，不用重新打包安装程序，服务也不用重启；
+ * 2. **服务端根目录**的 `download/`：随安装包分发（`{app}/server/download`），装完即可下载，
+ *    由 `build-android.mjs` 在打包时放进去。
+ *
+ * 之所以保留数据目录优先：APK 的更新频率远高于桌面安装包，把新包扔进数据目录就能立刻生效；
+ * 而随包目录保证「刚装好的机器」下载页不是空的。两处都为空时下载页显示「尚未提供安装包」。
  *
  * 目录里两种文件：
  *
@@ -20,11 +26,15 @@ import { getDataDirectory } from '~server/src/utils/user-data-dir';
 /** 想钉住某个包时用它；没有就自动取最新的 `.apk` */
 const PREFERRED_APK_NAME = 'app.apk';
 const VERSION_FILE_NAME = 'version.json';
+const EMPTY_METADATA = { version: null, notes: null };
 
 export interface DownloadInfo {
 	/** 安装包是否存在 */
 	available: boolean;
+	/** 数据目录里的下载目录（用户换包的位置） */
 	directory: string;
+	/** 实际选中的那个包所在的目录；不存在时为 `null`。用于排查「为什么下载的是旧包」 */
+	sourceDirectory: string | null;
 	/** 实际分发的文件名（目录里选中那个包的本名，`本地动画.apk` 就显示这个名字） */
 	fileName: string;
 	/** 选中包的绝对路径；不存在时为 `null`。仅供服务端开流，不返回给客户端 */
@@ -44,16 +54,28 @@ interface VersionFile {
 
 let checksumCache: { file: string; size: number; mtimeMs: number; sha256: string } | null = null;
 
-export function getDownloadDirectory() {
+/**
+ * 安装包候选目录，按优先级排列。
+ *
+ * 开发态这两个路径相同（数据目录就是服务端根目录），`Set` 去重后只剩一个，
+ * 不会出现「同一个目录被扫两遍」的多余 stat。
+ */
+export function getDownloadDirectories() {
 	const configured = __APP_CONFIG__.web.downloadDir?.trim() || 'download';
-	return path.resolve(getDataDirectory(), configured);
+	return [...new Set([path.resolve(getDataDirectory(), configured), path.resolve(getServerRoot(), configured)])];
+}
+
+/** 用户换包的位置（候选列表里的第一个） */
+export function getDownloadDirectory() {
+	return getDownloadDirectories()[0];
 }
 
 export async function readDownloadInfo(): Promise<DownloadInfo> {
-	const directory = getDownloadDirectory();
+	const directories = getDownloadDirectories();
 	const base: DownloadInfo = {
 		available: false,
-		directory,
+		directory: directories[0],
+		sourceDirectory: null,
 		fileName: PREFERRED_APK_NAME,
 		filePath: null,
 		sizeBytes: 0,
@@ -63,22 +85,47 @@ export async function readDownloadInfo(): Promise<DownloadInfo> {
 		sha256: null,
 	};
 
-	const metadata = await readVersionFile(directory);
-	const apk = await resolveApk(directory);
+	const apk = await findApk(directories);
 	if (!apk) {
-		return { ...base, ...metadata };
+		// 没有包时仍然展示版本信息，安装包准备好之前页面不至于是完全空白的
+		return { ...base, ...((await findVersionMetadata(directories)) ?? EMPTY_METADATA) };
 	}
 
 	return {
 		...base,
-		...metadata,
+		// 版本只从**包所在的目录**读：数据目录里丢了个裸包，却拿随包目录的 version.json 去配它，
+		// 页面上就会显示一个和文件对不上的版本号
+		...((await readVersionFile(path.dirname(apk.file))) ?? EMPTY_METADATA),
 		available: true,
+		sourceDirectory: path.dirname(apk.file),
 		fileName: apk.name,
 		filePath: apk.file,
 		sizeBytes: apk.stat.size,
 		updatedAt: apk.stat.mtime.toISOString(),
 		sha256: await readChecksum(apk.file, apk.stat.size, apk.stat.mtimeMs),
 	};
+}
+
+/** 按优先级找第一个有安装包的目录 */
+async function findApk(directories: string[]) {
+	for (const directory of directories) {
+		const apk = await resolveApk(directory);
+		if (apk) {
+			return apk;
+		}
+	}
+	return null;
+}
+
+/** 没有安装包时，找第一个能读到 `version.json` 的目录 */
+async function findVersionMetadata(directories: string[]) {
+	for (const directory of directories) {
+		const metadata = await readVersionFile(directory);
+		if (metadata) {
+			return metadata;
+		}
+	}
+	return null;
 }
 
 export function openDownloadStream(filePath: string) {
@@ -131,10 +178,11 @@ async function resolveApk(directory: string) {
 	return newest;
 }
 
+/** 读不到或写坏时返回 `null`，让调用方继续看下一个候选目录 */
 async function readVersionFile(directory: string) {
 	const raw = await readFile(path.join(directory, VERSION_FILE_NAME), 'utf8').catch(() => null);
 	if (!raw) {
-		return { version: null, notes: null } satisfies Pick<DownloadInfo, 'version' | 'notes'>;
+		return null;
 	}
 	try {
 		const parsed = JSON.parse(raw) as VersionFile;
@@ -144,7 +192,7 @@ async function readVersionFile(directory: string) {
 		};
 	} catch {
 		// 版本文件写坏不影响分发，只是少一条版本信息
-		return { version: null, notes: null } satisfies Pick<DownloadInfo, 'version' | 'notes'>;
+		return null;
 	}
 }
 

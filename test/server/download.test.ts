@@ -6,11 +6,25 @@ import { getDownloadDirectory, readDownloadInfo, resetDownloadCache } from '~ser
 import { renderDownloadPage } from '~server/src/download/page';
 import { downloadFiles, matchDownloadRoute } from '~server/src/download/route';
 
+const bundled = vi.hoisted(() => ({ root: '' }));
+
+/**
+ * `getServerRoot()` 决定「随包目录」（安装后是 `{app}/server/download`）。
+ * 测试里指到临时目录，免得真的去扫仓库根，也能自由造「只有随包有包」的场景。
+ */
+vi.mock('~server/cli/manager/paths', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('~server/cli/manager/paths')>();
+	return { ...actual, getServerRoot: () => bundled.root };
+});
+
 const originalDataDirectory = process.env.ANIME_VIDEO_DATA_DIR;
 let dataDirectory = '';
+let bundledDirectory = '';
 
 beforeAll(async () => {
 	dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'anime-download-'));
+	bundledDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'anime-download-bundled-'));
+	bundled.root = bundledDirectory;
 	process.env.ANIME_VIDEO_DATA_DIR = dataDirectory;
 });
 
@@ -21,7 +35,28 @@ afterAll(async () => {
 		process.env.ANIME_VIDEO_DATA_DIR = originalDataDirectory;
 	}
 	await fs.rm(dataDirectory, { recursive: true, force: true });
+	await fs.rm(bundledDirectory, { recursive: true, force: true });
 });
+
+/** 随包目录里的下载目录（`dist/server/download` 安装后所在的位置） */
+function getBundledDownloadDirectory() {
+	return path.join(bundledDirectory, 'download');
+}
+
+async function writeBundledApk(name: string, content: Buffer, version?: { version: string; notes: string }) {
+	const directory = getBundledDownloadDirectory();
+	await fs.mkdir(directory, { recursive: true });
+	await fs.writeFile(path.join(directory, name), content);
+	if (version) {
+		await fs.writeFile(path.join(directory, 'version.json'), JSON.stringify(version));
+	}
+	resetDownloadCache();
+}
+
+async function removeBundled() {
+	await fs.rm(getBundledDownloadDirectory(), { recursive: true, force: true });
+	resetDownloadCache();
+}
 
 /** 造一个假的安装包与版本文件 */
 async function writeApk(content: Buffer, version?: { version: string; notes: string }) {
@@ -148,6 +183,50 @@ describe('安装包选择', () => {
 		const info = await readDownloadInfo();
 		expect(info.available).toBe(false);
 		expect(info.filePath).toBeNull();
+	});
+});
+
+/**
+ * 随包目录兜底。
+ *
+ * `pnpm build` 会把 APK 放进 `dist/server/download`，安装后就是 `{app}/server/download`。
+ * 数据目录优先是为了「扔个新包进去立刻生效」，随包目录保证刚装好的机器下载页不是空的。
+ */
+describe('随包目录兜底', () => {
+	it('数据目录没有包时，用随安装包分发的那一份', async () => {
+		await removeDownloads();
+		await removeBundled();
+		await writeBundledApk('本地动画.apk', Buffer.from('bundled-apk'), { version: '1.0.0', notes: '' });
+
+		const info = await readDownloadInfo();
+		expect(info.available).toBe(true);
+		expect(info.fileName).toBe('本地动画.apk');
+		expect(info.filePath).toBe(path.join(getBundledDownloadDirectory(), '本地动画.apk'));
+		expect(info.sourceDirectory).toBe(getBundledDownloadDirectory());
+		expect(info.sizeBytes).toBe(Buffer.byteLength('bundled-apk'));
+		expect(info.version).toBe('1.0.0');
+	});
+
+	it('数据目录放了包就压过随包目录', async () => {
+		await removeBundled();
+		await removeDownloads();
+		await writeBundledApk('随包.apk', Buffer.from('bundled'), { version: '1.0.0', notes: '' });
+		await writeNamedApk('手动换的.apk', Buffer.from('manual'));
+
+		const info = await readDownloadInfo();
+		expect(info.fileName).toBe('手动换的.apk');
+		expect(info.sourceDirectory).toBe(getDownloadDirectory());
+		// 数据目录里没有 version.json，就不该拿随包目录的版本来配它
+		expect(info.version).toBeNull();
+	});
+
+	it('两处都没有时保持不可用', async () => {
+		await removeDownloads();
+		await removeBundled();
+		const info = await readDownloadInfo();
+		expect(info.available).toBe(false);
+		expect(info.filePath).toBeNull();
+		expect(info.sourceDirectory).toBeNull();
 	});
 });
 

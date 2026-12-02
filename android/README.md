@@ -57,6 +57,34 @@ cd android
 `minSdk 26`（Android 8.0）/ `targetSdk 35`。只依赖 `androidx.core` 与 `androidx.activity`，release 开
 启 R8 后约 210KB（debug 约 2.9MB，主要差在未混淆的 Kotlin 运行时）。
 
+## 跟桌面安装包一起发布
+
+桌面端的 `pnpm build` 已经包含安卓这一步，不需要单独去 Android Studio 里出包：
+
+```bash
+pnpm build:android     # 只出 APK
+pnpm build             # 完整链路：web -> server -> APK -> desktop -> runtime -> 安装程序
+```
+
+`build-android.mjs` 做的事：
+
+1. 用 `android/gradlew assembleRelease` 构建，JDK 依次取 `JAVA_HOME` -> `android/gradle.properties` 的
+   `org.gradle.java.home` -> 常见安装位置（`D://Program Files\Android\jdks`、Android Studio 的 JBR、`~/.jdks`），
+   并且**真的问一次版本**——Gradle 8.9 只认 17-22，AS 自带的 JBR 25 会直接报 `Unsupported class file major version 69`；
+2. 产物复制到 `dist/android/本地动画.apk`（手动取用）和 `dist/server/download/本地动画.apk`；
+3. 按 `app/build.gradle.kts` 的 `versionName` 写 `dist/server/download/version.json`，更新说明可用
+   `ANDROID_RELEASE_NOTES` 覆盖。
+
+`build-installer.mjs` 会把 `dist/server` 整个搬进安装目录，于是它变成 `{app}\server\download`：**装好之后
+`https://<主机>:47823/download/` 就能直接下到 APK**。服务端找包的顺序是「应用数据目录 -> 服务端目录」，
+所以装完之后往 `%LOCALAPPDATA%\Anime Video\download` 丢一个新包会立刻生效，不用再重装。
+
+没配好 JDK 的机器上，整条链会停在安卓这一步（不会静默跳过，否则会以为打进去了）。临时只要桌面端：
+
+```bash
+SKIP_ANDROID=1 pnpm build     # cmd: set SKIP_ANDROID=1 && pnpm build
+```
+
 ## APK 签名
 
 `release` 复用 `debug` 签名（`app/build.gradle.kts` 里的 `signingConfig = signingConfigs.getByName("debug")`），

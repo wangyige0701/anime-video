@@ -185,3 +185,19 @@ logs/http/2026-09-06/business.0001.ndjson
 文件写入等待回调，但未调用 fsync，不承诺断电持久化。关闭超过 5 秒会终止日志 worker 并返回失败。
 
 `logging.*` 配置项可通过现有配置注入规则使用 `LOGGING_*` 环境变量或命令行参数覆盖。
+
+## 安装版的 CLI
+
+装好之后没有 pnpm，也没有源码目录，服务端 CLI 要用随包的运行时执行：
+
+```bat
+set ANIME_VIDEO_DESKTOP=1
+"D:/动画管理服务/runtime/node.exe" "D:/动画管理服务/server/cli.js" cert status
+```
+
+`ANIME_VIDEO_DESKTOP=1` 不能省。少了它 `getDataDirectory()` 会退回服务端目录（`{app}\server`），
+证书、`settings.json`、配对 token 都写到运行时不会去读的位置，看起来就是「命令成功了但服务还是报缺证书」。
+桌面端自己调用 CLI 时带的正是这个变量（见 `desktop/src/cli.rs`）。
+
+新机器装完第一次启动报 `CERT_UNAVAILABLE` 属于正常：签发与信任注册都只由命令触发，启动和打包都不会自动做。
+按报错里给出的两条命令执行 `cert create` 与 `cert install`，再在托盘里重启服务即可。

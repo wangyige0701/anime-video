@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { getServerRoot } from '~server/cli/manager/paths';
 import {
 	createAuthority,
 	getCertificateValidity,
@@ -216,12 +218,28 @@ export async function loadServerCredentials(): Promise<ServerCredentials> {
 		throw new CertificateError(
 			[
 				`HTTPS 证书缺失（${getCertificateDirectory()}）`,
-				'请先执行 `pnpm server cli cert create` 签发证书；',
+				'请先签发证书，并把 CA 注册到当前用户根存储：',
+				...describeCertificateCommands().map((command) => `  ${command}`),
 				'或把 server.protocol / web.protocol 改为 http 以关闭 TLS。',
 			].join('\n'),
 		);
 	}
 	return { key, cert };
+}
+
+/**
+ * 给用户照抄的命令。
+ *
+ * 安装版没有 pnpm、也没有源码目录，提示里给 `pnpm server cli cert create` 是抄不过去的：
+ * 装好的机器上只有 `runtime\node.exe` 与 `server\cli.js`。这里按运行身份给出能直接粘贴的写法。
+ */
+function describeCertificateCommands() {
+	if (process.env.ANIME_VIDEO_DESKTOP === '1') {
+		const root = path.resolve(getServerRoot(), '..');
+		const prefix = `"${path.join(root, 'runtime', 'node.exe')}" "${path.join(root, 'server', 'cli.js')}"`;
+		return [`${prefix} cert create`, `${prefix} cert install`];
+	}
+	return ['pnpm server cli cert create', 'pnpm server cli cert install'];
 }
 
 /** 把 CA 注册到当前用户根存储；已注册时 `certutil` 覆盖写入，结果幂等 */

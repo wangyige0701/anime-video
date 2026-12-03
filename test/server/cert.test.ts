@@ -40,6 +40,20 @@ describe('证书管理', () => {
 		await expect(loadServerCredentials()).rejects.toBeInstanceOf(CertificateError);
 	});
 
+	it('缺失时给出的命令随运行身份变化', async () => {
+		// 开发态：源码目录里有 pnpm
+		await expect(loadServerCredentials()).rejects.toThrow(/pnpm server cli cert create/);
+
+		// 安装态没有 pnpm，也没有源码，必须给能直接粘贴的 node.exe + cli.js
+		process.env.ANIME_VIDEO_DESKTOP = '1';
+		try {
+			await expect(loadServerCredentials()).rejects.toThrow(/runtime.*node\.exe/);
+			await expect(loadServerCredentials()).rejects.toThrow(/cert install/);
+		} finally {
+			delete process.env.ANIME_VIDEO_DESKTOP;
+		}
+	});
+
 	it('首次签发后状态就绪，SAN 覆盖本机全部地址', async () => {
 		const result = await createCertificates();
 		expect(result.createdAuthority).toBe(true);

@@ -66,6 +66,8 @@ PC（服务端）
 
 理由：证书是这台机器的一份状态。构建产物里不该带着证书；启动时静默生成会让「手机上信任过的那一套」在某个升级后被悄悄替换；而每次打包都签一次更是纯粹的浪费。
 
+唯一的例外是安装版（`ANIME_VIDEO_DESKTOP=1`）执行 `start` / `restart`：CA 与服务器证书都不存在时，会在启动 worker 之前补签一次（`server/cli/ensure-certificates.ts`）。它仍是显式触发（用户点了「启动服务」），且只补缺失、不碰已有，因此不会造成上面的替换问题；信任注册依然要手动 `cert install`。
+
 ```text
 pnpm server cli cert status      # 文件、SAN、有效期、系统信任
 pnpm server cli cert create      # 首次签发（CA + 服务器证书）

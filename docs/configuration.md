@@ -199,5 +199,7 @@ set ANIME_VIDEO_DESKTOP=1
 证书、`settings.json`、配对 token 都写到运行时不会去读的位置，看起来就是「命令成功了但服务还是报缺证书」。
 桌面端自己调用 CLI 时带的正是这个变量（见 `desktop/src/cli.rs`）。
 
-新机器装完第一次启动报 `CERT_UNAVAILABLE` 属于正常：签发与信任注册都只由命令触发，启动和打包都不会自动做。
-按报错里给出的两条命令执行 `cert create` 与 `cert install`，再在托盘里重启服务即可。
+新机器装完第一次启动会在服务起来之前自动补一套证书（`server/cli/ensure-certificates.ts`）：托盘点「启动服务」
+就是一次显式触发，打包和仓库仍然不带任何证书；已经存在的证书一律不覆盖，过期或换网卡仍用 `cert renew`。
+
+CA 的可信注册不会自动做——那一步会弹系统确认框——浏览器首次访问前自己执行一次 `cert install`。

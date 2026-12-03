@@ -4,6 +4,7 @@ import config, { configComments } from '~shared/config-parser';
 import packageJson from './package.json';
 import { addCertificateCommands } from './cli/cert';
 import { addDirectoryCommands } from './cli/directories';
+import { ensureDesktopCertificates } from './cli/ensure-certificates';
 import { addPairingCommands } from './cli/pair';
 import { request } from './cli/manager/client';
 import type { ManagerAction, ManagerResponse, ServiceName } from './cli/manager/protocol';
@@ -72,20 +73,24 @@ async function invoke(action: ManagerAction, target: ServiceName | undefined, ar
 	return result;
 }
 
-function addAction(name: ActionName, description: string) {
+function addAction(name: ActionName, description: string, options: { ensureCertificates?: boolean } = {}) {
 	const command = program
 		.command(name)
 		.description(description)
 		.argument('[service]', '要操作的服务（server 或 web），省略时同时操作两者', parseService);
 	addConfigOptions(command);
 	command.action(async (service?: ServiceName) => {
+		if (options.ensureCertificates) {
+			// 安装版第一次启动时把证书补上；开发态与明文部署在这一步直接返回
+			await ensureDesktopCertificates();
+		}
 		await invoke(name, service, activeArgv.slice(2));
 	});
 }
 
-addAction('start', '启动 server 和 web 服务');
+addAction('start', '启动 server 和 web 服务', { ensureCertificates: true });
 addAction('stop', '停止 server 和 web 服务');
-addAction('restart', '重启 server 和 web 服务');
+addAction('restart', '重启 server 和 web 服务', { ensureCertificates: true });
 
 const statusCommand = program
 	.command('status')

@@ -217,7 +217,7 @@ pnpm --dir hls run build:q
 
 ## 运行关系
 
-- `server/app.ts` 按 `server` 或 `web` 参数在分支内动态导入并启动对应服务；API 实现在 `server/cli/server.ts`，默认监听 `0.0.0.0:47824`（HTTPS，证书由 `server/src/cert/` 提供）。
+- `server/app.ts` 按 `server` 或 `web` 参数在分支内动态导入并启动对应服务；API 实现在 `server/cli/server.ts`，默认监听 `0.0.0.0:47824`（HTTPS，证书由 `server/src/cert/` 提供）。安装版（`ANIME_VIDEO_DESKTOP=1`）执行 `start` / `restart` 时，若 CA 与服务器证书**都不存在**，`server/cli/ensure-certificates.ts` 会在启动 worker 前补签一次；已存在的绝不覆盖，信任注册仍要手动 `cert install`。
 - Vite 开发服务由 `web` 的 `dev` 脚本启动，固定开发端口配置为 `5173`。
 - `server/cli/web.ts` 在 `47823` 提供静态资源与 history fallback，与 API 共用同一张证书（证书不含端口）。静态目录由 `config.yaml` 中的 `web.webBundleDir` 配置，相对路径基于 `server/cli/` 解析；当前没有根脚本自动把 `web/dist` 部署到该位置，修改构建或部署流程时必须显式维护这一步。
 - `server/src/discovery/` 在 API 进程内监听 `47825/udp`：收到固定探测包就**单播**回一段 JSON（应用名、版本、两个端口、证书 SHA-256 指纹、是否需要配对），同一来源有 1 秒间隔限制，不做广播应答。API 停止时发现随之停止。

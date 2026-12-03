@@ -37,6 +37,8 @@
 					<PlayToggleIcon :play="!playerStore.isPlaying" />
 				</el-icon>
 			</div>
+			<!-- 竖屏小窗口不放预览：屏幕只有 200 多像素高，浮层一盖就没画面了 -->
+			<VideoSeekPreview v-if="isTouch && !narrowViewport" />
 			<Transition name="volume-fade">
 				<div v-if="status.volume" class="volume-tip">
 					<el-icon class="video-icon">
@@ -47,12 +49,6 @@
 						/>
 					</el-icon>
 					<span class="volume-value">{{ volumeText }}</span>
-				</div>
-			</Transition>
-			<Transition name="volume-fade">
-				<div v-if="seekPreview" class="seek-tip">
-					<span class="seek-tip__delta">{{ seekDeltaText }}</span>
-					<span class="seek-tip__time">{{ seekTargetText }}</span>
 				</div>
 			</Transition>
 		</div>
@@ -66,6 +62,7 @@ import { usePlayerStore } from '@/stores/player';
 import VideoPlayer from './VideoPlayer.vue';
 import VideoController from './VideoController.vue';
 import VideoTitle from './VideoTitle.vue';
+import VideoSeekPreview from './VideoSeekPreview.vue';
 import { CloseBold } from '@element-plus/icons-vue';
 import PlayToggleIcon from '@/components/icons/PlayToggleIcon.vue';
 import { useVideoControllerActivity } from '@/utils/useVideoControllerActivity';
@@ -75,7 +72,6 @@ import { triggerKeyboardEvent } from '@/keyboard/trigger';
 import { useVideoMaskGesture, type SeekPreview } from '@/video/hooks/useVideoMaskGesture';
 import { usePlayerKeyboard } from '@/video/hooks/usePlayerKeyboard';
 import { useCoarsePointer, useMobileWidth } from '@/utils/device';
-import { formatDuration } from '@/utils/duration';
 import { PLAYER_PLAYLIST } from '@/config/symbol';
 import { bindPlaylist, setFullscreenTarget, usePlayerCommands } from '@/player/commands';
 import { playerPlatform } from '@/player/platform';
@@ -106,18 +102,18 @@ const playlist = inject<ComputedRef<PlaylistEntry[]> | null>(PLAYER_PLAYLIST, nu
  * 宽度超过断点后这里自然为 false。
  */
 const narrowViewport = useMobileWidth();
-/** 横向拖动中的进度预览；非空表示正在拖动 */
+/**
+ * 遮罩横滑中的状态。
+ *
+ * 进度提示（时间 + 预览图）由 `VideoSeekPreview` 自己读 store 里的目标时间，
+ * 这里只留一个「正在拖进度」的标记，用来暂时收起居中的播放图标。
+ */
 const seekPreview = shallowRef<SeekPreview | null>(null);
 /** 播放中、加载中或拖动进度时隐藏居中播放图标，避免遮挡画面与进度提示 */
 const isPlayIconHidden = computed(() => playerStore.isPlaying || playerStore.isLoading || Boolean(seekPreview.value));
 const volumeText = computed(() => `${playerStore.volume}%`);
 /** 触屏：单击只切控制栏，播放/暂停交给双击（手指点画面误触暂停的代价比多点一下大） */
 const isTouch = useCoarsePointer();
-const seekTargetText = computed(() => formatDuration(seekPreview.value?.target ?? 0, playerStore.duration));
-const seekDeltaText = computed(() => {
-	const delta = Math.round(seekPreview.value?.delta ?? 0);
-	return `${delta < 0 ? '-' : '+'}${formatDuration(Math.abs(delta))}`;
-});
 let playToggleTimeout: ReturnType<typeof setTimeout> | undefined;
 let volumeTipTimeout: ReturnType<typeof setTimeout> | undefined;
 
@@ -448,37 +444,6 @@ function showVolumeTip() {
 		left: 0;
 		background: map.get(token.$theme, 'video-timeline-runway-bg');
 		transition: width 0.16s ease-out;
-	}
-}
-
-.seek-tip {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 0.25rem;
-	min-width: 8rem;
-	position: absolute;
-	top: 50%;
-	left: 50%;
-	transform: translate(-50%, -50%);
-	pointer-events: none;
-	background: map.get(token.$theme, 'video-volume-tip-bg');
-	color: map.get(token.$theme, 'l-9');
-	border: 1px solid map.get(token.$theme, 'video-volume-tip-border');
-	border-radius: token.$radius-base;
-	box-shadow: map.get(token.$theme, 'video-volume-tip-shadow');
-	backdrop-filter: blur(12px) saturate(1.15);
-	font-variant-numeric: tabular-nums;
-	padding: 0.75rem 1.25rem;
-	z-index: 30;
-	.seek-tip__delta {
-		font-size: 0.875rem;
-		opacity: 0.75;
-	}
-	.seek-tip__time {
-		font-size: 1.25rem;
-		font-weight: 600;
-		line-height: 1.2;
 	}
 }
 

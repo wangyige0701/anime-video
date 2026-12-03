@@ -1,7 +1,18 @@
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
+/**
+ * 控制栏里「文字型入口」（选集、字幕…）的统一外观。
+ *
+ * 同时用于 `<span>` 和 `<button>`：按钮要显式抹掉浏览器默认的底色、边框与字体，
+ * 否则在深色控制栏里会露出一块浅色方块，与旁边的图标按钮完全不是一套视觉。
+ */
 @mixin video-controller-reference {
+	appearance: none;
+	background: transparent;
+	border: 0;
+	color: inherit;
+	font: inherit;
 	cursor: pointer;
 	font-size: 0.875rem;
 	padding: 5px 10px;

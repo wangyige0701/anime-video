@@ -279,4 +279,21 @@ function playbackRateClickHandler() {
 		padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 	}
 }
+
+/**
+ * 触屏再压一档高度。
+ *
+ * 横屏全屏宽度超过窄屏断点，走的是桌面那套 1rem 留白：手机上这一整条空白正好压在画面上，
+ * 而按钮本身只有 24px。这里只收纵向留白，横向保持各形态原值（竖屏仍是 $mobile-padding）。
+ */
+@include device.coarse-pointer {
+	.video-controller-container {
+		padding-top: 0.25rem;
+	}
+
+	.video-menus {
+		padding-top: 6px;
+		padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+	}
+}
 </style>

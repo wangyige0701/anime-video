@@ -32,7 +32,7 @@
 				placement="top"
 				:offset="30"
 				:hide-after="0"
-				:visible="status.mouseEnter || status.dragging"
+				:visible="tooltipVisible"
 				:fallback-placements="['top']"
 				:popper-options="tooltipPopperOptions"
 				:virtual-ref="virtualTrigger"
@@ -41,8 +41,9 @@
 				<template #content>
 					<div class="timeline-tooltip" :class="{ 'is-time-only': !previewAvailable }">
 						<div v-if="previewAvailable" class="timeline-tooltip__preview">
-							<img v-if="previewSrc && !previewLoading" :src="previewSrc" alt="" />
-							<el-icon v-else size="4rem">
+							<img v-if="previewSrc" :src="previewSrc" alt="" />
+							<!-- 失败时留空：不能退回转圈，那会变成一个永远转不完的加载态 -->
+							<el-icon v-else-if="previewLoading" size="4rem">
 								<PlayerLoading />
 							</el-icon>
 						</div>
@@ -96,6 +97,7 @@ const playerStore = usePlayerStore();
  *
  * 手机上第一次点出来的工具栏里如果看不到滑块，用户根本不知道进度条可以拖；
  * 而 24×12 的滑块藏在 hover 里，触屏永远等不到那次 hover。鼠标端保持原样。
+ * 常驻态走的就是展开态那套样式（轨道加粗 + 滑块带悬停高亮），不另做一套素的。
  */
 const isTouch = useCoarsePointer();
 const persistentBar = computed(() => isTouch.value && playerStore.isControllerActive);
@@ -111,7 +113,14 @@ const tooltipPopperOptions = {
 	modifiers: [{ name: 'preventOverflow', options: { mainAxis: true } }],
 };
 /** 预览图直接由时间轴自己请求：悬停与预览数据都只服务这一处，无需向上转发 */
-const previewAvailable = computed(() => playerStore.isPreviewAvailable);
+const previewAvailable = computed(() => playerStore.isPreviewAvailable && !isTouch.value);
+/**
+ * 触屏不显示滑块浮层。
+ *
+ * 手机上一是 hover 根本等不到，二是拖动时手指正压在轨道上，浮层挡住的恰好是要看的位置；
+ * 触屏的进度提示统一交给屏幕中间的 `VideoSeekPreview`（时间 + 预览图）。
+ */
+const tooltipVisible = computed(() => !isTouch.value && (status.mouseEnter || status.dragging));
 const { previewSrc, previewLoading, handleHoverTime, handleHoverEnd } = useTimelinePreview({
 	getPreviewImage: () => getPlayerDriver()?.getPreviewImage,
 	source: () => playerStore.videoPath,
@@ -302,6 +311,11 @@ function updateDragging(event: PointerEvent) {
 	const time = getPointerTime(event);
 	if (time !== null) {
 		seek(time);
+		// 触屏的进度提示在屏幕中间（`VideoSeekPreview`），位置经 store 共享；
+		// 桌面继续用滑块上方的 tooltip，两边不重复渲染
+		if (isTouch.value) {
+			playerStore.setSeekPreviewTime(time);
+		}
 	}
 }
 
@@ -313,6 +327,10 @@ function stopDragging(event?: PointerEvent) {
 		updateDragging(event);
 	}
 	status.offDragging();
+	// 松手交回真实进度：中间浮层靠这次清空开始计时淡出
+	if (isTouch.value) {
+		playerStore.setSeekPreviewTime(null);
+	}
 	if (!status.mouseEnter) {
 		handleHoverEnd();
 	}
@@ -377,8 +395,15 @@ function stopDragging(event?: PointerEvent) {
 		transform-origin: bottom center;
 		position: relative;
 		z-index: 2;
+		/**
+		 * 「展开态」：鼠标悬停、拖动中、以及触屏常态（`bar-persistent`）共用同一套。
+		 *
+		 * 触屏等不到 hover，但也不该为此再维护一套更素的样式——直接沿用展开态，
+		 * 轨道加粗、滑块与悬停时一模一样。
+		 */
 		&:hover,
-		&.in-track {
+		&.in-track,
+		&.bar-persistent {
 			transform: scaleY(var(--progress-sale));
 			.line {
 				border-radius: calc(var(--progress-height) * var(--progress-sale) / 2) /
@@ -387,6 +412,7 @@ function stopDragging(event?: PointerEvent) {
 			.bar,
 			.bar-wrap.dragging .bar {
 				@include bar-active;
+				@include bar-hover;
 			}
 		}
 		.line {
@@ -399,10 +425,6 @@ function stopDragging(event?: PointerEvent) {
 			border-radius: calc(var(--progress-height) / 2);
 			transition: border-radius 0.3s ease;
 			overflow: hidden;
-		}
-		// 触屏控制栏在场时滑块常驻（见 persistentBar）：触屏等不到 hover，不常驻就拖不动
-		&.bar-persistent .bar {
-			@include bar-active;
 		}
 		.buffer,
 		.runway {

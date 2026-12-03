@@ -242,11 +242,13 @@
 - `usePlayerStore()` 是播放状态的唯一共享入口，维护当前视频与剧集信息、播放/加载状态、当前时间、总时长、缓冲范围、音量、倍速、字幕、全屏、控制器显隐及自动连播设置。
 - `VideoCore.vue` 连接播放器和控制器，处理全屏、遮罩点击、控制器活动状态、音量快捷键提示及时间轴预览图，不直接处理媒体 packet 或 hls.js 事件。
   遮罩点击按指针能力分叉：鼠标是「单击播放/暂停、双击全屏」，触屏是「单击切控制栏、双击播放/暂停」（单击延迟 300ms 等双击判定）。触屏的 `useVideoControllerActivity` 不订阅 mouse 系列事件——触摸会派发模拟 mouse，否则控制栏在 click 之前就被激活，「点一下唤出」会变成「点一下收起」。全屏变化、页面切后台、屏幕常亮都经 `player/platform/` 订阅与申请，组件内不出现 `document` / `navigator` 调用。遮罩手势（`useVideoMaskGesture`）横滑锁定时先唤出控制栏并 `hold`，松手才 `seek()` 一次；纵向音量按 32px 一格累计（`resolveVolumeSteps`），不是抬手算总位移。
+  触屏的进度提示统一由 `VideoSeekPreview.vue` 渲染在屏幕正中（时间 + 预览图），只在「触屏**且**非窄屏」时挂载；竖屏小窗口（`useMobileWidth()`）不挂——窗口只有两百多像素高，一盖就没画面了。桌面同样不渲染它，也不再有第二份「居中偏移提示」。
 - `VideoPlayer.vue` 拥有 `<video>` 与主 Hls 实例，负责视频源切换、播放状态同步、媒体事件、缓冲区同步、字幕轨道、截图、结束检测和预览图公开接口。
 - `VideoController.vue` 只组合各控制组件并转发事件。共享状态通过 `playerStore` 读取，必须由父层完成的行为通过 emits 或显式暴露的方法连接。
-- 控制栏密度只看宽度（`utils/device.ts` 的 `useMobileWidth()`）：窄屏只保留上一集、播放、下一集、全屏，标题区整个不渲染；宽屏恢复完整工具栏与标题。安卓进入全屏会转横屏，宽度超过断点即恢复，**不要**再叠 `!isFullScreen` 之类的第二层判断——那会为竖屏全屏这种不存在的形态分叉出第三套规则。选集只在非窄屏提供，触屏全屏时从右侧抽屉弹出。
-- `VideoTimeline.vue` 负责进度、缓冲范围、hover 时间、拖拽 seek、tooltip 定位和预览图展示；位置优先读 `playerStore.seekPreviewTime`（遮罩横滑手势写入，松手清空），退回真实的 `currentTime`——手势拖动不写 `currentTime`，否则 `<video>` 会逐帧 seek、服务端跟着转封装；触屏上控制栏在场时滑块常驻（`persistentBar`），因为 hover 永远等不到。它不负责生成预览图。轨道可视高度固定为 4px（hover 放大到 8px），鼠标命中区由根节点的透明 `::before` 向上扩展到 24px，命中区挂在根节点而不是会 `scaleY` 的 `.track` 上，避免 hover 后离开距离翻倍；鼠标进入、移动、点击和拖拽事件统一挂在根节点，`web/src/video/timeline.ts` 的 `getTimelineRatio()` 负责横坐标到 0..1 的换算与边界收敛。
-- `VideoEpisodes.vue` 负责剧集面板的**容器**：桌面与窄屏用 popover，触屏全屏用右侧 `el-drawer`（列表本体在 `EpisodeList.vue`，两种容器共用）。列表来自详情页 provide 的 `PLAYER_PLAYLIST`（扁平播放顺序），不直接读取 `Series` 领域对象。抽屉必须挂到全屏元素（`playerPlatform.fullscreen.getElement()`）之下——全屏时浏览器只渲染该元素的子树，挂 `body` 会看不见；`el-collapse` 的深色变量要写在 `.el-collapse` 自己身上并经 `:deep()`，写在容器上会被 Element Plus 的默认值覆盖（表现为集列表白底）。`VideoSubtitle.vue` 负责选择字幕；`VideoVolume.vue`、`VideoTime.vue`、`VideoTitle.vue` 分别负责音量、时间和标题/系统信息展示。
+- 控制栏密度只看宽度（`utils/device.ts` 的 `useMobileWidth()`）：窄屏只保留上一集、播放、下一集、全屏，标题区整个不渲染；宽屏恢复完整工具栏与标题。安卓进入全屏会转横屏，宽度超过断点即恢复，**不要**再叠 `!isFullScreen` 之类的第二层判断——那会为竖屏全屏这种不存在的形态分叉出第三套规则。选集只在非窄屏提供，触屏全屏时从右侧抽屉弹出。纵向留白另有一条 `device.coarse-pointer` 规则（`padding-top: 0.25rem`、菜单上下 6px）：横屏全屏宽度超过断点、拿不到窄屏那套收紧值，而手机上这条留白正好压在画面上。
+- `VideoTimeline.vue` 负责进度、缓冲范围、hover 时间、拖拽 seek、tooltip 定位和预览图展示；位置优先读 `playerStore.seekPreviewTime`（遮罩横滑手势与触屏拖拽滑块都会写入，松手清空），退回真实的 `currentTime`——手势拖动不写 `currentTime`，否则 `<video>` 会逐帧 seek、服务端跟着转封装；触屏上控制栏在场时滑块常驻（`persistentBar`），因为 hover 永远等不到。它不负责生成预览图。轨道可视高度固定为 4px（展开态 8px），鼠标命中区由根节点的透明 `::before` 向上扩展到 24px，命中区挂在根节点而不是会 `scaleY` 的 `.track` 上，避免 hover 后离开距离翻倍；鼠标进入、移动、点击和拖拽事件统一挂在根节点，`web/src/video/timeline.ts` 的 `getTimelineRatio()` 负责横坐标到 0..1 的换算与边界收敛。
+  **触屏没有单独一套滑块样式**：`bar-persistent` 与 `:hover`/`.in-track` 共用同一个展开态（轨道 `scaleY(2)`、滑块 `bar-active + bar-hover`），不要为「手机会常驻」再写一份更素的样式。触屏上 `el-tooltip` 整个不显示（`tooltipVisible` 为 false），预览图请求也不在时间轴里发生（`previewAvailable` 已排除触屏），全部交给中间的 `VideoSeekPreview`。
+- `VideoEpisodes.vue` 负责剧集面板的**容器**：桌面与窄屏用 popover，触屏全屏用右侧 `el-drawer`（列表本体在 `EpisodeList.vue`，两种容器共用）。触发器必须沿用 `common.scss` 的 `video-controller-reference`（`.episodes-title`）：抽屉版本用 `<button>` 时必须靠这个 mixin 抹掉 UA 底色/边框/字体，不要换成 Element Plus 按钮，也不要为抽屉单独调样式——它和旁边的「字幕」「倍速」必须是同一套文字入口。列表来自详情页 provide 的 `PLAYER_PLAYLIST`（扁平播放顺序），不直接读取 `Series` 领域对象。抽屉必须挂到全屏元素（`playerPlatform.fullscreen.getElement()`）之下——全屏时浏览器只渲染该元素的子树，挂 `body` 会看不见；`el-collapse` 的深色变量要写在 `.el-collapse` 自己身上并经 `:deep()`，写在容器上会被 Element Plus 的默认值覆盖（表现为集列表白底）。`VideoSubtitle.vue` 负责选择字幕；`VideoVolume.vue`、`VideoTime.vue`、`VideoTitle.vue` 分别负责音量、时间和标题/系统信息展示。
 
 ### Player Store 功能
 
@@ -362,7 +364,7 @@
 
 遮罩单击会延迟 200ms 切换播放状态，用于等待是否发生双击；双击会取消待执行的单击并切换全屏。关闭播放器前先退出全屏，再向父组件发出 `close`。调整这段逻辑时必须保留单击/双击互斥，避免一次双击同时触发播放切换。
 
-`useVideoMaskGesture.ts` 管理遮罩层的滚轮与单指拖动手势，并把事件处理器交给 `VideoCore` 直接绑定到 `.video-mask`。按位移较大的方向锁定轴线：横向拖动是进度拖动，整屏宽度对应整段时长，拖动过程只更新居中预览（目标时间 + 相对位移），松手才提交一次 `seek()`；纵向超过阈值调整一格音量；未超过轴向阈值（8px）时不拦截，仍按单击处理，因此单击切播放、双击切全屏都不受影响。拖动中不得逐帧 `seek()`：每次跳转都会让 hls 去取新分片，服务端会跟着不停转封装。事件目标位于 `VideoController` 内时必须跳过，避免控制栏操作改变音量或进度。滑动位移与方向判定放在 `video/gesture.ts`（纯函数），按键与换算可单独测试。
+`useVideoMaskGesture.ts` 管理遮罩层的滚轮与单指拖动手势，并把事件处理器交给 `VideoCore` 直接绑定到 `.video-mask`。按位移较大的方向锁定轴线：横向拖动是进度拖动，整屏宽度对应整段时长，拖动过程只把目标时间写进 `playerStore.seekPreviewTime`（屏幕中间的 `VideoSeekPreview` 与进度条共用这一份），松手才提交一次 `seek()`；纵向超过阈值调整一格音量；未超过轴向阈值（8px）时不拦截，仍按单击处理，因此单击切播放、双击切全屏都不受影响。拖动中不得逐帧 `seek()`：每次跳转都会让 hls 去取新分片，服务端会跟着不停转封装。事件目标位于 `VideoController` 内时必须跳过，避免控制栏操作改变音量或进度。滑动位移与方向判定放在 `video/gesture.ts`（纯函数），按键与换算可单独测试。
 
 `useVideoControllerActivity.ts` 集中管理控制器显隐：鼠标进入或移动时激活控制器，离开播放器时立即隐藏；鼠标位于控制器或关闭按钮等 persistent target 内时保持显示。它通过 `[data-volume-slider]` 和 `[data-timeline-slider]` 识别拖拽，在全局 `pointerup`、`pointercancel`、窗口失焦及作用域销毁时结束拖拽，防止控制器在拖动过程中隐藏。
 
@@ -389,7 +391,9 @@
 - 左侧依次为上一集、播放/暂停、下一集、回到开头、当前时间/总时长和音量。
 - 右侧依次为剧集选择、字幕选择、自动连播、倍速、截图和全屏。
 
-窄屏（`max-width: $mobile-width`，即竖屏手机）只保留高频控件：左侧去掉回到开头与音量，右侧去掉连播开关与截图，`VideoControllerSpace` 的间距从 20 收到 4，图标与按钮内边距同步收紧。筛选用 `v-if` 而不是 CSS 隐藏——`VideoControllerSpace` 会把每个子项包进 `el-tooltip`，隐藏子项只会留下空壳，间距仍然占位。横屏全屏（宽度大于断点）维持完整控件。
+窄屏（`max-width: $mobile-width`，即竖屏手机）只保留高频控件：左侧去掉回到开头与音量，右侧去掉连播开关与截图，`VideoControllerSpace` 的间距从 20 收到 4，图标与按钮内边距同步收紧。筛选用 `v-if` 而不是 CSS 隐藏——`VideoControllerSpace` 会把每个子项包进 `el-tooltip`，隐藏子项只会留下空壳，间距仍然占位。横屏全屏（宽度大于断点）维持完整控件，但触屏另有一条 `device.coarse-pointer` 的纵向收紧规则（`.video-controller-container` 上留白 0.25rem、`.video-menus` 上下 6px），否则手机上会多出一条压在画面上的空白。
+
+文字型入口（选集、字幕）共用 `video/common.scss` 的 `video-controller-reference` mixin：`appearance: none` + 透明底 + 无边框 + `font: inherit`。触屏全屏的选集触发器是 `<button>`，不写这套重置就会露出浏览器默认的浅色方块，与旁边图标按钮完全不是一套视觉。抽屉本身用 `v-model` 打开，触发器必须保持原样式，不要为了抽屉另做一套按钮。
 
 时间轴拖拽状态通过 `dragging` 事件同步到 `isTimelineDragging`，拖拽期间禁用两侧区域的 tooltip 和相关 popover，避免拖动与浮层争抢交互。控制器底部保留独立的 `.tooltip-container`，全屏时 tooltip/popover 仍应挂载在播放器内部，而不是逃逸到 `body`。按钮文案（含快捷键提示、音量、倍速、连播状态）统一写成 `computed`，模板只绑定结果，不拼字符串、不做条件判断。
 
@@ -440,17 +444,26 @@ tooltip 使用实现 `Measurable` 的 `virtualTrigger`，位置来源于鼠标�
 
 时间轴预览图使用 hls.js 1.7 的 JPEG I-frame 图片轨道，现有调用链如下：
 
-1. `VideoTimeline.vue` 根据鼠标位置计算 `mouseTime`，直接调用本组件的 `useTimelinePreview()`；hover 时间不上抛，控制器不参与预览链路。
-2. `VideoPlayer.vue` 在主清单加载后把「预览图流是否可用」写入 `playerStore.isPreviewAvailable`（`playback` 切片，随切源重置），并通过 `registerPlayerDriver()` 注册 `getPreviewImage(time)`；具体的 hls.js 图片播放器操作由 `useHlsImagePreview()` 承担。
-3. `useTimelinePreview.ts` 处理 hover 防抖、请求排队、分片范围复用和加载状态，通过 `getPlayerDriver()?.getPreviewImage` 取能力，驱动不可用时不发请求。
-4. tooltip 根据 `isPreviewAvailable` 决定显示预览图与时间，还是只显示时间。
-5. `useHlsImagePreview.ts` 创建独立 `img` 元素，调用 `createImageIFramePlayer()`、`attachImage()` 和 `loadMediaAt(time)`，等待图片 `load` 后返回带有 `previewStartTime`、`previewEndTime` 的 `Promise<PreviewImage>`。
+1. **桌面**：`VideoTimeline.vue` 根据鼠标位置计算 `mouseTime`，直接调用本组件的 `useTimelinePreview()`；hover 时间不上抛，控制器不参与预览链路。
+2. **触屏**：时间轴不请求预览图，也不显示滑块 tooltip。拖拽滑块与遮罩横滑都只把目标时间写进 `playerStore.seekPreviewTime`，由屏幕正中的 `VideoSeekPreview.vue` 统一请求并渲染「时间 + 预览图」，松手清空后浮层延时淡出。
+3. `VideoPlayer.vue` 在主清单加载后把「预览图流是否可用」写入 `playerStore.isPreviewAvailable`（`playback` 切片，随切源重置），并通过 `registerPlayerDriver()` 注册 `getPreviewImage(time)`；具体的 hls.js 图片播放器操作由 `useHlsImagePreview()` 承担。
+4. `useTimelinePreview.ts` 处理请求防抖、排队、分片范围复用和加载状态，通过 `getPlayerDriver()?.getPreviewImage` 取能力，驱动不可用时不发请求。
+5. 桌面的 tooltip 根据 `isPreviewAvailable` 决定显示预览图与时间，还是只显示时间；取图失败时预览区留空，不能退回转圈图标。
+6. `useHlsImagePreview.ts` 创建独立 `img` 元素，调用 `createImageIFramePlayer()`、`attachImage()` 和 `loadMediaAt(time)`，等待图片 `load` 后返回带有 `previewStartTime`、`previewEndTime` 的 `Promise<PreviewImage>`。
+
+### 触屏中间浮层的显隐规则
+
+- 只在「触屏 + 非窄屏」挂载：竖屏小窗口不显示任何进度预览（时间也不显示），拖动时只有进度条跟着走。
+- 预览图必须「停手才取」：目标时间连续变化时不停重置 450ms 计时器，只有手指停住一段时间才发一次请求。
+- 手指还按在屏幕上（`seekPreviewTime` 非空）就一直显示，松手后 700ms 淡出；播放一旦恢复（且不在拖动中）立即收起——这块提示盖着的正是画面正中。
+- 浮层里不放 loading 图标：既有的「转不完的圈」就是失败态被渲染成加载态导致的，宁可先只显示时间，图到了再换上来。
 
 ### 请求合并与缓存边界
 
-- `useTimelinePreview.ts` 默认等待鼠标稳定 250ms 后才请求图片。
-- hook 保存当前已展示图片对应的 `[previewStartTime, previewEndTime)`。鼠标仍在该分片范围内时直接复用 `previewSrc`，不重复调用 hls.js。
+- `useTimelinePreview.ts` 默认等待鼠标稳定 250ms 后才请求图片；触屏中间浮层用 450ms。
+- hook 保存当前已展示图片对应的 `[previewStartTime, previewEndTime)`。时间仍在该分片范围内时直接复用 `previewSrc`，不重复调用 hls.js。
 - 从当前分片移向其他分片时立即设置加载状态。请求执行期间只保留最新的待请求时间，并串行执行，避免快速移动造成并发堆积。
+- 请求返回后只要没有排队的下一张就收掉加载态：时间此时可能已经滑出这一格，旧实现会因此把 `previewLoading` 永远留在 true，界面上就是转不完的圈。
 - 这里不会预取或长期保存所有分片的 URL。图片数据的底层缓存优先使用 hls.js；`VideoPlayer.vue` 当前通过 `iframeCacheLimit: 10 * 1024 * 1024` 限制其 I-frame 缓存。
 - 更换 `playerStore.videoPath` 时必须让旧请求失效，不得把上一视频的异步结果显示到当前视频。
 

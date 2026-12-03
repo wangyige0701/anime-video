@@ -108,6 +108,10 @@ export function useTimelinePreview(options: TimelinePreviewOptions) {
 					previewSrc.value = preview.src;
 					if (!isUndefined(latestHoverTime) && isTimeInPreviewRange(latestHoverTime)) {
 						queuedPreviewTime = void 0;
+					}
+					// 只要没有排队的下一张就收掉加载态：请求回来后如果时间已经滑出这一格，
+					// 旧实现会一直留着 `previewLoading`，界面上就是转不完的圈。
+					if (isUndefined(queuedPreviewTime)) {
 						previewLoading.value = false;
 					}
 				} catch {

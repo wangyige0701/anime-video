@@ -1181,14 +1181,17 @@ impl TrayPanel {
         cx.notify();
     }
 
-    fn open_web(&mut self, cx: &mut Context<Self>) {
-        if let Some(web_url) = self.cache.read().web_url {
-            cx.open_url(&web_url);
-            self.notice = "已在浏览器打开网页".to_string();
-        } else {
+    fn open_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(web_url) = self.cache.read().web_url else {
             self.notice = "网页地址尚未就绪".to_string();
-        }
-        cx.notify();
+            cx.notify();
+            return;
+        };
+        cx.open_url(&web_url);
+        // 打开后主动收起面板。浏览器会立刻抢走焦点，而鼠标此刻还停在面板上，
+        // 焦点丢失检查会判定「指针仍在面板内」而不关，面板就一直盖在新打开的页面上，
+        // 非得把鼠标移出去再移回来才会消失。
+        self.close(window, cx);
     }
 
     fn apply_snapshot(
@@ -1886,7 +1889,7 @@ impl Render for TrayPanel {
                                 .tooltip(tooltip("在默认浏览器打开网页"))
                                 .text_color(rgb(PRIMARY))
                                 .hover(|style| style.bg(rgb(PRIMARY_SOFT)))
-                                .on_click(cx.listener(|panel, _, _, cx| panel.open_web(cx)))
+                                .on_click(cx.listener(|panel, _, window, cx| panel.open_web(window, cx)))
                                 .child(fluent_icon(ICON_GLOBE, PRIMARY))
                                 .child("网页"),
                         )

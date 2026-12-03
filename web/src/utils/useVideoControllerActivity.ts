@@ -75,7 +75,9 @@ export function useVideoControllerActivity(options: VideoControllerActivityOptio
 		if (!(event.target instanceof Element)) {
 			return;
 		}
-		const slider = event.target.closest('[data-volume-slider], [data-timeline-slider]');
+		// 整条时间轴都算「正在操作进度」：滑块只有 24×12，手指按不准；
+		// 而按下轨道后工具栏一旦消失，拖动就变成了盲操
+		const slider = event.target.closest('[data-volume-slider], [data-timeline-slider], [data-timeline]');
 		if (!slider) {
 			return;
 		}

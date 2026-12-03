@@ -140,12 +140,24 @@ const {
 	excludedTarget: videoController,
 	getDuration: () => playerStore.duration,
 	getCurrentTime: () => playerStore.currentTime,
-	onVolumeStep: (direction) => (direction > 0 ? volumeUp(GESTURE_VOLUME_STEP) : volumeDown(GESTURE_VOLUME_STEP)),
+	onVolumeStep: (direction, count) => {
+		const step = count * GESTURE_VOLUME_STEP;
+		if (direction > 0) {
+			volumeUp(step);
+			return;
+		}
+		volumeDown(step);
+	},
+	// 先唤出控制栏并按住：看不到进度条的话，横向滑动等于盲操
+	onSeekStart: () => playerStore.clearControllerActiveTimeout(true),
 	onSeekPreview: (preview) => {
 		seekPreview.value = preview;
+		// 进度条跟着预览时间走，但不写 currentTime——那会让 <video> 逐帧 seek
+		playerStore.setSeekPreviewTime(preview ? preview.target : null);
 	},
 	// 只在松手时提交一次：逐帧 seek 会让服务端不停生成无关分片
 	onSeekCommit: (time) => playerStore.seek(time),
+	onSeekEnd: () => playerStore.triggerControllerActive(),
 });
 
 usePlayerKeyboard({ volumeUp, volumeDown, close });

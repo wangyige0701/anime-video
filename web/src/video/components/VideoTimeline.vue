@@ -2,12 +2,17 @@
 	<div
 		ref="videoTimelineRef"
 		class="video-timeline"
+		data-timeline
 		@mouseenter="handleTrackMouseEnter"
 		@mouseleave="handleTrackMouseLeave"
 		@mousemove="handleTrackMouseMove"
 		@click.stop="handleTrackClick"
 	>
-		<div ref="track" class="track" :class="{ 'in-track': status.mouseEnter || status.dragging }">
+		<div
+			ref="track"
+			class="track"
+			:class="{ 'in-track': status.mouseEnter || status.dragging, 'bar-persistent': persistentBar }"
+		>
 			<div class="line">
 				<div
 					v-for="item in bufferRatios"
@@ -72,6 +77,7 @@ import { getTimelineRatio } from '@/video/timeline';
 import { useTimelinePreview } from '@/video/hooks/useTimelinePreview';
 import { getPlayerDriver } from '@/player/commands';
 import { useDebounceFn, useEventListener } from '@vueuse/core';
+import { useCoarsePointer } from '@/utils/device';
 
 const emit = defineEmits<{
 	(e: 'dragging', value: boolean): void;
@@ -85,6 +91,14 @@ const track = useTemplateRef('track');
 const tooltip = useTemplateRef('tooltip');
 const status = useVueStatusRef('mouseEnter', 'dragging');
 const playerStore = usePlayerStore();
+/**
+ * 触屏上只要控制栏在场，滑块就常驻。
+ *
+ * 手机上第一次点出来的工具栏里如果看不到滑块，用户根本不知道进度条可以拖；
+ * 而 24×12 的滑块藏在 hover 里，触屏永远等不到那次 hover。鼠标端保持原样。
+ */
+const isTouch = useCoarsePointer();
+const persistentBar = computed(() => isTouch.value && playerStore.isControllerActive);
 const currentTime = ref(playerStore.currentTime);
 const mouseTime = ref(0);
 const pointerPosition = ref(0);
@@ -102,11 +116,20 @@ const { previewSrc, previewLoading, handleHoverTime, handleHoverEnd } = useTimel
 	getPreviewImage: () => getPlayerDriver()?.getPreviewImage,
 	source: () => playerStore.videoPath,
 	enabled: previewAvailable,
+	// 拖动中手一停才取一张：逐帧取图要服务端跟着转封装，代价远大于收益
+	getDragging: () => status.dragging,
 });
 const bufferRatios = computed(() => {
 	return playerStore.buffer.map(([startTime, endTime]) => [getRatio(startTime), getRatio(endTime)]);
 });
-const runwayRatio = computed(() => getRatio(currentTime.value));
+/**
+ * 进度条当前显示的位置。
+ *
+ * 遮罩上横向拖动时 `seekPreviewTime` 有值，滑块跟着手指走；松手后它被清空，
+ * 退回真实的播放进度。两者都不写 `currentTime`，拖动过程中不会触发 seek。
+ */
+const displayTime = computed(() => playerStore.seekPreviewTime ?? currentTime.value);
+const runwayRatio = computed(() => getRatio(displayTime.value));
 
 watch(
 	() => playerStore.currentTime,
@@ -376,6 +399,10 @@ function stopDragging(event?: PointerEvent) {
 			border-radius: calc(var(--progress-height) / 2);
 			transition: border-radius 0.3s ease;
 			overflow: hidden;
+		}
+		// 触屏控制栏在场时滑块常驻（见 persistentBar）：触屏等不到 hover，不常驻就拖不动
+		&.bar-persistent .bar {
+			@include bar-active;
 		}
 		.buffer,
 		.runway {

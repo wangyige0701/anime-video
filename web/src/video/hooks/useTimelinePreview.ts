@@ -1,5 +1,4 @@
 import { isUndefined } from '@wang-yige/utils';
-import { useDebounceFn } from '@vueuse/core';
 import { onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import type { PlayerPreviewGetter } from '@/player/commands';
 
@@ -7,7 +6,18 @@ type TimelinePreviewOptions = {
 	getPreviewImage: () => PlayerPreviewGetter | undefined;
 	source: MaybeRefOrGetter<unknown>;
 	enabled: MaybeRefOrGetter<boolean>;
+	/** 悬停时的请求延迟 */
 	debounce?: number;
+	/**
+	 * 拖动进度条时的请求延迟。
+	 *
+	 * 拖动过程中每一帧都会把时间喂进来，250ms 的悬停延迟意味着「慢拖」时几乎每停一下
+	 * 就取一张图，服务端要为此不停转封装。拖动用更长的延迟：手指停住不动才取一张，
+	 * 移动过程中只更新时间文字。
+	 */
+	dragDebounce?: number;
+	/** 是否正在拖动；与 hover 共用同一个入口，靠它选延迟 */
+	getDragging?: () => boolean;
 };
 
 export function useTimelinePreview(options: TimelinePreviewOptions) {
@@ -18,8 +28,25 @@ export function useTimelinePreview(options: TimelinePreviewOptions) {
 	let queuedPreviewTime: number | undefined;
 	let isRequestRunning = false;
 	let sourceVersion = 0;
+	let scheduledTimer: ReturnType<typeof setTimeout> | null = null;
 
-	const requestDebounced = useDebounceFn(queueRequest, options.debounce ?? 250);
+	/** 按当前手势状态选延迟；手一停就取，动的时候不打断已经在计时的那张 */
+	function scheduleRequest(time: number) {
+		cancelScheduled();
+		const dragging = options.getDragging?.() ?? false;
+		const delay = dragging ? (options.dragDebounce ?? 400) : (options.debounce ?? 250);
+		scheduledTimer = setTimeout(() => {
+			scheduledTimer = null;
+			queueRequest(time);
+		}, delay);
+	}
+
+	function cancelScheduled() {
+		if (scheduledTimer !== null) {
+			clearTimeout(scheduledTimer);
+			scheduledTimer = null;
+		}
+	}
 
 	watch(
 		() => [toValue(options.source), toValue(options.enabled)],
@@ -35,16 +62,16 @@ export function useTimelinePreview(options: TimelinePreviewOptions) {
 		latestHoverTime = time;
 		if (!isRequestRunning && isTimeInPreviewRange(time)) {
 			queuedPreviewTime = void 0;
-			requestDebounced.cancel();
+			cancelScheduled();
 			previewLoading.value = false;
 			return;
 		}
 		previewLoading.value = true;
-		requestDebounced(time);
+		scheduleRequest(time);
 	}
 
 	function handleHoverEnd() {
-		requestDebounced.cancel();
+		cancelScheduled();
 		queuedPreviewTime = void 0;
 		latestHoverTime = void 0;
 		previewLoading.value = false;
@@ -105,7 +132,7 @@ export function useTimelinePreview(options: TimelinePreviewOptions) {
 
 	function reset() {
 		sourceVersion++;
-		requestDebounced.cancel();
+		cancelScheduled();
 		queuedPreviewTime = void 0;
 		latestHoverTime = void 0;
 		previewRange = void 0;

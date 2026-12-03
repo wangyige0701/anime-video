@@ -7,8 +7,26 @@
 
 /** 位移超过该值才锁定方向；低于它仍按点击处理 */
 export const GESTURE_AXIS_THRESHOLD = 8;
-/** 竖向拖动达到该位移才调整一格音量 */
-export const GESTURE_VOLUME_THRESHOLD = 24;
+/**
+ * 音量手势每跨过这么多像素走一格。
+ *
+ * 原先只在松手时按总位移判断一次，滑多远都只动一格；改成按格累计后，
+ * 滑过 32px 加一格，一屏高度约能走 20 格，符合「滑多少改多少」的直觉。
+ */
+export const GESTURE_VOLUME_STEP_DISTANCE = 32;
+
+/**
+ * 纵向位移换算成音量格数。
+ *
+ * 传入「起点减当前点」的位移（向上为正）。返回值是**累计**格数，调用方与上次的
+ * 值相减得到本次该走几格——快速滑动时一次 move 可能跨好几格，不能只按 ±1 处理。
+ */
+export function resolveVolumeSteps(deltaY: number) {
+	if (!Number.isFinite(deltaY)) {
+		return 0;
+	}
+	return Math.trunc(deltaY / GESTURE_VOLUME_STEP_DISTANCE);
+}
 
 export type GestureAxis = 'seek' | 'volume';
 

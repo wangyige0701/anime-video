@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { GESTURE_AXIS_THRESHOLD, resolveGestureAxis, resolveSeekTarget } from '../../web/src/video/gesture';
+import {
+	GESTURE_AXIS_THRESHOLD,
+	GESTURE_VOLUME_STEP_DISTANCE,
+	resolveGestureAxis,
+	resolveSeekTarget,
+	resolveVolumeSteps,
+} from '../../web/src/video/gesture';
 
 describe('resolveGestureAxis', () => {
 	it('小位移不锁定方向，交给点击处理', () => {
@@ -38,5 +44,24 @@ describe('resolveSeekTarget', () => {
 		expect(resolveSeekTarget(120, 100, 0, 1200)).toBe(120);
 		expect(resolveSeekTarget(120, 100, 360, 0)).toBe(120);
 		expect(resolveSeekTarget(120, 100, 360, Number.NaN)).toBe(120);
+	});
+});
+
+describe('resolveVolumeSteps', () => {
+	it('不足一格不动，跨过一格才算', () => {
+		expect(resolveVolumeSteps(0)).toBe(0);
+		expect(resolveVolumeSteps(GESTURE_VOLUME_STEP_DISTANCE - 1)).toBe(0);
+		expect(resolveVolumeSteps(GESTURE_VOLUME_STEP_DISTANCE)).toBe(1);
+		expect(resolveVolumeSteps(GESTURE_VOLUME_STEP_DISTANCE * 3 + 5)).toBe(3);
+	});
+
+	it('下滑为负，快速滑动可以一次跨多格', () => {
+		expect(resolveVolumeSteps(-GESTURE_VOLUME_STEP_DISTANCE)).toBe(-1);
+		expect(resolveVolumeSteps(-GESTURE_VOLUME_STEP_DISTANCE * 4)).toBe(-4);
+	});
+
+	it('非法位移按 0 处理', () => {
+		expect(resolveVolumeSteps(Number.NaN)).toBe(0);
+		expect(resolveVolumeSteps(Number.POSITIVE_INFINITY)).toBe(0);
 	});
 });

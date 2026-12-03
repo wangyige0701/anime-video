@@ -138,6 +138,8 @@ export const usePlayerStore = defineStore('player', () => {
 		setIsVolumeDragging: ui.setIsVolumeDragging,
 		isFullScreen: ui.isFullScreen,
 		setIsFullScreen: ui.setIsFullScreen,
+		seekPreviewTime: ui.seekPreviewTime,
+		setSeekPreviewTime: ui.setSeekPreviewTime,
 
 		// ---- 媒体能力（进程级 / 当前源） ----
 		isSupportedHls: capabilities.hls,

@@ -12,6 +12,13 @@ export function createPlayerUi() {
 	const isControllerActive = ref(false);
 	const isVolumeDragging = ref(false);
 	const isFullScreen = ref(false);
+	/**
+	 * 遮罩上横向滑动时的目标时间。
+	 *
+	 * 手势拖动**不写** `currentTime`：那会让 `<video>` 每帧 seek，服务端跟着生成
+	 * 无关分片。这里只给进度条一个预览位置，松手才真正跳转。
+	 */
+	const seekPreviewTime = ref<number | null>(null);
 	let controllerActiveTimeout: number | null = null;
 
 	function triggerControllerActive() {
@@ -50,20 +57,27 @@ export function createPlayerUi() {
 		isFullScreen.value = fullScreen;
 	}
 
+	function setSeekPreviewTime(time: number | null) {
+		seekPreviewTime.value = time;
+	}
+
 	/** 关闭播放器时只收起控制器，不清除拖拽/全屏标记（与原有 reset 语义一致） */
 	function reset() {
 		clearControllerActiveTimeout(false);
+		seekPreviewTime.value = null;
 	}
 
 	return {
 		isControllerActive,
 		isVolumeDragging,
 		isFullScreen,
+		seekPreviewTime,
 		triggerControllerActive,
 		triggerControllerInactive,
 		clearControllerActiveTimeout,
 		setIsVolumeDragging,
 		setIsFullScreen,
+		setSeekPreviewTime,
 		reset,
 	};
 }

@@ -37,8 +37,12 @@
 					<PlayToggleIcon :play="!playerStore.isPlaying" />
 				</el-icon>
 			</div>
-			<!-- 竖屏小窗口不放预览：屏幕只有 200 多像素高，浮层一盖就没画面了 -->
-			<VideoSeekPreview v-if="isTouch && !narrowViewport" />
+			<!--
+				竖屏小窗口不放预览：屏幕只有 200 多像素高，浮层一盖就没画面了。
+				不按 `isTouch` 挂载：遮罩手势只认触摸事件，带触屏的笔记本（hover 可用）用手指拖动
+				同样会写 `seekPreviewTime`，纯鼠标环境永远不会触发，多挂一个空组件没有代价。
+			-->
+			<VideoSeekPreview v-if="!narrowViewport" />
 			<Transition name="volume-fade">
 				<div v-if="status.volume" class="volume-tip">
 					<el-icon class="video-icon">

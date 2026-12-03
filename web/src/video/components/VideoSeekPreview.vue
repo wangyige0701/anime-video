@@ -59,6 +59,10 @@ watch(
 			scheduleHide();
 			return;
 		}
+		if (!visible.value) {
+			// 上一次淡出时留下的图不要带进新一轮：先清空，取到新图再换上来
+			reset();
+		}
 		cancelHide();
 		displayTime.value = time;
 		visible.value = true;
@@ -101,7 +105,6 @@ function hide() {
 	cancelHide();
 	visible.value = false;
 	handleHoverEnd();
-	reset();
 }
 
 onBeforeUnmount(() => {

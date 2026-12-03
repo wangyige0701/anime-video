@@ -19,8 +19,10 @@
 
 - 选集：**不改元素、不加新样式**。`video-controller-reference` 补上 `appearance: none`、透明底、无边框、`font: inherit`，
   按钮与 span 共用同一套外观；抽屉仍由 `v-model` 打开，交互不变。
-- 滑块：把「展开态」抽成同一个选择器组 `&:hover, &.in-track, &.bar-persistent`，触屏常驻直接吃这套样式
-  （轨道 `scaleY(2)`、`line` 圆角、滑块 `bar-active + bar-hover`）。删掉原来单独的 `&.bar-persistent .bar` 规则。
+- 滑块：把「展开态」抽成同一个选择器组 `&:hover, &.in-track, &.bar-persistent`（轨道 `scaleY(2)`、`line` 圆角、滑块 `bar-active`）；
+  只有 `bar-persistent` 额外叠 `bar-hover`（高亮 + 白圈 + 投影），删除原来那条只给 `bar-active` 的 `&.bar-persistent .bar`。
+  桌面悬停刻意保持原样：鼠标扫过轨道时滑块仍是纯白无光圈，高亮只在指针压到滑块本体（或拖动中）出现——把 `bar-hover`
+  一起塞进共享组会让桌面凭空多出一圈高亮，属于对 PC 的破坏性改动。
 - 高度：新增 `device.coarse-pointer`（`(hover: none)`，横屏也命中）只收纵向留白：容器 `padding-top: 0.25rem`、
   `.video-menus` 上下 `6px`。横向不动——竖屏仍有自己的 `$mobile-padding`。
 

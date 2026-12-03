@@ -112,7 +112,10 @@ const tooltipPopperOptions = {
 	strategy: 'fixed' as const,
 	modifiers: [{ name: 'preventOverflow', options: { mainAxis: true } }],
 };
-/** 预览图直接由时间轴自己请求：悬停与预览数据都只服务这一处，无需向上转发 */
+/**
+ * 预览图在桌面由时间轴自己请求（`useTimelinePreview` 只服务这一处，不上抛）；
+ * 触屏交给屏幕中间的 `VideoSeekPreview`，所以这里连同 tooltip 一起关掉。
+ */
 const previewAvailable = computed(() => playerStore.isPreviewAvailable && !isTouch.value);
 /**
  * 触屏不显示滑块浮层。
@@ -134,8 +137,8 @@ const bufferRatios = computed(() => {
 /**
  * 进度条当前显示的位置。
  *
- * 遮罩上横向拖动时 `seekPreviewTime` 有值，滑块跟着手指走；松手后它被清空，
- * 退回真实的播放进度。两者都不写 `currentTime`，拖动过程中不会触发 seek。
+ * 遮罩横滑与触屏拖拽滑块时 `seekPreviewTime` 有值，滑块跟着手指走；松手后它被清空，
+ * 退回真实的播放进度。手势只写这个值（不写 `currentTime`），拖动过程中不会触发 seek。
  */
 const displayTime = computed(() => playerStore.seekPreviewTime ?? currentTime.value);
 const runwayRatio = computed(() => getRatio(displayTime.value));
@@ -412,8 +415,12 @@ function stopDragging(event?: PointerEvent) {
 			.bar,
 			.bar-wrap.dragging .bar {
 				@include bar-active;
-				@include bar-hover;
 			}
+		}
+		// 触屏常驻连高亮一起给足（这就是「展开后」的样子）；桌面悬停仍是原来的朴素滑块，
+		// 高亮只在指针压到滑块本体时出现
+		&.bar-persistent .bar {
+			@include bar-hover;
 		}
 		.line {
 			width: 100%;

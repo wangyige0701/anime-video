@@ -3,12 +3,17 @@
     <!--
       自己不画标题栏与状态栏底色，全屏播放时由代码隐藏系统栏。
       刘海适配写在全屏代码里（需要 API 28 判断），不放主题属性，避免低版本资源校验。
+
+      状态栏底色由页面按主题通过桥推送（见 MainActivity.setStatusBarColorFromPage），
+      这里的 `shell_background` 只是页面加载前的过渡色。
     -->
-    <style name="Theme.AnimeVideo" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+    <style name="Theme.AnimeVideo.Base" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/shell_background</item>
         <item name="android:colorAccent">@color/shell_accent</item>
         <item name="android:statusBarColor">@color/shell_background</item>
         <item name="android:navigationBarColor">@color/shell_background</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <style name="Theme.AnimeVideo" parent="Theme.AnimeVideo.Base" />
 </resources>

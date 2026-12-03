@@ -35,8 +35,9 @@
   图标明暗按 `Color.luminance()` 自己判断（五套配色亮度都在 0.16 左右，实际是白图标）。
   颜色缓存在 `pageStatusBarColor`，`showSystemBars()`（退出全屏）时重放一次，
   避免个别 ROM 在系统栏重新出现时把颜色重置。
-- Android 15（API 35，targetSdk 35 起强制 edge-to-edge）上 `statusBarColor` 本身不再生效，
-  代码里显式跳过颜色、只设图标明暗——状态栏透明，页面背景直接透上来，正是期望的效果。
+- Android 15（API 35）起 targetSdk 35 的应用被强制 edge-to-edge，`statusBarColor` 与
+  `setDecorFitsSystemWindows` 都会失效。主题里用 `windowOptOutEdgeToEdgeEnforcement`
+  退出这套强制（见 `2026-12-03-exit-fullscreen-restore-insets.md`），颜色才继续有效。
 
 ## 验证
 

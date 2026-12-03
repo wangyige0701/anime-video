@@ -158,6 +158,12 @@ API（见 `web/src/native/bridge.ts`）。桥方法一律**同步返回 JSON 字
 | `dbExec(payload)`      | `{ statements: [] }` | `{ ok, statements }` |
 | `dbQuery(payload)`     | `{ sql, args }`      | `{ ok, rows }`       |
 
+系统栏：全屏播放进 `hideSystemBars()`（`decorFits=false` + 隐藏系统栏 + 刘海 SHORT_EDGES），
+退出必须走 `showSystemBars()`，它会把 `decorFits` 恢复成 `true`、刘海模式恢复 `DEFAULT`。
+**只 `show()` 系统栏不恢复布局**，否则整个应用会一直停在 edge-to-edge，页面顶栏被状态栏压住。
+Android 15（API 35）起 targetSdk 35 被强制 edge-to-edge，`values-v35/themes.xml` 用
+`android:windowOptOutEdgeToEdgeEnforcement` 退出该强制；公共属性在 `Theme.AnimeVideo.Base`。
+
 反方向调用：壳按下返回键时执行页面注册的 `window.__APP_HANDLE_BACK__()`（`web/src/native/back.ts`），
 返回 `true` 表示页面已经处理（嵌套路由回退、关闭播放器）；返回 `false` 或页面没注册时，壳在 2 秒内
 第二次按下才真正退出，第一次只 Toast「再按一次退出」。底部标签切换用 `replace`，所以停在标签页时

@@ -192,8 +192,8 @@ class MainActivity : ComponentActivity() {
      * 主题在页面里可切换，而壳不知道用户选了哪个配色，所以颜色由页面算好再送过来。
      * 图标明暗按亮度自己判断：当前五套配色算下来亮度都在 0.16 左右，实际一直是白图标。
      *
-     * Android 15 起 targetSdk 35 的应用被强制 edge-to-edge，`statusBarColor` 不再生效
-     * （状态栏透明、页面背景直接透上来），那时只设图标明暗，颜色交给页面自己表现。
+     * Android 15 上 `statusBarColor` 会随强制 edge-to-edge 一起失效，
+     * 主题里用 `windowOptOutEdgeToEdgeEnforcement` 退出了那套强制，颜色才继续有效。
      */
     fun setStatusBarColorFromPage(color: String): Boolean {
         val parsed = runCatching { Color.parseColor(color) }.getOrNull() ?: return false
@@ -207,9 +207,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val color = pageStatusBarColor ?: return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            window.statusBarColor = color
-        }
+        window.statusBarColor = color
         WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars =
             Color.luminance(color) > 0.5f
     }
@@ -384,6 +382,16 @@ class MainActivity : ComponentActivity() {
 
     private fun showSystemBars() {
         WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        // 退出全屏必须把布局交还给系统栏：`hideSystemBars()` 设过 `decorFits=false`，
+        // 只 `show()` 系统栏是不会恢复布局的。不恢复的话整个应用会一直 edge-to-edge，
+        // 页面顶栏（搜索栏）被状态栏压住——进过一次全屏之后就再也回不来。
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                // 恢复默认：内容不再画进刘海区，页面自己也不用再让开
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+            }
+        }
         // 部分 ROM 在系统栏重新出现时会把颜色重置回主题默认值，这里补一次
         applyPageStatusBar()
     }

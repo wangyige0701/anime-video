@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Android 15（API 35）起，targetSdk 35 的应用被强制 edge-to-edge：
+      `setDecorFitsSystemWindows(true)` 与 `statusBarColor` 都会失效，WebView 顶到状态栏下面，
+      页面顶部（搜索栏）被状态栏压住。
+
+      壳的布局依赖「内容在系统栏内」（退出全屏后要把页面的顶栏让回状态栏下方），
+      所以这里显式退出强制 edge-to-edge。该属性从 Android 15 开始提供，
+      后续版本若移除，需要改成给 WebView 补 insets 的方案。
+    -->
+    <style name="Theme.AnimeVideo" parent="Theme.AnimeVideo.Base">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

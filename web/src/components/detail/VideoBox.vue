@@ -12,6 +12,7 @@
 import { useResizeObserver } from '@vueuse/core';
 import VideoCore from '@/video/components/VideoCore.vue';
 import { usePlayerStore } from '@/stores/player';
+import { playerPlatform } from '@/player/platform';
 import type { VideoPlayData } from '@/@types/video';
 
 const props = withDefaults(
@@ -106,9 +107,30 @@ function pause() {
 	playerStore.pause();
 }
 
+/** 播放器当前是否可见；路由守卫据此决定要不要拦下这次返回 */
+function isVisible() {
+	return status.show;
+}
+
+/**
+ * 关闭播放器。
+ *
+ * 与用户点右上角一致：先退出全屏再收起，否则全屏层会留在浏览器里盖住下一个页面。
+ * 路由返回统一走这里，不直接调 `hide()`。
+ */
+function close() {
+	if (playerPlatform.fullscreen.isActive()) {
+		playerStore.setIsFullScreen(false);
+		void playerPlatform.fullscreen.exit();
+	}
+	return hide();
+}
+
 defineExpose({
 	show,
 	hide,
+	close,
+	isVisible,
 	openAndPlay,
 	setVideo,
 	play,

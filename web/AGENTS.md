@@ -69,6 +69,8 @@
 
 详情页通过 `useVideoStore().getSeriesDetail()` 获取 `Series`，将其放入浅响应容器，并通过 `DETAIL_SERIES_DATA` provide 给剧集选择等后代组件。播放时从当前 `Series -> Season -> Episode` 组合 `VideoPlayData` 交给 player store；数据实体本身不保存播放进度或播放器状态。
 
+播放器不在路由里，`VideoBox` 是 fixed 浮层；详情页用 `onBeforeRouteLeave` 拦住返回——播放器可见时 `close()` 并取消导航（`vue-router` 会恢复地址），这样手机按返回是「退出播放」而不是「回首页」。`VideoBox.close()` 内含退出全屏，外部关闭一律走它，不要直接调 `hide()`。
+
 「最后观看」标注不是进入详情时的一次性快照：`DetailSeason` 的 `lastEpisodeId` 跟随 `playerStore.lastEpisodeId`，播放器每次 `setVideo()`（详情页点击、播放器内选集、自动连播）都会实时移动标注；标注换到别的季时详情页同时展开对应面板。该记录是全局的，`utils/lastWatched.ts` 的 `findSeasonIdOfEpisode()` 负责过滤出落在本页季列表里的集，避免串用其它系列的位置。进入详情时仍从 `getLastEpisodeId()` / `getLastSeasonId()` 恢复一次，作为没有实时记录时的兜底。关闭播放器不会清除该记录，标注必须一直保留到下一次播放或重新进入详情。图标与集类型标签同在集号行右侧，不要用绝对定位放到卡片右上角——特别篇标签常驻显示，两者会重叠。
 
 季面板不做内部滚动，集全部铺在页面主滚动容器里，高度随集数量增长。季标题 `position: sticky` 吸在全局 header 底边（`token.$header-height`，窄屏是更矮的 `$mobile-header-height`，媒体查询里同步覆盖）：间距用标题栏自身的 `padding-top` 表达，不要用 `top` 偏移留缝——缝隙会让滚动内容从标题和 header 之间穿过去。因此 `.season` 不能加 `overflow: hidden`（祖先裁剪溢出会让 sticky 失效），圆角由标题栏顶部和内容区底部分别声明。

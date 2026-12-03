@@ -80,6 +80,7 @@ import { Series } from '@/data/series';
 import { useVideoStore } from '@/stores/video';
 import { WebRoute } from '~shared/web-route-config';
 import router from '@/router';
+import { onBeforeRouteLeave } from 'vue-router';
 import VideoBox from '@/components/detail/VideoBox.vue';
 import BangumiSync from '@/components/detail/BangumiSync.vue';
 import DetailImageManage from '@/components/detail/DetailImageManage.vue';
@@ -518,6 +519,21 @@ onMounted(async () => {
 		router.replace({ name: WebRoute.INDEX, replace: true });
 		playerStore.reset();
 	}
+});
+
+/**
+ * 播放器开着时，物理返回 / 浏览器后退只关播放器，不离开详情页。
+ *
+ * 手机上点开的播放器是一个盖住整页的浮层，此时按返回多数人的预期是「退出播放」，
+ * 而不是直接回到首页。返回 false 会让路由取消这次导航（vue-router 会把地址恢复），
+ * 播放器则照常走自己的收起动画。
+ */
+onBeforeRouteLeave(() => {
+	if (!videoBoxRef.value?.isVisible()) {
+		return true;
+	}
+	void videoBoxRef.value.close();
+	return false;
 });
 
 onBeforeUnmount(() => {

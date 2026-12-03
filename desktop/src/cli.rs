@@ -194,6 +194,55 @@ pub fn run_service_action(action: ServiceAction, service: Option<Service>) -> Re
     run_cli(&args).map(|_| ())
 }
 
+#[derive(Deserialize)]
+struct CertificateStatusResponse {
+    ca: CertificateEntry,
+}
+
+#[derive(Deserialize)]
+struct CertificateEntry {
+    exists: bool,
+    trusted: Option<bool>,
+}
+
+/// 当前用户根存储里这套证书的状态。
+///
+/// 三种状态对应按钮的三条路径：已信任就什么都不做；签了没信任就只注册；还没签就先签再注册
+/// （新机器上没启动过服务时就是这个状态）。
+pub enum CertificateState {
+    Trusted,
+    Present,
+    Missing,
+}
+
+/// 只读查询，不会弹任何窗口。
+pub fn certificate_state() -> Result<CertificateState, String> {
+    let response: CertificateStatusResponse = parse_json(&run_cli(&["cert", "status", "--json"])?)?;
+    Ok(if response.ca.trusted.unwrap_or(false) {
+        CertificateState::Trusted
+    } else if response.ca.exists {
+        CertificateState::Present
+    } else {
+        CertificateState::Missing
+    })
+}
+
+/// 签发证书（CA + 服务器证书，缺什么补什么）。
+///
+/// 正常路径上这件事由 `start` 首次启动时自动完成（`server/cli/ensure-certificates.ts`）；
+/// 面板按钮在「还没启动过服务」时会先走一次这里，让「安装证书」在没有服务的情况下也成立。
+pub fn create_certificate() -> Result<(), String> {
+    run_cli(&["cert", "create"]).map(|_| ())
+}
+
+/// 把 CA 注册到当前用户根存储。
+///
+/// Windows 会弹一次安全确认框，必须由用户自己点「是」——这一步不能静默完成，
+/// 也不能由外部脚本代劳，否则换台机器就没人知道该信任什么。
+pub fn install_certificate() -> Result<(), String> {
+    run_cli(&["cert", "install"]).map(|_| ())
+}
+
 pub fn add_directories(directories: &[String]) -> Result<(), String> {
     let mut args = vec!["dir", "add"];
     args.extend(directories.iter().map(String::as_str));

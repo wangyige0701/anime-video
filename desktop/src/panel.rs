@@ -55,6 +55,7 @@ const ICON_CLOSE: &str = "\u{e711}";
 const ICON_FOLDER: &str = "\u{e8b7}";
 const ICON_POWER: &str = "\u{e7e8}";
 const ICON_GLOBE: &str = "\u{e774}";
+const ICON_LOCK: &str = "\u{e72e}";
 const LOADING_SVG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/loading.svg");
 
 #[derive(Clone)]
@@ -588,6 +589,47 @@ impl TrayPanel {
                 if let Some(notice) = active_notice {
                     panel.notice = notice;
                 }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 把 HTTPS 的 CA 注册到当前用户根存储。
+    ///
+    /// 证书由首次启动服务时自动签发，这里只负责「信任」：Windows 会弹一次系统确认框，
+    /// 用户点「是」才生效。已经信任过时不再调 certutil，避免重复弹框。
+    fn install_certificate(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.notice = "正在注册证书...".to_string();
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    match cli::certificate_state()? {
+                        cli::CertificateState::Trusted => Ok("证书已受信任"),
+                        cli::CertificateState::Present => {
+                            cli::install_certificate().map(|_| "证书已受信任")
+                        }
+                        // 新机器上还没启动过服务：先签发再注册，等价于「启动服务」时自动做的那一步
+                        cli::CertificateState::Missing => {
+                            cli::create_certificate()?;
+                            cli::install_certificate().map(|_| "证书已受信任")
+                        }
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |panel, cx| {
+                panel.busy = false;
+                panel.notice = match result {
+                    Ok(message) => message.to_string(),
+                    Err(error) => compact_error(&error),
+                };
                 cx.notify();
             });
         })
@@ -1478,6 +1520,25 @@ impl Render for TrayPanel {
                                     .child(div().size_2().rounded_full().bg(rgb(overall_color)))
                                     .child(format!("{}  {}/2", overall_label, running_count)),
                             ),
+                    )
+                    .child(
+                        div()
+                            .id("trust-certificate")
+                            .size_7()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_md()
+                            .tooltip(tooltip("安装 HTTPS 证书"))
+                            .when(!self.busy, |element| {
+                                element
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(rgb(SUBTLE)))
+                                    .on_click(cx.listener(|panel, _, _, cx| {
+                                        panel.install_certificate(cx)
+                                    }))
+                            })
+                            .child(fluent_icon(ICON_LOCK, MUTED)),
                     )
                     .child(
                         div()

@@ -21,6 +21,10 @@ export interface NativeShellBridge {
 	saveImage(base64: string): string;
 	/** 屏幕常亮开关，幂等 */
 	keepScreenOn(enabled: boolean): string;
+	/** 读当前窗口亮度，返回 `{ ok, value }`（0..1）；浏览器里没有这个概念 */
+	getBrightness?(): string;
+	/** 设置窗口亮度，`value < 0` 交还系统 */
+	setBrightness?(value: number): string;
 	/** 执行写语句，`payload` 为 `{ statements: [{ sql, args }] }` */
 	dbExec?(payload: string): string;
 	/** 执行查询，`payload` 为 `{ sql, args }`，返回 `{ rows: [] }` */
@@ -30,11 +34,18 @@ export interface NativeShellBridge {
 export interface NativeResult {
 	ok: boolean;
 	message?: string;
+	/** 部分方法带返回值：例如 `getBrightness` 的当前亮度 */
+	value?: number;
 }
 
 declare global {
 	interface Window {
 		__APP_NATIVE__?: NativeShellBridge;
+		/**
+		 * 物理返回交给页面判断：返回 `true` 表示页面已经处理（嵌套路由回退、
+		 * 关闭播放器等），壳不再动作。
+		 */
+		__APP_HANDLE_BACK__?: () => boolean;
 	}
 }
 

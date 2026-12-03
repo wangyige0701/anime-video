@@ -7,6 +7,7 @@ import { createApp } from 'vue';
 
 import App from './App.vue';
 import router from './router';
+import { installNativeBackHandler } from './native/back';
 import { pinia } from './stores/pinia';
 import { usePlayerStore } from './stores/player';
 import { flushStorage } from './storage';
@@ -16,6 +17,9 @@ const app = createApp(App);
 // Pinia 实例单独导出：`openDialog()` 为对话框新建独立应用时要复用同一份状态
 app.use(pinia);
 app.use(router);
+
+// 物理返回：安卓壳先问页面「这层能不能退」，页面没有上一页时才交给壳做「再按一次退出」
+installNativeBackHandler(router);
 
 app.mount('#app');
 

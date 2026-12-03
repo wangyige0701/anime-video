@@ -10,6 +10,8 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -44,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var database: DatabaseBridge
     private var fullscreenContainer: FrameLayout? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
+    private var lastBackPressedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,10 +105,42 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) {
             when {
                 fullscreenContainer != null -> exitFullscreen(notifyWebView = true)
-                webView.canGoBack() -> webView.goBack()
-                else -> finish()
+                else -> dispatchBack()
             }
         }
+    }
+
+    /**
+     * 返回键：先问页面，再考虑退出。
+     *
+     * 不能直接用 `webView.canGoBack()` 决定：底部标签切换同样会留下历史记录，
+     * 「首页 → 收藏 → 历史」会被当成三层页面一路退回去，用户既看不到提示也不知道
+     * 退到哪儿了。页面侧只在确实有上一页（嵌套路由，例如详情页 → 首页）时才
+     * `router.back()`；标签页没有上一页，返回交回壳，由壳做「再按一次退出」。
+     */
+    private fun dispatchBack() {
+        webView.evaluateJavascript(BACK_SCRIPT) { result ->
+            if (result.trim() == "true") {
+                return@evaluateJavascript
+            }
+            // 页面没有内置回退（旧版本页面）时退回浏览器历史，避免返回键失灵
+            if (webView.canGoBack()) {
+                webView.goBack()
+                return@evaluateJavascript
+            }
+            confirmExit()
+        }
+    }
+
+    /** 两次返回间隔在窗口内才真的退出，否则只提示 */
+    private fun confirmExit() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBackPressedAt <= EXIT_CONFIRM_WINDOW) {
+            finish()
+            return
+        }
+        lastBackPressedAt = now
+        Toast.makeText(this, "再按一次退出", Toast.LENGTH_SHORT).show()
     }
 
     private fun writeCookie(token: String?) {
@@ -128,6 +163,43 @@ class MainActivity : ComponentActivity() {
                 return@runOnUiThread
             }
             keepScreenOn(enabled)
+        }
+    }
+
+    /**
+     * 当前亮度（0..1）。
+     *
+     * 页面改过亮度时窗口属性会带一个覆盖值；没有覆盖值就退回系统亮度设置，
+     * 否则第一次左滑会从 0 开始，画面直接变黑。
+     */
+    fun currentBrightness(): Double {
+        val override = window.attributes.screenBrightness
+        if (override >= 0f) {
+            return override.toDouble()
+        }
+        val system = runCatching {
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        }.getOrDefault(128)
+        return (system / 255.0).coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * 设置窗口亮度；`value < 0` 表示交还系统。
+     *
+     * 只改当前窗口，不写系统设置——不需要权限，退出播放器时也不会留下全局影响。
+     */
+    fun setBrightnessFromPage(value: Double) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) {
+                return@runOnUiThread
+            }
+            val attributes = window.attributes
+            attributes.screenBrightness = if (value < 0) {
+                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            } else {
+                value.toFloat().coerceIn(0.01f, 1f)
+            }
+            window.attributes = attributes
         }
     }
 
@@ -351,5 +423,12 @@ class MainActivity : ComponentActivity() {
     private companion object {
         /** 自定义 scheme：页面用它把「重新连接」交回壳，而不是当成一个 404 路径 */
         const val SCHEME_RECONNECT = "animevideo"
+
+        /** 页面侧注册的返回处理；返回 `true` 表示这次返回已经被页面消费掉 */
+        const val BACK_SCRIPT =
+            "typeof window.__APP_HANDLE_BACK__ === 'function' ? window.__APP_HANDLE_BACK__() : false"
+
+        /** 两次返回的间隔窗口，超过就只提示不退出 */
+        const val EXIT_CONFIRM_WINDOW = 2000L
     }
 }

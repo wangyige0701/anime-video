@@ -1,5 +1,5 @@
 <template>
-	<div class="video-volume" :class="{ dragging: playerStore.isVolumeDragging }">
+	<div class="video-volume" :class="{ dragging: playerStore.isVolumeDragging, 'is-touch': isTouch }">
 		<el-button text @click.stop="volumeIcon?.toggleMute()">
 			<el-icon class="video-icon">
 				<VolumeToggleIcon
@@ -9,7 +9,8 @@
 				/>
 			</el-icon>
 		</el-button>
-		<div class="video-volume__bg">
+		<!-- 触屏只有「静音 / 恢复」：滑条是为鼠标悬停设计的，手指既拖不准也看不到 -->
+		<div v-if="!isTouch" class="video-volume__bg">
 			<div class="video-volume__slider">
 				<div class="video-volume__gap"></div>
 				<el-slider
@@ -28,6 +29,7 @@
 
 <script setup lang="ts">
 import { usePlayerStore } from '@/stores/player';
+import { useCoarsePointer } from '@/utils/device';
 
 const props = defineProps<{
 	size: number | string;
@@ -35,6 +37,7 @@ const props = defineProps<{
 
 const playerStore = usePlayerStore();
 const volumeIcon = useTemplateRef('volumeIcon');
+const isTouch = useCoarsePointer();
 </script>
 
 <style scoped lang="scss">
@@ -60,22 +63,25 @@ const volumeIcon = useTemplateRef('volumeIcon');
 	display: inline-flex;
 	position: relative;
 	@include transition(width);
-	&:hover,
-	&.dragging {
-		width: calc(var(--size) + var(--slider-width) + var(--slider-bar-size) * 1.5);
-		.video-icon {
-			transform: scale(1.1);
-		}
-		.video-volume__bg {
-			border-color: map.get(token.$theme, 'l-9');
-			transition-delay: 0s;
-		}
-		.video-volume__slider {
-			width: calc(var(--slider-width) + (var(--size) + var(--inner) * 2) + var(--slider-bar-size) * 1.5);
-			background-color: map.get(token.$theme, 'video-controller-dark');
-		}
-		.el-slider {
-			opacity: 1;
+	// 触屏不展开：没有滑条可展示，宽度动画只会让图标位置漂移
+	&:not(.is-touch) {
+		&:hover,
+		&.dragging {
+			width: calc(var(--size) + var(--slider-width) + var(--slider-bar-size) * 1.5);
+			.video-icon {
+				transform: scale(1.1);
+			}
+			.video-volume__bg {
+				border-color: map.get(token.$theme, 'l-9');
+				transition-delay: 0s;
+			}
+			.video-volume__slider {
+				width: calc(var(--slider-width) + (var(--size) + var(--inner) * 2) + var(--slider-bar-size) * 1.5);
+				background-color: map.get(token.$theme, 'video-controller-dark');
+			}
+			.el-slider {
+				opacity: 1;
+			}
 		}
 	}
 	.video-icon {

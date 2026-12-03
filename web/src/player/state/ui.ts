@@ -21,12 +21,12 @@ export function createPlayerUi() {
 	const seekPreviewTime = ref<number | null>(null);
 	let controllerActiveTimeout: number | null = null;
 
-	function triggerControllerActive() {
+	function triggerControllerActive(delay = CONTROLLER_HIDE_DELAY) {
 		isControllerActive.value = true;
-		triggerControllerInactive();
+		triggerControllerInactive(false, delay);
 	}
 
-	function triggerControllerInactive(immediate = false) {
+	function triggerControllerInactive(immediate = false, delay = CONTROLLER_HIDE_DELAY) {
 		if (controllerActiveTimeout !== null) {
 			clearTimeout(controllerActiveTimeout);
 			controllerActiveTimeout = null;
@@ -38,7 +38,7 @@ export function createPlayerUi() {
 		controllerActiveTimeout = setTimeout(() => {
 			controllerActiveTimeout = null;
 			isControllerActive.value = false;
-		}, CONTROLLER_HIDE_DELAY);
+		}, delay);
 	}
 
 	function clearControllerActiveTimeout(active = true) {

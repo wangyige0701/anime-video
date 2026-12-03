@@ -6,6 +6,7 @@
  * 接入时只需按领域替换实现，调用方不动。
  */
 
+import { playerBrightness } from './brightness';
 import { playerClipboard } from './clipboard';
 import { playerFullscreen } from './fullscreen';
 import { playerLifecycle } from './lifecycle';
@@ -17,4 +18,6 @@ export const playerPlatform = {
 	clipboard: playerClipboard,
 	/** 页面生命周期：后台暂停与屏幕常亮 */
 	lifecycle: playerLifecycle,
+	/** 屏幕亮度：仅原生壳可用，浏览器里调用方会退回音量 */
+	brightness: playerBrightness,
 };

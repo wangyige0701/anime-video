@@ -130,6 +130,19 @@ watch(
 	:deep(.el-icon) {
 		font-size: inherit;
 	}
+
+	/**
+	 * 展开箭头必须跟标题同字号。
+	 *
+	 * 弹层被 `:append-to` 挂进播放器内部（全屏时只有播放器子树可见），外面那层控制栏的
+	 * `font-size: 1.5rem` 图标规则会顺着 DOM 命中这里，箭头被撑成 24px 的巨大箭头。
+	 * 多一层父选择器提高特异性，不依赖样式注入顺序。
+	 */
+	:deep(.el-collapse-item__header .el-icon) {
+		font-size: inherit;
+		cursor: default;
+		transform: none;
+	}
 }
 
 .episodes-container {

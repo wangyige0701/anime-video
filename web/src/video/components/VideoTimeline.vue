@@ -41,11 +41,11 @@
 				<template #content>
 					<div class="timeline-tooltip" :class="{ 'is-time-only': !previewAvailable }">
 						<div v-if="previewAvailable" class="timeline-tooltip__preview">
-							<img v-if="previewSrc" :src="previewSrc" alt="" />
-							<!-- 失败时留空：不能退回转圈，那会变成一个永远转不完的加载态 -->
-							<el-icon v-else-if="previewLoading" size="4rem">
+							<!-- 时间一变就进加载态：旧图留在原地会让人以为预览已经跟上了 -->
+							<el-icon v-if="previewLoading" class="timeline-tooltip__loading" size="4rem">
 								<PlayerLoading />
 							</el-icon>
+							<img v-else-if="previewSrc" :src="previewSrc" alt="" />
 						</div>
 						<div class="timeline-tooltip__time">{{ formatDuration(mouseTime) }}</div>
 					</div>
@@ -342,6 +342,7 @@ function stopDragging(event?: PointerEvent) {
 
 <style scoped lang="scss">
 @use 'sass:map';
+@use '@/scss/mixin/device.scss' as device;
 @use '@/scss/token.scss' as token;
 
 .video-timeline {
@@ -572,6 +573,20 @@ function stopDragging(event?: PointerEvent) {
 	100% {
 		transform: scale(0.6);
 		opacity: 0;
+	}
+}
+
+/**
+ * 触屏再细一档。
+ *
+ * 展开态没有 hover 那一瞬间的参照，8px 的轨道在手机上显得笨重：
+ * 2px × `--progress-sale`(2) = 4px 轨道，滑块 10px / 2 = 5px，仍是「滑块略粗于轨道」的常规比例。
+ * 桌面保持 4px / 8px 不变。
+ */
+@include device.coarse-pointer {
+	.video-timeline {
+		--progress-height: 2px;
+		--bar-height: 10px;
 	}
 }
 </style>

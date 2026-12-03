@@ -84,6 +84,28 @@ class NativeBridge(
     @JavascriptInterface
     fun dbQuery(payload: String): String = database.query(payload)
 
+    /**
+     * 读当前亮度（0..1）。
+     *
+     * 页面左半屏上下滑用它做起点；没改过亮度时给系统亮度，避免第一次滑动把画面压黑。
+     */
+    @JavascriptInterface
+    fun getBrightness(): String = JSONObject()
+        .put("ok", true)
+        .put("value", activity.currentBrightness())
+        .toString()
+
+    /**
+     * 设置窗口亮度；负数表示交还系统。
+     *
+     * 只影响当前窗口，不写系统设置，因此不需要任何权限。
+     */
+    @JavascriptInterface
+    fun setBrightness(value: Double): String {
+        activity.setBrightnessFromPage(value)
+        return ok()
+    }
+
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveToGallery(bitmap: Bitmap): Uri? {
         val resolver = activity.contentResolver

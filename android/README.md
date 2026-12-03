@@ -152,8 +152,15 @@ API（见 `web/src/native/bridge.ts`）。桥方法一律**同步返回 JSON 字
 | `appVersion()`      | —                    | 版本号字符串         |
 | `saveImage(base64)` | 不含 `data:` 前缀    | `{ ok, gallery }`    |
 | `keepScreenOn(on)`  | 布尔                 | `{ ok }`             |
+| `getBrightness()`   | —                    | `{ ok, value }`      |
+| `setBrightness(v)`  | 0..1，负数交还系统   | `{ ok }`             |
 | `dbExec(payload)`   | `{ statements: [] }` | `{ ok, statements }` |
 | `dbQuery(payload)`  | `{ sql, args }`      | `{ ok, rows }`       |
+
+反方向调用：壳按下返回键时执行页面注册的 `window.__APP_HANDLE_BACK__()`（`web/src/native/back.ts`），
+返回 `true` 表示页面已经处理（嵌套路由回退、关闭播放器）；返回 `false` 或页面没注册时，壳在 2 秒内
+第二次按下才真正退出，第一次只 Toast「再按一次退出」。底部标签切换用 `replace`，所以停在标签页时
+没有上一页，物理返回不会在标签之间来回退。
 
 数据库桥不实现表结构：页面启动时把 `schema-parser` 生成的 DDL 发过来，两端共用同一份来源。存储优先走
 原生 SQLite，桥不可用或打开失败时自动退回 IndexedDB / localStorage。
@@ -164,7 +171,7 @@ API（见 `web/src/native/bridge.ts`）。桥方法一律**同步返回 JSON 字
 产物：debug **2.9MB**、release（R8 + shrinkResources）**212KB**，`apksigner verify` 通过（debug 签名）；
 `aapt2 dump badging` 确认 `application-label = 本地动画`、
 `launchable-activity = MainActivity`、`minSdk 26`、`targetSdk 35`、四项权限齐全；`classes.dex` 里
-`saveImage` / `dbExec` / `dbQuery` / `keepScreenOn` / `__APP_NATIVE__` 都在，未被 R8 裁掉。
+`saveImage` / `dbExec` / `dbQuery` / `keepScreenOn` / `getBrightness` / `setBrightness` / `__APP_NATIVE__` 都在，未被 R8 裁掉。
 
 **尚未在真机上运行**，所以 SSL 错误是否覆盖 XHR、自定义 scheme 外跳、全屏交互这三点仍属未验证，
 见 `docs/changes/android/2026-12-01-shell.md`。

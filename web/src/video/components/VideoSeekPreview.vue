@@ -2,7 +2,11 @@
 	<Transition name="seek-preview">
 		<div v-if="visible" class="seek-preview">
 			<div v-if="previewAvailable" class="seek-preview__frame">
-				<img v-if="previewSrc" class="seek-preview__image" :src="previewSrc" alt="" />
+				<!-- 和桌面 tooltip 一致：时间一变就进加载态，图到了才换 -->
+				<el-icon v-if="previewLoading" class="seek-preview__loading" size="3rem">
+					<PlayerLoading />
+				</el-icon>
+				<img v-else-if="previewSrc" class="seek-preview__image" :src="previewSrc" alt="" />
 			</div>
 			<span class="seek-preview__time">{{ timeText }}</span>
 		</div>
@@ -40,7 +44,7 @@ const previewAvailable = computed(() => playerStore.isPreviewAvailable);
 const dragging = computed(() => playerStore.seekPreviewTime !== null);
 const timeText = computed(() => formatDuration(displayTime.value, playerStore.duration));
 
-const { previewSrc, handleHoverTime, handleHoverEnd, reset } = useTimelinePreview({
+const { previewSrc, previewLoading, handleHoverTime, handleHoverEnd, reset } = useTimelinePreview({
 	getPreviewImage: () => getPlayerDriver()?.getPreviewImage,
 	source: () => playerStore.videoPath,
 	enabled: previewAvailable,
@@ -152,6 +156,10 @@ onBeforeUnmount(() => {
 		width: 100%;
 		height: 100%;
 		object-fit: contain;
+	}
+
+	&__loading {
+		color: map.get(token.$theme, 'l-7');
 	}
 
 	&__time {

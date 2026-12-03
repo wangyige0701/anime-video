@@ -17,8 +17,13 @@ interface VideoMaskGestureOptions {
 	excludedTarget: ElementTarget;
 	getDuration: () => number;
 	getCurrentTime: () => number;
-	/** 音量：`count` 为本次要走几格，快速滑动时一次可能跨多格 */
-	onVolumeStep: (direction: 1 | -1, count: number) => void;
+	/**
+	 * 纵向手势：左半屏是亮度、右半屏是音量（对齐 B 站）。
+	 *
+	 * `side` 在手指按下时就按 `startX` 定死，滑动中途换边不会串台；
+	 * `count` 为本次要走的格数，快速滑动一次可能跨多格。
+	 */
+	onVerticalStep: (side: VerticalSide, direction: 1 | -1, count: number) => void;
 	/** 横向手势锁定为进度拖动：先唤出控制栏，让用户看得到进度条在动 */
 	onSeekStart: () => void;
 	/** 拖动中的预览；传 null 表示结束或取消 */
@@ -29,6 +34,8 @@ interface VideoMaskGestureOptions {
 	onSeekEnd: () => void;
 }
 
+export type VerticalSide = 'left' | 'right';
+
 interface TouchSession {
 	identifier: number;
 	startX: number;
@@ -38,8 +45,10 @@ interface TouchSession {
 	axis: GestureAxis | null;
 	startTime: number;
 	width: number;
-	/** 已经累计走了几格音量，与本次位移换算出的格数相减得到增量 */
-	volumeSteps: number;
+	/** 手指落点所在的半屏：左亮度、右音量，按下时定死 */
+	side: VerticalSide;
+	/** 已经累计走了几格（音量或亮度），与本次位移换算出的格数相减得到增量 */
+	verticalSteps: number;
 	/** 是否已经通知过控制栏；一次手势只唤出一次 */
 	seekStarted: boolean;
 }
@@ -47,7 +56,8 @@ interface TouchSession {
 /**
  * 遮罩层手势：滚轮与单指拖动。
  *
- * 方向锁定后互斥：横向为进度拖动，纵向为一格音量。横向只在松手时提交一次跳转，
+ * 方向锁定后互斥：横向为进度拖动，纵向按落点半屏分流（左亮度、右音量）。
+ * 横向只在松手时提交一次跳转，
  * 拖动过程只更新预览——每次 `seek()` 都会让 hls 去取新分片，逐帧提交会把服务端
  * 的转封装压满。
  */
@@ -59,7 +69,8 @@ export function useVideoMaskGesture(options: VideoMaskGestureOptions) {
 			return;
 		}
 		event.preventDefault();
-		options.onVolumeStep(event.deltaY < 0 ? 1 : -1, 1);
+		// 滚轮没有左右半屏之分，仍然只调音量（鼠标环境本来就没有亮度能力）
+		options.onVerticalStep('right', event.deltaY < 0 ? 1 : -1, 1);
 	}
 
 	function handleTouchStart(event: TouchEvent) {
@@ -71,6 +82,7 @@ export function useVideoMaskGesture(options: VideoMaskGestureOptions) {
 		if (!touch) {
 			return;
 		}
+		const width = toValue(options.container)?.clientWidth ?? 0;
 		session = {
 			identifier: touch.identifier,
 			startX: touch.clientX,
@@ -79,8 +91,9 @@ export function useVideoMaskGesture(options: VideoMaskGestureOptions) {
 			currentY: touch.clientY,
 			axis: null,
 			startTime: options.getCurrentTime(),
-			width: toValue(options.container)?.clientWidth ?? 0,
-			volumeSteps: 0,
+			width,
+			side: touch.clientX < width / 2 ? 'left' : 'right',
+			verticalSteps: 0,
 			seekStarted: false,
 		};
 	}
@@ -104,7 +117,7 @@ export function useVideoMaskGesture(options: VideoMaskGestureOptions) {
 		}
 		event.preventDefault();
 		if (session.axis !== 'seek') {
-			applyVolumeDelta(session);
+			applyVerticalDelta(session);
 			return;
 		}
 		if (!session.seekStarted) {
@@ -150,19 +163,19 @@ export function useVideoMaskGesture(options: VideoMaskGestureOptions) {
 	}
 
 	/**
-	 * 音量按格结算。
+	 * 纵向手势按格结算（左亮度 / 右音量）。
 	 *
 	 * 只在**跨过**一整格时回调一次，指针在一个格子内来回抖动不会重复加减；
 	 * 一次 move 跨过多格时按实际格数走，快速上滑能一次加上好几档。
 	 */
-	function applyVolumeDelta(current: TouchSession) {
+	function applyVerticalDelta(current: TouchSession) {
 		const steps = resolveVolumeSteps(current.startY - current.currentY);
-		const delta = steps - current.volumeSteps;
+		const delta = steps - current.verticalSteps;
 		if (delta === 0) {
 			return;
 		}
-		current.volumeSteps = steps;
-		options.onVolumeStep(delta > 0 ? 1 : -1, Math.abs(delta));
+		current.verticalSteps = steps;
+		options.onVerticalStep(current.side, delta > 0 ? 1 : -1, Math.abs(delta));
 	}
 
 	function getTarget(current: TouchSession) {

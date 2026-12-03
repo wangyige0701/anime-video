@@ -33,7 +33,7 @@
 				:class="{ 'is-hidden': isPlayIconHidden }"
 				@click.stop="playerStore.togglePlay()"
 			>
-				<el-icon size="6rem">
+				<el-icon :size="playIconSize">
 					<PlayToggleIcon :play="!playerStore.isPlaying" />
 				</el-icon>
 			</div>
@@ -44,15 +44,17 @@
 			-->
 			<VideoSeekPreview v-if="!narrowViewport" />
 			<Transition name="volume-fade">
-				<div v-if="status.volume" class="volume-tip">
+				<div v-if="status.volume || status.brightness" class="volume-tip">
 					<el-icon class="video-icon">
+						<Sunny v-if="status.brightness" />
 						<VolumeToggleIcon
+							v-else
 							ref="volumeIcon"
 							:volume="playerStore.volume"
 							@update:volume="playerStore.setVolume($event)"
 						/>
 					</el-icon>
-					<span class="volume-value">{{ volumeText }}</span>
+					<span class="volume-value">{{ gestureText }}</span>
 				</div>
 			</Transition>
 		</div>
@@ -67,7 +69,7 @@ import VideoPlayer from './VideoPlayer.vue';
 import VideoController from './VideoController.vue';
 import VideoTitle from './VideoTitle.vue';
 import VideoSeekPreview from './VideoSeekPreview.vue';
-import { CloseBold } from '@element-plus/icons-vue';
+import { CloseBold, Sunny } from '@element-plus/icons-vue';
 import PlayToggleIcon from '@/components/icons/PlayToggleIcon.vue';
 import { useVideoControllerActivity } from '@/utils/useVideoControllerActivity';
 import { useEventListener } from '@vueuse/core';
@@ -86,6 +88,20 @@ const emit = defineEmits<{
 
 const GESTURE_VOLUME_STEP = 1;
 /**
+ * 一格手势对应多少亮度。
+ *
+ * 音量按 10% 走（一屏高度约十格），亮度用 5%：手机屏幕对亮度更敏感，
+ * 10% 一档会明显忽明忽暗。
+ */
+const GESTURE_BRIGHTNESS_STEP = 0.05;
+const DEFAULT_BRIGHTNESS = 0.5;
+/**
+ * 触屏上工具栏的自动隐藏延迟。
+ *
+ * 手指操作完常常还要再点一下（选集、倍速），2s 太短，面板会在手还停在按钮上时消失。
+ */
+const TOUCH_CONTROLLER_HIDE_DELAY = 3500;
+/**
  * 单击延迟。
  *
  * 双击的第一下也会先来一次 click，必须等过双击判定窗口再执行单击动作，否则
@@ -99,7 +115,7 @@ const videoCoreRef = useTemplateRef('videoCoreRef');
 const videoMask = useTemplateRef('videoMask');
 const videoController = useTemplateRef('videoController');
 const closeButton = useTemplateRef('closeButton');
-const status = useVueStatusRef('volume');
+const status = useVueStatusRef('volume', 'brightness');
 const playlist = inject<ComputedRef<PlaylistEntry[]> | null>(PLAYER_PLAYLIST, null);
 /**
  * 窄屏（竖屏手机）。标题在小窗口里放不下，直接不渲染；安卓全屏是横屏，
@@ -115,11 +131,35 @@ const narrowViewport = useMobileWidth();
 const seekPreview = shallowRef<SeekPreview | null>(null);
 /** 播放中、加载中或拖动进度时隐藏居中播放图标，避免遮挡画面与进度提示 */
 const isPlayIconHidden = computed(() => playerStore.isPlaying || playerStore.isLoading || Boolean(seekPreview.value));
-const volumeText = computed(() => `${playerStore.volume}%`);
+/**
+ * 亮度只在壳里可调；浏览器里没有这个能力，左半屏退回音量。
+ * `brightness` 为 null 表示还没读过，第一次滑动时才向原生要当前值。
+ */
+const brightnessSupported = playerPlatform.brightness.supported();
+const brightness = ref<number | null>(null);
+/** 是否真的改过亮度：只有改过才需要在卸载时交还系统 */
+let brightnessTouched = false;
+/** 同一块居中提示同时服务音量与亮度，避免两套一模一样的气泡 */
+const gestureText = computed(() =>
+	status.brightness
+		? `${Math.round((brightness.value ?? DEFAULT_BRIGHTNESS) * 100)}%`
+		: `${playerStore.volume}%`,
+);
+const gesturePercent = computed(() =>
+	status.brightness ? (brightness.value ?? DEFAULT_BRIGHTNESS) * 100 : playerStore.volume,
+);
 /** 触屏：单击只切控制栏，播放/暂停交给双击（手指点画面误触暂停的代价比多点一下大） */
 const isTouch = useCoarsePointer();
+/**
+ * 居中播放图标的尺寸。
+ *
+ * 竖屏小窗口只有两百多像素高，96px 的图标几乎占满一半画面；横屏全屏保持原尺寸。
+ */
+const playIconSize = computed(() => (narrowViewport.value ? '3.5rem' : '6rem'));
+/** 触屏留得更久，鼠标端保持原来的 2s */
+const controllerHideDelay = computed(() => (isTouch.value ? TOUCH_CONTROLLER_HIDE_DELAY : void 0));
 let playToggleTimeout: ReturnType<typeof setTimeout> | undefined;
-let volumeTipTimeout: ReturnType<typeof setTimeout> | undefined;
+let gestureTipTimeout: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * 播放列表由详情页 provide，绑定到命令层供换集、快捷键和自动连播共用；
@@ -142,7 +182,10 @@ const {
 	excludedTarget: videoController,
 	getDuration: () => playerStore.duration,
 	getCurrentTime: () => playerStore.currentTime,
-	onVolumeStep: (direction, count) => {
+	onVerticalStep: (side, direction, count) => {
+		if (side === 'left' && stepBrightness(direction * count)) {
+			return;
+		}
 		const step = count * GESTURE_VOLUME_STEP;
 		if (direction > 0) {
 			volumeUp(step);
@@ -169,9 +212,9 @@ useVideoControllerActivity({
 	controller: videoController,
 	persistentTargets: [closeButton],
 	touch: isTouch.value,
-	activate: playerStore.triggerControllerActive,
+	activate: () => playerStore.triggerControllerActive(controllerHideDelay.value),
 	hold: () => playerStore.clearControllerActiveTimeout(true),
-	deactivate: playerStore.triggerControllerInactive,
+	deactivate: (immediate) => playerStore.triggerControllerInactive(immediate, controllerHideDelay.value),
 });
 
 useEventListener(window, 'keydown', (e) => {
@@ -219,7 +262,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
 	playToggleTimeout && clearTimeout(playToggleTimeout);
-	volumeTipTimeout && clearTimeout(volumeTipTimeout);
+	gestureTipTimeout && clearTimeout(gestureTipTimeout);
+	// 改过的亮度要交还系统，否则退出播放器后整机屏幕亮度还停在我们设的值
+	if (brightnessTouched) {
+		playerPlatform.brightness.apply(-1);
+	}
 	stopFullscreenChange();
 	stopPageHidden();
 	void playerPlatform.lifecycle.keepAwake(false);
@@ -288,22 +335,48 @@ function close() {
 
 function volumeUp(step = 10) {
 	playerStore.setVolume(playerStore.volume + step);
-	showVolumeTip();
+	showGestureTip('volume');
 }
 
 function volumeDown(step = 10) {
 	playerStore.setVolume(playerStore.volume - step);
-	showVolumeTip();
+	showGestureTip('volume');
 }
 
-function showVolumeTip() {
-	if (volumeTipTimeout) {
-		clearTimeout(volumeTipTimeout);
+/**
+ * 左半屏上下滑调亮度（B 站那套）。
+ *
+ * 返回 `false` 表示这台设备改不了亮度（浏览器、旧壳），调用方据此退回音量，
+ * 免得左半边手势完全没反应。
+ */
+function stepBrightness(steps: number) {
+	if (!brightnessSupported) {
+		return false;
 	}
-	status.onVolume();
-	volumeTipTimeout = setTimeout(() => {
-		volumeTipTimeout = void 0;
+	const current = brightness.value ?? playerPlatform.brightness.read() ?? DEFAULT_BRIGHTNESS;
+	const next = Math.min(1, Math.max(0.02, current + steps * GESTURE_BRIGHTNESS_STEP));
+	if (!playerPlatform.brightness.apply(next)) {
+		return false;
+	}
+	brightness.value = next;
+	brightnessTouched = true;
+	showGestureTip('brightness');
+	return true;
+}
+
+function showGestureTip(kind: 'volume' | 'brightness') {
+	if (gestureTipTimeout) {
+		clearTimeout(gestureTipTimeout);
+	}
+	if (kind === 'brightness') {
+		status.onBrightness();
+	} else {
+		status.onVolume();
+	}
+	gestureTipTimeout = setTimeout(() => {
+		gestureTipTimeout = void 0;
 		status.offVolume();
+		status.offBrightness();
 	}, 1000);
 }
 </script>
@@ -441,7 +514,7 @@ function showVolumeTip() {
 	}
 	&::after {
 		content: '';
-		width: calc(v-bind('playerStore.volume') * 1%);
+		width: calc(v-bind('gesturePercent') * 1%);
 		height: 3px;
 		position: absolute;
 		bottom: 0;

@@ -219,6 +219,16 @@ function playbackRateClickHandler() {
 			}
 		}
 	}
+}
+
+/**
+ * 图标尺寸只作用于按钮行（`.video-menus`），**不能**写到 `.video-controller-container` 上。
+ *
+ * 选集/字幕的 popover 通过 `:append-to` 挂在控制器里的 `.tooltip-container`（全屏时只有
+ * 播放器子树可见），容器级选择器会一起命中弹层里的图标：折叠面板的展开箭头被撑到 24px
+ * 还带上 `scale(1.1)` 的 hover，看上去就是几个巨大的箭头。弹层内容只认自己的样式。
+ */
+.video-menus {
 	:deep(.el-icon) {
 		cursor: pointer;
 		font-size: v-bind('ICON_SIZE');
@@ -263,10 +273,6 @@ function playbackRateClickHandler() {
 			padding: 6px;
 		}
 
-		:deep(.el-icon) {
-			font-size: 1.25rem;
-		}
-
 		// 时间码是弹性布局里唯一允许被压缩的文字，不设下限
 		:deep(.video-time) {
 			min-width: 0;
@@ -277,6 +283,11 @@ function playbackRateClickHandler() {
 	.video-menus {
 		padding: 8px #{token.$mobile-padding};
 		padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+
+		// 同样只作用于按钮行，弹层图标不受影响（原因见上方注释）
+		:deep(.el-icon) {
+			font-size: 1.25rem;
+		}
 	}
 }
 

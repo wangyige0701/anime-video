@@ -1,6 +1,12 @@
 <template>
 	<nav class="tab-bar" aria-label="主导航">
-		<router-link v-for="item in NAV_ITEMS" :key="item.name" class="tab-item" :to="{ name: item.name }">
+		<router-link
+			v-for="item in NAV_ITEMS"
+			:key="item.name"
+			class="tab-item"
+			:to="{ name: item.name }"
+			replace
+		>
 			<span class="icon-wrap">
 				<el-icon class="icon" :size="22">
 					<component :is="item.icon"></component>
@@ -20,6 +26,10 @@ import { NAV_ITEMS } from './items';
  * 与桌面侧边栏二选一（`Sidebar.vue` 按 `isMobile` 分发）。放底部而不是把侧边栏
  * 缩小：窄屏下左侧浮动条会一直压住内容，底部一条通栏既符合手机习惯，
  * 也不会跟详情页的视频区域抢宽度。
+ *
+ * 切换标签用 `replace`：标签之间是平级切换，不该在历史里留一串。留着的话
+ * 物理返回会先在标签之间来回退，最后才退出应用；现在停在标签页时直接走
+ * 「再按一次退出」。
  */
 </script>
 

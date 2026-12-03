@@ -143,6 +143,11 @@ export function useVideoControllerActivity(options: VideoControllerActivityOptio
 			useEventListener(target, 'mousemove', options.hold);
 			useEventListener(target, 'mouseleave', handlePersistentTargetLeave);
 		}
+	} else {
+		// 触屏没有 hover，点按钮不会续命：每点一次都把隐藏计时重新拉起，
+		// 否则「点开面板 → 选功能」的过程中面板会自己消失。
+		// 必须用捕获阶段：控制栏里的按钮普遍带 `@click.stop`，冒泡到不了容器。
+		useEventListener(options.controller, 'click', options.activate, { capture: true });
 	}
 	useEventListener(options.container, 'pointerdown', handlePointerDown, { capture: true });
 	useEventListener(window, 'pointerup', handlePointerUp);

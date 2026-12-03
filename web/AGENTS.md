@@ -70,6 +70,7 @@
 详情页通过 `useVideoStore().getSeriesDetail()` 获取 `Series`，将其放入浅响应容器，并通过 `DETAIL_SERIES_DATA` provide 给剧集选择等后代组件。播放时从当前 `Series -> Season -> Episode` 组合 `VideoPlayData` 交给 player store；数据实体本身不保存播放进度或播放器状态。
 
 播放器不在路由里，`VideoBox` 是 fixed 浮层；详情页用 `onBeforeRouteLeave` 拦住返回——播放器可见时 `close()` 并取消导航（`vue-router` 会恢复地址），这样手机按返回是「退出播放」而不是「回首页」。`VideoBox.close()` 内含退出全屏，外部关闭一律走它，不要直接调 `hide()`。
+移动端（`device.mobile`）的浮层要给顶部栏让位（`top: $mobile-header-height + safe-area`）：铺满整屏会把固定定位的 header 连同搜索框一起盖住，从全屏退回来时像「顶部没了」。遮罩仍是纯黑——16:9 上下各留近 300px，半透明会透出详情页内容，反而像播放器没打开。
 
 「最后观看」标注不是进入详情时的一次性快照：`DetailSeason` 的 `lastEpisodeId` 跟随 `playerStore.lastEpisodeId`，播放器每次 `setVideo()`（详情页点击、播放器内选集、自动连播）都会实时移动标注；标注换到别的季时详情页同时展开对应面板。该记录是全局的，`utils/lastWatched.ts` 的 `findSeasonIdOfEpisode()` 负责过滤出落在本页季列表里的集，避免串用其它系列的位置。进入详情时仍从 `getLastEpisodeId()` / `getLastSeasonId()` 恢复一次，作为没有实时记录时的兜底。关闭播放器不会清除该记录，标注必须一直保留到下一次播放或重新进入详情。图标与集类型标签同在集号行右侧，不要用绝对定位放到卡片右上角——特别篇标签常驻显示，两者会重叠。
 
@@ -245,10 +246,11 @@
   触屏的进度提示统一由 `VideoSeekPreview.vue` 渲染在屏幕正中（时间 + 预览图），只在非窄屏时挂载；竖屏小窗口（`useMobileWidth()`）不挂——窗口只有两百多像素高，一盖就没画面了。挂载条件**不按 `isTouch` 判**：遮罩手势只认触摸事件，带触屏的笔记本（`hover` 可用）用手指拖动同样会写 `seekPreviewTime`，按 `isTouch` 判会把这些设备的手势提示丢掉；纯鼠标环境永远不会写入该值，不会多显示任何东西。
 - `VideoPlayer.vue` 拥有 `<video>` 与主 Hls 实例，负责视频源切换、播放状态同步、媒体事件、缓冲区同步、字幕轨道、截图、结束检测和预览图公开接口。
 - `VideoController.vue` 只组合各控制组件并转发事件。共享状态通过 `playerStore` 读取，必须由父层完成的行为通过 emits 或显式暴露的方法连接。
+  图标尺寸规则只能写成 `.video-menus :deep(.el-icon)`：选集/字幕的 popover 通过 `:append-to` 挂在控制器里的 `.tooltip-container`，容器级选择器会连弹层里的图标一起命中，El Collapse 的展开箭头会被撑到 24px 并带上 `scale(1.1)`。
 - 控制栏密度只看宽度（`utils/device.ts` 的 `useMobileWidth()`）：窄屏只保留上一集、播放、下一集、全屏，标题区整个不渲染；宽屏恢复完整工具栏与标题。安卓进入全屏会转横屏，宽度超过断点即恢复，**不要**再叠 `!isFullScreen` 之类的第二层判断——那会为竖屏全屏这种不存在的形态分叉出第三套规则。选集只在非窄屏提供，触屏全屏时从右侧抽屉弹出。纵向留白另有一条 `device.coarse-pointer` 规则（`padding-top: 0.25rem`、菜单上下 6px）：横屏全屏宽度超过断点、拿不到窄屏那套收紧值，而手机上这条留白正好压在画面上。
-- `VideoTimeline.vue` 负责进度、缓冲范围、hover 时间、拖拽 seek、tooltip 定位和预览图展示；位置优先读 `playerStore.seekPreviewTime`（遮罩横滑手势与触屏拖拽滑块都会写入，松手清空），退回真实的 `currentTime`——手势拖动不写 `currentTime`，否则 `<video>` 会逐帧 seek、服务端跟着转封装；触屏上控制栏在场时滑块常驻（`persistentBar`），因为 hover 永远等不到。它不负责生成预览图。轨道可视高度固定为 4px（展开态 8px），鼠标命中区由根节点的透明 `::before` 向上扩展到 24px，命中区挂在根节点而不是会 `scaleY` 的 `.track` 上，避免 hover 后离开距离翻倍；鼠标进入、移动、点击和拖拽事件统一挂在根节点，`web/src/video/timeline.ts` 的 `getTimelineRatio()` 负责横坐标到 0..1 的换算与边界收敛。
+- `VideoTimeline.vue` 负责进度、缓冲范围、hover 时间、拖拽 seek、tooltip 定位和预览图展示；位置优先读 `playerStore.seekPreviewTime`（遮罩横滑手势与触屏拖拽滑块都会写入，松手清空），退回真实的 `currentTime`——手势拖动不写 `currentTime`，否则 `<video>` 会逐帧 seek、服务端跟着转封装；触屏上控制栏在场时滑块常驻（`persistentBar`），因为 hover 永远等不到。它不负责生成预览图。轨道可视高度固定为 4px（展开态 8px）；触屏另收一档（`--progress-height: 2px`、`--bar-height: 10px`，展开后 4px 轨道 + 5px 滑块），因为手指没有 hover 那一瞬间的参照，8px 在手机上显得笨重。鼠标命中区由根节点的透明 `::before` 向上扩展到 24px，命中区挂在根节点而不是会 `scaleY` 的 `.track` 上，避免 hover 后离开距离翻倍；鼠标进入、移动、点击和拖拽事件统一挂在根节点，`web/src/video/timeline.ts` 的 `getTimelineRatio()` 负责横坐标到 0..1 的换算与边界收敛。
   **触屏没有单独一套滑块样式**：`bar-persistent` 与 `:hover`/`.in-track` 共用同一个展开态（轨道 `scaleY(2)`、滑块 `bar-active + bar-hover`），不要为「手机会常驻」再写一份更素的样式。触屏上 `el-tooltip` 整个不显示（`tooltipVisible` 为 false），预览图请求也不在时间轴里发生（`previewAvailable` 已排除触屏），全部交给中间的 `VideoSeekPreview`。
-- `VideoEpisodes.vue` 负责剧集面板的**容器**：桌面与窄屏用 popover，触屏全屏用右侧 `el-drawer`（列表本体在 `EpisodeList.vue`，两种容器共用）。触发器必须沿用 `common.scss` 的 `video-controller-reference`（`.episodes-title`）：抽屉版本用 `<button>` 时必须靠这个 mixin 抹掉 UA 底色/边框/字体，不要换成 Element Plus 按钮，也不要为抽屉单独调样式——它和旁边的「字幕」「倍速」必须是同一套文字入口。列表来自详情页 provide 的 `PLAYER_PLAYLIST`（扁平播放顺序），不直接读取 `Series` 领域对象。抽屉必须挂到全屏元素（`playerPlatform.fullscreen.getElement()`）之下——全屏时浏览器只渲染该元素的子树，挂 `body` 会看不见；`el-collapse` 的深色变量要写在 `.el-collapse` 自己身上并经 `:deep()`，写在容器上会被 Element Plus 的默认值覆盖（表现为集列表白底）。`VideoSubtitle.vue` 负责选择字幕；`VideoVolume.vue`、`VideoTime.vue`、`VideoTitle.vue` 分别负责音量、时间和标题/系统信息展示。
+- `VideoEpisodes.vue` 负责剧集面板的**容器**：桌面与窄屏用 popover，触屏全屏用右侧 `el-drawer`（列表本体在 `EpisodeList.vue`，两种容器共用）。触发器必须沿用 `common.scss` 的 `video-controller-reference`（`.episodes-title`）：抽屉版本用 `<button>` 时必须靠这个 mixin 抹掉 UA 底色/边框/字体，不要换成 Element Plus 按钮，也不要为抽屉单独调样式——它和旁边的「字幕」「倍速」必须是同一套文字入口。列表来自详情页 provide 的 `PLAYER_PLAYLIST`（扁平播放顺序），不直接读取 `Series` 领域对象。抽屉必须挂到全屏元素（`playerPlatform.fullscreen.getElement()`）之下——全屏时浏览器只渲染该元素的子树，挂 `body` 会看不见；`el-collapse` 的深色变量要写在 `.el-collapse` 自己身上并经 `:deep()`，写在容器上会被 Element Plus 的默认值覆盖（表现为集列表白底）。`VideoSubtitle.vue` 负责选择字幕；`VideoVolume.vue`、`VideoTime.vue`、`VideoTitle.vue` 分别负责音量、时间和标题/系统信息展示。`VideoVolume.vue` 的展开式滑条只为鼠标设计：触屏（`useCoarsePointer()`）只渲染图标，点击在「静音 / 恢复」之间切换，音量调整一律走遮罩上下滑，不要再给触屏补一套滑条。
 
 ### Player Store 功能
 
@@ -364,7 +366,7 @@
 
 遮罩单击会延迟 200ms 切换播放状态，用于等待是否发生双击；双击会取消待执行的单击并切换全屏。关闭播放器前先退出全屏，再向父组件发出 `close`。调整这段逻辑时必须保留单击/双击互斥，避免一次双击同时触发播放切换。
 
-`useVideoMaskGesture.ts` 管理遮罩层的滚轮与单指拖动手势，并把事件处理器交给 `VideoCore` 直接绑定到 `.video-mask`。按位移较大的方向锁定轴线：横向拖动是进度拖动，整屏宽度对应整段时长，拖动过程只把目标时间写进 `playerStore.seekPreviewTime`（屏幕中间的 `VideoSeekPreview` 与进度条共用这一份），松手才提交一次 `seek()`；纵向超过阈值调整一格音量；未超过轴向阈值（8px）时不拦截，仍按单击处理，因此单击切播放、双击切全屏都不受影响。拖动中不得逐帧 `seek()`：每次跳转都会让 hls 去取新分片，服务端会跟着不停转封装。事件目标位于 `VideoController` 内时必须跳过，避免控制栏操作改变音量或进度。滑动位移与方向判定放在 `video/gesture.ts`（纯函数），按键与换算可单独测试。
+`useVideoMaskGesture.ts` 管理遮罩层的滚轮与单指拖动手势，并把事件处理器交给 `VideoCore` 直接绑定到 `.video-mask`。按位移较大的方向锁定轴线：横向拖动是进度拖动，整屏宽度对应整段时长，拖动过程只把目标时间写进 `playerStore.seekPreviewTime`（屏幕中间的 `VideoSeekPreview` 与进度条共用这一份），松手才提交一次 `seek()`；纵向超过阈值按落点半屏分流——左半屏亮度、右半屏音量（`onVerticalStep(side, ...)`，落点在按下时就定死，中途换边不串台）。亮度只有原生壳能改（`player/platform/brightness.ts` 走桥，浏览器里 `supported()` 为 false，左半屏退回音量），一格 5%；改过亮度后播放器卸载时用 `apply(-1)` 交还系统。未超过轴向阈值（8px）时不拦截，仍按单击处理，因此单击切播放、双击切全屏都不受影响。拖动中不得逐帧 `seek()`：每次跳转都会让 hls 去取新分片，服务端会跟着不停转封装。事件目标位于 `VideoController` 内时必须跳过，避免控制栏操作改变音量或进度。滑动位移与方向判定放在 `video/gesture.ts`（纯函数），按键与换算可单独测试。
 
 `useVideoControllerActivity.ts` 集中管理控制器显隐：鼠标进入或移动时激活控制器，离开播放器时立即隐藏；鼠标位于控制器或关闭按钮等 persistent target 内时保持显示。它通过 `[data-volume-slider]` 和 `[data-timeline-slider]` 识别拖拽，在全局 `pointerup`、`pointercancel`、窗口失焦及作用域销毁时结束拖拽，防止控制器在拖动过程中隐藏。
 
@@ -395,6 +397,7 @@
 
 文字型入口（选集、字幕）共用 `video/common.scss` 的 `video-controller-reference` mixin：`appearance: none` + 透明底 + 无边框 + `font: inherit`。触屏全屏的选集触发器是 `<button>`，不写这套重置就会露出浏览器默认的浅色方块，与旁边图标按钮完全不是一套视觉。抽屉本身用 `v-model` 打开，触发器必须保持原样式，不要为了抽屉另做一套按钮。
 
+触屏上点按钮不会让控制栏续命：`useVideoControllerActivity` 在 `touch` 分支里用**捕获阶段**监听控制器上的 `click` 重新拉起计时（按钮普遍带 `@click.stop`，冒泡到不了容器），隐藏延迟也从 2s 放宽到 3.5s（`VideoCore` 传 `controllerHideDelay`）。
 时间轴拖拽状态通过 `dragging` 事件同步到 `isTimelineDragging`，拖拽期间禁用两侧区域的 tooltip 和相关 popover，避免拖动与浮层争抢交互。控制器底部保留独立的 `.tooltip-container`，全屏时 tooltip/popover 仍应挂载在播放器内部，而不是逃逸到 `body`。按钮文案（含快捷键提示、音量、倍速、连播状态）统一写成 `computed`，模板只绑定结果，不拼字符串、不做条件判断。
 
 `VideoControllerSpace.vue` 读取默认 slot，过滤注释节点，并按子节点的 `data-tooltip`、`data-placement`、`data-disabled` 包装 Element Plus tooltip。进入或退出全屏后，`VideoController` 会调用左右区域暴露的 `updatePoppers()` 重新计算浮层位置。
@@ -614,6 +617,7 @@ node scripts/check-vue-tags.mjs
 - **只在电脑上提供的功能用 `usePcOnly()`**（`utils/device.ts`）：配对码（设置・客户端）、AI 接口与 Bangumi 配置、详情页的 Bangumi 同步。判据是设备形态（UA + 原生桥），不是视口宽度——电脑缩窄窗口不该丢功能，手机横屏也不该多出来。隐藏入口的同时要跳过对应的数据请求，服务端这些接口只接受本机来源，手机上调用会拿 403（`server/middlewares/local-only.ts`）。
 - **`views/setting.vue` 窄屏是纵向堆叠**：`.setting-body` 必须 `align-items: stretch`，否则默认的 `flex-start` 会让面板按内容宽度收缩，右侧空出一条。
 - **筛选栏窄屏是两行网格**：第一行两个分段控件、第二行整行给标签或时间轴（`IndexFilterBar.vue` 的 `.mode-group` / `.sort-group` / `.content` 用显式 `grid-area`，自动放置会把「排序方式」挤到第三行）。高度由 `views/index.vue` 的 `--filter-bar-height`（窄屏 72px）配合。
+- **物理返回交给页面判断**：安卓壳按下返回键先执行 `window.__APP_HANDLE_BACK__()`（`web/src/native/back.ts`），页面内 `history.state.back` 有值才 `router.back()` 并返回 `true`；停在底部标签页时返回 `false`，由壳提示「再按一次退出」。底部标签用 `router-link replace`，标签之间不留历史——否则返回键会在标签之间来回退，最后才退出。
 - **触屏靠点击展开，不靠悬停**：`IndexFilterOptions` 收起态渲染「更多」、展开态在标签首位渲染「收起」，点面板外也收起；`IndexTimeAxis` 收起态第一下只展开、不划选，展开后有「清除 / 收起」。两处的面板底边都用 `bottom: calc(100% + 38px)` 对齐过滤栏上沿（38 = 内边距 8 + 分段行 24 + 间距 6），避免压住第一行的分段控件。改这三处数值时要一起改。
 - **时间轴在触屏要支持双指缩放**：滚轮缩放没法用在手机上，`IndexTimeAxis` 用 `touchstart/move/end` 实现捏合，饼图上双指落下时先 `cancel()` 掉单指划选，`.time-axis` 的 `touch-action` 必须是 `pan-y`（不能用 `none`，否则纵向滚页面失效）。
 - **列表左右留白与列间距同值**：窄屏两列各约 151px，屏幕边到卡片、两列之间都是 24px（页面 `$mobile-padding` + `.index` 的 `padding-inline`）。只想收窄封面就调 `IndexList` 的 `column-gap`，不要改卡片宽度。

@@ -43,6 +43,10 @@ $theme: ();
 			#{var.varName('theme', 'bg')}:
 				radial-gradient(circle at top, color.mix(#000, $color, 18%), transparent 55%),
 				linear-gradient(180deg, color.mix(#000, $color, 5%), color.mix(#000, $color, 50%));
+			// 系统状态栏底色（安卓壳通过桥同步）。取页面顶部渐变的中间值：
+			// 两侧 5%、正中 18%，状态栏横跨整宽，10% 与肉眼所见基本一致。
+			// 页面背景是渐变，状态栏只能给纯色，所以这里单独算一份而不是复用 `theme-bg`。
+			#{var.varName('statusbar', 'bg')}: #{color.mix(#000, $color, 10%)};
 			#{var.varName('sidebar', 'bg')}: rgba(color.mix(#fff, $color, 10%), 0.8);
 			#{var.varName('header', 'bg')}:
 				radial-gradient(circle at top, color.mix(#000, $color, 18%), transparent 55%),

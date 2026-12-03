@@ -70,7 +70,7 @@
 详情页通过 `useVideoStore().getSeriesDetail()` 获取 `Series`，将其放入浅响应容器，并通过 `DETAIL_SERIES_DATA` provide 给剧集选择等后代组件。播放时从当前 `Series -> Season -> Episode` 组合 `VideoPlayData` 交给 player store；数据实体本身不保存播放进度或播放器状态。
 
 播放器不在路由里，`VideoBox` 是 fixed 浮层；详情页用 `onBeforeRouteLeave` 拦住返回——播放器可见时 `close()` 并取消导航（`vue-router` 会恢复地址），这样手机按返回是「退出播放」而不是「回首页」。`VideoBox.close()` 内含退出全屏，外部关闭一律走它，不要直接调 `hide()`。
-移动端（`device.mobile`）的浮层要给顶部栏让位（`top: $mobile-header-height + safe-area`）：铺满整屏会把固定定位的 header 连同搜索框一起盖住，从全屏退回来时像「顶部没了」。遮罩仍是纯黑——16:9 上下各留近 300px，半透明会透出详情页内容，反而像播放器没打开。
+移动端（`device.mobile`）的浮层铺满整屏、连固定定位的 header 一起盖住：播放器打开时它就是这一屏的全部内容，留一条搜索框在外面会让画面上下不对称，退出全屏（播放器仍开着）时也像页面缺了一块。标题与控制栏各自用 `env(safe-area-inset-top)` 让开刘海，不要靠整体下移遮罩来避让。遮罩是纯黑——16:9 上下各留近 300px，半透明会透出详情页内容，反而像播放器没打开。
 
 「最后观看」标注不是进入详情时的一次性快照：`DetailSeason` 的 `lastEpisodeId` 跟随 `playerStore.lastEpisodeId`，播放器每次 `setVideo()`（详情页点击、播放器内选集、自动连播）都会实时移动标注；标注换到别的季时详情页同时展开对应面板。该记录是全局的，`utils/lastWatched.ts` 的 `findSeasonIdOfEpisode()` 负责过滤出落在本页季列表里的集，避免串用其它系列的位置。进入详情时仍从 `getLastEpisodeId()` / `getLastSeasonId()` 恢复一次，作为没有实时记录时的兜底。关闭播放器不会清除该记录，标注必须一直保留到下一次播放或重新进入详情。图标与集类型标签同在集号行右侧，不要用绝对定位放到卡片右上角——特别篇标签常驻显示，两者会重叠。
 
@@ -311,6 +311,7 @@
 - 旧版 `videoInfo` 嵌套树与全局信封没有保留价值：`storage/reset.ts` 在数据库首次创建时删除旧键并写标记，不读取、不迁移；主题键必须保留。
 - 壳内 SQLite 走 `engines/native-sqlite.ts`：建表语句直接复用 `schema-parser` 的产物，读写只拼 SQL 与参数，跨桥调用收在 `NativeSqliteStorageEngine` 内部；写语句用 `INSERT OR REPLACE`（Android 内置 SQLite 在 API 30 以下没有 UPSERT），因此每次都写全列。
 - 原生桥的入口是 `src/native/bridge.ts`：`getNativeBridge()` 在浏览器里返回 null，`callNative()` 把桥返回的 JSON 字符串解析成对象、失败一律返回 null。桥方法必须扁平声明（`dbExec` 而不是 `database.exec`），`addJavascriptInterface` 只暴露带注解的方法。
+- 状态栏底色跟随主题：`src/native/systemBars.ts` 在 `app.mount()` 之后把它推给壳，并 watch 主题变化重推。颜色来自样式里的 `--statusbar-bg`（每个配色由 `themes.scss` 算好，取页面顶部渐变的中间值）。**必须转换格式**：`getComputedStyle` 读自定义属性返回的是声明原文，dart-sass 现在输出 `rgb(43.4% 34.2% 90%)` 这种百分比写法，而原生 `Color.parseColor` 只认十六进制，`parseCssColor()` 负责转换；解析不了就跳过推送，不要退回默认值。
 - `setStorageDatabase()` 仍然保留，用于测试与将来的 Electron；正常运行不依赖它，引擎选择在 `createDefaultDatabase()` 里按能力决定。
 
 > 表结构、引擎选择、容量淘汰与旧数据重置的细节见 [storage.md](../docs/modules/web/storage.md)。

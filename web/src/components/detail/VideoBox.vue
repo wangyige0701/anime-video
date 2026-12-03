@@ -175,9 +175,9 @@ defineExpose({
  */
 @include device.mobile {
 	.video-box {
-		// 播放器铺满整屏会把固定定位的顶部栏一起盖住：从全屏退回来时像是「搜索框没了」。
-		// 让开 header 高度（含刘海安全区），页面顶部始终可用。
-		top: calc(#{token.$mobile-header-height} + env(safe-area-inset-top, 0px));
+		// 遮罩铺满整屏、连顶部栏一起盖住：播放器打开时它就是这一屏的全部内容，
+		// 留一条搜索框在外面只会让画面上下不对称。标题与控件各自用
+		// `env(safe-area-inset-top)` 让开刘海，不靠遮罩整体下移。
 		// 半透明遮罩在桌面上是「浮层」的暗示，竖屏 16:9 画面上下会各留近 300px，
 		// 透出详情页内容反而像播放器没打开；手机上一律给纯黑底，上下就是正常黑边
 		background-color: #000;

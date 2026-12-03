@@ -146,16 +146,17 @@ IP 变了要重新配对：App 连不上时会给出错误页，点「重新发�
 页面通过 `window.__APP_NATIVE__` 使用原生能力，普通浏览器里这个对象不存在，所有调用点都会退回浏览器
 API（见 `web/src/native/bridge.ts`）。桥方法一律**同步返回 JSON 字符串**：
 
-| 方法                | 入参                 | 返回                 |
-| ------------------- | -------------------- | -------------------- |
-| `platform()`        | —                    | `"android"`          |
-| `appVersion()`      | —                    | 版本号字符串         |
-| `saveImage(base64)` | 不含 `data:` 前缀    | `{ ok, gallery }`    |
-| `keepScreenOn(on)`  | 布尔                 | `{ ok }`             |
-| `getBrightness()`   | —                    | `{ ok, value }`      |
-| `setBrightness(v)`  | 0..1，负数交还系统   | `{ ok }`             |
-| `dbExec(payload)`   | `{ statements: [] }` | `{ ok, statements }` |
-| `dbQuery(payload)`  | `{ sql, args }`      | `{ ok, rows }`       |
+| 方法                   | 入参                 | 返回                 |
+| ---------------------- | -------------------- | -------------------- |
+| `platform()`           | —                    | `"android"`          |
+| `appVersion()`         | —                    | 版本号字符串         |
+| `saveImage(base64)`    | 不含 `data:` 前缀    | `{ ok, gallery }`    |
+| `keepScreenOn(on)`     | 布尔                 | `{ ok }`             |
+| `getBrightness()`      | —                    | `{ ok, value }`      |
+| `setBrightness(v)`     | 0..1，负数交还系统   | `{ ok }`             |
+| `setStatusBarColor(c)` | `#RRGGBB`            | `{ ok }`             |
+| `dbExec(payload)`      | `{ statements: [] }` | `{ ok, statements }` |
+| `dbQuery(payload)`     | `{ sql, args }`      | `{ ok, rows }`       |
 
 反方向调用：壳按下返回键时执行页面注册的 `window.__APP_HANDLE_BACK__()`（`web/src/native/back.ts`），
 返回 `true` 表示页面已经处理（嵌套路由回退、关闭播放器）；返回 `false` 或页面没注册时，壳在 2 秒内
@@ -171,7 +172,7 @@ API（见 `web/src/native/bridge.ts`）。桥方法一律**同步返回 JSON 字
 产物：debug **2.9MB**、release（R8 + shrinkResources）**212KB**，`apksigner verify` 通过（debug 签名）；
 `aapt2 dump badging` 确认 `application-label = 本地动画`、
 `launchable-activity = MainActivity`、`minSdk 26`、`targetSdk 35`、四项权限齐全；`classes.dex` 里
-`saveImage` / `dbExec` / `dbQuery` / `keepScreenOn` / `getBrightness` / `setBrightness` / `__APP_NATIVE__` 都在，未被 R8 裁掉。
+`saveImage` / `dbExec` / `dbQuery` / `keepScreenOn` / `getBrightness` / `setBrightness` / `setStatusBarColor` / `__APP_NATIVE__` 都在，未被 R8 裁掉。
 
 **尚未在真机上运行**，所以 SSL 错误是否覆盖 XHR、自定义 scheme 外跳、全屏交互这三点仍属未验证，
 见 `docs/changes/android/2026-12-01-shell.md`。

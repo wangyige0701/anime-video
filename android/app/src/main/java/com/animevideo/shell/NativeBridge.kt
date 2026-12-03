@@ -106,6 +106,16 @@ class NativeBridge(
         return ok()
     }
 
+    /**
+     * 状态栏底色跟随页面主题。
+     *
+     * 参数是 `#RRGGBB`。主题在页面里可切换，壳不知道用户选的是哪个配色，
+     * 所以颜色由页面算好再送进来；页面样式没加载时不会调用，壳保留主题默认值。
+     */
+    @JavascriptInterface
+    fun setStatusBarColor(color: String): String =
+        if (activity.setStatusBarColorFromPage(color)) ok() else fail("无法解析状态栏颜色")
+
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveToGallery(bitmap: Bitmap): Uri? {
         val resolver = activity.contentResolver

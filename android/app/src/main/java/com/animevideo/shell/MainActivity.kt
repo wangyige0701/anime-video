@@ -48,6 +48,9 @@ class MainActivity : ComponentActivity() {
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var lastBackPressedAt = 0L
 
+    /** 页面推来的状态栏底色；退出全屏恢复系统栏后要重放一次 */
+    private var pageStatusBarColor: Int? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val saved = DeviceStore.loadConfig(this)
@@ -181,6 +184,34 @@ class MainActivity : ComponentActivity() {
             Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
         }.getOrDefault(128)
         return (system / 255.0).coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * 页面推来的状态栏底色（`#RRGGBB`）。返回是否解析成功。
+     *
+     * 主题在页面里可切换，而壳不知道用户选了哪个配色，所以颜色由页面算好再送过来。
+     * 图标明暗按亮度自己判断：当前五套配色算下来亮度都在 0.16 左右，实际一直是白图标。
+     *
+     * Android 15 起 targetSdk 35 的应用被强制 edge-to-edge，`statusBarColor` 不再生效
+     * （状态栏透明、页面背景直接透上来），那时只设图标明暗，颜色交给页面自己表现。
+     */
+    fun setStatusBarColorFromPage(color: String): Boolean {
+        val parsed = runCatching { Color.parseColor(color) }.getOrNull() ?: return false
+        pageStatusBarColor = parsed
+        runOnUiThread { applyPageStatusBar() }
+        return true
+    }
+
+    private fun applyPageStatusBar() {
+        if (isFinishing || isDestroyed) {
+            return
+        }
+        val color = pageStatusBarColor ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            window.statusBarColor = color
+        }
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars =
+            Color.luminance(color) > 0.5f
     }
 
     /**
@@ -353,6 +384,8 @@ class MainActivity : ComponentActivity() {
 
     private fun showSystemBars() {
         WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        // 部分 ROM 在系统栏重新出现时会把颜色重置回主题默认值，这里补一次
+        applyPageStatusBar()
     }
 
     /** 连不上时的本地兜底页：不依赖任何网络资源，按钮直接重试或回连接页 */

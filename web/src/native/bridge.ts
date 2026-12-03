@@ -25,6 +25,8 @@ export interface NativeShellBridge {
 	getBrightness?(): string;
 	/** 设置窗口亮度，`value < 0` 交还系统 */
 	setBrightness?(value: number): string;
+	/** 状态栏底色，`color` 形如 `#0c0a14`；图标明暗由壳按亮度决定 */
+	setStatusBarColor?(color: string): string;
 	/** 执行写语句，`payload` 为 `{ statements: [{ sql, args }] }` */
 	dbExec?(payload: string): string;
 	/** 执行查询，`payload` 为 `{ sql, args }`，返回 `{ rows: [] }` */

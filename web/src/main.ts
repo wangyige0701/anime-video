@@ -8,8 +8,10 @@ import { createApp } from 'vue';
 import App from './App.vue';
 import router from './router';
 import { installNativeBackHandler } from './native/back';
+import { installSystemBars } from './native/systemBars';
 import { pinia } from './stores/pinia';
 import { usePlayerStore } from './stores/player';
+import { useThemeStore } from './stores/theme';
 import { flushStorage } from './storage';
 
 const app = createApp(App);
@@ -22,6 +24,11 @@ app.use(router);
 installNativeBackHandler(router);
 
 app.mount('#app');
+
+// 状态栏底色跟随主题；浏览器里没有桥，函数自己跳过。
+// 必须放在 mount 之后：主题 class 由 `App.vue` 的 setup 挂到根节点上，
+// 提前读只能拿到没有主题的默认值。
+installSystemBars(() => useThemeStore().theme);
 
 // 本地数据按表防抖写入（最长 500ms），切后台或关闭前补一次冲刷：
 // 安卓 WebView 进入后台后进程可能被直接回收，这段窗口内的进度会丢

@@ -9,6 +9,14 @@ interface VideoControllerActivityOptions {
 	container: ElementTarget;
 	controller: ElementTarget;
 	persistentTargets?: ElementTarget[];
+	/**
+	 * 触屏设备。
+	 *
+	 * 触屏上不订阅 mouseenter / mousemove / mouseleave：一次触摸会派发模拟的 mouse 事件，
+	 * 控制栏在 click 之前就被激活了，于是「点一下唤出」变成「点一下收起」。触屏的显隐
+	 * 交给点击与拖动，鼠标的悬停逻辑保持原样。
+	 */
+	touch?: boolean;
 	activate: () => void;
 	hold: () => void;
 	deactivate: (immediate?: boolean) => void;
@@ -121,18 +129,20 @@ export function useVideoControllerActivity(options: VideoControllerActivityOptio
 		);
 	}
 
-	useEventListener(options.container, 'mouseenter', handleContainerEnter);
-	useEventListener(options.container, 'mousemove', handleContainerMove);
-	useEventListener(options.container, 'mouseleave', handleContainerLeave);
-	useEventListener(options.container, 'pointerdown', handlePointerDown, { capture: true });
-	useEventListener(options.controller, 'mouseenter', options.hold);
-	useEventListener(options.controller, 'mousemove', options.hold);
-	useEventListener(options.controller, 'mouseleave', handlePersistentTargetLeave);
-	for (const target of options.persistentTargets ?? []) {
-		useEventListener(target, 'mouseenter', options.hold);
-		useEventListener(target, 'mousemove', options.hold);
-		useEventListener(target, 'mouseleave', handlePersistentTargetLeave);
+	if (!options.touch) {
+		useEventListener(options.container, 'mouseenter', handleContainerEnter);
+		useEventListener(options.container, 'mousemove', handleContainerMove);
+		useEventListener(options.container, 'mouseleave', handleContainerLeave);
+		useEventListener(options.controller, 'mouseenter', options.hold);
+		useEventListener(options.controller, 'mousemove', options.hold);
+		useEventListener(options.controller, 'mouseleave', handlePersistentTargetLeave);
+		for (const target of options.persistentTargets ?? []) {
+			useEventListener(target, 'mouseenter', options.hold);
+			useEventListener(target, 'mousemove', options.hold);
+			useEventListener(target, 'mouseleave', handlePersistentTargetLeave);
+		}
 	}
+	useEventListener(options.container, 'pointerdown', handlePointerDown, { capture: true });
 	useEventListener(window, 'pointerup', handlePointerUp);
 	useEventListener(window, 'pointercancel', cancelDrag);
 	useEventListener(window, 'blur', cancelDrag);

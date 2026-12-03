@@ -238,7 +238,8 @@
 ### 状态与组件职责
 
 - `usePlayerStore()` 是播放状态的唯一共享入口，维护当前视频与剧集信息、播放/加载状态、当前时间、总时长、缓冲范围、音量、倍速、字幕、全屏、控制器显隐及自动连播设置。
-- `VideoCore.vue` 连接播放器和控制器，处理全屏、遮罩点击、控制器活动状态、音量快捷键提示及时间轴预览图，不直接处理媒体 packet 或 hls.js 事件。全屏变化、页面切后台、屏幕常亮都经 `player/platform/` 订阅与申请，组件内不出现 `document` / `navigator` 调用。
+- `VideoCore.vue` 连接播放器和控制器，处理全屏、遮罩点击、控制器活动状态、音量快捷键提示及时间轴预览图，不直接处理媒体 packet 或 hls.js 事件。
+  遮罩点击按指针能力分叉：鼠标是「单击播放/暂停、双击全屏」，触屏是「单击切控制栏、双击播放/暂停」（单击延迟 300ms 等双击判定）。触屏的 `useVideoControllerActivity` 不订阅 mouse 系列事件——触摸会派发模拟 mouse，否则控制栏在 click 之前就被激活，「点一下唤出」会变成「点一下收起」。全屏变化、页面切后台、屏幕常亮都经 `player/platform/` 订阅与申请，组件内不出现 `document` / `navigator` 调用。
 - `VideoPlayer.vue` 拥有 `<video>` 与主 Hls 实例，负责视频源切换、播放状态同步、媒体事件、缓冲区同步、字幕轨道、截图、结束检测和预览图公开接口。
 - `VideoController.vue` 只组合各控制组件并转发事件。共享状态通过 `playerStore` 读取，必须由父层完成的行为通过 emits 或显式暴露的方法连接。
 - 处理器形态按「竖屏小窗口 / 全屏」分叉，统一用 `video/hooks/useCompactPlayer.ts` 的 `useCompactPlayer()`（窄屏且未全屏）判断，不要各处重复写 `isMobile && !isFullScreen`。竖屏只保留上一集、播放、下一集、全屏四个按钮，标题区整个不渲染；全屏后恢复完整工具栏与标题。

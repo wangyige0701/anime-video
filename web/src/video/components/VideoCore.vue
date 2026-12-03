@@ -75,6 +75,7 @@ import { triggerKeyboardEvent } from '@/keyboard/trigger';
 import { useVideoMaskGesture, type SeekPreview } from '@/video/hooks/useVideoMaskGesture';
 import { usePlayerKeyboard } from '@/video/hooks/usePlayerKeyboard';
 import { useCompactPlayer } from '@/video/hooks/useCompactPlayer';
+import { useCoarsePointer } from '@/utils/device';
 import { formatDuration } from '@/utils/duration';
 import { PLAYER_PLAYLIST } from '@/config/symbol';
 import { bindPlaylist, setFullscreenTarget, usePlayerCommands } from '@/player/commands';
@@ -85,6 +86,14 @@ const emit = defineEmits<{
 }>();
 
 const GESTURE_VOLUME_STEP = 1;
+/**
+ * 单击延迟。
+ *
+ * 双击的第一下也会先来一次 click，必须等过双击判定窗口再执行单击动作，否则
+ * 「双击播放」会顺带把控制栏切一次。触屏的判定窗口比鼠标长，取 300ms。
+ */
+const CLICK_DELAY = 200;
+const TOUCH_CLICK_DELAY = 300;
 const playerStore = usePlayerStore();
 const commands = usePlayerCommands();
 const videoCoreRef = useTemplateRef('videoCoreRef');
@@ -100,6 +109,8 @@ const seekPreview = shallowRef<SeekPreview | null>(null);
 /** 播放中、加载中或拖动进度时隐藏居中播放图标，避免遮挡画面与进度提示 */
 const isPlayIconHidden = computed(() => playerStore.isPlaying || playerStore.isLoading || Boolean(seekPreview.value));
 const volumeText = computed(() => `${playerStore.volume}%`);
+/** 触屏：单击只切控制栏，播放/暂停交给双击（手指点画面误触暂停的代价比多点一下大） */
+const isTouch = useCoarsePointer();
 const seekTargetText = computed(() => formatDuration(seekPreview.value?.target ?? 0, playerStore.duration));
 const seekDeltaText = computed(() => {
 	const delta = Math.round(seekPreview.value?.delta ?? 0);
@@ -143,6 +154,7 @@ useVideoControllerActivity({
 	container: videoMask,
 	controller: videoController,
 	persistentTargets: [closeButton],
+	touch: isTouch.value,
 	activate: playerStore.triggerControllerActive,
 	hold: () => playerStore.clearControllerActiveTimeout(true),
 	deactivate: playerStore.triggerControllerInactive,
@@ -210,19 +222,46 @@ function toggleFullscreen() {
 	void commands.toggleFullscreen();
 }
 
+/**
+ * 单击。
+ *
+ * 桌面维持「单击播放/暂停、双击全屏」；触屏反过来：「单击切控制栏、双击播放/暂停」。
+ * 手指点画面最常想做的是把控制栏叫出来，而误触暂停会打断观看；双击才是有明确意图的操作。
+ */
 function handleMaskClick() {
 	clearTimeout(playToggleTimeout);
-	playToggleTimeout = setTimeout(() => {
-		playToggleTimeout = void 0;
-		commands.togglePlay();
-		playerStore.triggerControllerActive();
-	}, 200);
+	playToggleTimeout = setTimeout(
+		() => {
+			playToggleTimeout = void 0;
+			if (isTouch.value) {
+				toggleController();
+				return;
+			}
+			commands.togglePlay();
+			playerStore.triggerControllerActive();
+		},
+		isTouch.value ? TOUCH_CLICK_DELAY : CLICK_DELAY,
+	);
 }
 
 function handleMaskDoubleClick() {
 	clearTimeout(playToggleTimeout);
 	playToggleTimeout = void 0;
+	if (isTouch.value) {
+		commands.togglePlay();
+		playerStore.triggerControllerActive();
+		return;
+	}
 	toggleFullscreen();
+}
+
+/** 控制栏当前可见就收起，否则唤出并按 2s 重新计时 */
+function toggleController() {
+	if (playerStore.isControllerActive) {
+		playerStore.triggerControllerInactive(true);
+		return;
+	}
+	playerStore.triggerControllerActive();
 }
 
 function close() {

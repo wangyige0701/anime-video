@@ -1,6 +1,11 @@
 <template>
 	<el-config-provider :locale="zhCn">
-		<el-container class="container" :class="useDeviceStore().className">
+		<!--
+			未配对设备：业务请求一律 401，渲染主界面只会得到空白页面加一串红字；
+			直接给配对与下载入口，手机用户才走得通「先装客户端再配对」这条路
+		-->
+		<PairingGate v-if="pairingGate" />
+		<el-container v-else class="container" :class="useDeviceStore().className">
 			<el-header class="header" :class="{ 'is-scrolled': headerScrolled }">
 				<div class="header-left">
 					<GlobalActions />
@@ -44,12 +49,15 @@ import { useSystemStore } from './stores/system';
 import { routeLoading } from './router/loading';
 import { setScrollTarget } from './router/scroll';
 import { scrollHeightGap } from './utils/scroll';
-import { ensurePermission } from './utils/permission';
+import { ensurePermission, usePairingGate } from './utils/permission';
 import BackToTop from './components/common/BackToTop.vue';
+import PairingGate from './components/common/PairingGate.vue';
 
 useThemeStore().initialize();
 const systemStore = useSystemStore();
 const videoStore = useVideoStore();
+/** 未配对时用配对页替代整个界面 */
+const pairingGate = usePairingGate();
 
 /** 滚过这个距离才显示回到顶部按钮：顶部附近没有可回的位置，出现反而碍事 */
 const BACK_TO_TOP_THRESHOLD = 400;
@@ -177,10 +185,13 @@ function notifyEndReached(scrollTop: number) {
 }
 
 onBeforeMount(async () => {
+	// 必须先确认配对状态再拉数据：未配对设备的请求一律 401，先发出去只会得到一串
+	// 「本设备尚未配对」的弹窗，而这时本该显示配对入口。多等一个本机/局域网往返是值得的。
+	await ensurePermission();
+	if (pairingGate.value) {
+		return;
+	}
 	systemStore.start();
-	// 与首次数据请求并行：只读设备要在渲染详情/设置之前就知道自己没有编辑权限，
-	// 否则入口会先出现再收起
-	void ensurePermission();
 	await videoStore.initialize();
 });
 

@@ -50,6 +50,27 @@ export function getPairingStatus() {
 	return API.get<any, PairingStatusView>(`${PAIRING_URL}/status`, {});
 }
 
+/** 配对结果：浏览器侧还会收到同站 cookie，这里返回的 token 供原生客户端使用 */
+export interface PairResult {
+	token: string;
+	header: string;
+	scope: 'read' | 'admin';
+}
+
+/**
+ * 提交配对码换 token。
+ *
+ * 浏览器不需要自己保存返回值：服务端 `Set-Cookie` 种的是同站 HttpOnly cookie，
+ * 页面与 API 只是端口不同（同站），后续请求会自动带上；手机浏览器直接配对也能用，
+ * 不必先装 APK。
+ */
+/** 配对失败的原因显示在表单里，不要再弹一次全局浮层 */
+const SILENT_ERROR = { silentError: true };
+
+export function pairDevice(code: string) {
+	return API.post<any, PairResult>(`${PAIRING_URL}/`, { code }, SILENT_ERROR);
+}
+
 /** 清除全部已配对设备，所有客户端需要重新配对 */
 export function resetPairing() {
 	return API.post<any, { revoked: number }>(`${PAIRING_URL}/reset`, null, {});

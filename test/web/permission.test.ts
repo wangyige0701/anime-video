@@ -92,3 +92,57 @@ describe('权限档位', () => {
 		expect(canManage.value).toBe(false);
 	});
 });
+
+/**
+ * 未配对时的拦截开关。
+ *
+ * 未配对设备的所有业务请求都是 401，主界面只会是空白加一串弹窗；而下载安装包的入口
+ * 只在电脑上显示，手机用户于是卡在「不配对不能下载、不下载又配对不了」。
+ * 这个开关决定是否用配对页（含下载入口）替代整个界面。
+ */
+describe('配对拦截', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.resetModules();
+	});
+
+	it('服务端明确说未配对时才拦截', async () => {
+		const { getPairingStatus } = await import('@/api/pairing');
+		vi.mocked(getPairingStatus).mockResolvedValueOnce({ required: true, paired: false, scope: null } as never);
+
+		const { ensurePermission, usePairingGate } = await import('@/utils/permission');
+		const gate = usePairingGate();
+		// 还没拿到结果：不拦截，免得一次慢请求把用户挡在门外
+		expect(gate.value).toBe(false);
+
+		await ensurePermission();
+		expect(gate.value).toBe(true);
+	});
+
+	it('已配对与未开启配对都不拦截', async () => {
+		const { getPairingStatus } = await import('@/api/pairing');
+		vi.mocked(getPairingStatus).mockResolvedValueOnce({ required: true, paired: true, scope: 'read' } as never);
+		const first = await import('@/utils/permission');
+		const pairedGate = first.usePairingGate();
+		await first.ensurePermission();
+		expect(pairedGate.value).toBe(false);
+
+		// 关闭配对校验时服务端会回 required: false、paired: false，这也不该拦
+		vi.resetModules();
+		vi.mocked(getPairingStatus).mockResolvedValueOnce({ required: false, paired: false, scope: null } as never);
+		const second = await import('@/utils/permission');
+		const disabledGate = second.usePairingGate();
+		await second.ensurePermission();
+		expect(disabledGate.value).toBe(false);
+	});
+
+	it('状态查询失败时不拦在门外', async () => {
+		const { getPairingStatus } = await import('@/api/pairing');
+		vi.mocked(getPairingStatus).mockRejectedValueOnce(new Error('offline'));
+
+		const { ensurePermission, usePairingGate } = await import('@/utils/permission');
+		const gate = usePairingGate();
+		await ensurePermission();
+		expect(gate.value).toBe(false);
+	});
+});

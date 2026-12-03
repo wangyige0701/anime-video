@@ -61,8 +61,11 @@ API.interceptors.response.use(
 		if (error instanceof axios.CanceledError) {
 			throw error;
 		}
-		// 文案统一在 utils/apiError 里决定，避免把 axios 的英文原文弹给用户
-		const message = getApiErrorMessage(error);
+		// 文案统一在 utils/apiError 里决定，避免把 axios 的英文原文弹给用户。
+		// `silentError` 留给「错误由调用方就地展示」的请求（如配对页的内联提示），
+		// 否则同一条原因会弹两次：一次浮层、一次表单里。
+		const silent = (error as { config?: { silentError?: boolean } } | null)?.config?.silentError;
+		const message = silent ? '' : getApiErrorMessage(error);
 		if (message) {
 			ElMessage.error(message);
 		}

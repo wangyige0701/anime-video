@@ -23,7 +23,8 @@ export function renderDownloadPage(info: DownloadInfo) {
 
 	const action = info.available
 		? `<a class="button" href="/download/app.apk" rel="nofollow">下载安装包</a>
-			<p class="hint">下载完成后在手机上打开安装；首次打开需要与电脑配对。</p>`
+			<p class="hint">下载完成后在手机上打开安装；首次打开需要与电脑配对。</p>
+			<p class="hint">不装客户端也可以：把地址栏里的 <code>/download</code> 去掉，打开网页版后直接输入配对码。</p>`
 		: `<span class="button disabled">尚未提供安装包</span>
 			<p class="hint">电脑上把安装包放到下载目录后刷新本页即可。</p>`;
 
@@ -59,6 +60,7 @@ h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
 .button:hover { background: #2f74e0; }
 .button.disabled { background: #2a2f3a; color: #6f7987; cursor: default; }
 .hint { margin: 14px 0 0; font-size: 12px; line-height: 1.7; color: #8b94a1; }
+.hint code { padding: 1px 5px; border-radius: 4px; background: #2a2f3a; color: #c4cbd6; font-size: 11px; }
 .footer { margin: 22px 0 0; padding-top: 16px; border-top: 1px solid #2a2f3a; font-size: 12px; color: #6f7987; line-height: 1.7; }
 </style>
 </head>
@@ -71,7 +73,8 @@ h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
 	${action}
 	<p class="footer">
 		手机需要与运行服务的电脑处于同一局域网；<br>
-		安装后按提示输入配对码即可开始使用。
+		安装后按提示输入配对码即可开始使用；<br>
+		也可以在浏览器里打开网页，直接输入配对码。
 	</p>
 </main>
 </body>

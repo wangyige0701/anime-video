@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import type { PairingScope } from '~shared/pairing';
-import { getPairingStatus } from '@/api/pairing';
+import { getPairingStatus, type PairingStatusView } from '@/api/pairing';
 import { usePcOnly } from './device';
 
 /**
@@ -22,6 +22,15 @@ import { usePcOnly } from './device';
  */
 const scope = ref<PairingScope | null>(null);
 
+/**
+ * 这台设备是否还没配对。
+ *
+ * `required` 来自服务端配置（是否开启配对校验），`paired` 是「本设备有没有有效 token」。
+ * 两者任一未知都不拦截：请求失败时把用户挡在门外，比让他多看一次 403 糟糕得多。
+ */
+const required = ref(false);
+const paired = ref<boolean | null>(null);
+
 /** 该权限档位是否允许修改数据：只有明确拿到只读才拒绝 */
 export function allowsManage(value: PairingScope | null) {
 	return value !== 'read';
@@ -32,17 +41,30 @@ export function setPermissionScope(value: PairingScope | null) {
 	scope.value = value;
 }
 
+/**
+ * 是否需要先配对才能使用这台设备。
+ *
+ * 只在「服务端明确说开了配对校验，且本设备没有 token」时为真。未配对时业务请求一律 401，
+ * 页面只会是一串红字弹窗，与其如此不如直接给配对入口与下载入口——手机用户本来就
+ * 要先拿到安装包才能配对，网页端必须自己把这条路走通。
+ */
+export function usePairingGate() {
+	return computed(() => required.value && paired.value === false);
+}
+
 let pending: Promise<void> | null = null;
 
 function load() {
 	return getPairingStatus()
-		.then((view) => {
+		.then((view: PairingStatusView) => {
+			required.value = view.required;
+			paired.value = view.paired;
 			// 关闭配对时局域网设备读到的是 `null`，但它们的业务请求本来就会被拒；
 			// 本机读到的恒为 `admin`
 			setPermissionScope(view.scope);
 		})
 		.catch(() => {
-			// 保持未知（可编辑），下次 `ensurePermission()` 重新拉
+			// 保持未知（可编辑、不拦截），下次 `ensurePermission()` 重新拉
 			pending = null;
 		});
 }

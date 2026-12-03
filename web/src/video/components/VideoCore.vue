@@ -15,7 +15,7 @@
 			@touchend="handleMaskTouchEnd"
 			@touchcancel="resetMaskTouch"
 		>
-			<div v-if="!compactPlayer" class="video-title">
+			<div v-if="!narrowViewport" class="video-title">
 				<VideoTitle />
 			</div>
 			<div ref="videoController" class="video-controller">
@@ -74,8 +74,7 @@ import { isEditingElement } from '@/utils/is';
 import { triggerKeyboardEvent } from '@/keyboard/trigger';
 import { useVideoMaskGesture, type SeekPreview } from '@/video/hooks/useVideoMaskGesture';
 import { usePlayerKeyboard } from '@/video/hooks/usePlayerKeyboard';
-import { useCompactPlayer } from '@/video/hooks/useCompactPlayer';
-import { useCoarsePointer } from '@/utils/device';
+import { useCoarsePointer, useMobileWidth } from '@/utils/device';
 import { formatDuration } from '@/utils/duration';
 import { PLAYER_PLAYLIST } from '@/config/symbol';
 import { bindPlaylist, setFullscreenTarget, usePlayerCommands } from '@/player/commands';
@@ -102,8 +101,11 @@ const videoController = useTemplateRef('videoController');
 const closeButton = useTemplateRef('closeButton');
 const status = useVueStatusRef('volume');
 const playlist = inject<ComputedRef<PlaylistEntry[]> | null>(PLAYER_PLAYLIST, null);
-/** 竖屏小窗口：标题区与精简控制栏共用这一份判定，避免两处各写一遍条件 */
-const compactPlayer = useCompactPlayer();
+/**
+ * 窄屏（竖屏手机）。标题在小窗口里放不下，直接不渲染；安卓全屏是横屏，
+ * 宽度超过断点后这里自然为 false。
+ */
+const narrowViewport = useMobileWidth();
 /** 横向拖动中的进度预览；非空表示正在拖动 */
 const seekPreview = shallowRef<SeekPreview | null>(null);
 /** 播放中、加载中或拖动进度时隐藏居中播放图标，避免遮挡画面与进度提示 */

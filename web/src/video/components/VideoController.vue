@@ -115,7 +115,7 @@ import VideoSubtitle from './VideoSubtitle.vue';
 import { KeyboardAction } from '@/keyboard/action';
 import { getKeyboardActionText } from '@/keyboard/info';
 import { usePlayerCommands } from '@/player/commands';
-import { useCompactPlayer } from '@/video/hooks/useCompactPlayer';
+import { useMobileWidth } from '@/utils/device';
 
 const ICON_SIZE = '1.5rem';
 const playerStore = usePlayerStore();
@@ -123,15 +123,15 @@ const playerStore = usePlayerStore();
 /**
  * 竖屏小窗口的精简控制栏。
  *
- * 竖屏只有 360~430px，完整一套控件（11 个按钮 + 时间码 + 连播开关）约 585px，
- * `flex-wrap: nowrap` 只会把内容裁掉。这里是按「这一屏最需要什么」筛的：
- * 只剩上一集、播放、下一集、全屏——换集与暂停是看剧时唯一的高频操作，
- * 其余（时间码、音量、选集、字幕、倍速、截图、连播）全屏后宽度足够时再出现。
+ * 竖屏 360~430px 放不下完整一套（11 个按钮 + 时间码 + 连播开关约 585px），
+ * `flex-wrap: nowrap` 只会把内容裁掉。小窗口只剩上一集 / 播放 / 下一集 / 全屏——
+ * 换集与暂停是唯一的高频动作。
  *
- * 判据是「窄屏且未全屏」而不是「是不是手机」：手机一进全屏就该恢复完整工具栏。
+ * 选集在小窗口里不提供：它全屏后才从右侧滑出，小窗口没有它的位置。
+ * 安卓全屏会转横屏，宽度超过断点后 `compact` 自然为 false，全部控件随之恢复。
  */
-const compact = useCompactPlayer();
-const spaceSize = computed(() => (compact.value ? 8 : 20));
+const compact = useMobileWidth();
+const spaceSize = computed(() => (compact.value ? 4 : 20));
 const { canPrev, canNext, prev, next, shot, backToStart, togglePlay, toggleFullscreen } = usePlayerCommands();
 const prevIcon = useTemplateRef('prevIcon');
 const nextIcon = useTemplateRef('nextIcon');

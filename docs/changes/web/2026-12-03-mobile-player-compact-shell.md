@@ -12,10 +12,10 @@
 
 ## 改动
 
-- 新增 `video/hooks/useCompactPlayer.ts`：`useCompactPlayer()` = 窄屏 **且** 未全屏。手机一进全屏就恢复完整 UI，判据不再是「是不是手机」。
+- 判据直接取 `useMobileWidth()`（窄屏）：安卓进入全屏会转横屏，宽度超过断点后完整 UI 自然恢复。不再叠 `!isFullScreen`——那会为「竖屏全屏」这种不存在的形态分叉出第三套规则（曾这么写过一版，随后撤回）。
 - `VideoBox.vue`：窄屏 `.video-container` 改 `width: 100%`、去圆角；遮罩从半透明模糊改为纯黑——16:9 画面在竖屏上下各留近 300px 半透明区域会透出详情页，看起来像播放器没打开。
 - `VideoCore.vue`：竖屏不渲染标题区（`VideoTitle` 整个不挂载，连同 CPU/内存信息）。
-- `VideoController.vue`：`compact` 改用 `useCompactPlayer()`，竖屏只剩「上一集 / 播放 / 下一集 / 全屏」；时间码、选集、字幕、倍速一并收起，全屏后全部恢复。
+- `VideoController.vue`：`compact` 改用 `useMobileWidth()`，竖屏只剩「上一集 / 播放 / 下一集 / 全屏」；时间码、选集、字幕、倍速一并收起，全屏后全部恢复。
 
 ## 验证（Edge，393×812 与 1440×900）
 

@@ -9,7 +9,7 @@ use gpui::{
     Subscription, Transformation, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
     WindowKind, WindowOptions, div, ease_in_out, img, percentage, prelude::*, px, rgb, size, svg,
 };
-use std::{collections::HashMap, fs, path::PathBuf, time::Duration};
+use std::{collections::HashMap, path::PathBuf, time::Duration};
 use tray_icon::Rect;
 
 pub const PANEL_WIDTH: f32 = 232.0;
@@ -1170,24 +1170,29 @@ impl TrayPanel {
     }
 
     fn reveal_logs(&mut self, service: Service, cx: &mut Context<Self>) {
-        let directory = cli::log_directory(service);
-        match fs::create_dir_all(&directory) {
-            Ok(()) => {
-                cx.reveal_path(&directory);
-                self.notice = format!("已打开{}日志", service.label());
-            }
-            Err(error) => self.notice = compact_error(&error.to_string()),
+        let runtime = self.cache.read().runtime;
+        let directory = cli::log_directory(service, runtime.as_ref());
+        // 目录为空说明这个服务还没写过日志。以前这里会顺手 create_dir_all，
+        // 结果资源管理器停在一个空目录上，看起来就是「日志位置不对」。
+        if !directory.is_dir() {
+            self.notice = format!("{}还没有日志", service.label());
+            cx.notify();
+            return;
         }
+        // `reveal_path` 是「在上一级里选中这个目录」，对目录来说等于停在父目录；
+        // 这里要的是进入日志目录本身，所以交给系统默认动作（资源管理器打开文件夹）。
+        cx.open_with_system(&directory);
+        self.notice = format!("已打开{}日志", service.label());
         cx.notify();
     }
 
     fn open_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(web_url) = self.cache.read().web_url else {
+        let Some(runtime) = self.cache.read().runtime else {
             self.notice = "网页地址尚未就绪".to_string();
             cx.notify();
             return;
         };
-        cx.open_url(&web_url);
+        cx.open_url(&runtime.web_url);
         // 打开后主动收起面板。浏览器会立刻抢走焦点，而鼠标此刻还停在面板上，
         // 焦点丢失检查会判定「指针仍在面板内」而不关，面板就一直盖在新打开的页面上，
         // 非得把鼠标移出去再移回来才会消失。
@@ -1256,6 +1261,12 @@ impl TrayPanel {
         let status = self.status_for(service);
         let (color, label) = status_presentation(&status.state);
         let service_key = service.key();
+        // 只有运行中才有「当前接口」可言：地址是配置里的监听地址，不是进程实际绑定的端口，
+        // 服务没起来时显示出来只会误导。
+        let endpoint = (status.state == "running")
+            .then(|| self.cache.read().runtime)
+            .flatten()
+            .map(|runtime| runtime.service_url(service).to_string());
         let can_start = !self.busy && is_startable(&status.state);
         let can_stop_or_restart = !self.busy && status.state == "running";
         let start_loading = self.is_service_action_loading(service, ServiceAction::Start);
@@ -1288,10 +1299,15 @@ impl TrayPanel {
             .border_color(rgb(BORDER))
             .child(
                 div()
+                    .id(("service-endpoint", service_key))
                     .flex_1()
+                    .min_w(px(0.0))
                     .flex()
                     .items_center()
                     .gap_2()
+                    .when_some(endpoint, |element, endpoint| {
+                        element.tooltip(tooltip(endpoint))
+                    })
                     .child(div().size_2().rounded_full().bg(rgb(color)))
                     .child(
                         div()
@@ -1438,7 +1454,7 @@ impl Render for TrayPanel {
         let stop_loading = self.is_global_action_loading(ServiceAction::Stop);
         let restart_loading = self.is_global_action_loading(ServiceAction::Restart);
         let adding_directories = self.is_adding_directories();
-        let show_web_entry = self.web.state == "running" && self.cache.read().web_url.is_some();
+        let show_web_entry = self.web.state == "running" && self.cache.read().runtime.is_some();
         let start_label = if start_loading {
             "启动中".to_string()
         } else {
@@ -1537,9 +1553,11 @@ impl Render for TrayPanel {
                                 element
                                     .cursor_pointer()
                                     .hover(|style| style.bg(rgb(SUBTLE)))
-                                    .on_click(cx.listener(|panel, _, _, cx| {
-                                        panel.install_certificate(cx)
-                                    }))
+                                    .on_click(
+                                        cx.listener(|panel, _, _, cx| {
+                                            panel.install_certificate(cx)
+                                        }),
+                                    )
                             })
                             .child(fluent_icon(ICON_LOCK, MUTED)),
                     )
@@ -1889,7 +1907,9 @@ impl Render for TrayPanel {
                                 .tooltip(tooltip("在默认浏览器打开网页"))
                                 .text_color(rgb(PRIMARY))
                                 .hover(|style| style.bg(rgb(PRIMARY_SOFT)))
-                                .on_click(cx.listener(|panel, _, window, cx| panel.open_web(window, cx)))
+                                .on_click(
+                                    cx.listener(|panel, _, window, cx| panel.open_web(window, cx)),
+                                )
                                 .child(fluent_icon(ICON_GLOBE, PRIMARY))
                                 .child("网页"),
                         )

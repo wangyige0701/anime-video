@@ -144,11 +144,11 @@ fn preload_state(cache: CachedState, cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = cx
             .background_executor()
-            .spawn(async { cli::load_web_url() })
+            .spawn(async { cli::load_runtime_config() })
             .await;
         match result {
-            Ok(web_url) => {
-                cache.update_web_url(web_url);
+            Ok(runtime) => {
+                cache.update_runtime(runtime);
                 let _ = cx.update(|cx| {
                     let panel = cx.global::<TrayState>().panel;
                     if let Some(panel) = panel {
@@ -156,7 +156,7 @@ fn preload_state(cache: CachedState, cx: &mut App) {
                     }
                 });
             }
-            Err(error) => logging::error(format!("预取网页地址失败: {error}")),
+            Err(error) => logging::error(format!("预取服务配置失败: {error}")),
         }
     })
     .detach();

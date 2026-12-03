@@ -113,14 +113,41 @@ struct StatusResponse {
 
 #[derive(Deserialize)]
 struct ConfigResponse {
-    web: WebConfig,
+    server: EndpointConfig,
+    web: EndpointConfig,
+    logging: LoggingConfig,
 }
 
 #[derive(Deserialize)]
-struct WebConfig {
+struct EndpointConfig {
     protocol: String,
     host: String,
     port: u16,
+}
+
+#[derive(Deserialize)]
+struct LoggingConfig {
+    directory: String,
+}
+
+/// `config --json` 里面板会用到的部分：两个服务的监听地址和日志根目录。
+///
+/// 端口、协议和日志目录都以配置为准，桌面端不复制一份默认值——改 `config.yaml`
+/// 或者用环境变量覆盖端口之后，面板显示的地址必须跟着变。
+#[derive(Clone, Debug, Default)]
+pub struct RuntimeConfig {
+    pub api_url: String,
+    pub web_url: String,
+    pub log_root: PathBuf,
+}
+
+impl RuntimeConfig {
+    pub fn service_url(&self, service: Service) -> &str {
+        match service {
+            Service::Api => &self.api_url,
+            Service::Web => &self.web_url,
+        }
+    }
 }
 
 pub fn load_snapshot() -> Result<Snapshot, String> {
@@ -159,16 +186,33 @@ pub fn load_snapshot() -> Result<Snapshot, String> {
     })
 }
 
-pub fn load_web_url() -> Result<String, String> {
+pub fn load_runtime_config() -> Result<RuntimeConfig, String> {
     let response: ConfigResponse = parse_json(&run_cli(&["config", "--json"])?)?;
-    let host = match response.web.host.as_str() {
+    Ok(RuntimeConfig {
+        api_url: endpoint_url(&response.server),
+        web_url: endpoint_url(&response.web),
+        log_root: resolve_log_root(&response.logging.directory),
+    })
+}
+
+/// 监听地址换成浏览器/客户端能直接访问的地址。
+///
+/// `0.0.0.0`、`::`、`[::]` 是「所有网卡」，直接拼进 URL 打不开，换成 `localhost`。
+fn endpoint_url(endpoint: &EndpointConfig) -> String {
+    let host = match endpoint.host.as_str() {
         "0.0.0.0" | "::" | "[::]" => "localhost",
         host => host,
     };
-    Ok(format!(
-        "{}://{}:{}",
-        response.web.protocol, host, response.web.port
-    ))
+    format!("{}://{}:{}", endpoint.protocol, host, endpoint.port)
+}
+
+/// `logging.directory` 相对路径以服务进程的工作目录（应用根目录）为基准。
+fn resolve_log_root(directory: &str) -> PathBuf {
+    let path = PathBuf::from(directory);
+    if path.is_absolute() {
+        return path;
+    }
+    application_root().join(path)
 }
 
 pub fn stop_all_services() -> Result<(), String> {
@@ -260,10 +304,16 @@ pub fn sort_directories(directories: &[String]) -> Result<(), String> {
     run_cli(&args).map(|_| ())
 }
 
-pub fn log_directory(service: Service) -> PathBuf {
-    application_root()
-        .join("logs")
-        .join(service.log_component())
+/// 某个服务的日志目录：`logging.directory` 下面按 component 分的一级目录。
+///
+/// 目录不存在时不要创建——空目录会让「打开日志」看起来停在了一个错位置。
+/// 调用方先判断存在性再决定是否打开。
+pub fn log_directory(service: Service, runtime: Option<&RuntimeConfig>) -> PathBuf {
+    let root = runtime
+        .map(|runtime| runtime.log_root.clone())
+        // 配置还没读到时退回默认 `logs`，只用于「目录还没生成」这类无害判断。
+        .unwrap_or_else(|| application_root().join("logs"));
+    root.join(service.log_component())
 }
 
 fn run_cli(args: &[&str]) -> Result<String, String> {
@@ -379,4 +429,66 @@ fn application_root() -> PathBuf {
         .and_then(|executable| executable.parent().map(Path::to_path_buf))
         .or_else(|| env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn endpoint(protocol: &str, host: &str, port: u16) -> EndpointConfig {
+        EndpointConfig {
+            protocol: protocol.to_string(),
+            host: host.to_string(),
+            port,
+        }
+    }
+
+    #[test]
+    fn wildcard_hosts_become_localhost() {
+        for host in ["0.0.0.0", "::", "[::]"] {
+            assert_eq!(
+                endpoint_url(&endpoint("https", host, 47824)),
+                "https://localhost:47824"
+            );
+        }
+    }
+
+    #[test]
+    fn concrete_host_is_kept() {
+        assert_eq!(
+            endpoint_url(&endpoint("http", "192.168.10.6", 47824)),
+            "http://192.168.10.6:47824"
+        );
+    }
+
+    #[test]
+    fn absolute_log_directory_is_used_as_is() {
+        let absolute = std::env::temp_dir().join("anime-video-logs");
+        assert_eq!(resolve_log_root(&absolute.display().to_string()), absolute);
+    }
+
+    #[test]
+    fn relative_log_directory_follows_application_root() {
+        assert_eq!(
+            resolve_log_root("logs"),
+            application_root().join(Path::new("logs"))
+        );
+    }
+
+    #[test]
+    fn service_log_directory_uses_configured_root() {
+        let root = std::env::temp_dir().join("anime-video-service-logs");
+        let runtime = RuntimeConfig {
+            log_root: root.clone(),
+            ..Default::default()
+        };
+        assert_eq!(
+            log_directory(Service::Api, Some(&runtime)),
+            root.join("app")
+        );
+        assert_eq!(
+            log_directory(Service::Web, Some(&runtime)),
+            root.join("web")
+        );
+    }
 }

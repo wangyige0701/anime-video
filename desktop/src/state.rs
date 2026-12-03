@@ -1,4 +1,4 @@
-use crate::cli::Snapshot;
+use crate::cli::{RuntimeConfig, Snapshot};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 #[derive(Clone)]
@@ -10,13 +10,13 @@ pub struct CachedState {
 pub struct CachedData {
     pub snapshot: Snapshot,
     pub snapshot_loaded: bool,
-    pub web_url: Option<String>,
+    pub runtime: Option<RuntimeConfig>,
 }
 
 struct CachedStateInner {
     snapshot: Snapshot,
     snapshot_loaded: bool,
-    web_url: Option<String>,
+    runtime: Option<RuntimeConfig>,
 }
 
 impl CachedState {
@@ -25,7 +25,7 @@ impl CachedState {
             inner: Arc::new(Mutex::new(CachedStateInner {
                 snapshot: Snapshot::stopped(),
                 snapshot_loaded: false,
-                web_url: None,
+                runtime: None,
             })),
         }
     }
@@ -35,7 +35,7 @@ impl CachedState {
         CachedData {
             snapshot: state.snapshot.clone(),
             snapshot_loaded: state.snapshot_loaded,
-            web_url: state.web_url.clone(),
+            runtime: state.runtime.clone(),
         }
     }
 
@@ -45,8 +45,8 @@ impl CachedState {
         state.snapshot_loaded = true;
     }
 
-    pub fn update_web_url(&self, web_url: String) {
-        self.lock().web_url = Some(web_url);
+    pub fn update_runtime(&self, runtime: RuntimeConfig) {
+        self.lock().runtime = Some(runtime);
     }
 
     fn lock(&self) -> MutexGuard<'_, CachedStateInner> {

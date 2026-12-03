@@ -15,7 +15,7 @@
 			@touchend="handleMaskTouchEnd"
 			@touchcancel="resetMaskTouch"
 		>
-			<div class="video-title">
+			<div v-if="!compactPlayer" class="video-title">
 				<VideoTitle />
 			</div>
 			<div ref="videoController" class="video-controller">
@@ -74,6 +74,7 @@ import { isEditingElement } from '@/utils/is';
 import { triggerKeyboardEvent } from '@/keyboard/trigger';
 import { useVideoMaskGesture, type SeekPreview } from '@/video/hooks/useVideoMaskGesture';
 import { usePlayerKeyboard } from '@/video/hooks/usePlayerKeyboard';
+import { useCompactPlayer } from '@/video/hooks/useCompactPlayer';
 import { formatDuration } from '@/utils/duration';
 import { PLAYER_PLAYLIST } from '@/config/symbol';
 import { bindPlaylist, setFullscreenTarget, usePlayerCommands } from '@/player/commands';
@@ -92,6 +93,8 @@ const videoController = useTemplateRef('videoController');
 const closeButton = useTemplateRef('closeButton');
 const status = useVueStatusRef('volume');
 const playlist = inject<ComputedRef<PlaylistEntry[]> | null>(PLAYER_PLAYLIST, null);
+/** 竖屏小窗口：标题区与精简控制栏共用这一份判定，避免两处各写一遍条件 */
+const compactPlayer = useCompactPlayer();
 /** 横向拖动中的进度预览；非空表示正在拖动 */
 const seekPreview = shallowRef<SeekPreview | null>(null);
 /** 播放中、加载中或拖动进度时隐藏居中播放图标，避免遮挡画面与进度提示 */

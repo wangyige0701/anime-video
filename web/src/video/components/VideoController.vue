@@ -35,7 +35,7 @@
 						<PlayStartIcon ref="startIcon" />
 					</el-icon>
 				</el-button>
-				<VideoTime />
+				<VideoTime v-if="!compact" />
 				<VideoVolume
 					v-if="!compact"
 					:data-tooltip="tooltipVolume"
@@ -50,11 +50,14 @@
 				:size="spaceSize"
 				:disabled="isTimelineDragging"
 			>
-				<!-- 剧集选择 -->
-				<VideoEpisodes :popover-container="tooltipContainer" :disabled="isTimelineDragging" />
+				<!--
+					选集、字幕在竖屏小窗口里收起来：宽度只够放「上一集 / 播放 / 下一集 / 全屏」，
+					这些面板全屏后才有展开的空间（选集此时改从右侧滑出）
+				-->
+				<VideoEpisodes v-if="!compact" :popover-container="tooltipContainer" :disabled="isTimelineDragging" />
 				<!-- 字幕选择 -->
 				<VideoSubtitle
-					v-if="playerStore.isSubtitleTrackUseable && playerStore.subtitleTracks.length"
+					v-if="!compact && playerStore.isSubtitleTrackUseable && playerStore.subtitleTracks.length"
 					ref="subtitleRef"
 					:popover-container="tooltipContainer"
 					:disabled="isTimelineDragging"
@@ -72,7 +75,12 @@
 					@update:model-value="playerStore.setIsAutoPlay($event as boolean)"
 				></el-switch>
 				<!-- 倍速选择 -->
-				<el-button :data-tooltip="tooltipPlaybackRate" text @click.stop="playbackRateClickHandler">
+				<el-button
+					v-if="!compact"
+					:data-tooltip="tooltipPlaybackRate"
+					text
+					@click.stop="playbackRateClickHandler"
+				>
 					<el-icon>
 						<PlaybackRateIcon ref="playbackRateIcon" :rate="playerStore.playbackRate" />
 					</el-icon>
@@ -107,22 +115,23 @@ import VideoSubtitle from './VideoSubtitle.vue';
 import { KeyboardAction } from '@/keyboard/action';
 import { getKeyboardActionText } from '@/keyboard/info';
 import { usePlayerCommands } from '@/player/commands';
-import { useDeviceStore } from '@/stores/device';
+import { useCompactPlayer } from '@/video/hooks/useCompactPlayer';
 
 const ICON_SIZE = '1.5rem';
 const playerStore = usePlayerStore();
-const { isMobile } = storeToRefs(useDeviceStore());
 
 /**
- * 窄屏精简控制栏。
+ * 竖屏小窗口的精简控制栏。
  *
- * 竖屏手机宽度 375，完整一套控件（11 个按钮 + 时间码 + 连播开关）约 585px，
- * 而 `flex-wrap: nowrap` 只会把内容裁掉。这里按「手机上没有意义」来筛：
- * 音量有硬件键、回到开头在触屏上靠拖时间轴、连播与截图都是低频（横屏全屏时仍在，
- * 那时宽度足够）。筛掉之后剩下的约 290px，375px 屏放得下且不用换行。
+ * 竖屏只有 360~430px，完整一套控件（11 个按钮 + 时间码 + 连播开关）约 585px，
+ * `flex-wrap: nowrap` 只会把内容裁掉。这里是按「这一屏最需要什么」筛的：
+ * 只剩上一集、播放、下一集、全屏——换集与暂停是看剧时唯一的高频操作，
+ * 其余（时间码、音量、选集、字幕、倍速、截图、连播）全屏后宽度足够时再出现。
+ *
+ * 判据是「窄屏且未全屏」而不是「是不是手机」：手机一进全屏就该恢复完整工具栏。
  */
-const compact = computed(() => isMobile.value);
-const spaceSize = computed(() => (compact.value ? 4 : 20));
+const compact = useCompactPlayer();
+const spaceSize = computed(() => (compact.value ? 8 : 20));
 const { canPrev, canNext, prev, next, shot, backToStart, togglePlay, toggleFullscreen } = usePlayerCommands();
 const prevIcon = useTemplateRef('prevIcon');
 const nextIcon = useTemplateRef('nextIcon');

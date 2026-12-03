@@ -118,6 +118,7 @@ defineExpose({
 
 <style scoped lang="scss">
 @use 'sass:map';
+@use '@/scss/mixin/device.scss' as device;
 @use '@/scss/token.scss' as token;
 
 .video-box {
@@ -139,6 +140,30 @@ defineExpose({
 	background-color: map.get(token.$theme, 'video-bg');
 	box-shadow: map.get(token.$theme, 'video-shadow');
 	overflow: hidden;
+}
+
+/**
+ * 竖屏手机：小窗口直接撑满窗口宽度。
+ *
+ * 80% 的留白在桌面上是为了让播放器「浮」在页面之上，而手机竖屏本来就只有 360~430px，
+ * 再留 20% 会让画面缩到看不清；此时四周的遮罩也没有存在意义，圆角一并去掉。
+ *
+ * 只写宽度与圆角：高度仍由 `VideoBox` 按 16:9 算出，全屏走的是浏览器全屏层，
+ * 不受这里影响。
+ */
+@include device.mobile {
+	.video-box {
+		// 半透明遮罩在桌面上是「浮层」的暗示，竖屏 16:9 画面上下会各留近 300px，
+		// 透出详情页内容反而像播放器没打开；手机上一律给纯黑底，上下就是正常黑边
+		background-color: #000;
+		backdrop-filter: none;
+	}
+
+	.video-container {
+		width: 100%;
+		max-width: none;
+		border-radius: 0;
+	}
 }
 
 .box-enter-active,

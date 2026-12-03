@@ -24,6 +24,18 @@ function isActive() {
 	return Boolean(doc && (doc.fullscreenElement ?? doc.webkitFullscreenElement));
 }
 
+/**
+ * 当前处于全屏的元素。
+ *
+ * 全屏时浏览器只渲染全屏元素的子树：抽屉、提示这类 teleport 浮层必须挂到它下面，
+ * 挂到 `body` 会完全看不见。没有全屏时返回 `null`。
+ */
+function getElement() {
+	const doc = getDocument();
+	const element = doc?.fullscreenElement ?? doc?.webkitFullscreenElement ?? null;
+	return element instanceof HTMLElement ? element : null;
+}
+
 /** 当前环境是否支持把任意元素切到全屏；iOS Safari 上通常为 false */
 function isSupported() {
 	const doc = getDocument();
@@ -94,6 +106,7 @@ function onChange(handler: () => void) {
 
 export const playerFullscreen = {
 	isActive,
+	getElement,
 	isSupported,
 	request,
 	exit,

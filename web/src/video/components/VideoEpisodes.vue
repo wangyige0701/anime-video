@@ -1,6 +1,31 @@
 <template>
 	<div class="video-episodes">
+		<!--
+			触屏全屏：从右侧滑出。
+			全屏时浏览器只渲染全屏元素的子树，抽屉必须挂到该元素之下（`append-to`），
+			挂到 body 会看不见。
+		-->
+		<template v-if="useDrawer">
+			<button type="button" class="episodes-title" :disabled="props.disabled" @click.stop="drawerVisible = true">
+				选集
+			</button>
+			<el-drawer
+				v-model="drawerVisible"
+				direction="rtl"
+				size="320px"
+				:append-to="drawerTarget"
+				:with-header="false"
+				class="episodes-drawer"
+			>
+				<div class="drawer-panel">
+					<p class="drawer-title">选集</p>
+					<EpisodeList max-height="calc(100vh - 8rem)" @select="drawerVisible = false" />
+				</div>
+			</el-drawer>
+		</template>
+
 		<el-popover
+			v-else
 			placement="top"
 			effect="dark"
 			:trigger="popoverTrigger"
@@ -18,53 +43,24 @@
 			</template>
 
 			<div class="episodes-list">
-				<el-scrollbar :max-height="playerStore.isFullScreen ? '60vh' : '40vh'">
-					<el-collapse accordion v-model="activeSeason">
-						<template v-for="season in playlistSeasons" :key="season.id">
-							<el-collapse-item :name="season.id" :title="season.title">
-								<div class="episodes-container">
-									<template v-for="episode in season.episodes" :key="episode.episodeId">
-										<button
-											type="button"
-											class="episode-item"
-											:class="{ 'is-active': isActiveEpisode(episode) }"
-											:aria-current="isActiveEpisode(episode) ? 'true' : undefined"
-											@click.stop="switchEpisode(episode)"
-										>
-											<span class="episode-indicator">
-												<el-icon v-if="isActiveEpisode(episode)" size="0.875rem">
-													<EpisodePlayingIcon :is-playing="playerStore.isPlaying" />
-												</el-icon>
-											</span>
-											<span class="episode-title" :title="episode.episodeTitle">
-												{{ episode.episodeTitle }}
-											</span>
-										</button>
-									</template>
-								</div>
-							</el-collapse-item>
-						</template>
-					</el-collapse>
-				</el-scrollbar>
+				<EpisodeList :max-height="playerStore.isFullScreen ? '60vh' : '40vh'" />
 			</div>
 		</el-popover>
 	</div>
 </template>
 
 <script setup lang="ts">
-import type { ComputedRef } from 'vue';
-import type { PlaylistEntry } from '@/player/playlist';
-import { groupPlaylist } from '@/player/playlist';
-import { PLAYER_PLAYLIST } from '@/config/symbol';
 import { usePlayerStore } from '@/stores/player';
-import { usePlayerCommands } from '@/player/commands';
 import { useCoarsePointer } from '@/utils/device';
+import { playerPlatform } from '@/player/platform';
+import EpisodeList from './EpisodeList.vue';
 
 const props = withDefaults(
 	defineProps<{
 		popoverContainer?: HTMLElement | null;
 		disabled?: boolean;
 	}>(),
+
 	{
 		disabled: false,
 	},
@@ -79,24 +75,25 @@ const popperOptions = { strategy: 'fixed' as const };
  */
 const popoverTrigger = computed(() => (useCoarsePointer().value ? 'click' : 'hover'));
 const playerStore = usePlayerStore();
-const { switchEpisode } = usePlayerCommands();
-const activeSeason = ref(playerStore.seasonId);
-const playlist = inject<ComputedRef<PlaylistEntry[]>>(PLAYER_PLAYLIST)!;
-const playlistSeasons = computed(() => groupPlaylist(playlist.value));
+const isTouch = useCoarsePointer();
+const drawerVisible = ref(false);
 
-/** 当前播放集只按 ID 比较，避免模板里重复写判断 */
-function isActiveEpisode(episode: PlaylistEntry) {
-	return playerStore.episodeId === episode.episodeId;
-}
+/**
+ * 触屏全屏用右侧抽屉。
+ *
+ * 全屏时手机横屏 812px，popover 只有 250px 宽、还挤在底部按钮上方，季与集都要折行；
+ * 抽屉从右侧滑出、高度吃满，手指也不必收回到屏幕最下方。
+ *
+ * 判据是「触屏 + 全屏」而不是宽度：横屏全屏的宽度已经超过断点，按宽度判会退回
+ * popover，那正是要改掉的形态。桌面（有 hover）与竖屏小窗口仍用 popover。
+ */
+const useDrawer = computed(() => isTouch.value && playerStore.isFullScreen);
 
-/** 播放器内切集后同步展开所在季；`flush: 'sync'` 保证与集选中态同时更新 */
-watch(
-	() => playerStore.seasonId,
-	(seasonId) => {
-		activeSeason.value = seasonId;
-	},
-	{ immediate: true, flush: 'sync' },
-);
+/** 全屏元素随进出全屏变化，依赖 `isFullScreen` 触发重算 */
+const drawerTarget = computed(() => {
+	void playerStore.isFullScreen;
+	return playerPlatform.fullscreen.getElement() ?? 'body';
+});
 </script>
 
 <style scoped lang="scss">
@@ -110,6 +107,11 @@ watch(
 
 .episodes-title {
 	@include video-controller-reference;
+
+	&:disabled {
+		cursor: default;
+		opacity: 0.5;
+	}
 }
 
 .episodes-list {
@@ -119,11 +121,32 @@ watch(
 	}
 }
 
-.episodes-container {
+/* 抽屉内容：深色底，与播放器其余浮层同一套配色 */
+.drawer-panel {
 	display: flex;
 	flex-direction: column;
-	.episode-item {
-		@include video-collapse-btn('episode');
+	height: 100%;
+	padding: 1.25rem 1rem 1rem;
+	color: map.get(token.$theme, 'l-9');
+	background-color: map.get(token.$theme, 'video-bg');
+
+	.drawer-title {
+		margin: 0 0 0.75rem;
+		font-size: 1rem;
+		font-weight: 600;
+	}
+}
+</style>
+
+<style lang="scss">
+/* 抽屉被 teleport 到全屏元素，scoped 的属性选择器带不到它，只能写全局 */
+.episodes-drawer.el-drawer {
+	max-width: 82vw;
+	background-color: transparent;
+
+	.el-drawer__body {
+		padding: 0;
+		overflow: hidden;
 	}
 }
 </style>

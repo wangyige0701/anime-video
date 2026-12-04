@@ -405,7 +405,17 @@ export async function loadSubjects(subjectIds: number[]) {
 	return { details, episodes };
 }
 
-/** 关键词去重：中文名、原名、系列标题都试一次 */
+/**
+ * 用户补充说明的归一化。
+ *
+ * 只有一个入口：`match` 与 `preview` 都要「trim 后为空等于没填」这套判断，
+ * 分散在控制器里写两遍会让「空字符串要不要算提示」出现两种答案。
+ */
+export function normalizeHint(value?: string | null) {
+	const text = value?.trim();
+	return text ? text : void 0;
+}
+
 /**
  * 搜索关键词：主系列的标题与目录名，外加被合并系列的名字。
  *
@@ -429,13 +439,15 @@ export async function runMatch(
 	seriesTitle: string,
 	seasons: LocalSeasonInput[],
 	extraTitles: string[] = [],
+	rawHint?: string | null,
 ): Promise<MatchResult> {
+	const hint = normalizeHint(rawHint);
 	const candidates = await searchCandidates(buildKeywords(seriesName, seriesTitle, extraTitles));
 	if (!candidates.length) {
 		throw new ApiError(Status.BadGateway, `Bangumi 搜索无结果：${seriesTitle}`);
 	}
 	const summaries = seasons.map((season, index) => summarizeSeason(season, `s${index + 1}`));
-	const { content, usage } = await chatJson(buildMatchMessages(seriesTitle, summaries, candidates));
+	const { content, usage } = await chatJson(buildMatchMessages(seriesTitle, summaries, candidates, hint));
 	const parsed = parseMatchResult(
 		extractJsonObject(content),
 		summaries,
@@ -462,7 +474,11 @@ export async function runMatch(
 		}),
 		candidates,
 		notes: parsed.notes,
-		warnings: [...parsed.warnings, `季映射消耗 ${usage?.total_tokens ?? '?'} tokens`],
+		warnings: [
+			...(hint ? ['已按补充说明重新匹配'] : []),
+			...parsed.warnings,
+			`季映射消耗 ${usage?.total_tokens ?? '?'} tokens`,
+		],
 	};
 }
 
@@ -495,8 +511,16 @@ export async function resolveTypes(metaTags: string[]) {
  *
  * 顺序：先按首播日期排条目，再逐季对齐。任一季规则无法解决时调一次模型，
  * 并且只把该季的文件与官方集传过去，减少输入体积。
+ *
+ * 带 `hint` 时每一季都强制走模型：用户填补充说明说明他不认可当前结果，
+ * 而规则「能确证」只代表集号对得上，不代表归属符合他的判断。代价是季数 × 一次请求。
  */
-export async function runPreview(mapping: SeasonMappingInput[], seasons: LocalSeasonInput[]): Promise<PreviewResult> {
+export async function runPreview(
+	mapping: SeasonMappingInput[],
+	seasons: LocalSeasonInput[],
+	rawHint?: string | null,
+): Promise<PreviewResult> {
+	const hint = normalizeHint(rawHint);
 	const seasonById = new Map(seasons.map((season) => [season.seasonId, season]));
 	const warnings: string[] = [];
 
@@ -530,6 +554,8 @@ export async function runPreview(mapping: SeasonMappingInput[], seasons: LocalSe
 		let aiAlign: Map<string, OfficialEpisode | null> | undefined;
 		let aiMerged: Map<string, OfficialEpisode[]> | undefined;
 		let aiTitles: Map<string, string> | undefined;
+		/** 模型对齐失败的原因；有补充说明时要让用户看到「说明没生效」，不能静默退回规则 */
+		let alignFailure = '';
 
 		// 规则优先：能形成唯一归属就不调模型
 		const ruled = alignByRules(
@@ -537,13 +563,14 @@ export async function runPreview(mapping: SeasonMappingInput[], seasons: LocalSe
 			official,
 		);
 		// 规则只在能确证时 resolved（见 alignByRules），false 一律交给模型；另外合并集会减少
-		// 文件数，规则看不出一个文件覆盖了几集，所以「文件数少于官方正片数」也要额外确认
+		// 文件数，规则看不出一个文件覆盖了几集，所以「文件数少于官方正片数」也要额外确认。
+		// 带补充说明时无条件交给模型：规则确证的是集号，用户否定的是归属，两者不是一回事。
 		const mainCount = official.filter((episode) => episode.kind === 'main').length;
-		if (!ruled.resolved || season.episodes.length < mainCount) {
+		if (hint || !ruled.resolved || season.episodes.length < mainCount) {
 			const files = orderLocalFiles(season.episodes.map((episode) => episode.fileName));
 			try {
 				const { content } = await chatJson(
-					buildAlignMessages(season.path, files, official, parseEpisodeNumber),
+					buildAlignMessages(season.path, files, official, parseEpisodeNumber, hint),
 				);
 				const parsed = parseAlignResult(extractJsonObject(content), files, official);
 				aiAlign = parsed.map;
@@ -556,11 +583,20 @@ export async function runPreview(mapping: SeasonMappingInput[], seasons: LocalSe
 			} catch (error) {
 				// 模型不可用不该让整季作废：保留规则已确证的部分，其余留空等人工确认
 				const message = error instanceof Error ? error.message : String(error);
+				alignFailure = message;
 				seasonWarnings.push(`${season.path}：AI 对齐失败（${message}），仅保留能确证的文件，其余请手动确认`);
 			}
 		}
 
 		const preview = buildSeasonPreview(season, official, aiAlign, aiMerged, aiTitles);
+		// 写在季级 warnings 上：只有这里会被预览界面渲染，顶层 warnings 前端不消费
+		if (hint) {
+			preview.warnings.push(
+				alignFailure
+					? `按补充说明重新对齐失败（${alignFailure}），已保留规则能确证的部分`
+					: '已按补充说明重新对齐',
+			);
+		}
 		preview.title = normalizeSeasonTitle(
 			orderedIds.map((id) => details.get(id)?.name_cn || details.get(id)?.name || ''),
 		);

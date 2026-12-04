@@ -45,6 +45,12 @@ function emptySelection(): BangumiSelection {
 	};
 }
 
+/** 空说明等于没填：不往请求里塞空字符串，服务端 `normalizeHint()` 也是同一套判断 */
+function compactHint(value: string) {
+	const text = value.trim();
+	return text ? text : void 0;
+}
+
 /**
  * Bangumi 同步对话框的状态与流程。
  *
@@ -68,6 +74,15 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	const diff = ref<BangumiPreviewDiff | null>(null);
 	/** 匹配结果的本地可编辑镜像，季与条目的对应关系由用户确认 */
 	const seasons = ref<BangumiMatchSeason[]>([]);
+	/**
+	 * 两步各有一份补充说明。
+	 *
+	 * 不共用一个字段：匹配阶段纠的是「季 → 条目」，对齐阶段纠的是「文件 → 官方集」，
+	 * 一句说明只对其中一步有意义。共用会让第一步的说明在生成预览时被当成对齐依据，
+	 * 白白为每一季多调一次模型。
+	 */
+	const matchHint = ref('');
+	const alignHint = ref('');
 	const selection = ref<BangumiSelection>(emptySelection());
 
 	/** 任何一步请求进行中都算忙碌：此时关闭对话框会让请求结果无处落地 */
@@ -194,7 +209,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	async function loadMatch() {
 		status.onMatching();
 		try {
-			const result = await matchBangumi(props.seriesId);
+			const result = await matchBangumi(props.seriesId, compactHint(matchHint.value));
 			match.value = result;
 			// 复制一份可编辑的镜像：候选条目要能被用户改写，不能直接改接口返回值
 			seasons.value = result.seasons.map((season) => ({ ...season, subjectIds: [...season.subjectIds] }));
@@ -225,7 +240,8 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		}
 		status.onPreviewing();
 		try {
-			const result = await previewBangumi(props.seriesId, mapping);
+			// 说明随请求发出：服务端在有说明时会跳过规则、让模型按说明重新对齐
+			const result = await previewBangumi(props.seriesId, mapping, compactHint(alignHint.value));
 			const next = diffPreview(result, props.snapshot);
 			diff.value = next;
 			preview.value = result;
@@ -308,6 +324,8 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		step,
 		busy,
 		seasons,
+		matchHint,
+		alignHint,
 		candidates,
 		matchNotes,
 		preview,

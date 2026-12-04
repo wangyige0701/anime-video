@@ -1,5 +1,11 @@
 <template>
 	<section class="match">
+		<SyncHint
+			v-model="hint"
+			:disabled="props.matching"
+			tip="结果不对？写下说明后点页脚「重新匹配」"
+			placeholder="例如：第二季对应的是「第 2 部分」，第三季是分割放送"
+		/>
 		<div v-for="(season, index) in props.seasons" :key="season.seasonId" class="season">
 			<div class="season-head">
 				<span class="path">{{ season.path }}</span>
@@ -40,6 +46,7 @@
 <script setup lang="ts">
 import type { BangumiCandidate, BangumiMatchSeason } from '@/@types/bangumi-sync';
 import { MAX_SUBJECTS_PER_SEASON } from '@/utils/bangumiSync';
+import SyncHint from './SyncHint.vue';
 
 /**
  * 同步的第一步：确认「本地季 → Bangumi 条目」的对应关系。
@@ -53,6 +60,9 @@ const props = defineProps<{
 	notes: string[];
 	matching: boolean;
 }>();
+
+/** 补充说明：由外层持有，重新匹配时随请求一起发出，组件只负责编辑 */
+const hint = defineModel<string>('hint', { default: '' });
 
 const emit = defineEmits<{
 	(e: 'update-subjects', index: number, subjectIds: number[]): void;

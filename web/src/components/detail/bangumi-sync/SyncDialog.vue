@@ -33,6 +33,7 @@
 				</div>
 				<MatchStep
 					v-else-if="step === 0"
+					v-model:hint="matchHint"
 					:seasons="seasons"
 					:candidates="candidates"
 					:notes="matchNotes"
@@ -41,12 +42,14 @@
 				/>
 				<PreviewStep
 					v-else-if="preview && diff"
+					v-model:hint="alignHint"
 					:fields="seriesFields"
 					:preview="preview"
 					:diff="diff"
 					:snapshot="props.snapshot"
 					:selection="selection"
 					:summary-text="summaryText"
+					:previewing="status.previewing"
 					@update-series="setSeriesField"
 					@update-season-title="setSeasonTitle"
 					@update-season-order="setSeasonOrder"
@@ -94,6 +97,8 @@ const {
 	step,
 	busy,
 	seasons,
+	matchHint,
+	alignHint,
 	candidates,
 	matchNotes,
 	preview,
@@ -121,6 +126,7 @@ const actions: Record<BangumiFooterKey, () => void> = {
 	start: () => void start(),
 	rematch: () => void loadMatch(),
 	back: toMatchStep,
+	realign: () => void loadPreview(),
 	preview: () => void loadPreview(),
 	apply: () => void apply(),
 };

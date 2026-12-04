@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HINT_MAX_LENGTH } from '~shared/bangumi-hint';
 import { isWritableSeriesStatus } from '~shared/series-status';
 import { seriesTypes } from '~shared/series-types';
 
@@ -11,6 +12,17 @@ import { seriesTypes } from '~shared/series-types';
 const minSeriesType = seriesTypes[0]!.id;
 const maxSeriesType = seriesTypes[seriesTypes.length - 1]!.id;
 
+/**
+ * 用户的补充说明。
+ *
+ * 长度上限只是防呆：它会被原样塞进提示词，几万字的输入既贵又无意义。
+ * 空字符串由 `normalizeHint()` 视为未填写，这里不做 min 校验，免得用户清空输入后提交报错。
+ */
+const hintField = z.string().trim().max(HINT_MAX_LENGTH).optional();
+
+/** `match` 允许不带体：前端首次检索不需要任何参数，`null` 与 `{}` 都算合法 */
+export const bangumiMatchSchema = z.object({ hint: hintField }).nullish();
+
 export const bangumiPreviewSchema = z.object({
 	seasons: z
 		.array(
@@ -21,6 +33,7 @@ export const bangumiPreviewSchema = z.object({
 			}),
 		)
 		.min(1),
+	hint: hintField,
 });
 
 export const bangumiApplySchema = z.object({

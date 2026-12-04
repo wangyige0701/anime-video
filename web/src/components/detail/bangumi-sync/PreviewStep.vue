@@ -2,6 +2,13 @@
 	<section class="preview">
 		<p class="summary">{{ props.summaryText }}</p>
 
+		<SyncHint
+			v-model="hint"
+			:disabled="props.previewing"
+			tip="对齐不对？写下说明后点页脚「重新对齐」（每季都会重新调用模型）"
+			placeholder="例如：第 5 个文件是把第 5、6 集合在一起；SP.mp4 是官方第 3 话的特别篇"
+		/>
+
 		<div class="group">
 			<header class="group-head">
 				<span class="group-title">系列信息</span>
@@ -167,6 +174,7 @@ import type { CheckboxValueType } from 'element-plus';
 import type { EpisodeKind } from '~shared/episode-kind';
 import { Right } from '@element-plus/icons-vue';
 import { describeAlignment } from '@/utils/bangumiSync';
+import SyncHint from './SyncHint.vue';
 
 /**
  * 同步的第二步：逐项确认要写入的系列字段、季标题、集标题与整体重排。
@@ -182,7 +190,12 @@ const props = defineProps<{
 	snapshot: BangumiCurrentSnapshot;
 	selection: BangumiSelection;
 	summaryText: string;
+	/** 重新生成预览中：禁用补充说明输入，避免改了字却以为已经生效 */
+	previewing: boolean;
 }>();
+
+/** 补充说明：与第一步各自独立——匹配阶段纠的是季与条目，这里是文件与官方集的对应 */
+const hint = defineModel<string>('hint', { default: '' });
 
 const emit = defineEmits<{
 	(e: 'update-series', key: BangumiSeriesField['key'], value: boolean): void;

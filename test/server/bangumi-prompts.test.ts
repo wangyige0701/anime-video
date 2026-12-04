@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	ALIGN_SYSTEM,
+	MATCH_SYSTEM,
 	buildAlignMessages,
 	buildMatchMessages,
 	parseAlignResult,
@@ -40,6 +42,19 @@ describe('季映射提示词', () => {
 		expect(payload.series).toBe('无职转生');
 		expect(payload.seasons[0]).toEqual(['s1', '无职转生/第1季', 24, 0, ['01.mp4', '02.mp4', '24.mp4']]);
 		expect(payload.candidates[0]).toEqual([277554, '無職転生', '无职转生', '2021-01-10', 11]);
+	});
+
+	it('只有真的填了说明才追加提示规则，没填时 system 与原来逐字一致', () => {
+		const plain = buildMatchMessages('无职转生', seasons, candidates);
+		expect(plain[0]!.content).toBe(MATCH_SYSTEM);
+		// 空串与未填写同义：不能因为前端清空了输入框就改动提示词
+		expect(buildMatchMessages('无职转生', seasons, candidates, '')[0]!.content).toBe(MATCH_SYSTEM);
+
+		const hinted = buildMatchMessages('无职转生', seasons, candidates, '第二季对应第 2 部分');
+		expect(hinted[0]!.content.startsWith(MATCH_SYSTEM)).toBe(true);
+		expect(hinted[0]!.content).toContain('用户补充说明：第二季对应第 2 部分');
+		// 说明只进 system：数据区保持同一份结构，不能混入模型的输入事实
+		expect(JSON.parse(hinted[1]!.content.split('\n')[0]!)).toEqual(JSON.parse(plain[1]!.content.split('\n')[0]!));
 	});
 });
 
@@ -166,6 +181,21 @@ describe('集对齐提示词与结果校验', () => {
 		]);
 		expect(payload.official[0]).toEqual(['k1', 0, '第0话']);
 		expect(payload.official[2]).toEqual(['k3', 'sp', 2, 'SP']);
+	});
+
+	it('说明只追加在 system 末尾，对齐输入区保持原样', () => {
+		const plain = buildAlignMessages('无职转生/第2季', files, official, () => void 0);
+		expect(plain[0]!.content).toBe(ALIGN_SYSTEM);
+
+		const hinted = buildAlignMessages(
+			'无职转生/第2季',
+			files,
+			official,
+			() => void 0,
+			'第 5 个文件是把第 5、6 集合在一起',
+		);
+		expect(hinted[0]!.content).toContain('用户补充说明：第 5 个文件是把第 5、6 集合在一起');
+		expect(JSON.parse(hinted[1]!.content.split('\n')[0]!)).toEqual(JSON.parse(plain[1]!.content.split('\n')[0]!));
 	});
 
 	it('正常映射', () => {

@@ -15,14 +15,30 @@ import { API } from '@/api';
  * 避免用户在确认前连续点击产生互相覆盖的结果。
  */
 
-/** 搜索并生成季与条目的匹配建议 */
-export function matchBangumi(seriesId: string) {
-	return API.post<any, BangumiMatchResult>(`${ServerRoot.DATA}/series/${seriesId}/bangumi/match`, null, {});
+/**
+ * 搜索并生成季与条目的匹配建议。
+ *
+ * `hint` 是用户的补充说明（可选）：AI 只看一次输入，没有上下文，
+ * 想让模型改方向只能把说明一起带过去重新算一遍。
+ */
+export function matchBangumi(seriesId: string, hint?: string) {
+	return API.post<any, BangumiMatchResult>(
+		`${ServerRoot.DATA}/series/${seriesId}/bangumi/match`,
+		hint ? { hint } : null,
+		{},
+	);
 }
 
-/** 按确认的季映射拉取详情，生成待确认的变更 */
-export function previewBangumi(seriesId: string, seasons: Array<{ seasonId: string; subjectIds: number[] }>) {
-	return API.post<any, BangumiPreviewResult>(`${ServerRoot.DATA}/series/${seriesId}/bangumi/preview`, { seasons });
+/** 按确认的季映射拉取详情，生成待确认的变更；`hint` 用于重新对齐文件与官方集 */
+export function previewBangumi(
+	seriesId: string,
+	seasons: Array<{ seasonId: string; subjectIds: number[] }>,
+	hint?: string,
+) {
+	return API.post<any, BangumiPreviewResult>(`${ServerRoot.DATA}/series/${seriesId}/bangumi/preview`, {
+		seasons,
+		...(hint ? { hint } : {}),
+	});
 }
 
 /** 写入勾选的字段、标题与排序 */

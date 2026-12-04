@@ -68,10 +68,35 @@ export const ALIGN_SYSTEM = `你是动画文件校对助手。把本地季目录
 
 只输出 JSON，不要解释、不要代码块：{"map":{"f1":"k1"},"titles":{"f1":"..."},"reason":""}`;
 
+/**
+ * 用户补充说明的附加规则，**只在真的填了说明时拼进 system**。
+ *
+ * 不能写进上面的固定提示词：那等于告诉每一次请求「这里可能有人类干预」，
+ * 没有说明的首轮匹配也会被这段规则影响，而它本该与加这个功能之前逐字一致。
+ *
+ * 规则本身是「遵守但不得越界」：说明只修正对应关系，不能改写输入事实，
+ * 也不能突破候选条目 / 官方集的取值范围——否则一次笔误就能让模型编出不存在的条目。
+ */
+const MATCH_HINT_RULES = `本条输入带有用户补充说明（hint），它修正的是「本地季 → Bangumi 条目」的对应关系：
+- 优先按说明判定，但仍只能使用 candidates 中出现的条目 id；
+- 说明里提到的条目不在候选中时忽略该说法，保持原有判断，不要编造；
+- 说明不能改变输入事实（文件数、话数、首播日），与事实冲突时以事实为准。`;
+
+const ALIGN_HINT_RULES = `本条输入带有用户补充说明（hint），它修正的是「本地文件 → 官方剧集」的归属：
+- 优先按说明判定，但仍只能使用 o 中出现过的集；
+- 说明不能改变播放顺序（顺序由本地文件名决定，不由你决定）；
+- 说明不能改变输入事实（文件名、集号、官方标题），与事实冲突时以事实为准。`;
+
+/** 追加在 system 末尾；`hint` 已由调用方 trim 过，必然非空 */
+function appendHint(system: string, rules: string, hint: string) {
+	return `${system}\n\n${rules}\n\n用户补充说明：${hint}`;
+}
+
 export function buildMatchMessages(
 	seriesTitle: string,
 	seasons: LocalSeasonSummary[],
 	candidates: MatchCandidate[],
+	hint?: string,
 ): ChatMessage[] {
 	// 紧凑数组：键名在几十条记录上是纯开销，位置数组能压掉大半输入
 	const payload = {
@@ -86,7 +111,8 @@ export function buildMatchMessages(
 		candidates: candidates.map((item) => [item.id, item.name, item.nameCn, item.date ?? '', item.eps ?? 0]),
 	};
 	return [
-		{ role: 'system', content: MATCH_SYSTEM },
+		// 没有说明时就是原样输出，一个字节都不多——这是「不影响既有准确性」的硬要求
+		{ role: 'system', content: hint ? appendHint(MATCH_SYSTEM, MATCH_HINT_RULES, hint) : MATCH_SYSTEM },
 		{ role: 'user', content: `${JSON.stringify(payload)}\n只输出 {"seasons":[...],"notes":""}` },
 	];
 }
@@ -305,6 +331,7 @@ export function buildAlignMessages(
 	files: string[],
 	official: OfficialEpisode[],
 	episodeNumber: (fileName: string) => number | undefined,
+	hint?: string,
 ): ChatMessage[] {
 	const payload = {
 		season: seasonPath,
@@ -316,7 +343,8 @@ export function buildAlignMessages(
 		),
 	};
 	return [
-		{ role: 'system', content: ALIGN_SYSTEM },
+		// 同 `buildMatchMessages`：没有说明时不改动 system，保持既有对齐行为
+		{ role: 'system', content: hint ? appendHint(ALIGN_SYSTEM, ALIGN_HINT_RULES, hint) : ALIGN_SYSTEM },
 		{ role: 'user', content: `${JSON.stringify(payload)}\n只输出 {"map":{...},"titles":{...},"reason":""}` },
 	];
 }

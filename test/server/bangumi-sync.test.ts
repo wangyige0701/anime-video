@@ -4,6 +4,7 @@ import {
 	buildSeasonPreview,
 	deriveStatus,
 	normalizeCandidates,
+	normalizeHint,
 	normalizeSeasonTitle,
 	orderSubjects,
 	parseDate,
@@ -245,5 +246,19 @@ describe('buildKeywords', () => {
 
 	it('空值与重复项不会产生多余关键词', () => {
 		expect(buildKeywords('', '  ', ['', '标题'])).toEqual(['标题']);
+	});
+});
+
+describe('normalizeHint', () => {
+	it('trim 后为空视为没填', () => {
+		// 前端清空输入框后提交的是空串：它与「没填」必须同义，否则预览会白白为每季调一次模型
+		expect(normalizeHint('  ')).toBeUndefined();
+		expect(normalizeHint('')).toBeUndefined();
+		expect(normalizeHint(null)).toBeUndefined();
+		expect(normalizeHint(undefined)).toBeUndefined();
+	});
+
+	it('保留说明正文并去掉首尾空白', () => {
+		expect(normalizeHint('  第二季对应第 2 部分 ')).toBe('第二季对应第 2 部分');
 	});
 });

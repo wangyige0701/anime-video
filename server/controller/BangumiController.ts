@@ -3,8 +3,15 @@ import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-deco
 import { ServerRoot } from '~shared/server-route-config';
 import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
-import { bangumiApplySchema, bangumiPreviewSchema } from '~server/src/schema/bangumi-sync';
-import { applyChangeSet, readLocalSeasons, runMatch, runPreview } from '~server/src/integrations/bangumi/sync';
+import { bangumiApplySchema, bangumiMatchSchema, bangumiPreviewSchema } from '~server/src/schema/bangumi-sync';
+import {
+	applyChangeSet,
+	normalizeHint,
+	readLocalSeasons,
+	runMatch,
+	runPreview,
+} from '~server/src/integrations/bangumi/sync';
+import { hintLimiter } from '~server/src/integrations/bangumi/hint-limit';
 import type { ApplyInput, LocalSeasonInput, SeasonMappingInput } from '~server/src/integrations/bangumi/sync';
 
 /**
@@ -25,7 +32,14 @@ import type { ApplyInput, LocalSeasonInput, SeasonMappingInput } from '~server/s
 @Controller(ServerRoot.DATA)
 export class BangumiController {
 	@HttpMethod.Post('/series/:seriesId/bangumi/match')
+	@Validate(() => bangumiMatchSchema)
 	public async match(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
+		const { hint } = (ctx.request.body ?? {}) as { hint?: string };
+		const instruction = normalizeHint(hint);
+		// 只有真的带说明才计数：首次匹配和「什么都不改再来一次」不该占用户的额度
+		if (instruction) {
+			hintLimiter.consume(seriesId);
+		}
 		const group = await this.mergeGroup(await Series.getSeriesById(seriesId));
 		const series = group[0]!;
 		const [seriesName, seriesTitle, seasons, memberTitles] = await Promise.all([
@@ -34,7 +48,7 @@ export class BangumiController {
 			readLocalSeasons(group),
 			Promise.all(group.slice(1).map((member) => member.title)),
 		]);
-		const result = await runMatch(seriesName, seriesTitle, seasons, memberTitles);
+		const result = await runMatch(seriesName, seriesTitle, seasons, memberTitles, instruction);
 		ctx.log.info(
 			{
 				event: 'series.bangumi.matched',
@@ -42,6 +56,8 @@ export class BangumiController {
 				members: memberTitles.length,
 				seasons: seasons.length,
 				candidates: result.candidates.length,
+				// 只记「有没有补充说明」，提示词正文不进日志
+				hinted: Boolean(instruction),
 			},
 			'Bangumi match finished',
 		);
@@ -51,12 +67,25 @@ export class BangumiController {
 	@HttpMethod.Post('/series/:seriesId/bangumi/preview')
 	@Validate(() => bangumiPreviewSchema)
 	public async preview(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
-		const { seasons: mapping } = ctx.request.body as unknown as { seasons: SeasonMappingInput[] };
+		const { seasons: mapping, hint } = ctx.request.body as unknown as {
+			seasons: SeasonMappingInput[];
+			hint?: string;
+		};
+		const instruction = normalizeHint(hint);
+		// 带说明的预览会跳过规则、每季都调一次模型，同样计入额度
+		if (instruction) {
+			hintLimiter.consume(seriesId);
+		}
 		const group = await this.mergeGroup(await Series.getSeriesById(seriesId));
 		const seasons = await readLocalSeasons(group);
-		const result = await runPreview(mapping, seasons);
+		const result = await runPreview(mapping, seasons, instruction);
 		ctx.log.info(
-			{ event: 'series.bangumi.previewed', seriesId, seasons: result.seasons.length },
+			{
+				event: 'series.bangumi.previewed',
+				seriesId,
+				seasons: result.seasons.length,
+				hinted: Boolean(instruction),
+			},
 			'Bangumi preview generated',
 		);
 		return ctx.Success({ ...result, seriesId });

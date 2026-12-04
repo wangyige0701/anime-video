@@ -391,7 +391,7 @@ export function describeSelectionSummary(summary: BangumiSelectionSummary) {
 }
 
 /** 页脚按钮的标识，宿主与内容组件按它绑定行为 */
-export type BangumiFooterKey = 'cancel' | 'start' | 'rematch' | 'back' | 'preview' | 'apply';
+export type BangumiFooterKey = 'cancel' | 'start' | 'rematch' | 'back' | 'realign' | 'preview' | 'apply';
 
 /** 页脚按钮的展示状态，点击行为由调用方按 `key` 绑定 */
 export interface BangumiFooterButton {
@@ -451,6 +451,8 @@ export function describeSyncFooter(state: BangumiFooterState): BangumiFooterButt
 	return [
 		{ key: 'cancel', content: '取消', loading: false, disabled: busy },
 		{ key: 'back', content: '上一步', loading: false, disabled: busy },
+		// 第二步唯一能「重算」的入口：改了补充说明要重新生成预览，不能只回第一步再点一次
+		{ key: 'realign', content: '重新对齐', loading: state.previewing, disabled: busy },
 		{
 			key: 'apply',
 			content: `应用 ${state.total} 项`,

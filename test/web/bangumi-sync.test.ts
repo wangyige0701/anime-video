@@ -525,23 +525,30 @@ describe('describeSyncFooter', () => {
 		expect(buttons[1]!.loading).toBe(true);
 	});
 
-	it('第二步给出取消、上一步、应用，且按钮文案带数量', () => {
+	it('第二步给出取消、上一步、重新对齐、应用，且按钮文案带数量', () => {
 		const buttons = describeSyncFooter({ ...base, step: 1 });
-		expect(buttons.map((button) => button.key)).toEqual(['cancel', 'back', 'apply']);
-		expect(buttons[2]!.content).toBe('应用 8 项');
-		expect(buttons[2]!.disabled).toBe(false);
+		expect(buttons.map((button) => button.key)).toEqual(['cancel', 'back', 'realign', 'apply']);
+		expect(buttons[2]!.content).toBe('重新对齐');
+		expect(buttons[3]!.content).toBe('应用 8 项');
+		expect(buttons[3]!.disabled).toBe(false);
+	});
+
+	it('重新对齐时只有它自己转圈，重新生成预览期间不能回上一步', () => {
+		const buttons = describeSyncFooter({ ...base, step: 1, previewing: true });
+		expect(buttons.find((button) => button.key === 'realign')!.loading).toBe(true);
+		expect(buttons[1]!.disabled).toBe(true);
 	});
 
 	it('没有勾选任何变更时不能应用', () => {
 		const buttons = describeSyncFooter({ ...base, step: 1, total: 0 });
-		expect(buttons[2]!.content).toBe('应用 0 项');
-		expect(buttons[2]!.disabled).toBe(true);
+		expect(buttons[3]!.content).toBe('应用 0 项');
+		expect(buttons[3]!.disabled).toBe(true);
 	});
 
 	it('提交中禁用取消与上一步，避免响应写回已关闭的视图', () => {
 		const buttons = describeSyncFooter({ ...base, step: 1, applying: true });
 		expect(buttons[0]!.disabled).toBe(true);
 		expect(buttons[1]!.disabled).toBe(true);
-		expect(buttons[2]!.loading).toBe(true);
+		expect(buttons[3]!.loading).toBe(true);
 	});
 });

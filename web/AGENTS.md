@@ -196,6 +196,7 @@
 
 - **打开对话框不检索**：面板先显示说明（这次会检索哪些季、含哪些合并系列），点「开始同步」才发 `match`。`match` 会请求 Bangumi 并可能调用模型，点开就发不可接受；`describeSyncFooter()` 的 `started: false` 分支只给「取消 / 开始同步」。
 - 对话框分两步：第一步确认「本地季 → Bangumi 条目」的对应（AI 已给出建议，可改可清空），第二步逐项确认要写入的系列字段、季标题、集标题与整体重排。`apply` 只在第二步点确认后调用一次。
+- **补充说明**：两步各有一个 `SyncHint`（`v-model:hint` → `matchHint` / `alignHint`），值互不混用——匹配阶段纠的是季与条目，对齐阶段纠的是文件与官方集，共用一份会让第一步的说明在生成预览时被当成对齐依据。第一步点页脚「重新匹配」带上说明；第二步点新增的「重新对齐」（`describeSyncFooter()` 的 `realign`）重新生成预览，服务端收到说明就跳过规则、逐季调模型。长度与次数上限来自 `shared/bangumi-hint.ts`（500 字 / 10 分钟 5 次），超限提示由服务端返回。输入区**默认收起成一行文字链接**（20px），点开才展开 textarea，不常驻占位；不要改成弹窗——需要边看现有结果边写。
 - **同步范围是合并组**：服务端按 `mergedIds` 把成员的季一起纳入 `match` / `preview`，`apply` 按 `seasonId` 跨系列写回；前端快照用 `buildCurrentSnapshot(series, 成员季)` 装配，漏掉成员季会让它们永远判成「有变化」。成员季的 `path` 由服务端加上「系列名 / 季目录名」前缀，界面上才分得清两个同名的「正片」。
 - **前端不做任何推断**：不解析文件名、不猜集号、不重排。预览里的顺序由服务端给出，前端只按预览顺序把集 id 拼成 `order`。
 - 可测逻辑集中在 `utils/bangumiSync.ts`（纯函数）：`orderSeasonsBySuggestion()` 稳定排序、`buildSeasonMapping()` 去重并生成 preview 入参、`diffPreview()` 逐项对比、`createSelection()` 默认勾选、`buildApplyInput()` 生成 apply 入参、`summarizeSelection()` 统计写入数量、`buildCurrentSnapshot()` 生成对比快照、`describeSelectionSummary()` 页脚汇总文案、`describeSyncFooter()` 两步各自的按钮状态。组件只把状态接到这些函数上，用例在 `test/web/bangumi-sync.test.ts`。

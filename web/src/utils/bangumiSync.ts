@@ -229,11 +229,14 @@ export function diffPreview(preview: BangumiPreviewResult, current: BangumiCurre
 				title: !!season.title.trim() && sameText(season.title, season.fromTitle),
 				order:
 					!!local &&
-					season.episodes.length > 1 &&
-					sameOrder(
-						season.episodes.map((episode) => episode.episodeId),
-						local.episodeIds,
-					),
+					// 只有一集（或没有集）时不存在「重排」这回事，直接算一致。
+					// 否则预览里会亮红字「顺序将调整」，而复选框同时是禁用的，
+					// 汇总的更新数也会比实际下发多一项。
+					(season.episodes.length < 2 ||
+						sameOrder(
+							season.episodes.map((episode) => episode.episodeId),
+							local.episodeIds,
+						)),
 				episodes: Object.fromEntries(
 					season.episodes.map((episode) => [
 						episode.episodeId,

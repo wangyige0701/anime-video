@@ -200,6 +200,7 @@
 - **前端不做任何推断**：不解析文件名、不猜集号、不重排。预览里的顺序由服务端给出，前端只按预览顺序把集 id 拼成 `order`。
 - 可测逻辑集中在 `utils/bangumiSync.ts`（纯函数）：`orderSeasonsBySuggestion()` 稳定排序、`buildSeasonMapping()` 去重并生成 preview 入参、`diffPreview()` 逐项对比、`createSelection()` 默认勾选、`buildApplyInput()` 生成 apply 入参、`summarizeSelection()` 统计写入数量、`buildCurrentSnapshot()` 生成对比快照、`describeSelectionSummary()` 页脚汇总文案、`describeSyncFooter()` 两步各自的按钮状态。组件只把状态接到这些函数上，用例在 `test/web/bangumi-sync.test.ts`。
 - 默认勾选只包含「一定能写且确实有变化」的内容：空标题、空描述、无日期、无状态、无类型的字段都不勾；`diffPreview()` 判定与当前完全一致的项同样不勾并禁用勾选框，同时显示「与当前一致」。**预览缺字段不算「一致」**，否则「没解析出来」会被当成「已经同步过」。
+- **单集季的重排恒为「一致」**：`diffPreview()` 的 `order` 在 `season.episodes.length < 2` 时直接返回 `true`。它表示「不需要重排」，不是「没有变化」——写反会让预览亮红字「顺序将调整」，而勾选框同时被 `length < 2` 禁用，`seasonStatText()` 的「将更新 N 处」还会比实际下发多算一项。
 - `order` 必须是该季全部集的一个排列，无法按集部分勾选，因此它对应季级别的「按预览顺序重排 N 集」一个开关，只有一集时默认关闭；预览顺序与当前顺序逐位相同时禁用并提示「顺序已一致」。
 - 剧集列表必须**纵向单列、每项两行**（标题、文件名各一行）。横向两列的 `1fr` 等价于 `minmax(auto, 1fr)`，会被最长不可断词撑破容器，是「列表把对话框撑宽」的真实原因。
 - 系列描述**完整多行展示**，不做 JS 截断，用 `white-space: pre-wrap` 保留原文分段；多行文本不加删除线，靠「当前 / 改为」标签区分。

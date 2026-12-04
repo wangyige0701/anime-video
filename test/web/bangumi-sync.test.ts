@@ -348,6 +348,24 @@ describe('diffPreview', () => {
 		expect(diffPreview(extra, snapshot()).seasons[0]!.order).toBe(false);
 	});
 
+	it('只有一集的季按「顺序不变」处理，不产生假差异', () => {
+		const data = preview([previewSeason('a', [['e1', '第一话']])]);
+		const single = snapshot({
+			seasons: [
+				{
+					seasonId: 'a',
+					episodeIds: ['e1'],
+					episodeTitles: { e1: '第一话' },
+					episodeKinds: { e1: 'main' },
+				},
+			],
+		});
+		// 单集没有重排的意义。判成「有变化」会让预览显示红字「顺序将调整」，
+		// 但复选框同时是禁用的，汇总的更新数还会与实际下发对不上
+		expect(diffPreview(data, single).seasons[0]!.order).toBe(true);
+		expect(createSelection(data, diffPreview(data, single)).seasons[0]!.order).toBe(false);
+	});
+
 	it('预览缺失的字段不算相同，避免被当作「已一致」提交空值', () => {
 		const base = snapshot();
 		const data = preview([], { title: '  ', description: '', date: null, status: 0, types: [] });

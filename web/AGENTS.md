@@ -219,6 +219,7 @@
 | -------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------- |
 | `/setting`（`Setting`）                      | `views/setting.vue`            | 布局：标题、左侧分组菜单、`<router-view>`；重定向到 `/setting/appearance` |
 | `/setting/appearance`（`SettingAppearance`） | `views/setting/appearance.vue` | 外观：主题色板                                                            |
+| `/setting/client`（`SettingClient`）         | `views/setting/client.vue`     | 安卓客户端：配对码、已配对设备、下载页                                    |
 | `/setting/player`（`SettingPlayer`）         | `views/setting/player.vue`     | 播放器：默认音量、自动连播、字幕开关                                      |
 | `/setting/ai`（`SettingAi`）                 | `views/setting/ai.vue`         | AI 接口                                                                   |
 | `/setting/bangumi`（`SettingBangumi`）       | `views/setting/bangumi.vue`    | Bangumi                                                                   |
@@ -235,6 +236,7 @@
 - 数字框必须用组件自带的 `align="left"`：Element 的 `.el-input-number.is-center .el-input__inner` 特异性高于普通类选择器，只在 CSS 里写 `text-align` 会被压掉。
 - 外观分组读 `config/theme.ts` 的 `THEME_OPTIONS` 渲染色板，`color` 必须与 `scss/mixin/themes.scss` 的 `$themes` 一致（`test/web/theme-storage.test.ts` 会比对两处并校验亮度）；主题持久化在 `utils/themeStorage.ts`，用同步 `localStorage`（异步存储会让首帧闪一下默认配色），读取时用 `parseTheme` 校验枚举值。`stores/theme.ts` 清 class 必须遍历枚举**值**，`for..in` 拿到的是字符串枚举的键。
 - **主题基色决定整页亮度**：页面背景是「黑 + 基色」的渐变（`themes.scss` 里 `color.mix(#000, $color, 5%…50%)`），基色亮度上去了整页就是一块发光的糖果色。四个非紫主题的基色亮度要压到星夜紫 `#7b61ff` 的 ±15% 以内（WCAG 相对亮度 ≈ 0.19–0.22），变暗靠降明度/饱和度而不是往基色里兑灰，否则色相会发脏。
+- **配对码过期就变回默认态**（`components/setting/ClientSettingsCard.vue`）：`activeCode` 只在 `expiresAt > now` 时成立，倒计时每秒 tick 到期即清空 `code` / `expiresAt`，界面回到 `------` + 「未生成」，按钮文案从「重新生成」变回「生成配对码」。旧码在服务端已作废，留在页面上只会让人拿去配对再失败；也不要自动续一个——生成必须由用户点按钮显式触发。`loadCode()` 拿到已过期的返回值同样按未生成处理。
 - 播放器偏好直接读写 `stores/player.ts`（`setVolume` / `setIsAutoPlay` / `setIsSubtitleTrack`），不另建状态：设置页与播放器共享同一份值，改动即时生效并写入本机存储。
 
 ## 播放器现有架构
@@ -246,6 +248,7 @@
 - `usePlayerStore()` 是播放状态的唯一共享入口，维护当前视频与剧集信息、播放/加载状态、当前时间、总时长、缓冲范围、音量、倍速、字幕、全屏、控制器显隐及自动连播设置。
 - `VideoCore.vue` 连接播放器和控制器，处理全屏、遮罩点击、控制器活动状态、音量快捷键提示及时间轴预览图，不直接处理媒体 packet 或 hls.js 事件。
   遮罩点击按指针能力分叉：鼠标是「单击播放/暂停、双击全屏」，触屏是「单击切控制栏、双击播放/暂停」（单击延迟 300ms 等双击判定）。触屏的 `useVideoControllerActivity` 不订阅 mouse 系列事件——触摸会派发模拟 mouse，否则控制栏在 click 之前就被激活，「点一下唤出」会变成「点一下收起」。全屏变化、页面切后台、屏幕常亮都经 `player/platform/` 订阅与申请，组件内不出现 `document` / `navigator` 调用。遮罩手势（`useVideoMaskGesture`）横滑锁定时先唤出控制栏并 `hold`，松手才 `seek()` 一次；纵向音量按 32px 一格累计（`resolveVolumeSteps`），不是抬手算总位移。
+  **控制栏收起时整块遮罩的光标一起隐藏**：`.video-mask:not(.is-controller-active) :deep(*) { cursor: none !important }`。只给遮罩本身写 `cursor: none` 不够——顶部标题与底部控制栏虽然透明，仍占着位置，它们自己的 `cursor: default`（按钮、滑块是 `pointer`）会盖过遮罩，鼠标停在刚才操作过的那片区域时指针会一直留在画面上。鼠标一动就会重新唤出控制栏，那时选择器不命中，指针自然恢复。
   触屏的进度提示统一由 `VideoSeekPreview.vue` 渲染在屏幕正中（时间 + 预览图），只在非窄屏时挂载；竖屏小窗口（`useMobileWidth()`）不挂——窗口只有两百多像素高，一盖就没画面了。挂载条件**不按 `isTouch` 判**：遮罩手势只认触摸事件，带触屏的笔记本（`hover` 可用）用手指拖动同样会写 `seekPreviewTime`，按 `isTouch` 判会把这些设备的手势提示丢掉；纯鼠标环境永远不会写入该值，不会多显示任何东西。
 - `VideoPlayer.vue` 拥有 `<video>` 与主 Hls 实例，负责视频源切换、播放状态同步、媒体事件、缓冲区同步、字幕轨道、截图、结束检测和预览图公开接口。
 - `VideoController.vue` 只组合各控制组件并转发事件。共享状态通过 `playerStore` 读取，必须由父层完成的行为通过 emits 或显式暴露的方法连接。

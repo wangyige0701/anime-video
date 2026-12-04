@@ -12,10 +12,10 @@
 			hint="5 分钟内有效，用一次即失效。这是只读码；要从另一台电脑管理片库，用 CLI 的 pair code --admin 生成管理码"
 		>
 			<div class="pair-code">
-				<span class="code" :class="{ expired: expired }">{{ codeText }}</span>
+				<span class="code" :class="{ expired: !activeCode }">{{ codeText }}</span>
 				<span class="countdown">{{ countdownText }}</span>
 			</div>
-			<el-button :loading="refreshing" @click="reloadCode">重新生成</el-button>
+			<el-button :loading="refreshing" @click="reloadCode">{{ generateText }}</el-button>
 		</SettingField>
 
 		<SettingField label="已配对设备" hint="清除后所有手机都需要重新配对">
@@ -57,21 +57,26 @@ const now = ref(Date.now());
 let timer: number | null = null;
 
 const remainingSeconds = computed(() => Math.max(0, Math.ceil((expiresAt.value - now.value) / 1000)));
-const expired = computed(() => !code.value || remainingSeconds.value <= 0);
-const codeText = computed(() => (code.value ? code.value : '------'));
-const countdownText = computed(() => {
-	if (!code.value) {
-		return '未生成';
-	}
-	return expired.value ? '已过期，请重新生成' : `剩余 ${formatDuration(remainingSeconds.value)}`;
-});
+/**
+ * 只在有效期内算「有码」。
+ *
+ * 过期后必须回到默认状态：6 位数字留在页面上，用户会以为还能拿去配对，
+ * 而服务端那个码早就作废了。清空后由用户点按钮显式生成下一个。
+ */
+const activeCode = computed(() => (code.value && expiresAt.value > now.value ? code.value : ''));
+const codeText = computed(() => activeCode.value || '------');
+const countdownText = computed(() => (activeCode.value ? `剩余 ${formatDuration(remainingSeconds.value)}` : '未生成'));
+/** 没有可用码时按钮语义是「生成」，不是替换一个还在显示的东西 */
+const generateText = computed(() => (activeCode.value ? '重新生成' : '生成配对码'));
 
 /** 只读设备与可管理设备分开数：排查「谁能改数据」时这个数比总数有用 */
 const tokenCountText = computed(() => {
 	if (tokenCount.value <= 0) {
 		return '暂无';
 	}
-	return adminTokenCount.value > 0 ? `${tokenCount.value} 台（管理 ${adminTokenCount.value}）` : `${tokenCount.value} 台`;
+	return adminTokenCount.value > 0
+		? `${tokenCount.value} 台（管理 ${adminTokenCount.value}）`
+		: `${tokenCount.value} 台`;
 });
 const statusText = computed(() => (pairingRequired.value ? '配对已开启' : '配对已关闭'));
 const meta = computed(() => [
@@ -83,8 +88,9 @@ async function loadCode() {
 	refreshing.value = true;
 	try {
 		const view = await getPairingCode();
-		code.value = view.code;
-		expiresAt.value = view.expiresAt;
+		// 服务端在有效期内会返回原来那个码；已经过期的一律不显示
+		code.value = view.expiresAt > Date.now() ? view.code : '';
+		expiresAt.value = code.value ? view.expiresAt : 0;
 		now.value = Date.now();
 	} catch {
 		// 非本机访问会被服务端拒绝，这里只显示不可用，不额外弹提示
@@ -141,6 +147,11 @@ async function resetAll() {
 onMounted(() => {
 	timer = window.setInterval(() => {
 		now.value = Date.now();
+		// 到期即抹掉数字：旧码在服务端已作废，留着只会让人拿去配对再失败
+		if (code.value && now.value >= expiresAt.value) {
+			code.value = '';
+			expiresAt.value = 0;
+		}
 	}, 1000);
 	void loadStatus();
 	void loadCode();

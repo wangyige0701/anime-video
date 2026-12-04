@@ -141,9 +141,7 @@ const brightness = ref<number | null>(null);
 let brightnessTouched = false;
 /** 同一块居中提示同时服务音量与亮度，避免两套一模一样的气泡 */
 const gestureText = computed(() =>
-	status.brightness
-		? `${Math.round((brightness.value ?? DEFAULT_BRIGHTNESS) * 100)}%`
-		: `${playerStore.volume}%`,
+	status.brightness ? `${Math.round((brightness.value ?? DEFAULT_BRIGHTNESS) * 100)}%` : `${playerStore.volume}%`,
 );
 const gesturePercent = computed(() =>
 	status.brightness ? (brightness.value ?? DEFAULT_BRIGHTNESS) * 100 : playerStore.volume,
@@ -413,6 +411,18 @@ function showGestureTip(kind: 'volume' | 'brightness') {
 .video-mask {
 	cursor: none;
 	z-index: 10;
+	/**
+	 * 控制栏收起时，整块遮罩里的光标一起隐藏。
+	 *
+	 * 只给遮罩本身写 `cursor: none` 不够：底部控制栏和顶部标题虽然已经透明，
+	 * 仍然占着位置，它们自己的 `cursor: default`（按钮、滑块是 `pointer`）会盖过遮罩，
+	 * 鼠标停在刚才操作过的那片区域时指针会一直留在画面上。
+	 * 用 `!important` 压过这些子元素各自的 cursor；鼠标一动就会重新唤出控制栏，
+	 * 那时这条选择器不命中，指针自然恢复。
+	 */
+	&:not(.is-controller-active) :deep(*) {
+		cursor: none !important;
+	}
 	&.is-controller-active {
 		cursor: pointer;
 		.video-title,

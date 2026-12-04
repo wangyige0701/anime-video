@@ -10,6 +10,7 @@ import router from './router';
 import { installNativeBackHandler } from './native/back';
 import { installSystemBars } from './native/systemBars';
 import { pinia } from './stores/pinia';
+import { useLibraryStore } from './stores/library';
 import { usePlayerStore } from './stores/player';
 import { useThemeStore } from './stores/theme';
 import { flushStorage } from './storage';
@@ -47,3 +48,7 @@ void usePlayerStore()
 	.catch((error: unknown) => {
 		console.warn('[player] 读取播放器偏好失败', error);
 	});
+
+// 收藏与浏览历史同理：首页的「上次浏览」标注与两个列表都读它，早一点读能避免
+// 首帧没有标注、下一帧才补上。`initialize()` 内部已吞掉失败，这里不再兜底。
+void useLibraryStore().initialize();

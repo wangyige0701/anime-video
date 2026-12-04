@@ -1,8 +1,15 @@
 <template>
 	<div
 		class="series-card"
-		:class="{ dragging: props.dragging, 'drop-target': props.dropTarget }"
+		:class="{
+			dragging: props.dragging,
+			'drop-target': props.dropTarget,
+			'is-last-viewed': props.lastViewed,
+			'is-selecting': props.selectable,
+			'is-selected': props.selected,
+		}"
 		:data-series-id="props.series.id"
+		@click.capture="onCardClickCapture"
 	>
 		<!-- 叠层在卡片背后，只显示被合并系列的首图；指针事件全部穿透，命中检测始终落在卡片上 -->
 		<div v-if="stackImages.length || props.dropTarget" class="stack">
@@ -33,6 +40,52 @@
 				</el-tooltip>
 			</div>
 		</router-link>
+
+		<!-- 「最近浏览」标注：与合并角标分列左右，只靠一个胶囊和海报内描边提示，不改动卡片结构 -->
+		<span v-if="props.lastViewed && !props.selectable" class="last-viewed" :title="LAST_VIEWED_TITLE">
+			<el-icon class="last-viewed-icon"><Clock /></el-icon>
+			<span class="last-viewed-label">最近浏览</span>
+		</span>
+
+		<!-- 多选模式：左上角勾选标记，选中后海报再压一层主题色遮罩 -->
+		<span v-if="props.selectable" class="select-mark" :class="{ 'is-on': props.selected }" aria-hidden="true">
+			<el-icon v-if="props.selected" :size="13"><Check /></el-icon>
+		</span>
+
+		<!--
+			卡片操作：收藏或移除。贴在右下角——右上角是合并角标、左上角是最近浏览标注，
+			左下角与右下角冲突最少，而且不压标题。容器用 padding-top 撑到与海报等高，
+			这样按钮的 `bottom` 正好落在海报下沿。
+		-->
+		<div v-if="!props.selectable && (props.collectible || props.removable)" class="card-actions">
+			<button
+				v-if="props.collectible"
+				type="button"
+				class="card-action"
+				:class="{ 'is-active': props.collected }"
+				data-no-drag
+				:title="props.collected ? '取消收藏' : '加入收藏'"
+				:aria-label="props.collected ? '取消收藏' : '加入收藏'"
+				:aria-pressed="props.collected"
+				@click.stop.prevent="emit('toggleCollect', props.series.id)"
+			>
+				<el-icon :size="15">
+					<StarFilled v-if="props.collected" />
+					<Star v-else />
+				</el-icon>
+			</button>
+			<button
+				v-if="props.removable"
+				type="button"
+				class="card-action is-remove"
+				data-no-drag
+				:title="props.removeTitle"
+				:aria-label="props.removeTitle"
+				@click.stop.prevent="emit('remove', props.series.id)"
+			>
+				<el-icon :size="15"><Delete /></el-icon>
+			</button>
+		</div>
 
 		<!-- 合并角标与成员面板：脱离入口放在这里，卡片主体仍然只负责跳转 -->
 		<el-popover
@@ -86,11 +139,14 @@
 
 <script setup lang="ts">
 import type { Series } from '@/data/series';
-import { Files } from '@element-plus/icons-vue';
+import { Check, Clock, Delete, Files, Star, StarFilled } from '@element-plus/icons-vue';
 import { getMergeCovers, MERGE_STACK_LIMIT } from '@/utils/seriesMerge';
 import { getSeriesCoverUrl } from '@/utils/series';
 import { WebRoute } from '~shared/web-route-config';
 import { useCanManage } from '@/utils/permission';
+
+/** 标注的完整说明；胶囊里放不下这么长，靠 `title` 与无障碍标签补全 */
+const LAST_VIEWED_TITLE = '最近浏览的动画';
 
 /**
  * 视频系列卡片。
@@ -118,17 +174,41 @@ const props = withDefaults(
 		dragging?: boolean;
 		/** 当前卡片是拖拽的合法落点 */
 		dropTarget?: boolean;
+		/** 是否是最近一次浏览的那部作品，首页用来打「最近浏览」标注 */
+		lastViewed?: boolean;
+		/** 是否显示收藏按钮；首页开启，收藏页与历史页不需要 */
+		collectible?: boolean;
+		/** 当前是否已收藏，仅控制按钮图标与文案 */
+		collected?: boolean;
+		/** 是否显示移除按钮；收藏页取消收藏、历史页删除记录都用它 */
+		removable?: boolean;
+		/** 移除按钮的提示文案，各页面语义不同（取消收藏 / 删除这条记录） */
+		removeTitle?: string;
+		/** 多选模式：点击卡片改为切换选中，不再跳转详情 */
+		selectable?: boolean;
+		/** 当前卡片是否已选中 */
+		selected?: boolean;
 	}>(),
 	{
 		replace: false,
 		members: () => [],
 		dragging: false,
 		dropTarget: false,
+		lastViewed: false,
+		collectible: false,
+		collected: false,
+		removable: false,
+		removeTitle: '移除',
+		selectable: false,
+		selected: false,
 	},
 );
 
 const emit = defineEmits<{
 	(e: 'detach', memberId: string): void;
+	(e: 'toggleCollect', seriesId: string): void;
+	(e: 'remove', seriesId: string): void;
+	(e: 'select', seriesId: string): void;
 }>();
 
 /**
@@ -190,6 +270,26 @@ const canManage = useCanManage();
 
 function detach(memberId: string) {
 	emit('detach', memberId);
+}
+
+/**
+ * 多选模式下点击卡片只切换选中。
+ *
+ * 必须在**捕获阶段**拦：`router-link` 自己的点击处理挂在 `<a>` 上，冒泡阶段才执行，
+ * 那时导航已经发生，`preventDefault()` 来不及。只拦卡片主体（`.link`），
+ * 右下角按钮、合并角标这些控件照旧可用。
+ */
+function onCardClickCapture(event: MouseEvent) {
+	if (!props.selectable) {
+		return;
+	}
+	const target = event.target as HTMLElement | null;
+	if (!target?.closest('.link')) {
+		return;
+	}
+	event.preventDefault();
+	event.stopPropagation();
+	emit('select', props.series.id);
 }
 </script>
 
@@ -358,6 +458,173 @@ function detach(memberId: string) {
 	}
 	to {
 		transform: scale(1.04);
+	}
+}
+
+/**
+ * 「最近浏览」标注。
+ *
+ * 只做右下角之外的一处提示：左上角胶囊 + 海报内描边。胶囊沿用合并角标的
+ * 主题色底、深色描边与投影（海报底色不可控，纯主题色会糊进图里）；
+ * 内描边用 `::after` 而不是 `box-shadow`，因为 `.img-wrap` 的 inset 阴影
+ * 会被后面的 `<img>` 盖住，而伪元素绘制在图片之上。
+ */
+.last-viewed {
+	position: absolute;
+	top: 6px;
+	left: 6px;
+	z-index: 40;
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	height: 20px;
+	padding: 0 7px;
+	// 窄屏卡片可能只有一百来像素宽，胶囊不能把合并角标挤出去
+	max-width: calc(100% - 12px);
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--theme) 86%, #fff);
+	color: map.get(token.$theme, 'l-9');
+	font-size: 0.6875rem;
+	font-weight: 500;
+	line-height: 1;
+	white-space: nowrap;
+	// 标注只是状态提示，不能挡住卡片的点击与拖拽
+	pointer-events: none;
+	box-shadow:
+		0 0 0 1.5px rgba(0, 0, 0, 0.5),
+		0 2px 10px rgba(0, 0, 0, 0.55),
+		inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.last-viewed-icon {
+	font-size: 0.75rem;
+}
+
+.last-viewed-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+// 海报内描边走主题提亮色：与胶囊同族但不抢，任何主题下都能勾出「这一张被标过」
+.series-card.is-last-viewed .img-wrap::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--theme) 78%, #fff);
+	pointer-events: none;
+}
+
+/**
+ * 多选标记。
+ *
+ * 未选中时是一个半透明空心圆，提示「这里可以点」；选中后换成实心主题色圆点，
+ * 同时海报压一层主题色遮罩（见下），远看也能分辨哪几张被勾上了。
+ */
+.select-mark {
+	position: absolute;
+	top: 6px;
+	left: 6px;
+	z-index: 40;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border: 1.5px solid rgba(255, 255, 255, 0.85);
+	border-radius: 50%;
+	background: rgba(0, 0, 0, 0.42);
+	color: #fff;
+	pointer-events: none;
+	transition:
+		background-color 0.18s ease,
+		border-color 0.18s ease;
+
+	&.is-on {
+		border-color: #fff;
+		background: var(--theme);
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+	}
+}
+
+// 选中态：主题色薄遮罩 + 内描边，海报内容仍然可辨，但一眼能看出「已选」
+.series-card.is-selected .img-wrap::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	// 主题色与一点纯黑混合：只用主题色时，浅色主题（黄、青）几乎看不出压暗
+	background: color-mix(in srgb, var(--theme) 30%, rgba(0, 0, 0, 0.4));
+	box-shadow: inset 0 0 0 2px var(--theme);
+	pointer-events: none;
+}
+
+/**
+ * 卡片操作（收藏 / 移除）。
+ *
+ * 容器高度用 `padding-top` 撑到与海报一致，按钮的 `bottom` 才能精确落在海报下沿；
+ * 容器自身不吃指针事件，海报区域仍然是整块可点的链接。
+ */
+.card-actions {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	padding-top: token.$image-radio;
+	pointer-events: none;
+}
+
+.card-action {
+	position: absolute;
+	right: 6px;
+	bottom: 6px;
+	// 必须高于 `.link`（z-index 10），否则按钮会被海报盖住
+	z-index: 40;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	// 海报底色不可控：半透明黑底 + 内侧亮描边，在亮图与暗图上都能看清图标
+	background: rgba(0, 0, 0, 0.55);
+	color: rgba(255, 255, 255, 0.88);
+	cursor: pointer;
+	pointer-events: auto;
+	backdrop-filter: blur(6px);
+	box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+	// 桌面默认隐形，指针进入卡片才出现；触屏没有悬停，必须常显
+	opacity: 0;
+	transition:
+		opacity 0.18s ease,
+		background-color 0.18s ease,
+		color 0.18s ease;
+
+	.series-card:hover & {
+		opacity: 1;
+	}
+
+	@include device.coarse-pointer {
+		opacity: 1;
+	}
+
+	&:hover {
+		background: rgba(0, 0, 0, 0.72);
+		color: #fff;
+	}
+
+	// 已收藏：主题色底一步到位，比只换图标虚实更容易扫到
+	&.is-active {
+		background: color-mix(in srgb, var(--theme) 88%, #000);
+		color: map.get(token.$theme, 'l-9');
+		box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+	}
+
+	&.is-remove:hover {
+		background: rgba(190, 56, 56, 0.94);
+		color: #fff;
 	}
 }
 

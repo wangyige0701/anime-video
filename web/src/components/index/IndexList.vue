@@ -16,6 +16,10 @@
 				:members="membersOf(segment.series)"
 				:dragging="dragState.sourceId === segment.series.id"
 				:drop-target="dragTargetId === segment.series.id"
+				:last-viewed="segment.series.id === lastViewedId"
+				collectible
+				:collected="library.isCollected(segment.series.id)"
+				@toggle-collect="handleToggleCollect"
 				@detach="handleDetach(segment.series, $event)"
 			/>
 		</template>
@@ -49,6 +53,7 @@ import { Series as SeriesModel } from '@/data/series';
 import { endReachedEmitter } from '@/events/end-reached';
 import { refreshEmitter } from '@/events/refresh';
 import { useIndexFilterStore } from '@/stores/indexFilter';
+import { useLibraryStore } from '@/stores/library';
 import { useVideoStore } from '@/stores/video';
 import { buildIndexPage, groupSeriesByMonth } from '@/utils/seriesQuery';
 import { buildMergeOwnerIndex, getGroupMembers, getMergeCovers } from '@/utils/seriesMerge';
@@ -68,11 +73,14 @@ const props = withDefaults(
 		keyword?: string;
 		/** 跳转详情时是否替换历史记录，搜索结果页需要开启 */
 		replace?: boolean;
+		/** 是否给最近一次浏览的作品打标注；只有首页开启，搜索结果是临时列表 */
+		markLastViewed?: boolean;
 	}>(),
 	{
 		pageSize: 20,
 		keyword: '',
 		replace: false,
+		markLastViewed: false,
 	},
 );
 
@@ -80,6 +88,14 @@ const filter = useIndexFilterStore();
 const status = useVueStatusRef('loading', 'over');
 /** 拖动卡片即合并系列（写操作），只读设备上不开启拖拽 */
 const canManage = useCanManage();
+/**
+ * 最近一次浏览的系列。
+ *
+ * 只在首页生效：搜索结果是一次临时的查询视图，标「最近浏览」只会分散注意力。
+ * 值来自 library store，详情页写入后这里立刻响应，不需要重新拉列表。
+ */
+const library = useLibraryStore();
+const lastViewedId = computed(() => (props.markLastViewed ? library.lastViewedId : ''));
 const datas = shallowReactive<Series[]>([]);
 const page = ref(1);
 /** 已生效的关键词，随 props 变化重新加载 */
@@ -255,6 +271,18 @@ async function handleDetach(series: Series, memberId: string) {
 	}
 }
 
+/**
+ * 卡片上的收藏按钮。
+ *
+ * 收藏只存本机，写盘是后台任务，这里先按当前状态给出提示；
+ * 列表本身不因为收藏而变化（卡片还在原位，只是星标换成实心）。
+ */
+function handleToggleCollect(seriesId: string) {
+	const collected = library.isCollected(seriesId);
+	void library.toggleCollect(seriesId);
+	ElMessage.success(collected ? '已取消收藏' : '已加入收藏');
+}
+
 // 搜索页的关键词来自路由参数，变化后从第一页重新加载
 watch(
 	() => props.keyword,
@@ -383,41 +411,13 @@ onBeforeMount(() => {
 </script>
 
 <style scoped lang="scss">
-@use '@/scss/mixin/device.scss' as device;
 @use 'sass:map';
+@use '@/scss/mixin/series-grid.scss' as series-grid;
 @use '@/scss/token.scss' as token;
 
 .index-list {
-	--count: 8;
-	display: grid;
-	grid-template-columns: repeat(var(--count), 1fr);
-	column-gap: token.$main-padding;
-	row-gap: calc(#{token.$main-padding} - 1rem);
-	@media (min-width: 1921px) {
-		--count: 10;
-	}
-	@media (max-width: 1720px) {
-		--count: 7;
-	}
-	@media (max-width: 1520px) {
-		--count: 6;
-	}
-	@media (max-width: 1320px) {
-		--count: 5;
-	}
-	@media (max-width: 1120px) {
-		--count: 4;
-	}
-	@media (max-width: 920px) {
-		--count: 3;
-	}
-	@include device.mobile {
-		--count: 2;
-		// 与 `.index` 的左右留白同源：两列各 1fr，间距越大封面越窄。
-		// 32px 下 375 屏的封面约 139px 宽，比例仍是原来的 2:3
-		column-gap: var(--list-gutter, 32px);
-		row-gap: 16px;
-	}
+	// 列数与间距与收藏、历史两页共用同一套（mixin 里维护）
+	@include series-grid.grid;
 }
 
 // 时间分割线占满整行，不参与栅格分栏

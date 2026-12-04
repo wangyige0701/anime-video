@@ -1,0 +1,54 @@
+@use 'sass:map';
+@use '@/scss/token.scss' as token;
+@use './text.scss' as text;
+
+/**
+ * 列表页标题行的操作区（管理 / 全选 / 删除 / 完成）。
+ *
+ * 收藏与历史共用同一套外观：都是次要文字按钮，只有危险操作在确认态变色。
+ * 样式放在 mixin 里而不是复制两份——两页的按钮必须长得一样，
+ * 否则「管理」在收藏页和在历史页会像两个不同系统的控件。
+ */
+@mixin toolbar {
+	.head-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		// 按钮自己带左右内边距，间距只补 4px，避免「取消全选 删除 完成」挤成一团
+		gap: 4px;
+	}
+
+	.link-button {
+		padding: 3px 7px;
+		border: 1px solid transparent;
+		border-radius: token.$radius-sm;
+		background: transparent;
+		cursor: pointer;
+
+		@include text.text(0.75rem, 1.4, map.get(token.$theme, 'l-6'));
+
+		transition:
+			color 0.18s ease,
+			border-color 0.18s ease,
+			opacity 0.18s ease;
+
+		&:hover:not(:disabled) {
+			color: map.get(token.$theme, 'l-9');
+			border-color: map.get(token.$theme, 'l-4');
+		}
+
+		&:disabled {
+			opacity: 0.45;
+			cursor: default;
+		}
+
+		// 暖红：不可撤销的删除，扫一眼就能认出来，但不至于像报错
+		&.is-danger:not(:disabled) {
+			color: #ff8f8f;
+
+			&:hover {
+				border-color: rgba(255, 122, 122, 0.5);
+			}
+		}
+	}
+}

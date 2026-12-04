@@ -168,6 +168,21 @@
 - 图片排序入口在海报右上角（多图才出现），打开 `DetailImageManage.vue` 面板；面板只做拖拽与保存，写入通过 `commit` 回调交给详情页，合并组走 `PUT /data/series/:id/merge/images`（绝对路径数组），单系列走既有的 `images/set`。
 - 浮层与叠层动画细节、命中检测前提、已知限制见 `docs/modules/web/series-merge.md`。
 
+## 收藏与浏览历史
+
+收藏与历史都只存本机，不经过服务端，也不受设备权限限制：手机与只读设备同样能收藏、能看历史。
+
+- 表结构在 `storage/schema.ts`：`collect_state`（主键与 `seriesId` 同值，`position` 是用户手动顺序，`persistent` 不参与 localStorage 淘汰）与 `history_state`（`viewedAt` 决定列表位置）。**新增表必须同时把 `PLAYER_STORAGE_SCHEMA.version` +1**：IndexedDB 只在版本变化时执行 `onupgradeneeded`，版本不变老库里没有新对象仓库，读写会直接抛事务错误（localStorage 与原生 SQLite 不受影响，后者每次打开都跑 `CREATE TABLE IF NOT EXISTS`）。
+- 表映射在 `utils/libraryStorage.ts`：收藏是「一份有序列表」，增删改序都**整表重写** `position` 并清掉不在列表里的行；历史是单行 `INSERT OR REPLACE` 语义，同一部动画再次浏览覆盖旧行而不是追加。
+- 排序、去重、上限裁剪、按 id 解析系列都在 `utils/library.ts`（纯函数，用例在 `test/web/library.test.ts`）。历史最多保留 `HISTORY_LIMIT` 条，被挤掉的记录要一并从存储删除。
+- 状态集中在 `stores/library.ts`：`collectIds`（有序）、`history`（最近在前）、`lastViewedId`。列表只存 id，系列对象由页面在挂载时按 id 解析——`Series` 的实例缓存是普通 Map，塞进 store 既拿不到失效通知，也会被 Proxy 包一层。
+- 新收藏**追加在末尾**，不插到最前：用户排过序的列表不该因为一次收藏被整体顶开。`reorderCollect(ids)` 只接受与当前集合完全相同的一组 id，缺项或重复直接忽略。
+- 首页列表的「最近浏览」标注由 `IndexList` 的 `markLastViewed` 开关控制（只有首页开启，搜索结果是临时视图）；`SeriesCard` 的 `lastViewed` 只加一个左上角胶囊与海报内描边，不改动卡片结构，`pointer-events: none` 不能去掉。
+- 卡片上的操作统一放**右下角**（右上角是合并角标、左上角是最近浏览/多选标记）：`SeriesCard` 的 `collectible`（首页）与 `removable`（收藏页取消收藏、历史页删除记录）。桌面默认 `opacity: 0`、悬停整张卡片才出现，`device.coarse-pointer` 下常显；按钮必须带 `data-no-drag`，否则首页按下会被 `useSeriesDrag` 当成合并拖拽的起点。
+- 多选与批量删除走 `utils/useBulkSelect.ts`：`start / end / toggle / toggleAll / requestRemove`，`requestRemove()` 第一次只切到确认态（4 秒自动复原），第二次才执行，删除动作本身留在页面。
+- 多选模式下点击卡片只切选中：拦截必须放在 `.series-card` 的**捕获阶段**（`router-link` 的导航在冒泡阶段执行，`preventDefault()` 已经来不及），并且只拦 `.link` 内部，合并角标等控件照旧可用。进入多选后要同时用 `option('disabled', true)` 关掉拖拽排序（`useDraggable` 的选项只在初始化时读一次）。
+- 列表栅格（含收藏/历史）统一用 `scss/mixin/series-grid.scss` 的 `grid`，标题行工具栏用 `scss/mixin/list-toolbar.scss` 的 `toolbar`，不要在两页各复制一套列数或按钮样式。
+
 ## 详情页文本编辑
 
 `components/common/TextEditor.vue` 是唯一的文本编辑组件，`showEditIcon` 默认 `false`：默认不渲染内置图标，由外层提供更稳定的编辑入口，需要内联编辑时才显式开启。`hideEditIcon` 用于强制隐藏图标，配合 `v-model:editing` 暴露的编辑态，外层可以在「进入编辑或保存中」把入口收起来、保存完成后再显示。

@@ -1,7 +1,7 @@
 <template>
 	<div class="index">
 		<div class="list">
-			<IndexList :page-size="40" />
+			<IndexList :page-size="40" mark-last-viewed />
 		</div>
 		<div class="filter">
 			<IndexFilterBar />

@@ -9,6 +9,10 @@ export const STORAGE_TABLE = {
 	season: 'season_state',
 	/** episode 层的播放进度 */
 	episode: 'episode_state',
+	/** 收藏的系列；`position` 是用户手动调整后的顺序，容量淘汰时保留 */
+	collect: 'collect_state',
+	/** 浏览历史；按 `viewedAt` 倒序展示 */
+	history: 'history_state',
 } as const;
 
 const KEY_COLUMN = { name: 'key', type: 'string', primary: true } as const;
@@ -22,9 +26,14 @@ const KEY_COLUMN = { name: 'key', type: 'string', primary: true } as const;
  * - localStorage 兜底时按表序列化，容量淘汰可以按行粒度进行。
  *
  * 频率低的设置写入延迟 100ms；播放进度写入 500ms，避免 timeupdate 期间频繁落盘。
+ *
+ * `version` 决定 IndexedDB 的库版本：只有版本号变化才会触发 `onupgradeneeded`，
+ * 新增表必须同时把它 +1，否则老库里根本没有新对象仓库，读写会直接抛事务错误。
+ * （localStorage 与原生 SQLite 不受影响：前者按表序列化，后者每次打开都执行
+ * `CREATE TABLE IF NOT EXISTS`。）
  */
 export const PLAYER_STORAGE_SCHEMA: StorageSchema = {
-	version: 1,
+	version: 2,
 	tables: [
 		{
 			name: STORAGE_TABLE.settings,
@@ -61,6 +70,28 @@ export const PLAYER_STORAGE_SCHEMA: StorageSchema = {
 				{ name: 'seasonId', type: 'string', index: true },
 				{ name: 'episodeId', type: 'string' },
 				{ name: 'currentTime', type: 'number', optional: true },
+			],
+		},
+		{
+			// 主键就是 seriesId：同一部动画只会收藏一次，顺序由 `position` 表达。
+			// 列名不用 `order`——那是 SQL 关键字，虽然建表语句带引号，读 SQL 时容易误判。
+			name: STORAGE_TABLE.collect,
+			persistent: true,
+			columns: [
+				KEY_COLUMN,
+				{ name: 'seriesId', type: 'string', index: true },
+				{ name: 'position', type: 'number' },
+			],
+		},
+		{
+			// 历史只保留「最近一次浏览」，同一部动画再次浏览是覆盖而不是追加，
+			// 因此主键同样是 seriesId，`viewedAt` 只决定列表位置。
+			name: STORAGE_TABLE.history,
+			flushDelay: 500,
+			columns: [
+				KEY_COLUMN,
+				{ name: 'seriesId', type: 'string', index: true },
+				{ name: 'viewedAt', type: 'number' },
 			],
 		},
 	],

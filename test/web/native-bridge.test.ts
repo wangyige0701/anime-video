@@ -112,9 +112,10 @@ describe('原生 SQLite 引擎', () => {
 
 		expect(stub.calls).toHaveLength(1);
 		const statements = stub.calls[0]!.payload.statements ?? [];
-		// 四张表各有一条 CREATE TABLE，加上索引语句
-		expect(statements.filter((item) => item.sql.startsWith('CREATE TABLE'))).toHaveLength(4);
+		// 每张表各有一条 CREATE TABLE，加上索引语句
+		expect(statements.filter((item) => item.sql.startsWith('CREATE TABLE'))).toHaveLength(6);
 		expect(statements.some((item) => item.sql.includes('CREATE TABLE IF NOT EXISTS "episode_state"'))).toBe(true);
+		expect(statements.some((item) => item.sql.includes('CREATE TABLE IF NOT EXISTS "collect_state"'))).toBe(true);
 	});
 
 	it('写入用 INSERT OR REPLACE 并补 updatedAt', async () => {
@@ -268,13 +269,11 @@ describe('屏幕常亮走原生桥', () => {
 	});
 
 	it('桥拒绝时退回 Wake Lock', async () => {
-		const request = vi
-			.fn()
-			.mockResolvedValue({
-				released: false,
-				release: vi.fn().mockResolvedValue(undefined),
-				addEventListener: vi.fn(),
-			});
+		const request = vi.fn().mockResolvedValue({
+			released: false,
+			release: vi.fn().mockResolvedValue(undefined),
+			addEventListener: vi.fn(),
+		});
 		stubWindow({
 			saveImage: () => '{"ok":true}',
 			keepScreenOn: () => '{"ok":false}',

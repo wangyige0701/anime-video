@@ -1,0 +1,49 @@
+@use '@/scss/token.scss' as token;
+@use './device.scss' as device;
+
+/**
+ * 系列卡片的栅格。
+ *
+ * 首页、收藏、历史三处展示的是同一批卡片，列数与间距必须完全一致，
+ * 否则同一部动画在不同页面宽度不同、切换时会有明显的跳动。
+ * 页面只用 `--list-gutter`（窄屏列表左右留白，同时也是列间距）控制呼吸感。
+ */
+@mixin grid {
+	--count: 8;
+	display: grid;
+	grid-template-columns: repeat(var(--count), 1fr);
+	column-gap: token.$main-padding;
+	row-gap: calc(#{token.$main-padding} - 1rem);
+
+	@media (min-width: 1921px) {
+		--count: 10;
+	}
+
+	@media (max-width: 1720px) {
+		--count: 7;
+	}
+
+	@media (max-width: 1520px) {
+		--count: 6;
+	}
+
+	@media (max-width: 1320px) {
+		--count: 5;
+	}
+
+	@media (max-width: 1120px) {
+		--count: 4;
+	}
+
+	@media (max-width: 920px) {
+		--count: 3;
+	}
+
+	@include device.mobile {
+		--count: 2;
+		// 与页面左右留白同源：两列各 1fr，间距越大封面越窄。
+		// 32px 下 375 屏的封面约 139px 宽，比例仍是原来的 2:3
+		column-gap: var(--list-gutter, 32px);
+		row-gap: 16px;
+	}
+}

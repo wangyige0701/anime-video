@@ -6,11 +6,31 @@ import type { StorageSchema } from '../../web/src/storage/types';
 describe('parseStorageSchema', () => {
 	it('解析播放器表结构的主键、索引与持久化标记', () => {
 		const parsed = parseStorageSchema(PLAYER_STORAGE_SCHEMA);
-		expect(parsed.tables).toHaveLength(4);
+		expect(parsed.tables).toHaveLength(6);
 		expect(parsed.tableMap.get(STORAGE_TABLE.settings)?.persistent).toBe(true);
 		expect(parsed.tableMap.get(STORAGE_TABLE.episode)?.primaryKey).toBe('key');
 		expect(parsed.tableMap.get(STORAGE_TABLE.episode)?.indexes).toEqual(['seriesId', 'seasonId']);
 		expect(parsed.tableMap.get(STORAGE_TABLE.episode)?.flushDelay).toBe(500);
+	});
+
+	it('收藏表持久化并带手动顺序字段，历史表按浏览时间排序', () => {
+		const parsed = parseStorageSchema(PLAYER_STORAGE_SCHEMA);
+		expect(parsed.tableMap.get(STORAGE_TABLE.collect)?.persistent).toBe(true);
+		expect(parsed.tableMap.get(STORAGE_TABLE.collect)?.columns.map((column) => column.name)).toEqual([
+			'key',
+			'seriesId',
+			'position',
+		]);
+		expect(parsed.tableMap.get(STORAGE_TABLE.history)?.persistent).toBe(false);
+		expect(parsed.tableMap.get(STORAGE_TABLE.history)?.columns.map((column) => column.name)).toEqual([
+			'key',
+			'seriesId',
+			'viewedAt',
+		]);
+	});
+
+	it('库版本号大于 1：新增对象仓库必须靠升级回调创建', () => {
+		expect(PLAYER_STORAGE_SCHEMA.version).toBeGreaterThan(1);
 	});
 
 	it('生成 SQLite 建表与索引语句', () => {

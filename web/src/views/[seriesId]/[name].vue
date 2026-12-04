@@ -12,6 +12,8 @@
 						:show-edit-icon="editable"
 						@blur="updateSeriesTitle"
 					/>
+					<!-- 收藏只存本机，手机与只读设备同样可用，因此不受 `editable` 限制 -->
+					<DetailCollect :series-id="series.value.id" />
 					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
 					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 				</div>
@@ -82,6 +84,7 @@ import { WebRoute } from '~shared/web-route-config';
 import router from '@/router';
 import { onBeforeRouteLeave } from 'vue-router';
 import VideoBox from '@/components/detail/VideoBox.vue';
+import DetailCollect from '@/components/detail/DetailCollect.vue';
 import BangumiSync from '@/components/detail/BangumiSync.vue';
 import DetailImageManage from '@/components/detail/DetailImageManage.vue';
 import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
@@ -93,6 +96,7 @@ import { findSeasonIdOfEpisode } from '@/utils/lastWatched';
 import { refreshEmitter } from '@/events/refresh';
 import { openDialog } from '@/utils/dialog';
 import { usePlayerStore } from '@/stores/player';
+import { useLibraryStore } from '@/stores/library';
 import { useSettingsStore } from '@/stores/settings';
 import { useDraggable } from 'vue-draggable-plus';
 
@@ -106,6 +110,7 @@ route.meta.setTitle!(name);
 
 let isUnmounted = false;
 const playerStore = usePlayerStore();
+const libraryStore = useLibraryStore();
 const settingsStore = useSettingsStore();
 /** Bangumi 同步要读写服务端片库的季集标题，手机与只读设备上连入口都不给 */
 const editable = useEditable();
@@ -502,6 +507,9 @@ onMounted(async () => {
 		await loadMembers(info);
 		if (!isUnmounted) {
 			playerStore.setSeriesId(series.value.id);
+			// 记一次浏览：历史页与首页的「最近浏览」标注都读这一份，
+			// 进入失败（catch 分支跳回首页）时不会留下记录
+			void libraryStore.markViewed(series.value.id);
 			const lastSeasonId = await playerStore.getLastSeasonId();
 			if (lastSeasonId) {
 				activeSeasonId.value = lastSeasonId;
@@ -679,6 +687,22 @@ onBeforeUnmount(() => {
 
 		.title {
 			font-size: 1.15rem;
+		}
+
+		/**
+		 * 窄屏标题独占一行。
+		 *
+		 * 标题行右侧还有收藏与「同步 Bangumi」两个按钮，海报占去一半宽度后整行只剩
+		 * 两百来像素；按钮再分走 150px，标题就被压成一列竖排（实测只剩 38px 宽）。
+		 * 换行后标题能用满整行，按钮落到下一行，行高只多一行。
+		 */
+		.title-row {
+			flex-wrap: wrap;
+			gap: 8px;
+		}
+
+		.title-row .title {
+			flex: 1 1 100%;
 		}
 	}
 

@@ -33,8 +33,14 @@
 				@blur="endEditDescription"
 			/>
 		</div>
-		<!-- 只在窄屏出现：手机上长简介会把剧集列表顶到两屏之外 -->
-		<button v-if="needsToggle && !editing" type="button" class="toggle" @click="collapsed = !collapsed">
+		<!-- 长简介默认收起：桌面与手机同一套，展开后按钮文字变成「收起」 -->
+		<button
+			v-if="needsToggle && !editing"
+			type="button"
+			class="toggle"
+			:aria-expanded="!collapsed"
+			@click="collapsed = !collapsed"
+		>
 			{{ collapsed ? '展开全部' : '收起' }}
 		</button>
 	</div>
@@ -42,6 +48,7 @@
 
 <script setup lang="ts">
 import type { Series } from '@/data/series';
+import { useResizeObserver } from '@vueuse/core';
 import { Edit } from '@element-plus/icons-vue';
 import { useEditable } from '@/utils/permission';
 
@@ -59,10 +66,10 @@ const editing = ref(false);
 const editorRef = useTemplateRef('editorRef');
 
 /**
- * 窄屏折叠。
+ * 长简介折叠。
  *
- * 简介常常有整屏长，展开着会把剧集列表顶到两屏之外。默认只露 6 行，
- * 给出「展开全部」；桌面样式不读 `collapsed`，因此不影响原有排版。
+ * 简介常常有整块长，展开着会把剧集列表顶到两屏之外；桌面信息列虽宽，一段长文
+ * 也会把季列表挤到首屏下面。超过 6 行就收起，给出「展开全部」。
  *
  * 折叠高度按实际行高算，不写死 px：两段文字的行高来自 `TextEditor`，
  * 写死会在字号变化时露出半行。
@@ -72,7 +79,14 @@ const collapsed = ref(false);
 const needsToggle = ref(false);
 const COLLAPSE_LINES = 6;
 
-function measure() {
+/**
+ * 重新测量。
+ *
+ * `reset` 为 true 是「这段内容第一次出现」（挂载、换系列），按结果决定收不收；
+ * 为 false 是宽度变化导致的复测——此时不能把用户手动展开的内容又收回去，
+ * 只在「其实放得下」时强制展开，避免留着 max-height 却没有按钮可以点开。
+ */
+function measure(reset = false) {
 	const element = bodyRef.value;
 	if (!element) {
 		return;
@@ -92,25 +106,65 @@ function measure() {
 	// 向下取整到整行：`27.17 × 6 = 163.02` 取 163 仍会差出半个像素，floor 后一定不切字
 	const limit = Math.floor(lineHeight) * COLLAPSE_LINES;
 	element.style.setProperty('--collapse-height', `${limit}px`);
+	// 折叠时 `scrollHeight` 仍是内容全高（overflow 不影响它），不用先展开再量
 	needsToggle.value = element.scrollHeight > limit + 2;
-	if (needsToggle.value) {
+	if (!needsToggle.value) {
+		collapsed.value = false;
+		return;
+	}
+	if (reset) {
 		collapsed.value = true;
 	}
 }
 
-/** 实测单行高度：优先用相邻行矩形差，单行时退化为矩形高度 */
+/**
+ * 实测单行高度。
+ *
+ * 一个行框常被拆成多个矩形（中英混排、换行符、行内标签都会切），
+ * 直接拿前两个矩形相减会得到 0——`measure()` 会因此提前返回，
+ * 折叠整个失效。先按 `top` 聚类成行，再取相邻行的间距；
+ * 只有一行时退回矩形高度（它小于行高，但单行内容本来也不需要裁剪）。
+ */
 function measureLineHeight(target: Element) {
 	const range = document.createRange();
 	range.selectNodeContents(target);
 	const rects = Array.from(range.getClientRects()).filter((rect) => rect.height > 0);
 	range.detach?.();
-	if (rects.length >= 2) {
-		return rects[1]!.top - rects[0]!.top;
+	if (rects.length === 0) {
+		return 0;
 	}
-	return rects[0]?.height ?? 0;
+	const tops: number[] = [];
+	for (const rect of rects) {
+		// 2px 容差：同一行的片段会有亚像素差，行与行的间距是二十几像素
+		if (!tops.some((top) => Math.abs(top - rect.top) < 2)) {
+			tops.push(rect.top);
+		}
+	}
+	tops.sort((a, b) => a - b);
+	if (tops.length >= 2) {
+		return tops[1]! - tops[0]!;
+	}
+	return Math.max(...rects.map((rect) => rect.height));
 }
 
 onMounted(() => {
+	void nextTick(() => measure(true));
+});
+
+/**
+ * 宽度变化要重新判定。
+ *
+ * 桌面窗口能自由缩放，同一段文字在宽列里 5 行、窄一点就 8 行；不重测会出现
+ * 「明明超出却不收起」或「收起了其实放得下」。只认宽度：折叠本身会改高度，
+ * 监听高度会自己触发自己。
+ */
+let lastWidth = 0;
+useResizeObserver(bodyRef, (entries) => {
+	const width = entries[0]?.contentRect.width ?? 0;
+	if (width === lastWidth) {
+		return;
+	}
+	lastWidth = width;
 	void nextTick(measure);
 });
 
@@ -119,7 +173,7 @@ watch(
 	() => props.series.description,
 	() => {
 		collapsed.value = false;
-		void nextTick(measure);
+		void nextTick(() => measure(true));
 	},
 );
 
@@ -177,17 +231,23 @@ async function endEditDescription(value: string) {
 
 	.body {
 		position: relative;
+
+		// 超长时裁到 6 行；高度由脚本按实测行高写入，桌面与手机共用
+		&.collapsed {
+			max-height: var(--collapse-height, 8.4em);
+			overflow: hidden;
+		}
 	}
 
 	/**
-	 * 展开/收起。
+	 * 展开/收起。桌面与手机同一套交互：长简介默认收起，点开才占满。
 	 *
-	 * 默认隐藏，只有窄屏的媒体查询把它放出来——桌面描述区本来就有足够高度，
-	 * 加个按钮反而多一次点击。
+	 * 视觉上是一条低对比的文字链，不抢标题与元数据；hover/focus 才提亮。
 	 */
 	.toggle {
-		display: none;
+		display: inline-flex;
 		align-self: flex-start;
+		align-items: center;
 		padding: 4px 0;
 		border: 0;
 		background: transparent;
@@ -196,24 +256,27 @@ async function endEditDescription(value: string) {
 		font-size: 0.75rem;
 		line-height: 1;
 		cursor: pointer;
+		transition: color 0.2s ease;
 
+		&:hover,
+		&:focus-visible,
 		&:active {
 			color: map.get(token.$theme, 'l-9');
 		}
 	}
 
+	@include device.coarse-pointer {
+		// 触屏的 hover 会一直粘住：点完之后按钮停在亮色，看起来像还在被按着
+		.toggle:hover {
+			color: map.get(token.$theme, 'l-7');
+		}
+	}
+
 	@include device.mobile {
 		.toggle {
-			display: inline-flex;
 			// 20px 高的文字链在手机上太难点，抬到 32px 的整行点击区
 			min-height: 32px;
-			align-items: center;
 			padding: 0;
-		}
-
-		.body.collapsed {
-			max-height: var(--collapse-height, 8.4em);
-			overflow: hidden;
 		}
 	}
 }

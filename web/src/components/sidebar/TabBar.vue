@@ -1,12 +1,6 @@
 <template>
 	<nav class="tab-bar" aria-label="主导航">
-		<router-link
-			v-for="item in NAV_ITEMS"
-			:key="item.name"
-			class="tab-item"
-			:to="{ name: item.name }"
-			replace
-		>
+		<router-link v-for="item in NAV_ITEMS" :key="item.name" class="tab-item" :to="{ name: item.name }" replace>
 			<span class="icon-wrap">
 				<el-icon class="icon" :size="22">
 					<component :is="item.icon"></component>
@@ -74,8 +68,9 @@ import { NAV_ITEMS } from './items';
 	/**
 	 * 图标胶囊。
 	 *
-	 * 选中态用 Material 3 的思路：底色块比只改颜色更容易一眼扫到当前页，
-	 * 也不会像发光描边那样把图标糊成一团（上一版用的就是 drop-shadow）。
+	 * 选中态用 Material 3 的思路：底色块比只改颜色更容易一眼扫到当前页。
+	 * 关键是底色必须和底栏拉开明度差——底栏本身就在主题色系里，早先用
+	 * 26%、40% 的主题色叠上去只会微微发暗，小屏上几乎看不出来。
 	 */
 	.icon-wrap {
 		display: grid;
@@ -85,6 +80,7 @@ import { NAV_ITEMS } from './items';
 		border-radius: 14px;
 		transition:
 			background-color 0.22s ease,
+			box-shadow 0.22s ease,
 			transform 0.16s ease;
 	}
 
@@ -107,17 +103,44 @@ import { NAV_ITEMS } from './items';
 
 	&.router-link-active {
 		.icon-wrap {
-			background-color: color-mix(in srgb, #{map.get(token.$theme, 'primary')} 26%, transparent);
+			// 选中态靠「明度差」而不是色相：底栏本身就是主题色系，用主题色叠主题色
+			// 只会微微发暗，扫一眼根本看不出选中（26%、40% 两版都栽在这里）。
+			// 反过来做——提亮的实心块 + 品牌色图标，任何主题下都是整屏最亮的一小块；
+			// 图标不用近黑，白底上直接显示主题色，比墨色更贴主题也不显脏。
+			background-color: color-mix(in srgb, #{map.get(token.$theme, 'l-9')} 92%, transparent);
+			box-shadow:
+				0 2px 18px color-mix(in srgb, #{map.get(token.$theme, 'primary')} 42%, transparent),
+				inset 0 0 0 1px rgba(255, 255, 255, 0.65);
 		}
 
 		.icon {
-			color: map.get(token.$theme, 'l-9');
+			color: map.get(token.$theme, 'primary');
+			animation: tab-icon-pop 0.34s cubic-bezier(0.34, 1.4, 0.64, 1);
 		}
 
 		.label {
 			color: map.get(token.$theme, 'l-9');
 			font-weight: 600;
 		}
+	}
+}
+
+// 切到本页时图标弹一下：只动 transform，不影响胶囊与文字的位置
+@keyframes tab-icon-pop {
+	0% {
+		transform: scale(0.78);
+	}
+	55% {
+		transform: scale(1.12);
+	}
+	100% {
+		transform: scale(1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tab-item.router-link-active .icon {
+		animation: none;
 	}
 }
 

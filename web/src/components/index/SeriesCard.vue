@@ -464,8 +464,11 @@ function onCardClickCapture(event: MouseEvent) {
 /**
  * 「最近浏览」标注。
  *
- * 只做右下角之外的一处提示：左上角胶囊 + 海报内描边。胶囊沿用合并角标的
- * 主题色底、深色描边与投影（海报底色不可控，纯主题色会糊进图里）；
+ * 只做右下角之外的一处提示：左上角胶囊 + 海报内描边。胶囊的底色必须走
+ * **明度差**而不是同色叠加：海报与页面底色都是主题色系，主题色胶囊只会
+ * 变成一块略深的紫，扫一眼看不出（最初 86% 主题色那版就是这样）。
+ * 现在用提亮的近白底 + 深色文字 + 品牌色时钟图标，任何海报上都跳出来。
+ *
  * 内描边用 `::after` 而不是 `box-shadow`，因为 `.img-wrap` 的 inset 阴影
  * 会被后面的 `<img>` 盖住，而伪元素绘制在图片之上。
  */
@@ -477,27 +480,53 @@ function onCardClickCapture(event: MouseEvent) {
 	display: inline-flex;
 	align-items: center;
 	gap: 3px;
-	height: 20px;
-	padding: 0 7px;
+	height: 21px;
+	padding: 0 8px;
 	// 窄屏卡片可能只有一百来像素宽，胶囊不能把合并角标挤出去
 	max-width: calc(100% - 12px);
-	border-radius: 10px;
-	background: color-mix(in srgb, var(--theme) 86%, #fff);
-	color: map.get(token.$theme, 'l-9');
+	border-radius: 11px;
+	background: map.get(token.$theme, 'l-9');
+	color: map.get(token.$theme, 'd-9');
 	font-size: 0.6875rem;
-	font-weight: 500;
+	font-weight: 600;
 	line-height: 1;
 	white-space: nowrap;
 	// 标注只是状态提示，不能挡住卡片的点击与拖拽
 	pointer-events: none;
 	box-shadow:
-		0 0 0 1.5px rgba(0, 0, 0, 0.5),
-		0 2px 10px rgba(0, 0, 0, 0.55),
-		inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+		0 0 0 2px rgba(0, 0, 0, 0.6),
+		0 0 12px color-mix(in srgb, var(--theme) 55%, transparent),
+		0 3px 12px rgba(0, 0, 0, 0.5);
+	// 呼吸光晕：不动位置、只改投影，靠明暗变化把视线勾过去
+	animation: last-viewed-glow 2.6s ease-in-out infinite;
 }
 
 .last-viewed-icon {
-	font-size: 0.75rem;
+	font-size: 0.8125rem;
+	color: var(--theme);
+}
+
+@keyframes last-viewed-glow {
+	0%,
+	100% {
+		box-shadow:
+			0 0 0 2px rgba(0, 0, 0, 0.6),
+			0 0 12px color-mix(in srgb, var(--theme) 45%, transparent),
+			0 3px 12px rgba(0, 0, 0, 0.5);
+	}
+
+	50% {
+		box-shadow:
+			0 0 0 2px rgba(0, 0, 0, 0.6),
+			0 0 22px color-mix(in srgb, var(--theme) 90%, transparent),
+			0 3px 12px rgba(0, 0, 0, 0.5);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.last-viewed {
+		animation: none;
+	}
 }
 
 .last-viewed-label {
@@ -505,13 +534,24 @@ function onCardClickCapture(event: MouseEvent) {
 	text-overflow: ellipsis;
 }
 
-// 海报内描边走主题提亮色：与胶囊同族但不抢，任何主题下都能勾出「这一张被标过」
-.series-card.is-last-viewed .img-wrap::after {
+// 海报外圈再补一层主题光晕：只描边时小卡片在整屏里还是不够跳，外发光把整张卡托起来。
+// 拖拽落点（.drop-target）要保留自己的实心描边，这里让开。
+.series-card.is-last-viewed:not(.drop-target) .img-wrap {
+	box-shadow:
+		0 0 0 2px color-mix(in srgb, var(--theme) 88%, #fff),
+		0 0 20px color-mix(in srgb, var(--theme) 55%, transparent);
+}
+
+// 海报内描边走主题提亮色：3px 足够勾出边界，内侧再压一层同色柔光，暗海报上也有存在感。
+// 多选时不画：勾选态本身就是主题色遮罩，再叠一圈亮边会让「已选」和「最近浏览」混淆
+.series-card.is-last-viewed:not(.is-selecting) .img-wrap::after {
 	content: '';
 	position: absolute;
 	inset: 0;
 	border-radius: inherit;
-	box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--theme) 78%, #fff);
+	box-shadow:
+		inset 0 0 0 3px color-mix(in srgb, var(--theme) 82%, #fff),
+		inset 0 0 22px color-mix(in srgb, var(--theme) 55%, transparent);
 	pointer-events: none;
 }
 

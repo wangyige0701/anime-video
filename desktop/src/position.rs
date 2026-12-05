@@ -43,6 +43,34 @@ pub fn bring_to_front_and_align(window: &Window, tray_rect: Rect) {
 #[cfg(not(windows))]
 pub fn bring_to_front_and_align(_: &Window, _: Rect) {}
 
+/// 该窗口此刻是不是系统前台窗口。
+///
+/// 不用 `window.is_window_active()`：GPUI 的激活状态只在点击本窗口时可靠更新，
+/// 被别的窗口（含桌面）抢走焦点时它可能仍返回 true，于是「点面板外部」不会触发关闭。
+/// 直接问系统前台窗口更贴近用户看到的事实。
+#[cfg(windows)]
+pub fn is_foreground(window: &Window) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        // 拿不到句柄时按「仍是前台」处理：宁可面板晚一点关，也不要它在打开瞬间被关掉
+        return true;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return true;
+    };
+    let hwnd = HWND(handle.hwnd.get() as *mut c_void);
+    unsafe { GetForegroundWindow() == hwnd }
+}
+
+#[cfg(not(windows))]
+pub fn is_foreground(window: &Window) -> bool {
+    window.is_window_active()
+}
+
 #[cfg(windows)]
 pub fn set_topmost_without_activation(window: &Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};

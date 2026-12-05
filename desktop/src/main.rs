@@ -3,6 +3,7 @@
 mod assets;
 mod cli;
 mod config;
+mod dialog;
 mod folder_picker;
 mod instance;
 mod logging;

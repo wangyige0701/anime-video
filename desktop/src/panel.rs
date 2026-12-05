@@ -1,4 +1,5 @@
 use crate::cli::{self, Service, ServiceAction, ServiceStatus, Snapshot};
+use crate::dialog;
 use crate::folder_picker;
 use crate::logging;
 use crate::position;
@@ -23,8 +24,11 @@ const DIRECTORY_TRIGGER_INSET: f32 = 4.0;
 const FOOTER_HEIGHT: f32 = 36.0;
 const DIRECTORY_PANEL_MAX_HEIGHT: f32 = 246.0;
 const DIRECTORY_PANEL_HIDE_DELAY: Duration = Duration::from_millis(260);
-const PANEL_FOCUS_TRANSITION_DELAY: Duration = Duration::from_millis(80);
 const PANEL_POINTER_LEAVE_DELAY: Duration = Duration::from_millis(180);
+/// 面板打开后先给前台窗口一点稳定时间，再开始按轮询判断失焦
+const PANEL_FOREGROUND_GRACE: Duration = Duration::from_millis(700);
+/// 前台窗口轮询间隔：再短没有意义，再长用户会觉得点了外部半天不收起
+const PANEL_FOREGROUND_POLL: Duration = Duration::from_millis(250);
 const DIRECTORY_FLIP_DURATION: Duration = Duration::from_millis(140);
 const DIRECTORY_ROW_PITCH: f32 = 38.0;
 
@@ -74,7 +78,6 @@ enum DirectoryCommand {
     Remove(usize),
     Sort(Vec<String>),
     PanelHover(bool),
-    PanelDeactivated,
 }
 
 #[derive(Clone)]
@@ -116,9 +119,6 @@ struct DirectoryHoverCard {
     flip_generation: usize,
     sorting: bool,
     removing_directory: Option<String>,
-    was_activated: bool,
-    closing: bool,
-    _activation_subscription: Subscription,
 }
 
 impl DirectoryHoverCard {
@@ -127,18 +127,7 @@ impl DirectoryHoverCard {
         command_sender: Sender<DirectoryCommand>,
         sorting: bool,
         removing_directory: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
     ) -> Self {
-        let deactivated_sender = command_sender.clone();
-        let activation_subscription =
-            cx.observe_window_activation(window, move |panel, window, _| {
-                if window.is_window_active() {
-                    panel.was_activated = true;
-                } else if panel.was_activated && !panel.closing {
-                    let _ = deactivated_sender.try_send(DirectoryCommand::PanelDeactivated);
-                }
-            });
         Self {
             directories,
             command_sender,
@@ -148,9 +137,6 @@ impl DirectoryHoverCard {
             flip_generation: 0,
             sorting,
             removing_directory,
-            was_activated: false,
-            closing: false,
-            _activation_subscription: activation_subscription,
         }
     }
 
@@ -464,7 +450,6 @@ pub struct TrayPanel {
     tray_rect: Rect,
     panel_height: f32,
     main_window: WindowHandle<TrayPanel>,
-    was_activated: bool,
     path_prompt_open: bool,
     should_reopen_directory_panel: bool,
     pointer_entered_panel_group: bool,
@@ -472,7 +457,6 @@ pub struct TrayPanel {
     directory_trigger_hovered: bool,
     directory_close_generation: u64,
     directory_window: Option<WindowHandle<DirectoryHoverCard>>,
-    _activation_subscription: Subscription,
     _bounds_subscription: Subscription,
     directory_command_sender: Sender<DirectoryCommand>,
 }
@@ -512,13 +496,6 @@ impl TrayPanel {
             .window_handle()
             .downcast::<TrayPanel>()
             .expect("托盘面板窗口类型不匹配");
-        let activation_subscription = cx.observe_window_activation(window, |panel, window, cx| {
-            if window.is_window_active() {
-                panel.was_activated = true;
-            } else if panel.was_activated && !panel.path_prompt_open {
-                panel.schedule_focus_loss_check(cx);
-            }
-        });
         let bounds_subscription = cx.observe_window_bounds(window, |panel, window, _| {
             position::bring_to_front_and_align(window, panel.tray_rect);
         });
@@ -541,7 +518,6 @@ impl TrayPanel {
             tray_rect,
             panel_height,
             main_window,
-            was_activated: false,
             path_prompt_open: false,
             should_reopen_directory_panel: false,
             pointer_entered_panel_group: false,
@@ -549,7 +525,6 @@ impl TrayPanel {
             directory_trigger_hovered: false,
             directory_close_generation: 0,
             directory_window: None,
-            _activation_subscription: activation_subscription,
             _bounds_subscription: bounds_subscription,
             directory_command_sender,
         };
@@ -562,8 +537,9 @@ impl TrayPanel {
         .detach();
         cx.defer(move |cx| {
             panel_entity.update(cx, |panel, cx| {
-                panel.was_activated = true;
                 panel.refresh(cx);
+                // 打开后开始盯前台窗口：点面板外部就该收起，不能等鼠标再进来一次
+                panel.watch_foreground_loss(cx);
             })
         });
         panel
@@ -752,9 +728,6 @@ impl TrayPanel {
                     self.schedule_directory_panel_close(cx);
                 }
             }
-            DirectoryCommand::PanelDeactivated => {
-                self.schedule_focus_loss_check(cx);
-            }
         }
     }
 
@@ -815,16 +788,9 @@ impl TrayPanel {
             ..Default::default()
         };
 
-        match cx.open_window(options, |window, cx| {
-            cx.new(|cx| {
-                DirectoryHoverCard::new(
-                    directories,
-                    command_sender,
-                    sorting,
-                    removing_directory,
-                    window,
-                    cx,
-                )
+        match cx.open_window(options, |_, cx| {
+            cx.new(|_| {
+                DirectoryHoverCard::new(directories, command_sender, sorting, removing_directory)
             })
         }) {
             Ok(directory_window) => {
@@ -873,8 +839,7 @@ impl TrayPanel {
 
     fn close_directory_panel(&mut self, cx: &mut Context<Self>) {
         if let Some(directory_window) = self.directory_window.take() {
-            let _ = directory_window.update(cx, |panel, window, _| {
-                panel.closing = true;
+            let _ = directory_window.update(cx, |_, window, _| {
                 window.remove_window();
             });
         }
@@ -939,39 +904,51 @@ impl TrayPanel {
         });
     }
 
-    fn schedule_focus_loss_check(&self, cx: &mut Context<Self>) {
+    /// 盯着前台窗口，面板失焦就关闭。
+    ///
+    /// 不能只靠 `observe_window_activation`：GPUI 记录的激活状态在被别的窗口
+    /// （或桌面）抢走焦点时未必更新，回调也就不会触发，于是「点面板外部」之后
+    /// 面板一直挂着，必须把鼠标移回面板再移出才收起。这里每隔一小段时间直接
+    /// 问系统前台窗口是谁，与用户看到的事实一致。
+    ///
+    /// 两种豁免：鼠标还停在面板上（可能只是另一个窗口弹了一下），或者路径输入
+    /// 模态框开着（用户正在面板组内部操作）。
+    fn watch_foreground_loss(&self, cx: &mut Context<Self>) {
         let main_window = self.main_window;
         cx.spawn(async move |_, cx| {
-            cx.background_executor()
-                .timer(PANEL_FOCUS_TRANSITION_DELAY)
-                .await;
-            let _ = cx.update(|cx| {
-                let Some((directory_window, main_active, path_prompt_open)) = main_window
-                    .update(cx, |panel, window, _| {
-                        (
-                            panel.directory_window,
-                            window.is_window_active(),
-                            panel.path_prompt_open,
-                        )
-                    })
-                    .ok()
-                else {
-                    return;
+            // 打开瞬间还在抢前台，先给一段宽限期，避免面板刚出现就被判定失焦
+            cx.background_executor().timer(PANEL_FOREGROUND_GRACE).await;
+            loop {
+                cx.background_executor().timer(PANEL_FOREGROUND_POLL).await;
+                let state = main_window.update(cx, |panel, window, _| {
+                    (
+                        panel.path_prompt_open,
+                        panel.directory_window,
+                        window.is_window_hovered(),
+                        position::is_foreground(window),
+                    )
+                });
+                let Ok((prompt_open, directory_window, hovered, main_foreground)) = state else {
+                    // 面板已经关掉了，轮询到此为止
+                    break;
                 };
-                if path_prompt_open {
-                    return;
+                if prompt_open || hovered || main_foreground {
+                    continue;
                 }
-                let directory_active = directory_window
-                    .and_then(|directory_window| {
-                        directory_window
-                            .update(cx, |_, window, _| window.is_window_active())
+                // 目录弹窗自己在前台时，用户还在面板组里
+                let directory_foreground = directory_window
+                    .and_then(|handle| {
+                        handle
+                            .update(cx, |_, window, _| position::is_foreground(window))
                             .ok()
                     })
                     .unwrap_or(false);
-                if !main_active && !directory_active {
-                    let _ = main_window.update(cx, |panel, window, cx| panel.close(window, cx));
+                if directory_foreground {
+                    continue;
                 }
-            });
+                let _ = main_window.update(cx, |panel, window, cx| panel.close(window, cx));
+                break;
+            }
         })
         .detach();
     }
@@ -1928,7 +1905,12 @@ impl Render for TrayPanel {
                             .rounded_md()
                             .tooltip(tooltip("停止全部服务并退出"))
                             .hover(|style| style.bg(rgb(0xffedf0)).text_color(rgb(DANGER)))
-                            .on_click(cx.listener(|_, _, _, cx| cx.quit()))
+                            .on_click(cx.listener(|panel, _, window, cx| {
+                                // 服务还在跑时先确认：一次误触就会把服务全停掉
+                                if dialog::confirm_quit(window, panel.running_services().len()) {
+                                    cx.quit();
+                                }
+                            }))
                             .child(fluent_icon(ICON_POWER, MUTED))
                             .child("退出"),
                     ),

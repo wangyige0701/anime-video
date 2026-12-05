@@ -96,7 +96,6 @@ import { findSeasonIdOfEpisode } from '@/utils/lastWatched';
 import { refreshEmitter } from '@/events/refresh';
 import { openDialog } from '@/utils/dialog';
 import { usePlayerStore } from '@/stores/player';
-import { useLibraryStore } from '@/stores/library';
 import { useSettingsStore } from '@/stores/settings';
 import { useDraggable } from 'vue-draggable-plus';
 
@@ -110,7 +109,6 @@ route.meta.setTitle!(name);
 
 let isUnmounted = false;
 const playerStore = usePlayerStore();
-const libraryStore = useLibraryStore();
 const settingsStore = useSettingsStore();
 /** Bangumi 同步要读写服务端片库的季集标题，手机与只读设备上连入口都不给 */
 const editable = useEditable();
@@ -473,11 +471,22 @@ async function updateSeriesTitle(value: string) {
  *
  * 这里整体替换详情数据而不是逐字段打补丁：标题、排序、季与集都可能变化，
  * 新实例已经带完整的关系树，直接替换最不容易和缓存中的旧对象混淆。
+ *
+ * 主系列刷新只覆盖它自己的季与集：合并进来的成员各自是独立数据，`getSeriesDetail()`
+ * 优先读缓存，不主动刷新成员，页面上这些季的标题与顺序会一直停在同步前，
+ * 必须整页重载才更新。成员刷新失败不阻断主系列：悬空引用会被下次扫描清理。
  */
-function handleApplied(next: Series) {
+async function handleApplied(next: Series) {
 	series.value = next;
-	// 写入可能改变季结构，成员系列的季要重新拼进来
-	void loadMembers(next);
+	const memberIds = next.mergedIds ?? [];
+	await Promise.all(
+		memberIds.map((id) =>
+			useVideoStore()
+				.refreshSeries(id)
+				.catch(() => null),
+		),
+	);
+	await loadMembers(next);
 }
 
 function play(episode: Episode, season: Season, series: Series) {
@@ -490,6 +499,7 @@ function play(episode: Episode, season: Season, series: Series) {
 			seasonId: season.id || '',
 			episodeTitle: episode.title || '',
 			episodeId: episode.id || '',
+			episodeKind: episode.kind,
 			videoPath: episode.path || '',
 		});
 	}
@@ -507,9 +517,7 @@ onMounted(async () => {
 		await loadMembers(info);
 		if (!isUnmounted) {
 			playerStore.setSeriesId(series.value.id);
-			// 记一次浏览：历史页与首页的「最近浏览」标注都读这一份，
-			// 进入失败（catch 分支跳回首页）时不会留下记录
-			void libraryStore.markViewed(series.value.id);
+			// 这里不记浏览：打开详情页只是看信息，真正开始播放某一集时才由播放器写入
 			const lastSeasonId = await playerStore.getLastSeasonId();
 			if (lastSeasonId) {
 				activeSeasonId.value = lastSeasonId;

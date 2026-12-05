@@ -17,6 +17,8 @@
 			<span v-if="playerStore.episodeTitle" class="subtitle">
 				{{ playerStore.episodeTitle }}
 			</span>
+			<!-- 特别篇必须标在标题区：正片与特别篇的编号常常重号，只看集号分不清在放哪一个 -->
+			<span v-if="playerStore.episodeKind === 'special'" class="kind-tag">特别篇</span>
 		</span>
 	</div>
 </template>
@@ -58,6 +60,24 @@ const { systemInfo } = storeToRefs(useSystemStore());
 	}
 	.slash {
 		vertical-align: middle;
+	}
+	/**
+	 * 集类型标记。
+	 *
+	 * 遮罩底色是随视频变化的暗渐变，用半透明主题色 + 亮描边保证在任何画面上都能读出来；
+	 * 尺寸压到最小，只在集标题末尾补一个词，不抢标题本身。
+	 */
+	.kind-tag {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 0 5px;
+		border: 1px solid color-mix(in srgb, var(--theme) 70%, #fff);
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--theme) 45%, transparent);
+		font-size: 0.6875rem;
+		line-height: 1.6;
+		vertical-align: middle;
+		white-space: nowrap;
 	}
 	.system-info {
 		width: calc(100% + 3rem);

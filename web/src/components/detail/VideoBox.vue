@@ -11,6 +11,7 @@
 <script setup lang="ts">
 import { useResizeObserver } from '@vueuse/core';
 import VideoCore from '@/video/components/VideoCore.vue';
+import { useLibraryStore } from '@/stores/library';
 import { usePlayerStore } from '@/stores/player';
 import { playerPlatform } from '@/player/platform';
 import type { VideoPlayData } from '@/@types/video';
@@ -97,6 +98,9 @@ async function openAndPlay(data: VideoPlayData) {
 
 async function setVideo(data: VideoPlayData) {
 	await playerStore.setVideo(data);
+	// 「最近浏览」统一在真正开始播放某一集时记录：系列 / 季 / 集由播放器写进
+	// series_state，历史顺序在这里补。放在详情页加载时会把「只是打开看看」也记成看过。
+	void useLibraryStore().markViewed(data.seriesId);
 }
 
 function play() {

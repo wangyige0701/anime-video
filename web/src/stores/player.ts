@@ -95,6 +95,7 @@ export const usePlayerStore = defineStore('player', () => {
 		seasonTitle: session.seasonTitle,
 		episodeId: session.episodeId,
 		episodeTitle: session.episodeTitle,
+		episodeKind: session.episodeKind,
 		videoPath: session.videoPath,
 		setSeriesId: session.setSeriesId,
 		setSeasonId: session.setSeasonId,

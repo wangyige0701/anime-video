@@ -28,6 +28,11 @@ body {
 		--el-input-icon-color: rgba(255, 255, 255, 0.34);
 		--el-input-text-color: #fff;
 		--el-input-height: 36px;
+		// 禁用态：Element Plus 的 textarea 走 `--el-disabled-*`，不回落到 `--el-input-bg-color`，
+		// 不覆盖就会在深色面板上露出一块默认的白灰底
+		--el-disabled-bg-color: rgba(0, 0, 0, 0.18);
+		--el-disabled-text-color: rgba(255, 255, 255, 0.45);
+		--el-disabled-border-color: rgba(255, 255, 255, 0.1);
 
 		.el-input__wrapper {
 			border-radius: token.$radius-sm;
@@ -38,6 +43,35 @@ body {
 
 		.el-input__wrapper.is-focus {
 			background-color: rgba(0, 0, 0, 0.34);
+		}
+
+		/**
+		 * 多行变体（`type="textarea"`）不走 `.el-input__wrapper`，底色直接画在
+		 * `.el-textarea__inner` 上，因此上面的变量对它无效，需要单独给一份。
+		 */
+		.el-textarea__inner {
+			background-color: rgba(0, 0, 0, 0.24);
+			border-radius: token.$radius-sm;
+			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+			color: #fff;
+			transition:
+				box-shadow 0.18s ease,
+				background-color 0.18s ease;
+
+			&:hover {
+				box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.24) inset;
+			}
+
+			&:focus {
+				background-color: rgba(0, 0, 0, 0.34);
+				box-shadow: 0 0 0 1px #{map.get(token.$theme, 'l-7')} inset;
+			}
+		}
+
+		.el-textarea.is-disabled .el-textarea__inner {
+			background-color: rgba(0, 0, 0, 0.18);
+			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+			color: rgba(255, 255, 255, 0.45);
 		}
 	}
 }

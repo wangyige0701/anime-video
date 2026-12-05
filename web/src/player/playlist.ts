@@ -1,4 +1,5 @@
 import type { VideoPlayData } from '@/@types/video';
+import type { EpisodeKind } from '~shared/episode-kind';
 
 /** 播放列表条目只保留播放需要的身份与标题，不依赖 Series/Season/Episode 领域实例 */
 export interface PlaylistEntry extends VideoPlayData {
@@ -9,12 +10,14 @@ export interface PlaylistEntry extends VideoPlayData {
 	episodeId: string;
 	episodeTitle: string;
 	videoPath: string;
+	/** 集类型随条目带进播放器，标题区的「特别篇」标记靠它 */
+	episodeKind: EpisodeKind;
 }
 
 export interface PlaylistSeason {
 	id: string;
 	title: string;
-	episodes: ReadonlyArray<{ id: string; title: string; path: string }>;
+	episodes: ReadonlyArray<{ id: string; title: string; path: string; kind: EpisodeKind }>;
 }
 
 export interface PlaylistSeasonGroup {
@@ -42,6 +45,7 @@ export function createPlaylist(
 			episodeId: episode.id,
 			episodeTitle: episode.title,
 			videoPath: episode.path,
+			episodeKind: episode.kind,
 		})),
 	);
 }

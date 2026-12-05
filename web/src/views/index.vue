@@ -1,7 +1,7 @@
 <template>
 	<div class="index">
 		<div class="list">
-			<IndexList :page-size="40" mark-last-viewed />
+			<IndexList ref="listRef" :page-size="40" mark-last-viewed />
 		</div>
 		<div class="filter">
 			<IndexFilterBar />
@@ -11,6 +11,8 @@
 
 <script setup lang="ts">
 import { WebRoute } from '~shared/web-route-config';
+import { useLibraryStore } from '@/stores/library';
+import { useVideoStore } from '@/stores/video';
 
 /**
  * 组件名必须与 `App.vue` 里 `<keep-alive :include="[WebRoute.INDEX]">` 一致。
@@ -27,6 +29,85 @@ definePage({
 		title: '动画管理服务',
 	},
 });
+
+const library = useLibraryStore();
+const listRef = useTemplateRef<{ locateSeries: (seriesId: string) => Promise<boolean> }>('listRef');
+
+/**
+ * 已经提示过的系列。
+ *
+ * 首页被 keep-alive 缓存，从详情页返回会再次触发 `onActivated`；
+ * 同一个系列反复弹提示只会变成噪声，所以一部作品在一次会话里只提醒一次。
+ */
+let tippedId = '';
+
+onActivated(() => {
+	void tipLastViewed();
+});
+
+/**
+ * 「上次浏览」定位提示。
+ *
+ * 只在有历史、且这部作品还没提醒过时弹一次。标题从数据层缓存取，取不到就静默跳过——
+ * 一个可选提示不值得为它发额外请求，也不该拦住首页。
+ */
+async function tipLastViewed() {
+	await library.initialize();
+	const seriesId = library.lastViewedId;
+	if (!seriesId || seriesId === tippedId) {
+		return;
+	}
+	tippedId = seriesId;
+	try {
+		const series = await useVideoStore().getSeriesDetail(seriesId);
+		notifyLocate(seriesId, series.title || series.name);
+	} catch {
+		// 记录指向已删除的系列：等下次扫描清理，这里不提示
+	}
+}
+
+/**
+ * 弹出定位提示。
+ *
+ * 用 notification 而不是 message：它带标题、能放一个按钮，10 秒不操作自动消失，
+ * 不打断用户继续浏览。位置在窄屏下由全局样式收到顶栏下方。
+ */
+function notifyLocate(seriesId: string, title: string) {
+	ElNotification({
+		title: '继续上次观看',
+		message: h('div', { class: 'locate-message' }, [
+			h('span', { class: 'locate-name' }, title),
+			h(
+				ElButton,
+				{
+					class: 'locate-action',
+					size: 'small',
+					round: true,
+					onClick: () => void locate(seriesId),
+				},
+				() => '定位',
+			),
+		]),
+		position: 'top-right',
+		duration: 10000,
+		showClose: true,
+		customClass: 'index-locate',
+	});
+}
+
+/**
+ * 滚动到对应卡片。
+ *
+ * 关掉提示再滚：提示本身是浮层，留着会遮住刚滚到位的那一行。
+ * 定位失败说明当前筛选条件把这部作品排除了，用一句轻提示收尾。
+ */
+async function locate(seriesId: string) {
+	ElNotification.closeAll();
+	const found = await listRef.value?.locateSeries(seriesId);
+	if (!found) {
+		ElMessage.info('当前筛选下没有这部作品');
+	}
+}
 </script>
 
 <style scoped lang="scss">

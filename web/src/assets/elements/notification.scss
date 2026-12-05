@@ -1,0 +1,85 @@
+@use 'sass:map';
+@use '@/scss/token.scss' as token;
+@use '@/scss/mixin/device.scss' as device;
+
+/**
+ * 通知浮层的全局主题覆盖。
+ *
+ * ElNotification 和对话框一样挂到 `body` 上，页面里的 scoped 样式命中不到；
+ * 而 Element Plus 的默认配色是亮色主题（白底、近黑正文），在深色界面上会是一块
+ * 突兀的白砖。这里沿用对话框那套变量语义：`d-4` 作浮层底、`l-3` 作描边、
+ * `l-9` / `l-8` 作标题与正文。
+ */
+body {
+	.el-notification {
+		--el-bg-color-overlay: #{map.get(token.$theme, 'd-5')};
+		--el-text-color-primary: #{map.get(token.$theme, 'l-9')};
+		--el-text-color-regular: #{map.get(token.$theme, 'l-8')};
+		--el-notification-radius: #{token.$radius-lg};
+		border: 1px solid map.get(token.$theme, 'l-3');
+		box-shadow: 0 16px 44px rgb(0 0 0 / 45%);
+
+		.el-notification__title {
+			font-size: 0.875rem;
+			font-weight: 600;
+			color: map.get(token.$theme, 'l-9');
+		}
+
+		.el-notification__content {
+			margin-top: 6px;
+		}
+
+		.el-notification__closeBtn {
+			color: map.get(token.$theme, 'l-6');
+			&:hover {
+				color: map.get(token.$theme, 'l-9');
+			}
+		}
+	}
+
+	/**
+	 * 首页「上次浏览」定位提示。
+	 *
+	 * 文案与按钮放在同一行，标题过长时换行收尾——按钮不能被挤到第二行之外，
+	 * 也不能因为标题变长就压住关闭按钮。
+	 */
+	.index-locate {
+		.locate-message {
+			display: flex;
+			align-items: center;
+			gap: 12px;
+		}
+
+		.locate-name {
+			flex: 1;
+			min-width: 0;
+			display: -webkit-box;
+			-webkit-line-clamp: 2;
+			-webkit-box-orient: vertical;
+			overflow: hidden;
+			font-size: 0.8125rem;
+			line-height: 1.5;
+			color: map.get(token.$theme, 'l-8');
+			word-break: break-all;
+		}
+
+		.locate-action {
+			flex-shrink: 0;
+		}
+	}
+
+	/**
+	 * 窄屏。
+	 *
+	 * 默认固定 330px 宽，320 的小屏会横向溢出；位置也要从顶栏下方开始，
+	 * 否则提示会压在全局 header 上。`top` 是通知按堆叠顺序写的内联样式，
+	 * 只能靠 `!important` 覆盖。
+	 */
+	@include device.mobile {
+		.index-locate {
+			top: calc(#{token.$mobile-header-height} + 8px) !important;
+			right: #{token.$mobile-padding} !important;
+			width: calc(100vw - 2 * #{token.$mobile-padding}) !important;
+		}
+	}
+}

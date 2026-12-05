@@ -119,13 +119,18 @@ export const useLibraryStore = defineStore('library', () => {
 	/**
 	 * 记一次浏览。
 	 *
-	 * 详情页加载成功后调用：先更新内存里的顺序（首页标注与历史页立刻反映），
-	 * 再写本地存储。超过上限被挤掉的记录同时从存储里删除，否则表会无限增长。
+	 * **在某一集真正开始播放时调用**（`player.setVideo()`），而不是详情页加载时：
+	 * 打开详情页只是看看信息，不代表看过这部作品。同一次调用里，播放器已经把
+	 * 系列 / 季 / 集三级的最近观看写进 `series_state`，这里只补历史顺序。
+	 *
+	 * 先 `await initialize()`：否则首次启动后立刻点播放时，还在读盘的那次初始化
+	 * 会用磁盘上的旧列表覆盖掉刚插入的记录。
 	 */
 	async function markViewed(seriesId: string) {
 		if (!seriesId) {
 			return;
 		}
+		await initialize();
 		const viewedAt = Date.now();
 		const previous = history.value;
 		const next = upsertHistoryEntry(previous, seriesId, viewedAt);

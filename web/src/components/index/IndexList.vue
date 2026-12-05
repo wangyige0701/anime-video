@@ -102,6 +102,13 @@ const page = ref(1);
 const keyword = ref(props.keyword);
 /** 请求版本号，用于丢弃过期响应（切换过滤条件或搜索词时可能并发） */
 let requestVersion = 0;
+/**
+ * 最近一次加载的 Promise。
+ *
+ * 定位会在初次加载还没落地时被点击，此时直接翻页会让先前的请求作废、
+ * 已加载数据被清空；先等这一轮结束再翻页。
+ */
+let pendingLoad: Promise<void> | null = null;
 /** 是否已经历过首次激活；keep-alive 下首次挂载也会触发 activated */
 let activatedOnce = false;
 
@@ -382,32 +389,163 @@ async function reload() {
  */
 async function load(reset: boolean) {
 	const version = ++requestVersion;
-	status.onLoading();
-	try {
-		await filter.initialize();
-		const data = await useVideoStore().pagination(page.value, props.pageSize, keyword.value, filter.query);
-		if (version !== requestVersion) {
-			return;
+	pendingLoad = (async () => {
+		status.onLoading();
+		try {
+			await filter.initialize();
+			const data = await useVideoStore().pagination(page.value, props.pageSize, keyword.value, filter.query);
+			if (version !== requestVersion) {
+				return;
+			}
+			if (reset) {
+				datas.length = 0;
+			}
+			if (!data.length) {
+				status.onOver();
+			} else {
+				datas.push(...data);
+			}
+			// 列表只含当前页，合并成员的标题与首图要从全量缓存里取
+			allSeries.value = await SeriesModel.getAllSeries();
+		} catch (error) {}
+		if (version === requestVersion) {
+			status.offLoading();
 		}
-		if (reset) {
-			datas.length = 0;
-		}
-		if (!data.length) {
-			status.onOver();
-		} else {
-			datas.push(...data);
-		}
-		// 列表只含当前页，合并成员的标题与首图要从全量缓存里取
-		allSeries.value = await SeriesModel.getAllSeries();
-	} catch (error) {}
-	if (version === requestVersion) {
-		status.offLoading();
-	}
+	})();
+	await pendingLoad;
 }
 
 onBeforeMount(() => {
 	void load(true);
 });
+
+/**
+ * 滚动定位到某个系列。
+ *
+ * 列表是按页追加的，目标大概率不在当前已加载的最后一页里：先一页页补到它出现，
+ * 再滚到卡片中间。切换过滤条件后目标可能被排除，此时返回 `false`，
+ * 由调用方决定怎么提示——列表自己不知道「定位」这个动作的上下文。
+ *
+ * 全程避让用户操作：翻页期间或滚动途中用户一动手（滚轮、触摸、按键、点击），
+ * 立刻结束本次定位，不再继续拉数据、也不再把滚动位置抢回来。
+ */
+async function locateSeries(seriesId: string): Promise<boolean> {
+	if (pendingLoad) {
+		await pendingLoad;
+	}
+	const watcher = watchScrollTakeover();
+	try {
+		// 一页 40 条，30 页足够覆盖任何本地媒体库；上限只是防呆，避免接口异常时死循环
+		let guard = 0;
+		while (!status.over && !datas.some((item) => item.id === seriesId) && guard < 30) {
+			if (watcher.takenOver) {
+				return true;
+			}
+			page.value++;
+			await load(false);
+			guard++;
+		}
+		if (watcher.takenOver) {
+			return true;
+		}
+		await nextTick();
+		const card = document.querySelector<HTMLElement>(`[data-series-id="${seriesId}"]`);
+		if (!card) {
+			return false;
+		}
+		const scroller = card.closest<HTMLElement>('.el-scrollbar__wrap') ?? document.scrollingElement;
+		if (scroller instanceof HTMLElement) {
+			scrollIntoCenter(scroller, card, watcher, () => {
+				watcher.dispose();
+			});
+		} else {
+			card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			watcher.dispose();
+		}
+		return true;
+	} catch {
+		watcher.dispose();
+		return false;
+	}
+}
+
+/**
+ * 监听「用户接管滚动」。
+ *
+ * 只认会改变滚动位置的输入：滚轮、触摸、方向键 / 翻页键、点击滚动条。
+ * 用捕获阶段挂在 window 上——指针可能落在卡片、遮罩或滚动条上，冒泡阶段的监听会漏。
+ */
+function watchScrollTakeover() {
+	let takenOver = false;
+	const types = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown'] as const;
+	const handler = () => {
+		takenOver = true;
+	};
+	for (const type of types) {
+		window.addEventListener(type, handler, { capture: true, passive: true });
+	}
+	return {
+		get takenOver() {
+			return takenOver;
+		},
+		dispose() {
+			for (const type of types) {
+				window.removeEventListener(type, handler, true);
+			}
+		},
+	};
+}
+
+/**
+ * 把目标卡片滚到视口中间。
+ *
+ * 用 rAF 自己插值，而不是 `scrollTo({ behavior: 'smooth' })`：后者一旦启动，
+ * 用户中途滚动时无法可靠地取消，会和用户抢滚动条。自己逐帧写 `scrollTop`
+ * 就能在任意一帧停下——把控制权还给用户。
+ */
+function scrollIntoCenter(
+	scroller: HTMLElement,
+	card: HTMLElement,
+	watcher: ReturnType<typeof watchScrollTakeover>,
+	done: () => void,
+) {
+	const offset = card.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+	const target = scroller.scrollTop + offset - (scroller.clientHeight - card.offsetHeight) / 2;
+	const max = scroller.scrollHeight - scroller.clientHeight;
+	const top = Math.max(0, Math.min(target, max));
+	const start = scroller.scrollTop;
+	const distance = top - start;
+	if (Math.abs(distance) < 1) {
+		done();
+		return;
+	}
+	// 距离越远时间越长，但都控制在 700ms 内：定位是辅助动作，不该让人等
+	const duration = Math.min(700, Math.max(240, Math.abs(distance) * 0.35));
+	const begin = performance.now();
+	const step = (now: number) => {
+		if (watcher.takenOver) {
+			done();
+			return;
+		}
+		const progress = Math.min(1, (now - begin) / duration);
+		// easeOutCubic：起步快、收尾稳，长距离滚动不会显得拖沓
+		scroller.scrollTop = start + distance * (1 - (1 - progress) ** 3);
+		if (progress < 1) {
+			requestAnimationFrame(step);
+			return;
+		}
+		done();
+	};
+	requestAnimationFrame(step);
+}
+
+/**
+ * 暴露给首页的定位能力。
+ *
+ * 只有首页需要「上次浏览」的定位提示，但它必须走列表自己的分页与过滤管线，
+ * 由列表对外提供入口，比让首页去猜分页状态更可靠。
+ */
+defineExpose({ locateSeries });
 </script>
 
 <style scoped lang="scss">

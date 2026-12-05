@@ -14,14 +14,14 @@ const seasons: PlaylistSeason[] = [
 		id: 'season-1',
 		title: '第一季',
 		episodes: [
-			{ id: 'episode-1', title: '第一集', path: 'a.mkv' },
-			{ id: 'episode-2', title: '第二集', path: 'b.mkv' },
+			{ id: 'episode-1', title: '第一集', path: 'a.mkv', kind: 'main' },
+			{ id: 'episode-2', title: '第二集', path: 'b.mkv', kind: 'main' },
 		],
 	},
 	{
 		id: 'season-2',
 		title: '第二季',
-		episodes: [{ id: 'episode-3', title: '第三集', path: 'c.mkv' }],
+		episodes: [{ id: 'episode-3', title: '第三集', path: 'c.mkv', kind: 'special' }],
 	},
 ];
 
@@ -36,7 +36,13 @@ describe('createPlaylist', () => {
 			seasonTitle: '第二季',
 			episodeTitle: '第三集',
 			videoPath: 'c.mkv',
+			episodeKind: 'special',
 		});
+	});
+
+	it('集类型随条目带到播放器', () => {
+		const entries = createPlaylist(series, seasons);
+		expect(entries.map((entry) => entry.episodeKind)).toEqual(['main', 'main', 'special']);
 	});
 
 	it('空季列表返回空数组', () => {

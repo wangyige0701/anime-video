@@ -1,4 +1,5 @@
 import type { VideoPlayData } from '@/@types/video';
+import type { EpisodeKind } from '~shared/episode-kind';
 import { LAST_EPISODE_ID_FIELD, LAST_SEASON_ID_FIELD, LAST_SERIES_ID_STORAGE_KEY } from '@/config/constants';
 import { VideoInfoStorage } from '@/utils/videoInfoStorage';
 import { ref } from 'vue';
@@ -23,6 +24,8 @@ export function createPlayerSession() {
 	const seriesTitle = ref('');
 	const seasonTitle = ref('');
 	const episodeTitle = ref('');
+	/** 集类型跟着当前媒体走：播放器标题区据此标注「特别篇」 */
+	const episodeKind = ref<EpisodeKind>('main');
 	const videoPath = ref('');
 	const lastSeriesId = ref('');
 	const lastSeasonId = ref('');
@@ -48,6 +51,7 @@ export function createPlayerSession() {
 		seriesTitle.value = data.seriesTitle;
 		seasonTitle.value = data.seasonTitle;
 		episodeTitle.value = data.episodeTitle;
+		episodeKind.value = data.episodeKind ?? 'main';
 		videoPath.value = data.videoPath;
 	}
 
@@ -120,6 +124,7 @@ export function createPlayerSession() {
 		seasonTitle.value = '';
 		episodeId.value = '';
 		episodeTitle.value = '';
+		episodeKind.value = 'main';
 		videoPath.value = '';
 	}
 
@@ -130,6 +135,7 @@ export function createPlayerSession() {
 		seriesTitle,
 		seasonTitle,
 		episodeTitle,
+		episodeKind,
 		videoPath,
 		lastSeriesId,
 		lastSeasonId,

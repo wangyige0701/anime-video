@@ -615,8 +615,10 @@ function onCardClickCapture(event: MouseEvent) {
 		color: #fff;
 	}
 
-	// 已收藏：主题色底一步到位，比只换图标虚实更容易扫到
+	// 已收藏：常显。扫列表时要能一眼看出哪些作品收藏过，
+	// 若也依赖悬停，等于每次都得把指针划过去才知道
 	&.is-active {
+		opacity: 1;
 		background: color-mix(in srgb, var(--theme) 88%, #000);
 		color: map.get(token.$theme, 'l-9');
 		box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);

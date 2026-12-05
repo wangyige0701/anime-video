@@ -78,6 +78,7 @@ export function usePlayerCommands() {
 			seasonTitle: entry.seasonTitle,
 			episodeId: entry.episodeId,
 			episodeTitle: entry.episodeTitle,
+			episodeKind: entry.episodeKind,
 			videoPath: entry.videoPath,
 		});
 		// 等待期间播放器可能已被关闭，身份被重置时不要再恢复播放

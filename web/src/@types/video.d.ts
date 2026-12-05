@@ -1,3 +1,5 @@
+import type { EpisodeKind } from '~shared/episode-kind';
+
 export interface VideoPlayData {
 	seriesTitle: string;
 	seriesId: string;
@@ -7,6 +9,8 @@ export interface VideoPlayData {
 	episodeId: string;
 	videoPath: string;
 	currentTime?: number;
+	/** 集类型：仅用于播放器标题区标注「特别篇」，缺省按正片处理 */
+	episodeKind?: EpisodeKind;
 }
 
 export interface VideoInfoEpisode extends Record<string, unknown> {

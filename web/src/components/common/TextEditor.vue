@@ -6,6 +6,7 @@
 			:contenteditable="props.editable && status.editor && !props.disabled && !props.loading"
 			:data-loading="props.loading"
 			@blur="onBlur"
+			@keydown="onKeydown"
 			@paste.prevent="paster"
 		>
 			{{ props.value || '' }}
@@ -93,6 +94,19 @@ watch(
 		editing.value = value;
 	},
 );
+
+/**
+ * 编辑态阻止键盘事件继续向外冒泡。
+ *
+ * 季标题位于 `el-collapse` 的头部，Element Plus 把空格 / 回车当作展开折叠的快捷键。
+ * 焦点在 contenteditable 里按空格时，事件一路冒到头部，结果一个字没输进去、
+ * 面板先合上了。只拦编辑态：非编辑态仍是普通文本，头部该收到的快捷键照旧。
+ */
+function onKeydown(event: KeyboardEvent) {
+	if (status.editor) {
+		event.stopPropagation();
+	}
+}
 
 function paster(e: ClipboardEvent) {
 	const text = e.clipboardData?.getData?.('text/plain');

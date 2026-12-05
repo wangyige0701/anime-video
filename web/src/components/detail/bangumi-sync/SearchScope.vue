@@ -1,0 +1,194 @@
+<template>
+	<el-popover
+		v-model:visible="open"
+		placement="bottom-end"
+		:width="236"
+		trigger="click"
+		popper-class="bangumi-scope-popper"
+	>
+		<template #reference>
+			<button type="button" class="scope-trigger" aria-label="调整搜索范围" @keydown.esc="open = false">
+				<span>搜索范围 {{ pages }} 页</span>
+				<el-icon class="scope-caret"><CaretBottom /></el-icon>
+			</button>
+		</template>
+		<div class="scope-panel" @keydown.esc="open = false">
+			<p class="scope-title">每个关键词查询页数</p>
+			<div class="scope-options">
+				<button
+					v-for="page in pageOptions"
+					:key="page"
+					type="button"
+					class="scope-option"
+					:class="{ 'is-active': page === pages }"
+					:aria-pressed="page === pages"
+					@click="pick(page)"
+				>
+					{{ page }}
+				</button>
+			</div>
+			<p class="scope-summary">{{ summary }}</p>
+		</div>
+	</el-popover>
+</template>
+
+<script setup lang="ts">
+import { CaretBottom } from '@element-plus/icons-vue';
+import { computed, ref } from 'vue';
+import { BANGUMI_SEARCH_PAGE_SIZE, BANGUMI_SEARCH_PAGES_MAX, BANGUMI_SEARCH_PAGES_MIN } from '~shared/bangumi-search';
+
+/**
+ * 搜索范围控件（每个关键词查几页）。
+ *
+ * 只做「一行小字 + 点开的浮层」：它是可选参数，不能常驻占位——
+ * 一旦铺开就会挤压「补充说明」的输入框，或让结果区凭空多出一块。
+ * 点数字立刻生效并收起，没有确认按钮；页数只作用于下一次匹配，所以不随请求禁用。
+ */
+const props = withDefaults(
+	defineProps<{
+		/** 上一次匹配取回的候选数：展示出来，用户才能确认调大页数是否生效 */
+		candidateCount?: number;
+		/** 正在检索：说明此时改的是下一次请求 */
+		matching?: boolean;
+	}>(),
+	{
+		candidateCount: 0,
+		matching: false,
+	},
+);
+
+const pages = defineModel<number>({ default: BANGUMI_SEARCH_PAGES_MIN });
+/** 浮层开合：选中后立即收起，避免它悬在结果上挡住视线 */
+const open = ref(false);
+
+const pageOptions = Array.from(
+	{ length: BANGUMI_SEARCH_PAGES_MAX - BANGUMI_SEARCH_PAGES_MIN + 1 },
+	(_, index) => BANGUMI_SEARCH_PAGES_MIN + index,
+);
+
+/**
+ * 说明文案。
+ *
+ * 匹配后换成「已取回多少条」：用户调大页数就是为了看到候选变多，
+ * 只给静态提示无法判断改动是否生效；正在检索时明确「改动在重新匹配时生效」。
+ */
+const summary = computed(() => {
+	const size = `每页 ${BANGUMI_SEARCH_PAGE_SIZE} 条`;
+	const count = props.candidateCount;
+	if (count) {
+		return `已取回 ${count} 条候选；改动在重新匹配时生效`;
+	}
+	if (props.matching) {
+		return `检索中；改动在重新匹配时生效`;
+	}
+	return `${size}，最多 ${BANGUMI_SEARCH_PAGE_SIZE * BANGUMI_SEARCH_PAGES_MAX} 条候选`;
+});
+
+function pick(page: number) {
+	pages.value = page;
+	open.value = false;
+}
+</script>
+
+<style scoped lang="scss">
+@use 'sass:map';
+@use '@/scss/token.scss' as token;
+@use '@/scss/mixin/text.scss' as text;
+
+/**
+ * 触发入口。
+ *
+ * 12px、`l-6`：与「补充说明（可选）」同级，属于「扫一眼能看到、但不抢结果」的强度；
+ * 放在同一行时只占一行文字宽度，不挤压输入框。
+ */
+.scope-trigger {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: map.get(token.$theme, 'l-6');
+	font-size: 0.75rem;
+	line-height: 1.4;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: color 0.16s ease;
+
+	.scope-caret {
+		font-size: 0.8125rem;
+	}
+
+	&:hover,
+	&:focus-visible {
+		color: map.get(token.$theme, 'l-8');
+		outline: none;
+	}
+}
+
+.scope-title {
+	margin: 0 0 8px;
+	@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-7'));
+}
+
+.scope-options {
+	display: flex;
+	gap: 6px;
+}
+
+/**
+ * 页数选项：等宽方块比单选组紧凑，选中态铺主题色。
+ * 点一下立即生效并收起浮层，不需要额外的「确定」。
+ */
+.scope-option {
+	flex: 1;
+	height: 30px;
+	border: 0;
+	border-radius: 8px;
+	background-color: rgba(255, 255, 255, 0.08);
+	color: map.get(token.$theme, 'l-8');
+	font-size: 0.8125rem;
+	line-height: 1;
+	cursor: pointer;
+	transition:
+		background-color 0.16s ease,
+		color 0.16s ease;
+
+	&:hover,
+	&:focus-visible {
+		background-color: rgba(255, 255, 255, 0.16);
+		outline: none;
+	}
+
+	&.is-active {
+		background-color: map.get(token.$theme, 'primary');
+		color: map.get(token.$theme, 'l-9');
+		font-weight: 600;
+	}
+}
+
+.scope-summary {
+	margin: 10px 0 0;
+	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-5'));
+}
+</style>
+
+<style lang="scss">
+@use 'sass:map';
+@use '@/scss/token.scss' as token;
+
+/**
+ * 浮层根节点由 Element 渲染，没有 scoped 属性，变量只能在这里覆盖。
+ * 默认按亮色主题取白底，不换会在紫色对话框上弹出一个白块。
+ */
+body .el-popper.bangumi-scope-popper {
+	--el-bg-color-overlay: #{map.get(token.$theme, 'd-5')};
+	--el-popper-bg-color-light: #{map.get(token.$theme, 'd-5')};
+	--el-border-color-light: #{map.get(token.$theme, 'l-3')};
+	--el-popover-bg-color: #{map.get(token.$theme, 'd-5')};
+	--el-popover-border-color: #{map.get(token.$theme, 'l-3')};
+	--el-popover-border-radius: 10px;
+	--el-popover-padding: 12px 14px;
+	--el-box-shadow-light: 0 10px 26px rgba(0, 0, 0, 0.42);
+}
+</style>

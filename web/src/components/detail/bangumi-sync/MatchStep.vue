@@ -5,7 +5,11 @@
 			:disabled="props.matching"
 			tip="结果不对？写下说明后点页脚「重新匹配」"
 			placeholder="例如：第二季对应的是「第 2 部分」，第三季是分割放送"
-		/>
+		>
+			<template #extra>
+				<SearchScope v-model="pages" :candidate-count="props.candidates.length" :matching="props.matching" />
+			</template>
+		</SyncHint>
 		<div v-for="(season, index) in props.seasons" :key="season.seasonId" class="season">
 			<div class="season-head">
 				<span class="path">{{ season.path }}</span>
@@ -45,7 +49,9 @@
 
 <script setup lang="ts">
 import type { BangumiCandidate, BangumiMatchSeason } from '@/@types/bangumi-sync';
+import { DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
 import { MAX_SUBJECTS_PER_SEASON } from '@/utils/bangumiSync';
+import SearchScope from './SearchScope.vue';
 import SyncHint from './SyncHint.vue';
 
 /**
@@ -63,6 +69,9 @@ const props = defineProps<{
 
 /** 补充说明：由外层持有，重新匹配时随请求一起发出，组件只负责编辑 */
 const hint = defineModel<string>('hint', { default: '' });
+
+/** 每个关键词查几页：与补充说明同排，展开说明时移到输入框右侧 */
+const pages = defineModel<number>('pages', { default: DEFAULT_BANGUMI_SEARCH_PAGES });
 
 const emit = defineEmits<{
 	(e: 'update-subjects', index: number, subjectIds: number[]): void;

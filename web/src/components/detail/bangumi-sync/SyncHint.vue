@@ -9,8 +9,11 @@
 			<template v-else>
 				<span class="hint-title">补充说明</span>
 				<span class="hint-tip">{{ props.tip }}</span>
-				<el-button class="hint-collapse" text size="small" @click="expanded = false">收起</el-button>
 			</template>
+			<!-- 附加设置（如搜索范围）：始终在同一行，靠弹出层展开，不占输入框的宽度 -->
+			<div v-if="$slots.extra" class="hint-extra">
+				<slot name="extra"></slot>
+			</div>
 		</div>
 		<el-input
 			v-if="expanded"
@@ -22,9 +25,13 @@
 			:placeholder="props.placeholder"
 			:disabled="props.disabled"
 		/>
-		<p v-if="expanded" class="hint-limit">
-			说明会让模型整段重算，同一系列 {{ HINT_WINDOW_MINUTES }} 分钟内最多 {{ HINT_MAX_ATTEMPTS }} 次
-		</p>
+		<!-- 「收起」放在输入框下方：留在头部会挤到触发器左边，展开前后位置不一致 -->
+		<div v-if="expanded" class="hint-foot">
+			<p class="hint-limit">
+				说明会让模型整段重算，同一系列 {{ HINT_WINDOW_MINUTES }} 分钟内最多 {{ HINT_MAX_ATTEMPTS }} 次
+			</p>
+			<el-button class="hint-collapse" text size="small" @click="expanded = false">收起</el-button>
+		</div>
 	</div>
 </template>
 
@@ -76,46 +83,27 @@ const HINT_WINDOW_MINUTES = Math.round(HINT_WINDOW_MS / 60000);
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	min-height: 20px;
+	// 收起态是 24px 高的按钮，展开态是文本：统一高度，附加设置才不会上下跳
+	min-height: 24px;
 }
 
-/**
- * 收起态的触发器。
- *
- * 不用默认按钮外观：这里要的是一行低调的文字链接，
- * 带边框或底色的按钮会和旁边的结果标题抢视觉重心。
- */
-.hint-toggle {
-	margin: 0;
-	padding: 0;
-	height: auto;
-	color: map.get(token.$theme, 'l-7');
-	font-size: 0.75rem;
-	font-weight: 400;
-
-	.el-icon {
-		margin-right: 4px;
-		font-size: 0.8125rem;
-	}
-
-	&:hover,
-	&:focus-visible {
-		color: map.get(token.$theme, 'l-9');
-		background-color: transparent;
-	}
+/* 附加设置靠右：与左侧「补充说明」同处一行，两者之间留白自动撑开 */
+.hint-extra {
+	display: flex;
+	align-items: center;
+	margin-left: auto;
 }
 
-.hint-title {
-	flex-shrink: 0;
-	@include text.text(0.8125rem, 1.5, map.get(token.$theme, 'l-8'));
-}
-
-.hint-tip {
-	@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-6'));
+.hint-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 6px;
 }
 
 .hint-collapse {
-	margin-left: auto;
+	flex: none;
 	padding: 0;
 	height: auto;
 	color: map.get(token.$theme, 'l-6');
@@ -130,7 +118,7 @@ const HINT_WINDOW_MINUTES = Math.round(HINT_WINDOW_MS / 60000);
 }
 
 .hint-limit {
-	margin: 6px 0 0;
+	margin: 0;
 	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-5'));
 }
 </style>

@@ -15,42 +15,8 @@
 			</span>
 		</div>
 
-		<div v-if="step === 0" class="scope-row">
-			<el-popover
-				v-model:visible="scopeOpen"
-				placement="bottom-end"
-				:width="236"
-				trigger="click"
-				popper-class="bangumi-scope-popper"
-			>
-				<template #reference>
-					<button
-						type="button"
-						class="scope-trigger"
-						aria-label="调整搜索范围"
-						@keydown.esc="scopeOpen = false"
-					>
-						<span>搜索范围 {{ searchPages }} 页</span>
-						<el-icon><CaretBottom /></el-icon>
-					</button>
-				</template>
-				<div class="scope-panel" @keydown.esc="scopeOpen = false">
-					<p class="scope-title">每个关键词查询页数</p>
-					<div class="scope-options">
-						<button
-							v-for="page in pageOptions"
-							:key="page"
-							type="button"
-							class="scope-option"
-							:class="{ 'is-active': page === searchPages }"
-							@click="pickPages(page)"
-						>
-							{{ page }}
-						</button>
-					</div>
-					<p class="scope-summary">{{ scopeSummary }}</p>
-				</div>
-			</el-popover>
+		<div v-if="step === 0 && !started" class="scope-row">
+			<SearchScope v-model="searchPages" variant="trigger" />
 		</div>
 
 		<div v-loading="busy" class="body">
@@ -72,6 +38,7 @@
 				<MatchStep
 					v-else-if="step === 0"
 					v-model:hint="matchHint"
+					v-model:pages="searchPages"
 					:seasons="seasons"
 					:candidates="candidates"
 					:notes="matchNotes"
@@ -103,9 +70,9 @@
 import type { BangumiCurrentSnapshot } from '@/utils/bangumiSync';
 import type { DialogManager } from '@/utils/dialog';
 import type { BangumiFooterKey } from '@/utils/bangumiSync';
-import { CaretBottom, Check, Right } from '@element-plus/icons-vue';
-import { BANGUMI_SEARCH_PAGE_SIZE, BANGUMI_SEARCH_PAGES_MAX, BANGUMI_SEARCH_PAGES_MIN } from '~shared/bangumi-search';
+import { Check, Right } from '@element-plus/icons-vue';
 import MatchStep from './MatchStep.vue';
+import SearchScope from './SearchScope.vue';
 import PreviewStep from './PreviewStep.vue';
 import { useBangumiSync } from './useBangumiSync';
 
@@ -140,7 +107,6 @@ const {
 	alignHint,
 	candidates,
 	matchNotes,
-	match,
 	searchPages,
 	preview,
 	diff,
@@ -160,38 +126,6 @@ const {
 	setAllEpisodes,
 	footer,
 } = useBangumiSync(props);
-
-/** 页数选项：边界来自共享常量，前端不再写一套数字 */
-const pageOptions = Array.from(
-	{ length: BANGUMI_SEARCH_PAGES_MAX - BANGUMI_SEARCH_PAGES_MIN + 1 },
-	(_, index) => BANGUMI_SEARCH_PAGES_MIN + index,
-);
-
-/** 面板开合：选中页数后立即收起，避免它悬在结果上挡住视线 */
-const scopeOpen = ref(false);
-
-/**
- * 搜索范围的说明。
- *
- * 匹配完成后换成「已取回多少条」：用户调大页数就是为了看到候选变多，
- * 只给静态提示的话，无法判断这次改动到底生效了没有。
- */
-const scopeSummary = computed(() => {
-	const size = `每页 ${BANGUMI_SEARCH_PAGE_SIZE} 条`;
-	const count = match.value?.candidates.length;
-	if (count) {
-		return `${size}，本次已取回 ${count} 条候选；改动在重新匹配时生效`;
-	}
-	if (status.matching) {
-		return `${size}，检索中；改动在重新匹配时生效`;
-	}
-	return `${size}，最多 ${BANGUMI_SEARCH_PAGE_SIZE * BANGUMI_SEARCH_PAGES_MAX} 条候选`;
-});
-
-function pickPages(page: number) {
-	searchPages.value = page;
-	scopeOpen.value = false;
-}
 
 /** 页脚按钮的行为：按钮集合由 `describeSyncFooter()` 决定，这里只按 key 接线 */
 const actions: Record<BangumiFooterKey, () => void> = {
@@ -290,40 +224,10 @@ watchEffect(() => {
 	color: map.get(token.$theme, 'l-6');
 }
 
-/**
- * 搜索范围入口。
- *
- * 只保留右对齐的一行小字：它是一次性的可选参数，不该在步骤条下面占一整行，
- * 和「匹配季与条目」抢视线。点开才显示页数选项，选完立即收起。
- */
 .scope-row {
 	display: flex;
 	justify-content: flex-end;
 	margin: -2px 0 8px;
-}
-
-.scope-trigger {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: map.get(token.$theme, 'l-6');
-	font-size: 0.75rem;
-	line-height: 1.4;
-	cursor: pointer;
-	transition: color 0.16s ease;
-
-	.el-icon {
-		font-size: 0.8125rem;
-	}
-
-	&:hover,
-	&:focus-visible {
-		color: map.get(token.$theme, 'l-8');
-		outline: none;
-	}
 }
 
 .body {
@@ -355,74 +259,5 @@ watchEffect(() => {
 	margin: 0;
 	padding-left: 18px;
 	@include text.text(0.8125rem, 1.6, map.get(token.$theme, 'l-7'));
-}
-</style>
-
-<style lang="scss">
-@use 'sass:map';
-@use '@/scss/token.scss' as token;
-@use '@/scss/mixin/text.scss' as text;
-
-/**
- * 搜索范围弹层。
- *
- * 挂在 body 上，scoped 样式命中不到。Element 的 popover 默认按亮色主题取浮层底色
- * （`--el-bg-color-overlay` 为白），这里换成与对话框一致的深色，并沿用同一套描边。
- */
-body .el-popper.bangumi-scope-popper {
-	--el-bg-color-overlay: #{map.get(token.$theme, 'd-5')};
-	--el-popper-bg-color-light: #{map.get(token.$theme, 'd-5')};
-	--el-border-color-light: #{map.get(token.$theme, 'l-3')};
-	--el-popover-bg-color: #{map.get(token.$theme, 'd-5')};
-	--el-popover-border-color: #{map.get(token.$theme, 'l-3')};
-	--el-popover-border-radius: 10px;
-	--el-popover-padding: 12px 14px;
-	--el-box-shadow-light: 0 10px 26px rgba(0, 0, 0, 0.42);
-
-	.scope-title {
-		margin: 0 0 8px;
-		@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-7'));
-	}
-
-	.scope-options {
-		display: flex;
-		gap: 6px;
-	}
-
-	/**
-	 * 页数选项：五个等宽方块比单选组更紧凑，选中态直接铺主题色。
-	 * 点一下立即生效并收起面板，不需要额外的「确定」。
-	 */
-	.scope-option {
-		flex: 1;
-		height: 30px;
-		border: 0;
-		border-radius: 8px;
-		background-color: rgba(255, 255, 255, 0.08);
-		color: map.get(token.$theme, 'l-8');
-		font-size: 0.8125rem;
-		line-height: 1;
-		cursor: pointer;
-		transition:
-			background-color 0.16s ease,
-			color 0.16s ease;
-
-		&:hover,
-		&:focus-visible {
-			background-color: rgba(255, 255, 255, 0.16);
-			outline: none;
-		}
-
-		&.is-active {
-			background-color: map.get(token.$theme, 'primary');
-			color: map.get(token.$theme, 'l-9');
-			font-weight: 600;
-		}
-	}
-
-	.scope-summary {
-		margin: 10px 0 0;
-		@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-5'));
-	}
 }
 </style>

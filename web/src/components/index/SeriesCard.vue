@@ -500,17 +500,19 @@ function onCardClickCapture(event: MouseEvent) {
 	box-shadow:
 		inset 0 0 0 1px rgba(255, 255, 255, 0.22),
 		0 2px 10px rgba(0, 0, 0, 0.55),
-		0 0 14px color-mix(in srgb, var(--theme) 45%, transparent);
+		0 0 14px color-mix(in srgb, #{map.get(token.$theme, 'primary')} 45%, transparent);
 }
 
-// 呼吸圆点：小、亮、只改透明度与光晕，比给整块胶囊做动画安静
+// 呼吸圆点：小、亮、只改透明度，比给整块胶囊做动画安静。
+// 颜色取主题 map 的 `l-5`（40% 白 + 主题色）：再淡一档就和白色分不出，
+// 5-6px 的点在深色胶囊上会被看成白点，换主题也看不出变化（l-6 及以上就是这样）。
 .last-viewed-dot {
-	width: 5px;
-	height: 5px;
+	width: 6px;
+	height: 6px;
 	flex: none;
 	border-radius: 50%;
-	background: color-mix(in srgb, var(--theme) 25%, #fff);
-	box-shadow: 0 0 6px color-mix(in srgb, var(--theme) 60%, transparent);
+	background: map.get(token.$theme, 'l-5');
+	box-shadow: 0 0 7px color-mix(in srgb, #{map.get(token.$theme, 'primary')} 85%, transparent);
 	animation: last-viewed-pulse 1.8s ease-in-out infinite;
 }
 
@@ -581,7 +583,7 @@ function onCardClickCapture(event: MouseEvent) {
 	border-radius: inherit;
 	box-shadow:
 		inset 0 0 0 1px rgba(255, 255, 255, 0.5),
-		inset 0 0 26px color-mix(in srgb, var(--theme) 42%, transparent);
+		inset 0 0 26px color-mix(in srgb, #{map.get(token.$theme, 'primary')} 42%, transparent);
 	pointer-events: none;
 }
 

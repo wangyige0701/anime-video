@@ -632,6 +632,10 @@ export async function runPreview(
  *
  * 一部作品的多条条目名通常只差「第2部分」「第二季」这类后缀，直接拼起来会得到一长串
  * 重复的作品名。这里取第一条的名字作为基底，后续条目只保留差异部分追加在后面。
+ *
+ * 多条目之间必须用分隔符（` / `）而不是空格：空格连写时「某动画 OVA」会被读成
+ * 一个标题，让人以为这一季就是 OVA。分隔符表明它们是并列的多个来源，
+ * 这一季同时包含这些条目的内容。
  */
 export function normalizeSeasonTitle(names: string[]) {
 	const cleaned = names.map((name) => name.trim()).filter(Boolean);
@@ -656,7 +660,7 @@ export function normalizeSeasonTitle(names: string[]) {
 				.trim();
 		})
 		.filter(Boolean);
-	return extras.length ? `${base} ${extras.join(' / ')}` : base;
+	return extras.length ? [base, ...extras].join(' / ') : base;
 }
 
 /**

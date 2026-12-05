@@ -33,5 +33,14 @@
 		"vite.config.*": "jsconfig*, vitest.config.*, cypress.config.*, playwright.config.*",
 		"package.json": "package-lock.json, pnpm*, .yarnrc*, yarn*, .eslint*, eslint*, .oxlint*, oxlint*, .oxfmt*, .prettier*, prettier*, .editorconfig"
 	},
-	"vitest.rootConfig": "${workspaceFolder}/vitest.config.ts"
+	"vitest.rootConfig": "${workspaceFolder}/vitest.config.ts",
+	"git.ignoredRepositories": ["hls/build-test/_deps/googletest-src"],
+	"search.exclude": {
+		"hls/build/**": true,
+		"hls/build-test/**": true
+	},
+	"files.watcherExclude": {
+		"hls/build/**": true,
+		"hls/build-test/**": true
+	}
 }

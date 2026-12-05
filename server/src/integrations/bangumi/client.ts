@@ -5,6 +5,7 @@
  * 所以 UA 必须来自配置而不是 Node 默认值。
  */
 import { Status } from '~shared/http-status';
+import { BANGUMI_SEARCH_PAGE_SIZE } from '~shared/bangumi-search';
 import { ApiError } from '~server/src/error';
 import { resolveBangumiConfig } from './config';
 import { isBangumiConfigured, readSettings } from '~server/src/settings/store';
@@ -45,14 +46,23 @@ async function endpoint(path: string) {
 	};
 }
 
+/** 搜索的一页：条目与命中总数（用于判断还要不要翻页） */
+export interface BangumiSearchPage {
+	data: BangumiSubjectSummary[];
+	total: number;
+}
+
 /**
- * 搜索动画条目。
+ * 搜索动画条目的一页。
  *
  * 同时用中文名和日文名各搜一次由调用方决定；这里只负责单次查询。
- * 搜索失败不抛错而是返回空数组：匹配阶段还有候选可试，整体失败由调用方判断。
+ * `limit` / `offset` 必须放在 **query** 上：放 body 会被上游忽略，永远返回第一页。
+ * 搜索失败不抛错而是返回空页：匹配阶段还有别的关键词可试，整体失败由调用方判断。
  */
-export async function searchSubjects(keyword: string, limit = 20): Promise<BangumiSubjectSummary[]> {
-	const { url, headers, timeout, proxy } = await endpoint('/v0/search/subjects');
+export async function searchSubjects(keyword: string, offset = 0): Promise<BangumiSearchPage> {
+	const { url, headers, timeout, proxy } = await endpoint(
+		`/v0/search/subjects?limit=${BANGUMI_SEARCH_PAGE_SIZE}&offset=${offset}`,
+	);
 	const response = await requestJsonWithRetry<BangumiSearchResponse>(url, {
 		method: 'POST',
 		headers,
@@ -62,9 +72,9 @@ export async function searchSubjects(keyword: string, limit = 20): Promise<Bangu
 		body: { keyword, filter: { type: [SUBJECT_TYPE_ANIME] } },
 	});
 	if (response.status !== 200 || !response.data) {
-		return [];
+		return { data: [], total: 0 };
 	}
-	return (response.data.data ?? []).slice(0, limit);
+	return { data: response.data.data ?? [], total: response.data.total ?? 0 };
 }
 
 /** 取条目详情；不存在时返回 null，由调用方决定是跳过还是报错 */

@@ -15,6 +15,14 @@
 			</span>
 		</div>
 
+		<div v-if="step === 0" class="scope">
+			<span class="scope-label">搜索范围</span>
+			<el-select v-model="searchPages" class="scope-select" popper-class="bangumi-popper">
+				<el-option v-for="page in pageOptions" :key="page" :value="page" :label="`${page} 页`" />
+			</el-select>
+			<span class="scope-tip">{{ scopeTip }}</span>
+		</div>
+
 		<div v-loading="busy" class="body">
 			<el-scrollbar max-height="calc(80vh - 150px)">
 				<div v-if="!started" class="intro">
@@ -66,6 +74,7 @@ import type { BangumiCurrentSnapshot } from '@/utils/bangumiSync';
 import type { DialogManager } from '@/utils/dialog';
 import type { BangumiFooterKey } from '@/utils/bangumiSync';
 import { Check, Right } from '@element-plus/icons-vue';
+import { BANGUMI_SEARCH_PAGE_SIZE, BANGUMI_SEARCH_PAGES_MAX, BANGUMI_SEARCH_PAGES_MIN } from '~shared/bangumi-search';
 import MatchStep from './MatchStep.vue';
 import PreviewStep from './PreviewStep.vue';
 import { useBangumiSync } from './useBangumiSync';
@@ -101,6 +110,8 @@ const {
 	alignHint,
 	candidates,
 	matchNotes,
+	match,
+	searchPages,
 	preview,
 	diff,
 	selection,
@@ -119,6 +130,24 @@ const {
 	setAllEpisodes,
 	footer,
 } = useBangumiSync(props);
+
+/** 页数选项：边界来自共享常量，前端不再写一套数字 */
+const pageOptions = Array.from(
+	{ length: BANGUMI_SEARCH_PAGES_MAX - BANGUMI_SEARCH_PAGES_MIN + 1 },
+	(_, index) => BANGUMI_SEARCH_PAGES_MIN + index,
+);
+
+/**
+ * 搜索范围的说明。
+ *
+ * 匹配完成后换成「已取回多少条」：用户调大页数就是为了看到候选变多，
+ * 只给静态提示的话，无法判断这次改动到底生效了没有。
+ */
+const scopeTip = computed(() => {
+	const size = `每页 ${BANGUMI_SEARCH_PAGE_SIZE} 条`;
+	const count = match.value?.candidates.length;
+	return count ? `${size}，已取回 ${count} 条候选` : `${size}，页数越多候选越全，检索也越慢`;
+});
 
 /** 页脚按钮的行为：按钮集合由 `describeSyncFooter()` 决定，这里只按 key 接线 */
 const actions: Record<BangumiFooterKey, () => void> = {
@@ -215,6 +244,34 @@ watchEffect(() => {
 	flex-shrink: 0;
 	font-size: 1rem;
 	color: map.get(token.$theme, 'l-6');
+}
+
+/**
+ * 搜索范围一行。
+ *
+ * 放在步骤条与结果之间、且只在第一步显示：它在「开始同步」之前就要能改，
+ * 匹配完还要能就地调整后重新匹配；第二步与搜索无关，留着只会让人以为它也作用于对齐。
+ */
+.scope {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+	margin-bottom: 12px;
+}
+
+.scope-label {
+	flex-shrink: 0;
+	@include text.text(0.8125rem, 1.5, map.get(token.$theme, 'l-8'));
+}
+
+.scope-select {
+	flex-shrink: 0;
+	width: 88px;
+}
+
+.scope-tip {
+	@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-5'));
 }
 
 .body {

@@ -11,6 +11,7 @@ import {
 	runMatch,
 	runPreview,
 } from '~server/src/integrations/bangumi/sync';
+import { normalizeBangumiSearchPages } from '~shared/bangumi-search';
 import { hintLimiter } from '~server/src/integrations/bangumi/hint-limit';
 import type { ApplyInput, LocalSeasonInput, SeasonMappingInput } from '~server/src/integrations/bangumi/sync';
 
@@ -34,8 +35,9 @@ export class BangumiController {
 	@HttpMethod.Post('/series/:seriesId/bangumi/match')
 	@Validate(() => bangumiMatchSchema)
 	public async match(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
-		const { hint } = (ctx.request.body ?? {}) as { hint?: string };
+		const { hint, searchPages } = (ctx.request.body ?? {}) as { hint?: string; searchPages?: number };
 		const instruction = normalizeHint(hint);
+		const pages = normalizeBangumiSearchPages(searchPages);
 		// 只有真的带说明才计数：首次匹配和「什么都不改再来一次」不该占用户的额度
 		if (instruction) {
 			hintLimiter.consume(seriesId);
@@ -48,7 +50,7 @@ export class BangumiController {
 			readLocalSeasons(group),
 			Promise.all(group.slice(1).map((member) => member.title)),
 		]);
-		const result = await runMatch(seriesName, seriesTitle, seasons, memberTitles, instruction);
+		const result = await runMatch(seriesName, seriesTitle, seasons, memberTitles, instruction, pages);
 		ctx.log.info(
 			{
 				event: 'series.bangumi.matched',
@@ -56,6 +58,8 @@ export class BangumiController {
 				members: memberTitles.length,
 				seasons: seasons.length,
 				candidates: result.candidates.length,
+				// 页数记下来：候选数异常时先看是用户只查了一页，还是上游结果变了
+				searchPages: pages,
 				// 只记「有没有补充说明」，提示词正文不进日志
 				hinted: Boolean(instruction),
 			},

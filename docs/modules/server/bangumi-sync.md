@@ -65,12 +65,24 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 `match` 与 `preview` 还接受一个可选的 `hint`（用户补充说明），见下节。
 
+`match` 另接受一个可选的 `searchPages`（每个关键词查几页，见「搜索范围」一节）；`preview` 与 `apply` 不需要它。
+
 **同步范围是合并组，不是单个系列。** 详情页把主系列与被合并系列的季拼在一起展示，同步必须覆盖同一范围，否则成员的季永远拿不到标题与排序：
 
 - `BangumiController.mergeGroup()` 按主系列的 `mergedIds` 取成员（悬空 id 跳过）；
 - `readLocalSeasons()` 遍历整组，成员季的 `path` 加「系列名 / 季目录名」前缀——两组都可能有叫「正片」的季目录；
 - `runMatch()` 额外接收成员标题参与搜索关键词（续作常是另一个名字）；
 - `applyChangeSet()` 接收整组，按 `seasonId` 跨系列查找季，系列字段（标题/简介/日期/状态/类型）仍只写主系列，保存时等整组落盘。
+
+## 搜索范围（按次配置）
+
+搜索接口分页返回，用户能调的是「每个关键词查几页」，不是单页条数：
+
+- **单页固定 20 条**（`shared/bangumi-search.ts` 的 `BANGUMI_SEARCH_PAGE_SIZE`）。上游 `limit` 上限是 50，但 20 正好复刻「每关键词最多 20 个候选」的历史行为，页数 × 20 也方便向用户解释候选规模。
+- **页数 1–5，默认 1**，由 `match` 请求体的 `searchPages` 传入（`bangumi-sync.ts` 的 zod 校验范围，编排层再用 `normalizeBangumiSearchPages()` 兜底）。它是**这一次同步的参数**，不进 `settings.json`：不同名字的同名作品数量差别很大，逐次选择比一个全局值合理。
+- **分页参数必须放 query**：`POST /v0/search/subjects?limit=20&offset=40`。放 body 会被上游忽略并永远返回第一页（已用真实接口核对）；`client.ts` 的 `searchSubjects(keyword, offset)` 返回 `{ data, total }`。
+- **单关键词串行翻页**：`collectSubjectPages()` 按 `offset += 本页条数` 逐页取，遇到空页、已取满 `total`、或页数用完即停；最后一页不满 20 条时靠 `total` 停下，不硬翻一页必然为空的请求。关键词之间仍按 `bangumi.concurrency` 并发。
+- 上次匹配没命中时，把页数调大再点「重新匹配」即可扩大候选池，不需要改全局设置。
 
 ## 用户补充说明（人工纠正）
 

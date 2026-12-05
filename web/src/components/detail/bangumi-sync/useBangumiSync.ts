@@ -7,6 +7,7 @@ import type {
 } from '@/utils/bangumiSync';
 import { computed, ref } from 'vue';
 import { useVueStatusRef } from 'status-ref/vue';
+import { DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
 import { getSeriesStatusName } from '~shared/series-status';
 import { getSeriesTypeName } from '~shared/series-types';
 import { applyBangumi, matchBangumi, previewBangumi } from '@/api/bangumi';
@@ -83,6 +84,13 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 */
 	const matchHint = ref('');
 	const alignHint = ref('');
+	/**
+	 * 本次检索每个关键词翻几页。
+	 *
+	 * 不写进全局设置：候选规模取决于这个名字有多少同名作品，逐次选择更合适。
+	 * 重新匹配用的就是当前值，改完直接点页脚按钮即可。
+	 */
+	const searchPages = ref(DEFAULT_BANGUMI_SEARCH_PAGES);
 	const selection = ref<BangumiSelection>(emptySelection());
 
 	/** 任何一步请求进行中都算忙碌：此时关闭对话框会让请求结果无处落地 */
@@ -209,7 +217,10 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	async function loadMatch() {
 		status.onMatching();
 		try {
-			const result = await matchBangumi(props.seriesId, compactHint(matchHint.value));
+			const result = await matchBangumi(props.seriesId, {
+				hint: compactHint(matchHint.value),
+				searchPages: searchPages.value,
+			});
 			match.value = result;
 			// 复制一份可编辑的镜像：候选条目要能被用户改写，不能直接改接口返回值
 			seasons.value = result.seasons.map((season) => ({ ...season, subjectIds: [...season.subjectIds] }));
@@ -326,8 +337,10 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		seasons,
 		matchHint,
 		alignHint,
+		searchPages,
 		candidates,
 		matchNotes,
+		match,
 		preview,
 		diff,
 		selection,

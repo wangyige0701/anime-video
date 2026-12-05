@@ -212,6 +212,7 @@
 `components/detail/BangumiSync.vue` 只是详情页标题行右侧的入口（打开对话框 + 处理结果），对话框内容拆在 `components/detail/bangumi-sync/`：`SyncDialog.vue`（步骤条、两步面板与页脚）、`MatchStep.vue`、`PreviewStep.vue`，流程与派生状态在 `useBangumiSync.ts`。对接服务端 `POST /data/series/:id/bangumi/{match,preview,apply}` 三段接口，接口与推断规则见 `docs/modules/server/bangumi-sync.md`，面板自身的流程、差异规则与布局约束见 `docs/modules/web/bangumi-sync.md`，变更记录见 `docs/changes/web/2026-11-27-bangumi-sync-ui.md`。
 
 - **打开对话框不检索**：面板先显示说明（这次会检索哪些季、含哪些合并系列），点「开始同步」才发 `match`。`match` 会请求 Bangumi 并可能调用模型，点开就发不可接受；`describeSyncFooter()` 的 `started: false` 分支只给「取消 / 开始同步」。
+- **搜索范围是每次匹配的参数**：`SyncDialog` 在第一步显示「搜索范围」下拉（1–5 页，默认 1，边界在 `shared/bangumi-search.ts`），值存在 `useBangumiSync` 的 `searchPages` 里随 `match` 发出，重新匹配沿用当前值。不要放进设置页：候选规模取决于名字的同名作品数量，逐次选择才有意义。控件不要绑 `:disabled` 到请求状态——Element Plus 的下拉在禁用→恢复后点主体区域打不开（只有箭头有效）。
 - 对话框分两步：第一步确认「本地季 → Bangumi 条目」的对应（AI 已给出建议，可改可清空），第二步逐项确认要写入的系列字段、季标题、集标题与整体重排。`apply` 只在第二步点确认后调用一次。
 - **补充说明**：两步各有一个 `SyncHint`（`v-model:hint` → `matchHint` / `alignHint`），值互不混用——匹配阶段纠的是季与条目，对齐阶段纠的是文件与官方集，共用一份会让第一步的说明在生成预览时被当成对齐依据。第一步点页脚「重新匹配」带上说明；第二步点新增的「重新对齐」（`describeSyncFooter()` 的 `realign`）重新生成预览，服务端收到说明就跳过规则、逐季调模型。长度与次数上限来自 `shared/bangumi-hint.ts`（500 字 / 10 分钟 5 次），超限提示由服务端返回。输入区**默认收起成一行文字链接**（20px），点开才展开 textarea，不常驻占位；不要改成弹窗——需要边看现有结果边写。
 - **同步范围是合并组**：服务端按 `mergedIds` 把成员的季一起纳入 `match` / `preview`，`apply` 按 `seasonId` 跨系列写回；前端快照用 `buildCurrentSnapshot(series, 成员季)` 装配，漏掉成员季会让它们永远判成「有变化」。成员季的 `path` 由服务端加上「系列名 / 季目录名」前缀，界面上才分得清两个同名的「正片」。

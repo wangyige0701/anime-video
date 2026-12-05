@@ -20,11 +20,23 @@ import { API } from '@/api';
  *
  * `hint` 是用户的补充说明（可选）：AI 只看一次输入，没有上下文，
  * 想让模型改方向只能把说明一起带过去重新算一遍。
+ *
+ * `searchPages` 是本次检索的搜索页数（每个关键词翻几页）：它属于「这一次同步」，
+ * 用户可以在面板里随时改，不落到全局设置里——不同系列的常见名字与同名作品数量差别很大。
  */
-export function matchBangumi(seriesId: string, hint?: string) {
+export interface BangumiMatchOptions {
+	hint?: string;
+	searchPages?: number;
+}
+
+export function matchBangumi(seriesId: string, options: BangumiMatchOptions = {}) {
+	const body = {
+		...(options.hint ? { hint: options.hint } : {}),
+		...(options.searchPages ? { searchPages: options.searchPages } : {}),
+	};
 	return API.post<any, BangumiMatchResult>(
 		`${ServerRoot.DATA}/series/${seriesId}/bangumi/match`,
-		hint ? { hint } : null,
+		Object.keys(body).length ? body : null,
 		{},
 	);
 }

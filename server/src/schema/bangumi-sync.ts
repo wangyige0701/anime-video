@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { HINT_MAX_LENGTH } from '~shared/bangumi-hint';
+import { BANGUMI_SEARCH_PAGES_MAX, BANGUMI_SEARCH_PAGES_MIN } from '~shared/bangumi-search';
 import { isWritableSeriesStatus } from '~shared/series-status';
 import { seriesTypes } from '~shared/series-types';
 
@@ -20,8 +21,20 @@ const maxSeriesType = seriesTypes[seriesTypes.length - 1]!.id;
  */
 const hintField = z.string().trim().max(HINT_MAX_LENGTH).optional();
 
-/** `match` 允许不带体：前端首次检索不需要任何参数，`null` 与 `{}` 都算合法 */
-export const bangumiMatchSchema = z.object({ hint: hintField }).nullish();
+/**
+ * 每个关键词最多查几页。
+ *
+ * 范围由共享常量决定（前端控件的 min/max 也是它），缺失时不传即可，编排层按默认 1 页处理。
+ */
+const searchPagesField = z
+	.number()
+	.int('搜索页数必须是整数')
+	.min(BANGUMI_SEARCH_PAGES_MIN, `搜索页数不能小于 ${BANGUMI_SEARCH_PAGES_MIN}`)
+	.max(BANGUMI_SEARCH_PAGES_MAX, `搜索页数不能大于 ${BANGUMI_SEARCH_PAGES_MAX}`)
+	.optional();
+
+/** `match` 允许不带体：前端首次检索只需要默认页数，`null` 与 `{}` 都算合法 */
+export const bangumiMatchSchema = z.object({ hint: hintField, searchPages: searchPagesField }).nullish();
 
 export const bangumiPreviewSchema = z.object({
 	seasons: z

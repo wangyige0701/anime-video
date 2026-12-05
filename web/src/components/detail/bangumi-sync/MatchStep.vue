@@ -35,7 +35,7 @@
 			</el-select>
 		</div>
 		<p v-if="!props.candidates.length && !props.matching" class="empty">
-			没有搜索到候选条目，请手动在 Bangumi 确认条目 ID 后重试。
+			没有搜索到候选条目：先试试增加上方「搜索范围」的页数后重新匹配，仍没有则手动在 Bangumi 确认条目 ID。
 		</p>
 		<ul v-if="props.notes.length" class="notes">
 			<li v-for="(note, index) in props.notes" :key="index">{{ note }}</li>

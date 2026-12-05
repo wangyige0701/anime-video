@@ -12,6 +12,7 @@
 import { isUndefined } from '@wang-yige/utils';
 import { Status } from '~shared/http-status';
 import type { EpisodeKind } from '~shared/episode-kind';
+import { normalizeBangumiSearchPages, DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
 import type { Series } from '~server/data/series';
 import type { Season } from '~server/data/season';
 import type { Episode } from '~server/data/episode';
@@ -426,10 +427,41 @@ export function buildKeywords(seriesName: string, seriesTitle: string, extraTitl
 	return [...new Set([seriesTitle, seriesName, ...extraTitles].map((value) => value.trim()).filter(Boolean))];
 }
 
-export async function searchCandidates(keywords: string[]) {
+/**
+ * 拉取单个关键词的候选项。
+ *
+ * 翻页必须串行：下一页的 `offset` 依赖上一页返回的条数，并行翻页会互相不知道翻到哪。
+ * 三个提前停止条件——空页、命中总数已取完、页数用完；最后一页通常不满 20 条，
+ * 硬翻下一页只会多一次必然为空的请求（也更容易触发上游限流）。
+ *
+ * `fetchPage` 只为测试注入：真实路径永远是默认值，不让调用方自定义请求。
+ */
+export async function collectSubjectPages(
+	keyword: string,
+	pages: number,
+	fetchPage: typeof searchSubjects = searchSubjects,
+) {
+	const rows: Awaited<ReturnType<typeof searchSubjects>>['data'] = [];
+	const limit = normalizeBangumiSearchPages(pages);
+	for (let page = 0; page < limit; page++) {
+		const { data, total } = await fetchPage(keyword, rows.length);
+		rows.push(...data);
+		if (!data.length || (total > 0 && rows.length >= total)) {
+			break;
+		}
+	}
+	return rows;
+}
+
+/**
+ * 搜索候选条目。
+ *
+ * @param pages 每个关键词最多翻几页；由同步对话框按次传入，默认 1 页
+ */
+export async function searchCandidates(keywords: string[], pages: number = DEFAULT_BANGUMI_SEARCH_PAGES) {
 	const { concurrency } = await getBangumiConfig();
 	// 结果按关键词顺序拼接：`normalizeCandidates()` 依赖「先搜到的排在前面」
-	const lists = await mapWithConcurrency(keywords, concurrency, (keyword) => searchSubjects(keyword));
+	const lists = await mapWithConcurrency(keywords, concurrency, (keyword) => collectSubjectPages(keyword, pages));
 	return normalizeCandidates(lists.flat());
 }
 
@@ -440,9 +472,10 @@ export async function runMatch(
 	seasons: LocalSeasonInput[],
 	extraTitles: string[] = [],
 	rawHint?: string | null,
+	searchPages: number = DEFAULT_BANGUMI_SEARCH_PAGES,
 ): Promise<MatchResult> {
 	const hint = normalizeHint(rawHint);
-	const candidates = await searchCandidates(buildKeywords(seriesName, seriesTitle, extraTitles));
+	const candidates = await searchCandidates(buildKeywords(seriesName, seriesTitle, extraTitles), searchPages);
 	if (!candidates.length) {
 		throw new ApiError(Status.BadGateway, `Bangumi 搜索无结果：${seriesTitle}`);
 	}

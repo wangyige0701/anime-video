@@ -254,9 +254,8 @@ watchEffect(() => {
  */
 .scope {
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px 8px;
+	gap: 8px;
 	margin-bottom: 12px;
 }
 

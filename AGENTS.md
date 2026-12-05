@@ -159,10 +159,23 @@ pnpm --filter server dev:web
 ```powershell
 pnpm --filter web type-check
 pnpm exec tsc --noEmit -p server/tsconfig.json
+# 只跑本次改动相关的用例（提交前默认）
+pnpm exec vitest run test/web/foo.test.ts server/test/bar.test.ts
+# 仅跨模块契约、共享模块、构建配置或发布前才跑全量
 pnpm exec vitest run
 ```
 
 根 Vitest 配置发现 `**/test/**/*.test.ts`，排除 `dev/**`，并为数据层测试设置 `SERVER_VIDEO_CONFIG_PREFIX=test` 和 `SERVER_DATA_FILE_SAVE_DELAY=0`。`test/setup.ts` 在测试文件导入前把 `shared/config-parser` 的结果挂到全局 `__APP_CONFIG__`，因为服务端模块（如 `server/data/data.ts`、`server/data/common.ts`）在导入阶段就会读取它。`server/package.json` 当前没有可用的正式 `test` 脚本，不能把其中的占位失败脚本当作验证命令。
+
+### 验证范围（强制）
+
+测试的目的是覆盖改动，不是每次刷一遍全量。按改动面选择用例，避免为一行改动跑完整测试：
+
+- **默认只跑相关用例**：把改动涉及的测试文件路径直接传给 vitest；同一文件内的小改动可用 `-t` 按用例名过滤。
+- **同时跑有辐射影响的用例**：改动落在共享模块（`shared/`、`types/`、`server/data/`）、公共工具或被多个测试导入的模块时，把直接导入它的测试一起跑。
+- **只有这些情况才跑全量**：修改 `vitest.config.ts`、`pnpm-workspace.yaml`、依赖版本，改动跨 web 与 server 的接口契约，或发布前最终确认。
+- 只改样式、文案、注释且不涉及逻辑分支时，不新增用例也不跑测试，在变更记录里写明改动面与已执行的检查。
+- 变更记录的「验证」段落要写实际跑了哪些用例，不要只写「测试通过」。
 
 ### 可编辑文本字段的空值语义（强制）
 
@@ -181,7 +194,7 @@ pnpm exec vitest run
 - 可复用的判定规则（过滤、排序、分组、换算等）优先抽成纯函数，放在不依赖响应式和浏览器 API 的模块里，直接以普通对象作为输入。
 - 前端纯逻辑测试放在根目录 `test/web/`，服务端测试放在 `test/` 或子项目测试目录，文件名与被测模块对应，使用 `.test.ts` 后缀。需要解析 web 包依赖（Vue、Pinia 等）的测试放在 `web/test/`，沿用根 `vitest.config.ts` 的发现规则。
 - 每个测试至少覆盖：正常路径、空数据或缺失字段、边界值（首尾、越界、非法输入）。
-- 提交前必须让新增测试与既有测试一起通过：`pnpm exec vitest run`。功能无法自动化的部分（拖拽、写入落库、主题与响应式布局）在 `docs/changes/` 的“验证”段落写明手工验证方式与结果。
+- 提交前必须让新增测试与**直接受影响的既有用例**一起通过，范围按上节「验证范围」选择；只有触发全量条件时才执行 `pnpm exec vitest run`。功能无法自动化的部分（拖拽、写入落库、主题与响应式布局）在 `docs/changes/` 的“验证”段落写明手工验证方式与结果。
 - 全局 `__APP_CONFIG__` 只由 `test/setup.ts` 注入。服务端测试不要自行赋值，也不要改掉 `test` 前缀——那会让用例读写正式数据文件。
 - 依赖本地媒体文件的夹具必须在用例内自行创建（`.gitignore` 忽略了 `*.mp4` 等真实视频，干净检出时不存在），并在结束后清理本次新建的内容。
 - 只改样式或文案且不涉及逻辑分支时，可以不新增测试，但要在变更记录中说明。

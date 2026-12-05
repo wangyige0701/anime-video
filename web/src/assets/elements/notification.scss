@@ -44,6 +44,9 @@ body {
 	 * 也不能因为标题变长就压住关闭按钮。
 	 */
 	.index-locate {
+		// 底部多留 6px 给倒计时条：默认 14px 下，窄屏时按钮离进度条只剩 4px
+		padding-bottom: 20px;
+
 		.locate-message {
 			display: flex;
 			align-items: center;
@@ -65,6 +68,36 @@ body {
 
 		.locate-action {
 			flex-shrink: 0;
+		}
+
+		/**
+		 * 倒计时进度条。
+		 *
+		 * Element Plus 2.14 起 Notification 支持 `progress`：条跟着 `duration` 递减，
+		 * 悬停时与关闭计时一起暂停。默认配色是 Element 的蓝色主色 + 浅灰轨道，
+		 * 在深色主题里像一条突兀的亮线，这里换成主题渐变 + 半透明轨道。
+		 *
+		 * 不贴到卡片最外沿：那条边本身有 1px 描边，进度条压在边上会被看成描边的一部分。
+		 * 内缩 10px、离底 7px，读起来才是一条「倒计时」，圆角也不会被卡片圆角吃掉。
+		 */
+		.el-notification__progress {
+			bottom: 7px;
+			left: 10px;
+			right: 10px;
+			overflow: hidden;
+			border-radius: 2px;
+
+			.el-progress-bar__outer {
+				// 轨道取半透明白：比任何主题色的浮层底都浅，但不抢进度条本身
+				background-color: rgba(255, 255, 255, 0.14);
+				border-radius: 2px;
+			}
+
+			.el-progress-bar__inner {
+				background: linear-gradient(90deg, #{map.get(token.$theme, 'l-2')}, #{map.get(token.$theme, 'l-6')});
+				border-radius: 2px;
+				box-shadow: 0 0 6px color-mix(in srgb, #{map.get(token.$theme, 'primary')} 70%, transparent);
+			}
 		}
 	}
 

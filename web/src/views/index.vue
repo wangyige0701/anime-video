@@ -96,6 +96,9 @@ function notifyLocate(seriesId: string, title: string) {
 		position: 'top-right',
 		duration: 10000,
 		showClose: true,
+		// 底部倒计时进度条：Element Plus 2.14 起 Notification 原生支持，跟随 duration 走完即关闭；
+		// 颜色与高度在 `assets/elements/notification.scss` 里按主题覆写
+		progress: { strokeWidth: 3 },
 		customClass: 'index-locate',
 	});
 }

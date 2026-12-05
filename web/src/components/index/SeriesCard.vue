@@ -41,9 +41,9 @@
 			</div>
 		</router-link>
 
-		<!-- 「最近浏览」标注：与合并角标分列左右，只靠一个胶囊和海报内描边提示，不改动卡片结构 -->
+		<!-- 「最近浏览」标注：与合并角标分列左右，深色胶囊 + 呼吸圆点，不改动卡片结构 -->
 		<span v-if="props.lastViewed && !props.selectable" class="last-viewed" :title="LAST_VIEWED_TITLE">
-			<el-icon class="last-viewed-icon"><Clock /></el-icon>
+			<span class="last-viewed-dot" aria-hidden="true"></span>
 			<span class="last-viewed-label">最近浏览</span>
 		</span>
 
@@ -139,7 +139,7 @@
 
 <script setup lang="ts">
 import type { Series } from '@/data/series';
-import { Check, Clock, Delete, Files, Star, StarFilled } from '@element-plus/icons-vue';
+import { Check, Delete, Files, Star, StarFilled } from '@element-plus/icons-vue';
 import { getMergeCovers, MERGE_STACK_LIMIT } from '@/utils/seriesMerge';
 import { getSeriesCoverUrl } from '@/utils/series';
 import { WebRoute } from '~shared/web-route-config';
@@ -464,10 +464,12 @@ function onCardClickCapture(event: MouseEvent) {
 /**
  * 「最近浏览」标注。
  *
- * 只做右下角之外的一处提示：左上角胶囊 + 海报内描边。胶囊的底色必须走
- * **明度差**而不是同色叠加：海报与页面底色都是主题色系，主题色胶囊只会
- * 变成一块略深的紫，扫一眼看不出（最初 86% 主题色那版就是这样）。
- * 现在用提亮的近白底 + 深色文字 + 品牌色时钟图标，任何海报上都跳出来。
+ * 形态是一块深色玻璃胶囊 + 呼吸圆点，和右下角收藏按钮同一套语言（半透明黑 + 白字），
+ * 不再用浅色底：海报底色不可控，浅色胶囊在亮海报上像一块洗白的贴纸，在暗海报上
+ * 又需要额外描边才看得出，观感怎么调都「廉价」。
+ *
+ * 卡片本体靠**纯白外圈**提示：页面底色是主题深色，白圈与任何海报都能拉开边界，
+ * 主题色描边（前一版）在同色系页面里几乎看不见。内圈再压一层主题色柔光保留品牌感。
  *
  * 内描边用 `::after` 而不是 `box-shadow`，因为 `.img-wrap` 的 inset 阴影
  * 会被后面的 `<img>` 盖住，而伪元素绘制在图片之上。
@@ -479,52 +481,52 @@ function onCardClickCapture(event: MouseEvent) {
 	z-index: 40;
 	display: inline-flex;
 	align-items: center;
-	gap: 3px;
-	height: 21px;
-	padding: 0 8px;
+	gap: 5px;
+	height: 22px;
+	padding: 0 9px;
 	// 窄屏卡片可能只有一百来像素宽，胶囊不能把合并角标挤出去
 	max-width: calc(100% - 12px);
 	border-radius: 11px;
-	background: map.get(token.$theme, 'l-9');
-	color: map.get(token.$theme, 'd-9');
+	background: rgba(10, 8, 18, 0.78);
+	color: #fff;
 	font-size: 0.6875rem;
 	font-weight: 600;
+	letter-spacing: 0.02em;
 	line-height: 1;
 	white-space: nowrap;
 	// 标注只是状态提示，不能挡住卡片的点击与拖拽
 	pointer-events: none;
+	backdrop-filter: blur(6px);
 	box-shadow:
-		0 0 0 2px rgba(0, 0, 0, 0.6),
-		0 0 12px color-mix(in srgb, var(--theme) 55%, transparent),
-		0 3px 12px rgba(0, 0, 0, 0.5);
-	// 呼吸光晕：不动位置、只改投影，靠明暗变化把视线勾过去
-	animation: last-viewed-glow 2.6s ease-in-out infinite;
+		inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+		0 2px 10px rgba(0, 0, 0, 0.55),
+		0 0 14px color-mix(in srgb, var(--theme) 45%, transparent);
 }
 
-.last-viewed-icon {
-	font-size: 0.8125rem;
-	color: var(--theme);
+// 呼吸圆点：小、亮、只改透明度与光晕，比给整块胶囊做动画安静
+.last-viewed-dot {
+	width: 5px;
+	height: 5px;
+	flex: none;
+	border-radius: 50%;
+	background: color-mix(in srgb, var(--theme) 25%, #fff);
+	box-shadow: 0 0 6px color-mix(in srgb, var(--theme) 60%, transparent);
+	animation: last-viewed-pulse 1.8s ease-in-out infinite;
 }
 
-@keyframes last-viewed-glow {
+@keyframes last-viewed-pulse {
 	0%,
 	100% {
-		box-shadow:
-			0 0 0 2px rgba(0, 0, 0, 0.6),
-			0 0 12px color-mix(in srgb, var(--theme) 45%, transparent),
-			0 3px 12px rgba(0, 0, 0, 0.5);
+		opacity: 1;
 	}
 
 	50% {
-		box-shadow:
-			0 0 0 2px rgba(0, 0, 0, 0.6),
-			0 0 22px color-mix(in srgb, var(--theme) 90%, transparent),
-			0 3px 12px rgba(0, 0, 0, 0.5);
+		opacity: 0.4;
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.last-viewed {
+	.last-viewed-dot {
 		animation: none;
 	}
 }
@@ -534,24 +536,52 @@ function onCardClickCapture(event: MouseEvent) {
 	text-overflow: ellipsis;
 }
 
-// 海报外圈再补一层主题光晕：只描边时小卡片在整屏里还是不够跳，外发光把整张卡托起来。
-// 拖拽落点（.drop-target）要保留自己的实心描边，这里让开。
-.series-card.is-last-viewed:not(.drop-target) .img-wrap {
-	box-shadow:
-		0 0 0 2px color-mix(in srgb, var(--theme) 88%, #fff),
-		0 0 20px color-mix(in srgb, var(--theme) 55%, transparent);
+// 白圈负责「边界」，呼吸白光负责「被点亮」，外圈再压一条深色分界让白边更利：
+// 只有细白圈时会被页面底色吃掉，只有主题色又融进同色系页面。
+.series-card.is-last-viewed:not(.drop-target):not(.is-selecting) .img-wrap {
+	animation: last-viewed-ring 2.6s ease-in-out infinite;
 }
 
-// 海报内描边走主题提亮色：3px 足够勾出边界，内侧再压一层同色柔光，暗海报上也有存在感。
-// 多选时不画：勾选态本身就是主题色遮罩，再叠一圈亮边会让「已选」和「最近浏览」混淆
+@keyframes last-viewed-ring {
+	0%,
+	100% {
+		box-shadow:
+			0 0 0 3px rgba(255, 255, 255, 0.96),
+			0 0 0 6px rgba(8, 6, 16, 0.42),
+			0 0 16px rgba(255, 255, 255, 0.18),
+			0 10px 24px rgba(0, 0, 0, 0.42);
+	}
+
+	50% {
+		box-shadow:
+			0 0 0 3px rgba(255, 255, 255, 0.96),
+			0 0 0 6px rgba(8, 6, 16, 0.42),
+			0 0 28px rgba(255, 255, 255, 0.42),
+			0 10px 24px rgba(0, 0, 0, 0.42);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.series-card.is-last-viewed:not(.drop-target):not(.is-selecting) .img-wrap {
+		animation: none;
+		box-shadow:
+			0 0 0 3px rgba(255, 255, 255, 0.96),
+			0 0 0 6px rgba(8, 6, 16, 0.42),
+			0 0 20px rgba(255, 255, 255, 0.26),
+			0 10px 24px rgba(0, 0, 0, 0.42);
+	}
+}
+
+// 内圈用主题提亮色柔光：白圈已经勾出边界，这里只补一点「被点亮」的氛围
+// 多选时不画：勾选态本身就是主题色遮罩，再叠亮光会让「已选」和「最近浏览」混淆
 .series-card.is-last-viewed:not(.is-selecting) .img-wrap::after {
 	content: '';
 	position: absolute;
 	inset: 0;
 	border-radius: inherit;
 	box-shadow:
-		inset 0 0 0 3px color-mix(in srgb, var(--theme) 82%, #fff),
-		inset 0 0 22px color-mix(in srgb, var(--theme) 55%, transparent);
+		inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+		inset 0 0 26px color-mix(in srgb, var(--theme) 42%, transparent);
 	pointer-events: none;
 }
 

@@ -177,8 +177,10 @@
 - 排序、去重、上限裁剪、按 id 解析系列都在 `utils/library.ts`（纯函数，用例在 `test/web/library.test.ts`）。历史最多保留 `HISTORY_LIMIT` 条，被挤掉的记录要一并从存储删除。
 - 状态集中在 `stores/library.ts`：`collectIds`（有序）、`history`（最近在前）、`lastViewedId`。列表只存 id，系列对象由页面在挂载时按 id 解析——`Series` 的实例缓存是普通 Map，塞进 store 既拿不到失效通知，也会被 Proxy 包一层。
 - 新收藏**追加在末尾**，不插到最前：用户排过序的列表不该因为一次收藏被整体顶开。`reorderCollect(ids)` 只接受与当前集合完全相同的一组 id，缺项或重复直接忽略。
+- **浏览记录的写入时机只有一个**：`components/detail/VideoBox.vue` 的 `setVideo()`。所有播放入口（点集、上一集/下一集、连播、播放器内选集）都经过它；系列 / 季 / 集由 `player.setVideo()` 的 `session.markPlayed()` 写进 `series_state`，历史顺序在同一次调用里由 `library.markViewed()` 补。**不要在详情页挂载时记录**——只是打开看看不该算「看过」，否则历史页会被假浏览塞满、首页标注也会乱跳。
 - 首页列表的「最近浏览」标注由 `IndexList` 的 `markLastViewed` 开关控制（只有首页开启，搜索结果是临时视图）；`SeriesCard` 的 `lastViewed` 只加一个左上角胶囊与海报内描边，不改动卡片结构，`pointer-events: none` 不能去掉。
-- 卡片上的操作统一放**右下角**（右上角是合并角标、左上角是最近浏览/多选标记）：`SeriesCard` 的 `collectible`（首页）与 `removable`（收藏页取消收藏、历史页删除记录）。桌面默认 `opacity: 0`、悬停整张卡片才出现，`device.coarse-pointer` 下常显；按钮必须带 `data-no-drag`，否则首页按下会被 `useSeriesDrag` 当成合并拖拽的起点。
+- 首页进入时若有历史，弹 `ElNotification`（「继续上次观看 / 作品名 / 定位」，10s 自动消失），同一部作品一次会话只提示一次。定位走 `IndexList` 暴露的 `locateSeries()`：先按页补到目标出现（目标可能在第二页或更后），再滚动到卡片中间；被当前筛选排除时返回 `false`。**不得与用户抢滚动**：翻页或滚动途中出现 `wheel` / `touchstart` / `touchmove` / `pointerdown` / `keydown` 就中止，滚动用 rAF 逐帧写 `scrollTop`（`scrollTo({ behavior: 'smooth' })` 启动后取消不掉）。通知的深色主题覆写在 `assets/elements/notification.scss`（ElNotification 挂在 body 上，scoped 样式命中不到）。
+- 卡片上的操作统一放**右下角**（右上角是合并角标、左上角是最近浏览/多选标记）：`SeriesCard` 的 `collectible`（首页）与 `removable`（收藏页取消收藏、历史页删除记录）。桌面默认 `opacity: 0`、悬停整张卡片才出现，但**已收藏（`is-active`）必须常显**，否则扫列表分不出哪些收藏过；`device.coarse-pointer` 下全部常显。按钮必须带 `data-no-drag`，否则首页按下会被 `useSeriesDrag` 当成合并拖拽的起点。
 - 多选与批量删除走 `utils/useBulkSelect.ts`：`start / end / toggle / toggleAll / requestRemove`，`requestRemove()` 第一次只切到确认态（4 秒自动复原），第二次才执行，删除动作本身留在页面。
 - 多选模式下点击卡片只切选中：拦截必须放在 `.series-card` 的**捕获阶段**（`router-link` 的导航在冒泡阶段执行，`preventDefault()` 已经来不及），并且只拦 `.link` 内部，合并角标等控件照旧可用。进入多选后要同时用 `option('disabled', true)` 关掉拖拽排序（`useDraggable` 的选项只在初始化时读一次）。
 - 列表栅格（含收藏/历史）统一用 `scss/mixin/series-grid.scss` 的 `grid`，标题行工具栏用 `scss/mixin/list-toolbar.scss` 的 `toolbar`，不要在两页各复制一套列数或按钮样式。
@@ -190,7 +192,7 @@
 - 系列标题：详情页顶部标题（`views/[seriesId]/[name].vue`）内联使用 `TextEditor` 并开启 `showEditIcon`，图标字号单独收敛到正文尺寸；标题清空后由服务端还原为系列目录名。
 - 剧情简介：编辑按钮在「剧情简介」标题右侧（`DetailDescription.vue`），通过组件暴露的 `edit()` 触发，不再跟随段落文本移动；按钮用 `editing || status.modifyDescription` 控制显隐，编辑与保存期间图标隐藏。
   长简介折叠（桌面与窄屏共用一套）：超过 6 行默认收起，按钮在文案末尾，「展开全部」/「收起」切换。折叠状态、`measure()` 与按钮都只有一份，窄屏分支只覆盖点击区高度；**不要为桌面再写一套折叠**。行高用 `Range.getClientRects()` 按 `top` 聚类实测（同一个行框常被拆成多个矩形，直接取前两个的差会得到 0，`measure()` 会静默失效）；`useResizeObserver` 只在宽度变化时重测，且仅当内容放得下时强制展开，不能覆盖用户手动展开的状态。
-- 季标题、集标题：`DetailSeason.vue` 内联使用 `TextEditor` 并开启 `showEditIcon`。两者都嵌在可点击区域里（折叠面板头部、点击即播放的集卡片），因此只在 `[contenteditable="true"]` 时阻止点击冒泡，非编辑态的展开与播放行为保持不变。
+- 季标题、集标题：`DetailSeason.vue` 内联使用 `TextEditor` 并开启 `showEditIcon`。两者都嵌在可点击区域里（折叠面板头部、点击即播放的集卡片），因此只在 `[contenteditable="true"]` 时阻止点击冒泡，非编辑态的展开与播放行为保持不变。**编辑态还要停掉 `keydown` 冒泡**：`el-collapse` 头部把空格 / 回车当展开折叠快捷键，不停就会「空格没输进去、面板先合上」（`TextEditor` 里的 `onKeydown`，只 `stopPropagation`、不 `preventDefault`）。
 - 四个入口都遵循同一写入流程：本地 trim → 调用领域对象 `updateTitle()` / `updateDescription()`（乐观更新 + 失败回滚）→ 由数据层的请求状态驱动加载态。组件内不直接调用 API。
 - 空值语义见根 `AGENTS.md`「可编辑文本字段的空值语义」：**标题为空恢复默认标题、描述为空清空描述，组件不得拦截空值提交**，也不要自行计算默认标题。
 
@@ -302,7 +304,7 @@
 
 | 分组      | 状态                                                                             | 作用                                       |
 | --------- | -------------------------------------------------------------------------------- | ------------------------------------------ |
-| 媒体身份  | `seriesId`、`seasonId`、`episodeId`、对应 title、`videoPath`                     | 标识当前播放资源并驱动视频源切换           |
+| 媒体身份  | `seriesId`、`seasonId`、`episodeId`、对应 title、`episodeKind`、`videoPath`      | 标识当前播放资源并驱动视频源切换           |
 | 播放进度  | `isPlaying`、`currentTime`、`duration`、`buffer`、`isLoading`                    | 同步播放意图、媒体时间、缓冲区间与加载状态 |
 | 播放设置  | `volume`、`playbackRate`、`isAutoPlay`                                           | 控制音量、倍速和播放结束后的自动连播       |
 | 字幕      | `isSubtitleTrack`、`isSubtitleTrackUseable`、`subtitleTracks`、`subtitleTrackId` | 保存字幕偏好、可用状态、轨道列表与当前选择 |
@@ -343,11 +345,13 @@
 
 `setVideo(data: VideoPlayData)` 是切换播放资源的统一入口，调用顺序和边界如下：
 
-1. 递增 `videoRequestVersion`，写入 series、season、episode 的 ID/title 与 `videoPath`。
+1. 递增 `videoRequestVersion`，写入 series、season、episode 的 ID/title、`episodeKind` 与 `videoPath`。
 2. 标记字幕轨道可用，并按当前 series/season 读取之前选择的字幕轨道；没有记录时使用 `-1`。
 3. 更新最近 series、season、episode 状态和对应持久化记录。
 4. 暂停播放并把 duration 归零；调用方在播放器展示完成后再显式 `play()`。
 5. `data.currentTime` 是有效非负数时直接 seek；未提供时读取当前 episode 保存的进度。
+
+`episodeKind` 只为播放器标题区的「特别篇」标记服务（`VideoTitle.vue`），跟着 `VideoPlayData` 走：`createPlaylist()` 从 `episode.kind` 映射进 `PlaylistEntry`，切集 / 连播时不会丢。缺省按 `main` 处理。
 
 异步恢复 episode 进度后必须核对 `videoRequestVersion`，避免较早一次 `setVideo()` 的进度覆盖较新的切换结果。恢复记录只有在类型为有限非负数时才使用；无效记录会删除并回到 0。
 

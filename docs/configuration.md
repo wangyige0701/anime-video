@@ -53,16 +53,19 @@ AI 接口与 Bangumi 的地址、密钥、代理、超时**不在 `config.yaml`*
 
 ## 本地开发端口
 
-发布态默认 `https` + `47823`/`47824`；本地开发要把两者的差异一次性抹平，因此仓库根 `front.cmd` / `back.cmd` 会注入以下四个变量（外部已设置时保留外部值）：
+发布态默认 `https` + `47823`/`47824`；本地开发要把两者的差异一次性抹平，因此仓库根 `front.cmd` / `back.cmd` 会注入以下变量（外部已设置时保留外部值）：
 
-| 变量              | 开发值 | 作用                                              |
-| ----------------- | ------ | ------------------------------------------------- |
-| `SERVER_PROTOCOL` | `http` | 开发不签发证书，直接走明文，省掉证书准备这一步    |
-| `SERVER_PORT`     | `3020` | 避开机器上常见的 3000 等端口                      |
-| `WEB_PROTOCOL`    | `http` | 与 `SERVER_PROTOCOL` 保持一致，否则前端会拼 https |
-| `WEB_PORT`        | `3021` | 与 API 端口连号，且不与发布态 47823 冲突          |
+| 变量                | 开发值  | 作用                                                         |
+| ------------------- | ------- | ------------------------------------------------------------ |
+| `SERVER_PROTOCOL`   | `http`  | 开发不签发证书，直接走明文，省掉证书准备这一步               |
+| `SERVER_PORT`       | `3020`  | 避开机器上常见的 3000 等端口                                 |
+| `WEB_PROTOCOL`      | `http`  | 与 `SERVER_PROTOCOL` 保持一致，否则前端会拼 https            |
+| `WEB_PORT`          | `3021`  | 与 API 端口连号，且不与发布态 47823 冲突                     |
+| `DISCOVERY_ENABLED` | `false` | 不占用发布态发现端口 `47825/udp`，避免与安装版抢端口互相踢掉 |
 
-该覆盖只作用于通过 `pnpm web` / `pnpm server` 走脚本的本地开发，`config.yaml` 的默认值与发布运行时不受影响。直接使用 `pnpm --filter web dev` 或 `pnpm --filter server dev` 不会经过这两个脚本，需要自行设置这些变量（尤其是 `SERVER_PROTOCOL=http`，否则会按发布态要求证书）。
+`47825/udp` 是发布运行时用来被局域网设备发现的端口。发现端口被占用时服务按启动失败处理（不静默跳过），所以开发服务必须让开；要调试发现本身时显式覆盖：`set DISCOVERY_ENABLED=true` 后再执行 `pnpm server`。
+
+该覆盖只作用于通过 `pnpm web` / `pnpm server` 走脚本的本地开发，`config.yaml` 的默认值与发布运行时不受影响。直接使用 `pnpm --filter web dev` 或 `pnpm --filter server dev` 不会经过这两个脚本，需要自行设置这些变量（尤其是 `SERVER_PROTOCOL=http`，否则会按发布态要求证书；`DISCOVERY_ENABLED=false`，否则会占用 47825）。
 
 ## Server
 

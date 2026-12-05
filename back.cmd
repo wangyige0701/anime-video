@@ -9,6 +9,11 @@ if not defined SERVER_PORT set "SERVER_PORT=3020"
 if not defined WEB_PROTOCOL set "WEB_PROTOCOL=http"
 if not defined WEB_PORT set "WEB_PORT=3021"
 
+rem Discovery binds UDP 47825, which belongs to the release runtime. A dev server
+rem holding it makes the packaged app fail on startup ("port already in use"), so
+rem dev keeps it off. Set DISCOVERY_ENABLED=true when testing discovery itself.
+if not defined DISCOVERY_ENABLED set "DISCOVERY_ENABLED=false"
+
 if /i "%~1"=="cli" (
 	call node "%~dp0server\cli-launcher.mjs" %*
 ) else (

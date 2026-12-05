@@ -152,7 +152,7 @@ pnpm --filter server dev
 pnpm --filter server dev:web
 ```
 
-`front.cmd`、`back.cmd` 会给本地开发注入 `SERVER_PROTOCOL=http`、`SERVER_PORT=3020`、`WEB_PROTOCOL=http`、`WEB_PORT=3021`（外部已设置时保留外部值）：发布态默认 `https` + `47823`/`47824`，开发态不占正式端口、也不要求先签发证书。`config.yaml` 的默认值和发布运行时不受影响。直接使用上面的 filter 写法不会经过这两个脚本，需要自行设置这几个变量。
+`front.cmd`、`back.cmd` 会给本地开发注入 `SERVER_PROTOCOL=http`、`SERVER_PORT=3020`、`WEB_PROTOCOL=http`、`WEB_PORT=3021`（外部已设置时保留外部值）：发布态默认 `https` + `47823`/`47824`，开发态不占正式端口、也不要求先签发证书。`back.cmd` 另外把 `DISCOVERY_ENABLED` 设为 `false`：UDP `47825` 是发布运行时的发现端口，开发服务占住它会让安装版启动直接失败（发现端口被占用按启动失败处理，不会静默跳过）；要调试发现本身时用 `DISCOVERY_ENABLED=true pnpm server` 显式打开。`config.yaml` 的默认值和发布运行时不受影响。直接使用上面的 filter 写法不会经过这两个脚本，需要自行设置这几个变量。
 
 常用验证命令：
 

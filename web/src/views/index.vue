@@ -54,7 +54,12 @@ onActivated(() => {
 async function tipLastViewed() {
 	await library.initialize();
 	const seriesId = library.lastViewedId;
-	if (!seriesId || seriesId === tippedId) {
+	if (!seriesId) {
+		// 历史被清空后重置去重标记：之后再看到同一部作品仍应提醒
+		tippedId = '';
+		return;
+	}
+	if (seriesId === tippedId) {
 		return;
 	}
 	tippedId = seriesId;

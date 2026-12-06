@@ -26,7 +26,7 @@
 
 1. **季/集详情返回 `{}`**：两个端点漏 `await getValue()`，已修复并补用例（见 `2026-12-07-season-episode-detail-await.md`）。
 2. **迁移脚本 `--data-dir` 无效 + 早期 `rootPath` 记录被拒**：已修复并补用例（见 `2026-12-07-migration-real-data-runs.md`）。
-3. **状态清空语义**：季资料 `status=0`（未设置）被 `seasonProfileSchema` 拒绝，前端选择器也只列可写状态（2/3/4），因此没有用户可触发的「改回未设置」路径。判定为既有产品语义而非缺陷，已在 `docs/modules/server/season-profile.md` 写明；真库写测试还原状态时停服直接改库文件。
+3. **状态清空语义**：季资料 `status=0`（未设置）当时被 `seasonProfileSchema` 拒绝，前端选择器也只列可写状态（2/3/4），没有用户可触发的「改回未设置」路径。回归时先判定为既有语义并写进文档；随后按用户确认改为支持清除（见 `2026-12-07-season-status-clear.md`），现在 `status: 0` 合法。
 4. **合并季序校验口径**：`mergedSeasonOrder` 可以指向合并组成员系列的季，只拿主系列的 `seasons` 校验会误报。属于测试脚本口径问题，不是实现缺陷。
 
 ## 数据完整性复核

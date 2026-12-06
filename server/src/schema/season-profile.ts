@@ -27,7 +27,13 @@ export const seasonProfileSchema = z
 			])
 			.optional(),
 		types: z.array(z.number().int().min(minSeriesType).max(maxSeriesType)).optional(),
-		status: z.number().int().refine(isWritableSeriesStatus, '季状态无效').optional(),
+		// 0 = 清除状态（回到「未设置」，列表与条目会回落系列主节点）；其余只接受可写状态。
+		// 系列侧清空走 `DELETE /series/:id/status`，季资料是聚合补丁，用同一个字段表达。
+		status: z
+			.number()
+			.int()
+			.refine((id) => id === 0 || isWritableSeriesStatus(id), '季状态无效')
+			.optional(),
 		// 有序，首个为主条目；空数组表示解绑。脏值由数据层再归一化一次。
 		subjectIds: z.array(z.number().int().positive('条目 id 必须是正整数')).optional(),
 	})

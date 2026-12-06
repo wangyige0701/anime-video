@@ -955,6 +955,24 @@ describe('Video Data Config', () => {
 		}
 	});
 
+	it('Should clear season status back to unset', async () => {
+		const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === '视频1')!;
+		const season = (await series.seasons)[0]!;
+		const seasonId = await season.id;
+		const seriesId = await series.id;
+
+		await season.updateProfile({ status: 3 });
+		expect(await season.status).toBe(3);
+
+		// 0 是「未设置」：系列侧用 DELETE /series/:id/status，季资料用同一个字段表达清除
+		await season.updateProfile({ status: 0 });
+		expect(await season.status).toBe(0);
+		await series.waitDataSave();
+
+		const saved = (await getJsonFIle()).find((item: any) => item.id === seriesId)!;
+		expect(saved.seasons.find((item: any) => item.id === seasonId)?.status).toBe(0);
+	});
+
 	it('Should await detail DTO in season and episode controllers', async () => {
 		const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === '视频1')!;
 		const season = (await series.seasons)[0]!;

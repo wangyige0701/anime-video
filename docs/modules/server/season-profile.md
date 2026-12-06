@@ -15,7 +15,7 @@
 | `types`       | `number[]`        | 复用 `shared/series-types`   |
 | `status`      | `number`          | 复用可写系列状态，0 = 未设置 |
 
-写入只接受可写状态（`writableSeriesStatus`，即 2/3/4）；`0` 只由迁移缺省或 `DELETE /series/:id/status` 产生，季资料端点不能把状态改回「未设置」（真库验收时确认了这一语义，前端选择器同样只列可写状态）。
+写入接受可写状态（2/3/4）与 `0`：`status: 0` 表示**清除状态**（回到「未设置」，不写字段值以外的任何东西），与系列侧 `DELETE /series/:id/status` 同一语义。季资料是聚合补丁端点，不额外开 DELETE 子路由；筛选哨兵 `1`（全部）仍然拒绝。
 | `images` | `{ path, sort }[]` | `.img/` 引用（P1 接入），对外是绝对路径数组 |
 | `subjectIds` | `number[]` | 有序、首个为主条目；空数组 = 未绑定 |
 | `asEntry` | `boolean` | 缺省按 `subjectIds` 非空派生 |

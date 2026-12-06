@@ -437,7 +437,9 @@ export function buildKeywords(seriesName: string, seriesTitle: string, extraTitl
  * 页大小是本项目固定的 `limit`，所以 `offset` 按**页号 × 页大小**推进，不依赖上一页
  * 实际返回的条数：条数与步长必须绑在一起，否则上游多给或少给一条，下一页就会跳着取。
  * 翻页必须串行——并行发出去的请求不知道彼此取到哪。
- * 三个提前停止条件——空页 / 不足一页（视为末页）、命中总数已取完、页数用完；
+ * 三个提前停止条件——空页、命中总数已取完、页数用完。末页判定优先用上游给的 `total`；
+ * 只有上游不报总数时才退回「不足一页」——`total` 已知时即使某一页返回得偏少也继续翻，
+ * 不会因为上游一次少给几条就静默少取候选。
  * 硬翻下一页只会多一次必然为空的请求（也更容易触发上游限流）。
  *
  * `fetchPage` 只为测试注入：真实路径永远是默认值，不让调用方自定义请求。
@@ -452,7 +454,8 @@ export async function collectSubjectPages(
 	for (let page = 0; page < pageCount; page++) {
 		const { data, total } = await fetchPage(keyword, page * BANGUMI_SEARCH_PAGE_SIZE);
 		rows.push(...data);
-		if (data.length < BANGUMI_SEARCH_PAGE_SIZE || (total > 0 && rows.length >= total)) {
+		// total 已知以它为准；上游不报总数时，不足一页即末页
+		if (!data.length || (total > 0 ? rows.length >= total : data.length < BANGUMI_SEARCH_PAGE_SIZE)) {
 			break;
 		}
 	}

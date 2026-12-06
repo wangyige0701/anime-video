@@ -108,6 +108,24 @@ describe('collectSubjectPages', () => {
 		expect(offsets).toEqual([0, SIZE]);
 	});
 
+	it('total 已知时不因某一页返回偏少而提前停', async () => {
+		const offsets: number[] = [];
+		const fetchPage = async (_keyword: string, offset = 0) => {
+			offsets.push(offset);
+			// 第一页只给 4 条（上游一次少给），total 说明还有更多
+			const size = offset === 0 ? 4 : SIZE;
+			const data = Array.from({ length: size }, (_, index) => ({
+				id: offset + index + 1,
+				name: `subject-${offset + index + 1}`,
+				name_cn: '',
+			}));
+			return { data, total: SIZE * 2 };
+		};
+		const rows = await collectSubjectPages('关键词', 3, fetchPage);
+		expect(offsets).toEqual([0, SIZE, SIZE * 2]);
+		expect(rows).toHaveLength(4 + SIZE + SIZE);
+	});
+
 	it('上游不报总数时靠「不足一页」停下', async () => {
 		const offsets: number[] = [];
 		const fetchPage = async (_keyword: string, offset = 0) => {

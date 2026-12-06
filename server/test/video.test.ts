@@ -1,3 +1,4 @@
+import type Koa from 'koa';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -8,6 +9,8 @@ import { Season } from '~server/data/season';
 import { Episode } from '~server/data/episode';
 import { Data } from '~server/data/data';
 import { LibraryRoot } from '~server/data/library';
+import { SeasonController } from '~server/controller/SeasonController';
+import { EpisodeController } from '~server/controller/EpisodeController';
 import { NotFoundError } from '~server/src/error/notFound';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
 
@@ -950,6 +953,39 @@ describe('Video Data Config', () => {
 			await fs.rm(seasonImagePath, { force: true });
 			await season.waitDataSave();
 		}
+	});
+
+	it('Should await detail DTO in season and episode controllers', async () => {
+		const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === '视频1')!;
+		const season = (await series.seasons)[0]!;
+		const episode = (await season.episodes)[0]!;
+		const seriesId = await series.id;
+		const seasonId = await season.id;
+		const episodeId = await episode.id;
+
+		// 用最小 ctx 截获 Success 的实参：`getValue()` 是异步的，漏 await 时这里会拿到 Promise，
+		// 真实响应就被序列化成 `{}`（前端季详情页与单集接口都会空）。
+		const capture = (params: Record<string, string>) => {
+			let value: unknown;
+			const ctx = {
+				params,
+				Success: (input: unknown) => {
+					value = input;
+					return input;
+				},
+			} as unknown as Koa.Context;
+			return { ctx, read: () => value };
+		};
+
+		const seasonResult = capture({ seasonId });
+		await new SeasonController().getSeasonById(seasonResult.ctx, seasonId);
+		expect(seasonResult.read()).not.toBeInstanceOf(Promise);
+		expect(seasonResult.read()).toMatchObject({ id: seasonId, seriesId });
+
+		const episodeResult = capture({ episodeId });
+		await new EpisodeController().getEpisodeById(episodeResult.ctx, episodeId);
+		expect(episodeResult.read()).not.toBeInstanceOf(Promise);
+		expect(episodeResult.read()).toMatchObject({ id: episodeId });
 	});
 
 	it('Should keep the library file free of absolute paths and ids consistent', async () => {

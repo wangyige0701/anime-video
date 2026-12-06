@@ -19,7 +19,8 @@ export class EpisodeController {
 	@HttpMethod.Get('/episode/:episodeId')
 	public async getEpisodeById(@Context() ctx: Koa.Context, @Inject('episodeId') episodeId: string) {
 		const episode = await Series.getEpisodeById(episodeId);
-		return ctx.Success(episode.getValue());
+		// `getValue()` 是异步的：不 await 会把 Promise 交给 Success，序列化成 `{}`
+		return ctx.Success(await episode.getValue());
 	}
 
 	@HttpMethod.Put('/episode/:episodeId/sort')

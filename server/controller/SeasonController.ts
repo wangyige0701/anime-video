@@ -21,7 +21,8 @@ export class SeasonController {
 	@HttpMethod.Get('/season/:seasonId')
 	public async getSeasonById(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
 		const season = await Series.getSeasonById(seasonId);
-		return ctx.Success(season.getValue());
+		// `getValue()` 是异步的：不 await 会把 Promise 交给 Success，序列化成 `{}`
+		return ctx.Success(await season.getValue());
 	}
 
 	@HttpMethod.Put('/season/:seasonId/sort')

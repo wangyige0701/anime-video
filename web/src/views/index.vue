@@ -13,6 +13,7 @@
 import { WebRoute } from '~shared/web-route-config';
 import { useLibraryStore } from '@/stores/library';
 import { useVideoStore } from '@/stores/video';
+import { onBeforeRouteLeave } from 'vue-router';
 
 /**
  * 组件名必须与 `App.vue` 里 `<keep-alive :include="[WebRoute.INDEX]">` 一致。
@@ -41,8 +42,42 @@ const listRef = useTemplateRef<{ locateSeries: (seriesId: string) => Promise<boo
  */
 let tippedId = '';
 
+/**
+ * 当前是否停在首页。
+ *
+ * 提示的标题要等数据层异步返回，这期间用户可能已经点进详情页；
+ * 回来时不能把提示弹到别的页面上。
+ */
+let pageActive = true;
+
+/** 当前定位提示的句柄：离开首页要立刻关掉，不能跟着用户走到详情页 */
+let locateNotice: { close: () => void } | null = null;
+
 onActivated(() => {
+	pageActive = true;
 	void tipLastViewed();
+});
+
+/**
+ * 离开首页时立刻收掉提示。
+ *
+ * 用 `onBeforeRouteLeave` 而不是只靠 `onDeactivated`：后者要等新路由的组件加载完成才触发，
+ * 详情页分包的这几百毫秒里提示会跟着一起飘过去。这里在导航一开始就关闭，动画跑完时页面已经切走。
+ */
+onBeforeRouteLeave(() => {
+	pageActive = false;
+	closeLocateNotice();
+});
+
+// 兜底：keep-alive 离开时是 deactivated，没被缓存的情况由 unmount 收尾
+onDeactivated(() => {
+	pageActive = false;
+	closeLocateNotice();
+});
+
+onUnmounted(() => {
+	pageActive = false;
+	closeLocateNotice();
 });
 
 /**
@@ -62,12 +97,15 @@ async function tipLastViewed() {
 	if (seriesId === tippedId) {
 		return;
 	}
-	tippedId = seriesId;
 	try {
 		const series = await useVideoStore().getSeriesDetail(seriesId);
-		notifyLocate(seriesId, series.title || series.name);
+		// 标题回来时用户已经走了：不弹，也不标记，下次回到首页还会提醒
+		if (notifyLocate(seriesId, series.title || series.name)) {
+			tippedId = seriesId;
+		}
 	} catch {
-		// 记录指向已删除的系列：等下次扫描清理，这里不提示
+		// 记录指向已删除的系列：等下次扫描清理。标记掉，避免每次进首页都请求一次
+		tippedId = seriesId;
 	}
 }
 
@@ -76,9 +114,16 @@ async function tipLastViewed() {
  *
  * 用 notification 而不是 message：它带标题、能放一个按钮，10 秒不操作自动消失，
  * 不打断用户继续浏览。位置在窄屏下由全局样式收到顶栏下方。
+ *
+ * @returns 是否真的弹了；已经离开首页时返回 `false`，调用方据此决定要不要标记「已提示」
  */
 function notifyLocate(seriesId: string, title: string) {
-	ElNotification({
+	if (!pageActive) {
+		return false;
+	}
+	// 只留一条：重复进入首页时旧的还没消失，叠在一起没有意义
+	closeLocateNotice();
+	locateNotice = ElNotification({
 		title: '继续上次观看',
 		message: h('div', { class: 'locate-message' }, [
 			h('span', { class: 'locate-name' }, title),
@@ -101,6 +146,18 @@ function notifyLocate(seriesId: string, title: string) {
 		progress: { strokeWidth: 3 },
 		customClass: 'index-locate',
 	});
+	return true;
+}
+
+/**
+ * 关掉定位提示。
+ *
+ * 只关自己那一条，不用 `ElNotification.closeAll()`：错误提示等其它通知可能正开着，
+ * 离开首页不该顺手把它们也清掉。
+ */
+function closeLocateNotice() {
+	locateNotice?.close();
+	locateNotice = null;
 }
 
 /**
@@ -110,7 +167,7 @@ function notifyLocate(seriesId: string, title: string) {
  * 定位失败说明当前筛选条件把这部作品排除了，用一句轻提示收尾。
  */
 async function locate(seriesId: string) {
-	ElNotification.closeAll();
+	closeLocateNotice();
 	const found = await listRef.value?.locateSeries(seriesId);
 	if (!found) {
 		ElMessage.info('当前筛选下没有这部作品');

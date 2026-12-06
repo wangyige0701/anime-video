@@ -13,7 +13,7 @@
 						@blur="updateSeriesTitle"
 					/>
 					<!-- 收藏只存本机，手机与只读设备同样可用，因此不受 `editable` 限制 -->
-					<DetailCollect :series-id="series.value.id" />
+					<DetailCollect :series-id="series.value.id || ''" />
 					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
 					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 				</div>

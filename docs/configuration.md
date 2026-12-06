@@ -79,6 +79,10 @@ AI 接口与 Bangumi 的地址、密钥、代理、超时**不在 `config.yaml`*
 | `server.allowedImageExtensions` | `SERVER_ALLOWED_IMAGE_EXTENSIONS` | `--server-allowed-image-extensions` | `.jpg`、`.jpeg`、`.png`、`.webp`、`.gif`                        |
 | `server.allowedVideoExtensions` | `SERVER_ALLOWED_VIDEO_EXTENSIONS` | `--server-allowed-video-extensions` | `.mp4`、`.mkv`、`.avi`、`.flv`、`.m4v`、`.mov`、`.webm`、`.wmv` |
 | `server.dataFileSaveDelay`      | `SERVER_DATA_FILE_SAVE_DELAY`     | `--server-data-file-save-delay`     | `500`                                                           |
+| `server.trustProxy`             | `SERVER_TRUST_PROXY`              | `--server-trust-proxy`              | `false`                                                         |
+| `server.allowedProxyHosts`      | `SERVER_ALLOWED_PROXY_HOSTS`      | `--server-allowed-proxy-hosts`      | 空列表                                                          |
+
+`server.trustProxy` / `server.allowedProxyHosts` 是反向代理（NAS + nginx）的开关，默认关闭。开启后：`Host` 白名单额外接受代理域名，且 `localOnly` 不再用源地址判定「本机」——写操作只认 admin 权限的设备，回环也不再免鉴权。PC 直连不要打开；两种部署方式不要混用。部署细节见 `docs/modules/server/reverse-proxy.md`。
 
 通过桌面 EXE 启动服务时，全局视频目录配置文件保存在应用数据目录中；Windows 默认目录为 `%LOCALAPPDATA%\Anime Video`。直接运行 server 项目时仍保存到 `getServerRoot()` 返回的服务目录，与 `settings.json` 同目录。`ANIME_VIDEO_DATA_DIR` 两种模式都优先。媒体元数据不再写在根目录：每个视频根目录下的 `<库根>/.data/library.json` 是唯一运行时库文件；根目录的 `.video.json` 是历史格式，只能由一次性迁移脚本转换，运行时遇到会拒绝启动。
 

@@ -3,9 +3,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hostGuard } from '~server/middlewares/host-guard';
 import { hostNameOf, isAllowedHost, localHostnames, resetLocalHostnames } from '~server/src/security/local-host';
 
+/** 反向代理矩阵用的配置开关；用例结束后还原 */
+const serverConfig = __APP_CONFIG__.server as { trustProxy: boolean; allowedProxyHosts: string[] };
+const serverConfigBackup = {
+	trustProxy: serverConfig.trustProxy,
+	allowedProxyHosts: serverConfig.allowedProxyHosts,
+};
+
 afterEach(() => {
 	resetLocalHostnames();
 	vi.restoreAllMocks();
+	serverConfig.trustProxy = serverConfigBackup.trustProxy;
+	serverConfig.allowedProxyHosts = serverConfigBackup.allowedProxyHosts;
 });
 
 function createContext(host: string) {
@@ -99,5 +108,30 @@ describe('Host 校验中间件', () => {
 		const { next, ctx } = await run('');
 		expect(next).not.toHaveBeenCalled();
 		expect(ctx.status).toBe(403);
+	});
+});
+
+describe('反向代理域名', () => {
+	it('关闭代理时只认本机名：代理域名一律 403', async () => {
+		serverConfig.trustProxy = false;
+		serverConfig.allowedProxyHosts = ['anime.example.lan'];
+		const { next } = await run('anime.example.lan');
+		expect(next).not.toHaveBeenCalled();
+	});
+
+	it('开启代理后 allowedProxyHosts 放行，其它域名仍然 403', async () => {
+		serverConfig.trustProxy = true;
+		serverConfig.allowedProxyHosts = ['anime.example.lan'];
+
+		expect(isAllowedHost('anime.example.lan')).toBe(true);
+		expect(isAllowedHost('anime.example.lan:443')).toBe(true);
+		expect(isAllowedHost('ANIME.EXAMPLE.LAN.')).toBe(true);
+		expect(isAllowedHost('other.example.lan')).toBe(false);
+		expect(isAllowedHost('evil.com')).toBe(false);
+
+		expect((await run('anime.example.lan:443')).next).toHaveBeenCalledTimes(1);
+		expect((await run('other.example.lan')).next).not.toHaveBeenCalled();
+		// 本机名在代理模式下仍然放行
+		expect((await run('localhost:47824')).next).toHaveBeenCalledTimes(1);
 	});
 });

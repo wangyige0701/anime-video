@@ -316,10 +316,10 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 2. `error()`：捕获 `ApiError` 和未知异常，映射状态、类型与响应体。
 3. `koa-body`：解析请求体。
 4. `response()`：挂载 `ctx.Success()`、`ctx.Failed()` 等统一 JSON 响应辅助。
-5. `hostGuard()`：`Host` 头必须是本机名字，挡住 DNS rebinding，详见「Host 校验」。
+5. `hostGuard()`：`Host` 头必须是本机名字（开启 `trustProxy` 时额外接受 `allowedProxyHosts`），挡住 DNS rebinding，详见「Host 校验」。
 6. `cors()`：只回显与 API 同主机的来源；放在 CSRF 之前，被拒绝的响应也能带上来源头。
 7. `appToken()`：设备配对校验，回环与 `OPTIONS` 放行；`pairing.enabled=false` 时局域网全拒（仅放行 `/pair/status`）。
-8. `localOnly()`：`/data` 下的写操作与 `GET /data/settings` 只认本机来源。
+8. `localOnly()`：`/data` 下的写操作与 `GET /data/settings` 只认本机来源；开启 `trustProxy` 后不再用源地址判定本机，写操作必须 admin token。
 9. `csrf()`：来源与 CSRF 令牌校验，必须在路由之前，详见「CSRF 防护」。
 10. `decorator.middleware()` 与 `allowedMethods()`：执行自动扫描到的装饰器路由和方法检查。
 
@@ -341,6 +341,8 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 ## 访问控制
 
 服务没有账号体系，边界只有「运行服务的这台电脑」和「配对过的局域网设备」。设备权限由**配对码**决定，四层叠加后的效果：
+
+前置反向代理（NAS + nginx）由 `server.trustProxy` + `server.allowedProxyHosts` 控制，默认关闭；开启后回环不再免鉴权，写操作只认 admin token。语义、行为矩阵与 nginx 示例见 `docs/modules/server/reverse-proxy.md`。
 
 | 来源                                 | `GET /data/**` | `PUT/POST/DELETE /data/**` | `GET /data/settings` | `/pair/code`、`/pair/reset` | `/pair`、`/pair/status`            |
 | ------------------------------------ | -------------- | -------------------------- | -------------------- | --------------------------- | ---------------------------------- |

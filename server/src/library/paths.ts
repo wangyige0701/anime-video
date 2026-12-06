@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
 import { ImageNotFoundError } from '~server/src/error/notFound';
+import { normalizeEntryName } from './names';
 
 const SERVER = __APP_CONFIG__.server;
 
@@ -131,4 +132,71 @@ export async function ensureDataDir(root: string): Promise<string> {
 	await fs.mkdir(directory, { recursive: true });
 	await markHidden(directory);
 	return directory;
+}
+
+function forbidden(message: string): never {
+	throw new ApiError(Status.Forbidden, message, message);
+}
+
+/**
+ * 解析并创建"根目录/子目录"这一级目标（新建系列、新建季共用）。
+ *
+ * 原则是把"校验"变成"拿不到"：调用方只给**父目录与目录名**，永远不接受绝对路径。
+ *
+ * 1. 名称走 `normalizeEntryName()`（点开头、分隔符、保留名、结尾点都在那里拒绝）；
+ * 2. 父目录必须在允许范围内；
+ * 3. 拼接后必须仍在父目录内（不是"根目录内"）；
+ * 4. `.data` 不可写；
+ * 5. 目标必须不存在（`lstat` 会看见悬空符号链接）；
+ * 6. **不递归**创建：递归会顺带创建中间目录，等于允许一次建多层结构；
+ * 7. 创建后再用真实路径复核一次，防 TOCTOU（建出来的目录在检查间隙被换成链接）。
+ *
+ * @param isAllowedDirectory 可注入的授权判断，默认走 `Common.isAllowedDirectory()`；
+ *                           异步导入避免 `common.ts` 与本模块形成静态循环依赖
+ */
+export async function resolveCreateTarget(
+	parent: string,
+	name: string,
+	isAllowedDirectory: (target: string) => Promise<boolean> = defaultIsAllowedDirectory,
+): Promise<string> {
+	const safeName = normalizeEntryName(name);
+	const resolvedParent = path.resolve(parent);
+	if (!(await isAllowedDirectory(resolvedParent))) {
+		return forbidden('父目录不在允许访问的范围内');
+	}
+	const target = path.join(resolvedParent, safeName);
+	if (path.dirname(target) !== resolvedParent || target === resolvedParent) {
+		return forbidden('目录名解析后逃逸出父目录');
+	}
+	assertUserWritablePath(target);
+
+	try {
+		await fs.lstat(target);
+		throw new ApiError(Status.Conflict, '目录已存在', '目录已存在');
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+			throw error;
+		}
+	}
+
+	try {
+		// 不传 recursive：父目录必须已存在，避免一次创建多层结构
+		await fs.mkdir(target);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+			throw new ApiError(Status.Conflict, '目录已存在', '目录已存在');
+		}
+		throw error;
+	}
+
+	if (!(await isAllowedDirectory(target))) {
+		await fs.rmdir(target).catch(() => {});
+		throw new ApiError(Status.Forbidden, '目标目录不在允许访问的范围内', '目标目录不在允许访问的范围内');
+	}
+	return target;
+}
+
+async function defaultIsAllowedDirectory(target: string) {
+	const { Common } = await import('~server/data/common');
+	return await Common.isAllowedDirectory(target);
 }

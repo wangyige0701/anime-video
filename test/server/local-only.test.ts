@@ -1,6 +1,18 @@
 import os from 'node:os';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isLocalOnlyRequest, isLocalRequest, localOnly } from '~server/middlewares/local-only';
+
+/** 反向代理矩阵用的配置开关；用例结束后必须还原，避免污染其它用例 */
+const serverConfig = __APP_CONFIG__.server as { trustProxy: boolean; allowedProxyHosts: string[] };
+const serverConfigBackup = {
+	trustProxy: serverConfig.trustProxy,
+	allowedProxyHosts: serverConfig.allowedProxyHosts,
+};
+
+afterEach(() => {
+	serverConfig.trustProxy = serverConfigBackup.trustProxy;
+	serverConfig.allowedProxyHosts = serverConfigBackup.allowedProxyHosts;
+});
 
 /**
  * 本机专属接口。
@@ -124,13 +136,46 @@ describe('拦截行为', () => {
 
 	it('管理码配对的局域网设备可以写：NAS 场景下的管理入口', async () => {
 		const address = '192.168.1.20';
-		expect(await run({ method: 'PUT', path: '/data/series/123/title', address, scope: 'admin' })).toHaveBeenCalledTimes(
-			1,
-		);
+		expect(
+			await run({ method: 'PUT', path: '/data/series/123/title', address, scope: 'admin' }),
+		).toHaveBeenCalledTimes(1);
 		expect(await run({ method: 'PUT', path: '/data/settings', address, scope: 'admin' })).toHaveBeenCalledTimes(1);
 		// 只读 token 依旧被拒：权限来自配对码，不能靠请求本身声明
 		await expect(run({ method: 'PUT', path: '/data/settings', address, scope: 'read' })).rejects.toMatchObject({
 			code: 403,
 		});
+	});
+});
+
+describe('反向代理矩阵（trustProxy）', () => {
+	it('开启后回环不再免鉴权：写操作必须 admin', async () => {
+		serverConfig.trustProxy = true;
+
+		expect(isLocalRequest(createContext({ address: '127.0.0.1' }) as never)).toBe(false);
+		await expect(run({ method: 'PUT', path: '/data/settings' })).rejects.toMatchObject({
+			code: 403,
+			message: expect.stringContaining('反向代理'),
+		});
+		// 本机网卡地址同样不再算本机
+		await expect(
+			run({ method: 'PUT', path: '/data/series/123/title', address: '192.168.1.20' }),
+		).rejects.toMatchObject({ code: 403 });
+
+		// admin 设备放行；只读设备仍然拒绝
+		expect(await run({ method: 'PUT', path: '/data/settings', scope: 'admin' })).toHaveBeenCalledTimes(1);
+		await expect(run({ method: 'PUT', path: '/data/settings', scope: 'read' })).rejects.toMatchObject({
+			code: 403,
+		});
+	});
+
+	it('开启后读接口仍放行', async () => {
+		serverConfig.trustProxy = true;
+		expect(await run({ method: 'GET', path: '/data/series' })).toHaveBeenCalledTimes(1);
+		expect(await run({ method: 'GET', path: '/data/series/123' })).toHaveBeenCalledTimes(1);
+	});
+
+	it('关闭时维持原行为：回环免鉴权', async () => {
+		serverConfig.trustProxy = false;
+		expect(await run({ method: 'PUT', path: '/data/settings' })).toHaveBeenCalledTimes(1);
 	});
 });

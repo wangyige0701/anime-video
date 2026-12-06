@@ -64,6 +64,17 @@ export interface AppConfig {
 		 * 数据文件保存防抖延迟（毫秒）。
 		 */
 		dataFileSaveDelay: number;
+		/**
+		 * 是否信任前置反向代理。
+		 *
+		 * 开启后：1) `Host` 白名单额外接受 `allowedProxyHosts`；2) `localOnly` 不再用源地址
+		 * 判定「本机」，写操作只认 admin 权限的设备。默认关闭；PC 直连不要打开。
+		 */
+		trustProxy: boolean;
+		/**
+		 * 反向代理对外暴露的主机名（不含端口）。只在 `trustProxy=true` 时参与 `Host` 校验。
+		 */
+		allowedProxyHosts: string[];
 	};
 
 	/**

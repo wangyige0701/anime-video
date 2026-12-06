@@ -46,6 +46,12 @@ server:
     dataFileSaveDelay:
         value: 500
         comment: 数据文件保存防抖延迟（毫秒）
+    trustProxy:
+        value: false
+        comment: 反向代理部署时打开；开启后写操作只认 admin token，回环不再免鉴权
+    allowedProxyHosts:
+        value: []
+        comment: 代理对外暴露的主机名（不含端口），例如 ["anime.example.lan"]；trustProxy 关闭时不生效
 
 # 发布运行时配置
 runtime:

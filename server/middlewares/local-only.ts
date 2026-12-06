@@ -2,7 +2,7 @@ import type { Middleware } from 'koa';
 import { ServerRoot } from '~shared/server-route-config';
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
-import { isLocalRequest } from '~server/src/security/local-host';
+import { isLocalRequest, isTrustProxyEnabled } from '~server/src/security/local-host';
 
 /**
  * 本机专属操作的访问控制。
@@ -21,6 +21,8 @@ import { isLocalRequest } from '~server/src/security/local-host';
  */
 
 const REJECT_MESSAGE = '该功能只能在运行服务的电脑上操作';
+/** 开启反向代理后「回环」不再等于本机，提示要指向真正的解法 */
+const PROXY_REJECT_MESSAGE = '反向代理已开启：写操作需要使用管理权限的设备（admin token）';
 
 /** 地址判定与 Host 校验共用一套口径，避免两处对「本机」的理解分叉 */
 export { isLocalRequest };
@@ -70,7 +72,9 @@ export function localOnly(): Middleware {
 		const message =
 			ctx.state.pairingScope === 'read'
 				? '本设备是只读权限：请用管理码（pnpm server cli pair code --admin）重新配对后再操作'
-				: REJECT_MESSAGE;
+				: isTrustProxyEnabled()
+					? PROXY_REJECT_MESSAGE
+					: REJECT_MESSAGE;
 		throw new ApiError(Status.Forbidden, message, message);
 	};
 }

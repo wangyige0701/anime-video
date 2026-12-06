@@ -29,23 +29,11 @@ const CACHE_TTL = 10 * 1000;
 let cache: { names: Set<string>; at: number } | null = null;
 
 /**
- * 扩展点：自定义域名 / 反向代理。**当前没有实现，故意留空。**
+ * 本机全部可用的主机名：回环、网卡地址、计算机名、模拟器别名。
  *
- * 名单里只装「本机自己的名字」，所以局域网里用 IP、`localhost`、计算机名都能过，而
- * `http://nas.lan:47823` 这种自己起名的域名会被 403。以后要支持（比如部署到 NAS），
- * 校验逻辑不用动，三步就够：
- *
- * 1. `shared/config.d.ts` 的 `server` 段加 `allowedHosts: string[]`，含义是
- *    「额外放行的主机名，不含端口」（同段已有 `allowedImageExtensions` 可作写法参考）；
- * 2. `config.yaml` 里给默认空列表——解析器会遍历配置字段自动带上
- *    `SERVER_ALLOWED_HOSTS` 环境变量与 `--server.allowedHosts` 命令行覆盖，不用另写代码；
- * 3. 本函数把配置值 `toLowerCase()`、去掉结尾的点后并进 `names`；`isAllowedHost()`
- *    与 `hostGuard()` 一个字都不用改。
- *
- * 放宽的代价要记住：域名只要能解析到本机，DNS rebinding 也能借它进来，所以这份列表
- * 必须是用户自己写的字面量，绝不能取自请求头或任何客户端可控的输入。
- *
- * 本机全部可用的主机名：回环、网卡地址、计算机名、模拟器别名
+ * 只装「本机自己的名字」：局域网里用 IP、`localhost`、计算机名都能过，而
+ * `http://nas.lan:47823` 这种自己起名的域名会被 403（除非开启 `trustProxy` 并把它
+ * 写进 `allowedProxyHosts`）。
  */
 export function localHostnames() {
 	if (cache && Date.now() - cache.at < CACHE_TTL) {
@@ -63,6 +51,39 @@ export function localHostnames() {
 		names.add(name.toLowerCase());
 	}
 	cache = { names, at: Date.now() };
+	return names;
+}
+
+/**
+ * 反向代理是否开启。
+ *
+ * 开启后 `Host` 白名单额外接受 `allowedProxyHosts`，且 `isLocalRequest()` 不再用源地址
+ * 判定本机（代理会把所有请求都变成回环，保留"回环免鉴权"等于整层失效）。
+ */
+export function isTrustProxyEnabled() {
+	return Boolean(__APP_CONFIG__?.server?.trustProxy);
+}
+
+/** 配置里的代理域名：小写、去尾点，忽略非法与带端口的写法（配置约定不含端口） */
+function proxyHostnames() {
+	const configured = __APP_CONFIG__?.server?.allowedProxyHosts;
+	if (!Array.isArray(configured)) {
+		return [];
+	}
+	return configured
+		.filter((host): host is string => typeof host === 'string' && !!host.trim())
+		.map((host) => host.trim().toLowerCase().replace(/\.+$/, ''))
+		.filter((host) => host && !host.includes(':'));
+}
+
+/** `Host` 校验的完整白名单：本机名 + （开启代理时）代理域名 */
+export function allowedHostnames() {
+	const names = new Set(localHostnames());
+	if (isTrustProxyEnabled()) {
+		for (const host of proxyHostnames()) {
+			names.add(host);
+		}
+	}
 	return names;
 }
 
@@ -98,7 +119,7 @@ export function hostNameOf(hostHeader: string | undefined) {
 }
 
 /** Host 头是否指向本机 */
-export function isAllowedHost(hostHeader: string | undefined, allowed = localHostnames()) {
+export function isAllowedHost(hostHeader: string | undefined, allowed = allowedHostnames()) {
 	const name = hostNameOf(hostHeader);
 	return !!name && allowed.has(name);
 }
@@ -122,8 +143,14 @@ export function isLoopbackRequest(ctx: Context) {
  *
  * 用内网 IP 打开页面时源地址是自己的网卡 IP，仍然是本机操作。局域网其他设备无法伪造
  * 这个源地址——TCP 三次握手要收到回包，伪造了也建立不了连接。
+ *
+ * **开启 `trustProxy` 后恒为 false**：前置代理会把所有请求都变成回环，若还保留
+ * "回环即本机"，写接口就等于对整条代理链路开放。此时写操作只认 admin 权限的设备。
  */
 export function isLocalRequest(ctx: Context) {
+	if (isTrustProxyEnabled()) {
+		return false;
+	}
 	const address = remoteAddress(ctx);
 	return !!address && localHostnames().has(address);
 }

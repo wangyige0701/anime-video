@@ -16,7 +16,11 @@
 		</div>
 
 		<div v-if="step === 0 && !started" class="scope-row">
-			<SearchScope v-model="searchPages" />
+			<SearchScope
+				v-model="searchPages"
+				v-model:member-keywords="memberKeywords"
+				:member-titles="props.mergedTitles"
+			/>
 		</div>
 
 		<div v-loading="busy" class="body">
@@ -39,6 +43,8 @@
 					v-else-if="step === 0"
 					v-model:hint="matchHint"
 					v-model:pages="searchPages"
+					v-model:member-keywords="memberKeywords"
+					:member-titles="props.mergedTitles"
 					:seasons="seasons"
 					:candidates="candidates"
 					:notes="matchNotes"
@@ -109,6 +115,7 @@ const {
 	candidates,
 	matchNotes,
 	searchPages,
+	memberKeywords,
 	progressText,
 	preview,
 	diff,

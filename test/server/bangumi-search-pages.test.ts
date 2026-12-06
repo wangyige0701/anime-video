@@ -5,7 +5,7 @@ import {
 	normalizeBangumiSearchPages,
 	BANGUMI_SEARCH_PAGES_MAX,
 } from '~shared/bangumi-search';
-import { collectSubjectPages, searchCandidates } from '~server/src/integrations/bangumi/sync';
+import { collectSubjectPages, searchCandidates, resolveSearchKeywords } from '~server/src/integrations/bangumi/sync';
 import { buildSearchPath } from '~server/src/integrations/bangumi/client';
 import { bangumiMatchSchema } from '~server/src/schema/bangumi-sync';
 
@@ -275,5 +275,45 @@ describe('bangumiMatchSchema', () => {
 		expect(bangumiMatchSchema.safeParse({ searchPages: 0 }).success).toBe(false);
 		expect(bangumiMatchSchema.safeParse({ searchPages: 6 }).success).toBe(false);
 		expect(bangumiMatchSchema.safeParse({ searchPages: 2.5 }).success).toBe(false);
+	});
+
+	it('成员关键词必须是字符串数组，空白项拒绝', () => {
+		expect(bangumiMatchSchema.parse({ memberKeywords: ['无职转生 OVA'] })).toEqual({
+			memberKeywords: ['无职转生 OVA'],
+		});
+		expect(bangumiMatchSchema.safeParse({ memberKeywords: '无职转生' }).success).toBe(false);
+		expect(bangumiMatchSchema.safeParse({ memberKeywords: [1] }).success).toBe(false);
+		expect(bangumiMatchSchema.safeParse({ memberKeywords: ['  '] }).success).toBe(false);
+	});
+});
+
+/**
+ * 默认只搜主系列，成员按需逐个加入。
+ *
+ * 合并成员的标题多数时候与主系列同名或只差后缀，多搜一份就是多付「每关键词 × 页数」
+ * 的请求与候选 token；但成员也可能是另一部作品，所以不能做「全加/全不加」的开关，
+ * 只能由用户挑具体哪几个。
+ */
+describe('resolveSearchKeywords', () => {
+	const MEMBERS = ['无职转生 OVA', '无职转生 第二季'];
+
+	it('默认只用主系列的标题与目录名', () => {
+		expect(resolveSearchKeywords('无职转生', '无职转生 ～异世界行ったら本気だす～', MEMBERS)).toEqual([
+			'无职转生 ～异世界行ったら本気だす～',
+			'无职转生',
+		]);
+	});
+
+	it('只加入被勾选的那几个成员标题', () => {
+		expect(resolveSearchKeywords('无职转生', '无职转生', MEMBERS, ['无职转生 第二季'])).toEqual([
+			'无职转生',
+			'无职转生 第二季',
+		]);
+	});
+
+	it('忽略不在成员列表里的标题，并去重、去空白', () => {
+		expect(
+			resolveSearchKeywords('无职转生', '无职转生', MEMBERS, ['无职转生 OVA', '无职转生 OVA', '不存在', '  ']),
+		).toEqual(['无职转生', '无职转生 OVA']);
 	});
 });

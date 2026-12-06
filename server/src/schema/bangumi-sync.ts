@@ -34,7 +34,14 @@ const searchPagesField = z
 	.optional();
 
 /** `match` 允许不带体：前端首次检索只需要默认页数，`null` 与 `{}` 都算合法 */
-export const bangumiMatchSchema = z.object({ hint: hintField, searchPages: searchPagesField }).nullish();
+export const bangumiMatchSchema = z
+	.object({
+		hint: hintField,
+		// 额外纳入搜索的合并成员标题：按成员逐个勾选，服务端会与真实成员标题求交集
+		memberKeywords: z.array(z.string().trim().min(1).max(HINT_MAX_LENGTH)).max(10).optional(),
+		searchPages: searchPagesField,
+	})
+	.nullish();
 
 export const bangumiPreviewSchema = z.object({
 	seasons: z

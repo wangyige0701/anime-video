@@ -7,7 +7,13 @@
 			placeholder="例如：第二季对应的是「第 2 部分」，第三季是分割放送"
 		>
 			<template #extra>
-				<SearchScope v-model="pages" :candidate-count="props.candidates.length" :matching="props.matching" />
+				<SearchScope
+					v-model="pages"
+					v-model:member-keywords="memberKeywords"
+					:member-titles="props.memberTitles"
+					:candidate-count="props.candidates.length"
+					:matching="props.matching"
+				/>
 			</template>
 		</SyncHint>
 		<p v-if="props.matching && props.progressText" class="progress">{{ props.progressText }}</p>
@@ -68,6 +74,8 @@ const props = defineProps<{
 	matching: boolean;
 	/** 检索进度文案（由 `describeSearchProgress()` 生成）；空串表示不显示 */
 	progressText?: string;
+	/** 这个系列被合并的成员标题：交给浮层让用户逐个勾选要不要参与搜索 */
+	memberTitles?: string[];
 }>();
 
 /** 补充说明：由外层持有，重新匹配时随请求一起发出，组件只负责编辑 */
@@ -75,6 +83,9 @@ const hint = defineModel<string>('hint', { default: '' });
 
 /** 每个关键词查几页：与补充说明同排，展开说明时移到输入框右侧 */
 const pages = defineModel<number>('pages', { default: DEFAULT_BANGUMI_SEARCH_PAGES });
+
+/** 额外纳入搜索的成员标题：逐个勾选，不在列表里的不生效 */
+const memberKeywords = defineModel<string[]>('memberKeywords', { default: () => [] });
 
 const emit = defineEmits<{
 	(e: 'update-subjects', index: number, subjectIds: number[]): void;

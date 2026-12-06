@@ -40,9 +40,15 @@ export class BangumiController {
 	@HttpMethod.Post('/series/:seriesId/bangumi/match')
 	@Validate(() => bangumiMatchSchema)
 	public async match(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
-		const { hint, searchPages } = (ctx.request.body ?? {}) as { hint?: string; searchPages?: number };
+		const { hint, searchPages, memberKeywords } = (ctx.request.body ?? {}) as {
+			hint?: string;
+			searchPages?: number;
+			memberKeywords?: string[];
+		};
 		const instruction = normalizeHint(hint);
 		const pages = normalizeBangumiSearchPages(searchPages);
+		// 默认只搜主系列（标题 + 目录名）；成员标题由用户逐个勾选，交集在编排层做
+		const selectedMembers = Array.isArray(memberKeywords) ? memberKeywords : [];
 		// 只有真的带说明才计数：首次匹配和「什么都不改再来一次」不该占用户的额度
 		if (instruction) {
 			hintLimiter.consume(seriesId);
@@ -56,9 +62,12 @@ export class BangumiController {
 			Promise.all(group.slice(1).map((member) => member.title)),
 		]);
 		const result = await this.runWithProgress(seriesId, () =>
-			runMatch(seriesName, seriesTitle, seasons, memberTitles, instruction, pages, (event) =>
-				recordSearchProgress(seriesId, event),
-			),
+			runMatch(seriesName, seriesTitle, seasons, memberTitles, {
+				hint: instruction,
+				pages,
+				memberKeywords: selectedMembers,
+				onProgress: (event) => recordSearchProgress(seriesId, event),
+			}),
 		);
 		ctx.log.info(
 			{
@@ -69,6 +78,8 @@ export class BangumiController {
 				candidates: result.candidates.length,
 				// 页数记下来：候选数异常时先看是用户只查了一页，还是上游结果变了
 				searchPages: pages,
+				// 合并成员的标题有几个参与了搜索：候选偏少时先确认是不是一个都没勾
+				memberKeywords: selectedMembers.length,
 				// 只记「有没有补充说明」，提示词正文不进日志
 				hinted: Boolean(instruction),
 			},

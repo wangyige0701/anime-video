@@ -97,6 +97,13 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 重新匹配用的就是当前值，改完直接点页脚按钮即可。
 	 */
 	const searchPages = ref(DEFAULT_BANGUMI_SEARCH_PAGES);
+	/**
+	 * 额外纳入搜索的合并成员标题（多选）。
+	 *
+	 * 默认空：成员名字多数时候与主系列重复，多搜一个就是多一份请求与候选 token。
+	 * 但成员不总是同义——续作换名、OVA 是独立条目时不搜就搜不到，所以只能逐个勾选。
+	 */
+	const memberKeywords = ref<string[]>([]);
 	/** 匹配中的检索进度；只在请求进行时有值，结束后清空 */
 	const progress = ref<BangumiSearchProgress | null>(null);
 	/** 进度轮询定时器；`match` 结束即清，不跨请求存活 */
@@ -264,6 +271,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 			const result = await matchBangumi(props.seriesId, {
 				hint: compactHint(matchHint.value),
 				searchPages: searchPages.value,
+				memberKeywords: memberKeywords.value,
 			});
 			match.value = result;
 			// 复制一份可编辑的镜像：候选条目要能被用户改写，不能直接改接口返回值
@@ -383,6 +391,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		matchHint,
 		alignHint,
 		searchPages,
+		memberKeywords,
 		candidates,
 		matchNotes,
 		match,

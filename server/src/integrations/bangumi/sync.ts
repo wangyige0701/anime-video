@@ -433,6 +433,28 @@ export function buildKeywords(seriesName: string, seriesTitle: string, extraTitl
 }
 
 /**
+ * 实际用于搜索的关键词。
+ *
+ * **默认只用主系列**（标题 + 目录名，通常去重后剩 1 个）：合并成员的名字绝大多数时候
+ * 只是重复消耗——它们和主系列同名或只差一个后缀，搜回来的候选基本一致，却要多付
+ * 每关键词 × 页数的请求与候选 token。
+ *
+ * 但成员并不总是同义：续作换了名字、OVA 是独立条目时，不搜就真的搜不到。所以由用户
+ * **逐个勾选**要加进来的成员标题，而不是一个「全加」开关。`selectedMembers` 会与
+ * 真实的成员标题求交集：未知字符串直接忽略，避免前端传错词把搜索范围带偏。
+ */
+export function resolveSearchKeywords(
+	seriesName: string,
+	seriesTitle: string,
+	memberTitles: string[],
+	selectedMembers: string[] = [],
+) {
+	const allowed = new Set(memberTitles.map((value) => value.trim()).filter(Boolean));
+	const picked = selectedMembers.map((value) => value.trim()).filter((value) => allowed.has(value));
+	return buildKeywords(seriesName, seriesTitle, picked);
+}
+
+/**
  * 拉取单个关键词的候选项。
  *
  * 页大小是本项目固定的 `limit`，所以 `offset` 按**页号 × 页大小**推进，不依赖上一页
@@ -492,19 +514,29 @@ export async function searchCandidates(
 	return normalizeCandidates(lists.flat());
 }
 
+/** `runMatch` 的可选参数：集中成一个对象，避免再堆位置参数 */
+export interface MatchOptions {
+	hint?: string | null;
+	/** 每个关键词翻几页，默认 1 */
+	pages?: number;
+	/** 额外纳入搜索的合并成员标题：按成员逐个勾选，未选则只搜主系列 */
+	memberKeywords?: string[];
+	/** 检索进度回调，由控制器接到进度表与广播上 */
+	onProgress?: (event: SearchProgressEvent) => void;
+}
+
 /** 季映射：只调一次模型；候选为空时不调用，直接返回告警 */
 export async function runMatch(
 	seriesName: string,
 	seriesTitle: string,
 	seasons: LocalSeasonInput[],
 	extraTitles: string[] = [],
-	rawHint?: string | null,
-	searchPages: number = DEFAULT_BANGUMI_SEARCH_PAGES,
-	onProgress?: (event: SearchProgressEvent) => void,
+	options: MatchOptions = {},
 ): Promise<MatchResult> {
-	const hint = normalizeHint(rawHint);
-	const pages = normalizeBangumiSearchPages(searchPages);
-	const keywords = buildKeywords(seriesName, seriesTitle, extraTitles);
+	const hint = normalizeHint(options.hint);
+	const pages = normalizeBangumiSearchPages(options.pages);
+	const keywords = resolveSearchKeywords(seriesName, seriesTitle, extraTitles, options.memberKeywords);
+	const onProgress = options.onProgress;
 	onProgress?.({ type: 'begin', pages, keywords });
 	const candidates = await searchCandidates(keywords, pages, searchSubjects, (keyword, donePages, rows, done) =>
 		onProgress?.({ type: 'page', keyword, donePages, rows, done }),

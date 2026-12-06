@@ -28,12 +28,16 @@ import { API } from '@/api';
 export interface BangumiMatchOptions {
 	hint?: string;
 	searchPages?: number;
+	/** 额外纳入搜索的合并成员标题：逐个勾选，空数组表示只搜主系列 */
+	memberKeywords?: string[];
 }
 
 export function matchBangumi(seriesId: string, options: BangumiMatchOptions = {}) {
 	const body = {
 		...(options.hint ? { hint: options.hint } : {}),
 		...(options.searchPages ? { searchPages: options.searchPages } : {}),
+		// 只在真的选了成员时才带：默认值由服务端决定，前端不重复表达「空」
+		...(options.memberKeywords?.length ? { memberKeywords: options.memberKeywords } : {}),
 	};
 	return API.post<any, BangumiMatchResult>(
 		`${ServerRoot.DATA}/series/${seriesId}/bangumi/match`,

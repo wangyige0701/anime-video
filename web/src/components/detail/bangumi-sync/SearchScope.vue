@@ -27,6 +27,14 @@
 					{{ page }}
 				</button>
 			</div>
+			<div v-if="props.memberTitles.length" class="scope-keywords">
+				<p class="scope-subtitle">额外搜索的关键词</p>
+				<label v-for="title in props.memberTitles" :key="title" class="scope-check">
+					<input v-model="memberKeywords" type="checkbox" :value="title" />
+					<span>{{ title }}</span>
+				</label>
+				<p class="scope-hint">默认只用主系列的名字；成员是另一部作品（续作换名、OVA 独立条目）时才勾</p>
+			</div>
 			<p class="scope-summary">{{ summary }}</p>
 		</div>
 	</el-popover>
@@ -55,14 +63,24 @@ const props = withDefaults(
 		candidateCount?: number;
 		/** 正在检索：说明此时改的是下一次请求 */
 		matching?: boolean;
+		/** 被合并成员系列的标题：用户逐个决定要不要纳入搜索，空数组时整块不显示 */
+		memberTitles?: string[];
 	}>(),
 	{
 		candidateCount: 0,
 		matching: false,
+		memberTitles: () => [],
 	},
 );
 
 const pages = defineModel<number>({ default: DEFAULT_BANGUMI_SEARCH_PAGES });
+/**
+ * 额外纳入搜索的成员标题（多选）。
+ *
+ * 不是「全部纳入」的开关：成员之间差别很大，有的只是同名前缀（勾了纯浪费），
+ * 有的确实是另一部作品（不勾就搜不到），只能逐个判断。
+ */
+const memberKeywords = defineModel<string[]>('memberKeywords', { default: () => [] });
 /** 浮层开合：选中后立即收起，避免它悬在结果上挡住视线 */
 const open = ref(false);
 
@@ -176,6 +194,50 @@ function pick(page: number) {
 .scope-summary {
 	margin: 10px 0 0;
 	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-5'));
+}
+
+/**
+ * 额外关键词多选。
+ *
+ * 用原生 checkbox 而不是 `el-checkbox`：这里没有 indeterminate、也不需要聚合状态，
+ * 原生控件能直接用 `accent-color` 取主题色，不会和浮层里那套 Element 变量打架。
+ */
+.scope-keywords {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid map.get(token.$theme, 'l-3');
+}
+
+.scope-subtitle {
+	margin: 0 0 6px;
+	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-6'));
+}
+
+.scope-check {
+	display: flex;
+	align-items: flex-start;
+	gap: 7px;
+	padding: 2px 0;
+	cursor: pointer;
+	@include text.text(0.75rem, 1.4, map.get(token.$theme, 'l-8'));
+
+	input {
+		flex-shrink: 0;
+		width: 13px;
+		height: 13px;
+		margin: 2px 0 0;
+		accent-color: map.get(token.$theme, 'primary');
+		cursor: pointer;
+	}
+
+	span {
+		overflow-wrap: anywhere;
+	}
+}
+
+.scope-hint {
+	margin: 6px 0 0;
+	@include text.text(0.6875rem, 1.4, map.get(token.$theme, 'l-5'));
 }
 </style>
 

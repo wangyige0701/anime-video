@@ -3,15 +3,25 @@
 
 body {
 	/**
-	 * 深色面板上的滑块。
+	 * 深色面板上的滑块（设置页的「默认音量」）。
 	 *
-	 * 默认滑轨是浅灰、按钮是白描边，在深色面板上像一条异物；
-	 * 这里把滑轨压到 12% 白、已滑过部分用主题亮色、按钮用白色实心 + 主题描边。
+	 * 两个问题都出在「已滑过」的那一段：
+	 *
+	 * - 原来用 `l-8`（基色 + 70% 白）当高亮色，和 14% 白的滑轨亮度接近，20% 时左右几乎没有差别；
+	 * - 滑到 100% 时整条滑轨被这段浅色铺满，看起来反而像「一条没被选中的空轨」。
+	 *
+	 * 高亮段改成 `l-2` → `l-4` 的主题渐变：比面板底色和滑轨都亮，且色相跟着主色走。
+	 * 五套主题（星夜紫 / 深海蓝 / 薄荷青 / 樱花粉 / 日落橙）都实测过：20% 时是一小截
+	 * 彩色轨道、100% 时整条彩色，不会被读成空轨；日落橙的基色偏暗，所以渐变从 `l-2` 起步
+	 * 而不是直接拿 `primary` 起，否则整条填满时几乎和面板同色。
+	 *
+	 * 滑轨保持「浅灰细线」的层次，不抢高亮段；按钮用白实心 + 主题描边——纯白描边会和
+	 * 渐变末端撞色，滑到头时按钮会糊进高亮段里。
 	 */
 	.el-slider--panel {
-		--el-slider-main-bg-color: #{map.get(token.$theme, 'l-8')};
-		--el-slider-runway-bg-color: rgba(255, 255, 255, 0.12);
-		--el-slider-stop-bg-color: rgba(255, 255, 255, 0.2);
+		--el-slider-main-bg-color: #{map.get(token.$theme, 'l-2')};
+		--el-slider-runway-bg-color: rgba(255, 255, 255, 0.14);
+		--el-slider-stop-bg-color: rgba(255, 255, 255, 0.24);
 		--el-slider-disabled-color: rgba(255, 255, 255, 0.2);
 		height: 26px;
 
@@ -19,8 +29,15 @@ body {
 			height: 4px;
 		}
 
+		/**
+		 * 已滑过的一段。
+		 *
+		 * 用渐变而不是纯色：宽度变化时颜色跟着走，扫一眼就知道「从起点到这里都被选中了」；
+		 * 纯色在浅色主题下又会和滑轨撞色。
+		 */
 		.el-slider__bar {
 			height: 4px;
+			background: linear-gradient(90deg, #{map.get(token.$theme, 'l-2')}, #{map.get(token.$theme, 'l-4')});
 		}
 
 		.el-slider__button-wrapper {
@@ -30,12 +47,16 @@ body {
 		.el-slider__button {
 			width: 14px;
 			height: 14px;
-			border: 2px solid #{map.get(token.$theme, 'l-9')};
+			// 白实心保证落在高亮段上仍能看出是一个「点」，描边取主色（比渐变末端深）
+			border: 2px solid #{map.get(token.$theme, 'primary')};
 			background-color: #fff;
+			box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
 			transition: box-shadow 0.18s ease;
 
 			&:hover {
-				box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.12);
+				box-shadow:
+					0 0 0 5px rgba(255, 255, 255, 0.16),
+					0 1px 4px rgba(0, 0, 0, 0.32);
 			}
 		}
 	}

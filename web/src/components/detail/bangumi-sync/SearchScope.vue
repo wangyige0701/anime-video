@@ -35,7 +35,12 @@
 <script setup lang="ts">
 import { CaretBottom } from '@element-plus/icons-vue';
 import { computed, ref } from 'vue';
-import { BANGUMI_SEARCH_PAGE_SIZE, BANGUMI_SEARCH_PAGES_MAX, BANGUMI_SEARCH_PAGES_MIN } from '~shared/bangumi-search';
+import {
+	BANGUMI_SEARCH_PAGE_SIZE,
+	BANGUMI_SEARCH_PAGES_MAX,
+	BANGUMI_SEARCH_PAGES_MIN,
+	DEFAULT_BANGUMI_SEARCH_PAGES,
+} from '~shared/bangumi-search';
 
 /**
  * 搜索范围控件（每个关键词查几页）。
@@ -57,7 +62,7 @@ const props = withDefaults(
 	},
 );
 
-const pages = defineModel<number>({ default: BANGUMI_SEARCH_PAGES_MIN });
+const pages = defineModel<number>({ default: DEFAULT_BANGUMI_SEARCH_PAGES });
 /** 浮层开合：选中后立即收起，避免它悬在结果上挡住视线 */
 const open = ref(false);
 
@@ -81,7 +86,8 @@ const summary = computed(() => {
 	if (props.matching) {
 		return `检索中；改动在重新匹配时生效`;
 	}
-	return `${size}，最多 ${BANGUMI_SEARCH_PAGE_SIZE * BANGUMI_SEARCH_PAGES_MAX} 条候选`;
+	// 页数是「每个关键词」的：候选池 = 关键词数（系列标题/目录名/成员标题）× 这里说的条数
+	return `${size}，每个关键词最多 ${BANGUMI_SEARCH_PAGE_SIZE * BANGUMI_SEARCH_PAGES_MAX} 条`;
 });
 
 function pick(page: number) {

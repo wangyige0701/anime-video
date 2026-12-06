@@ -444,7 +444,9 @@ export function describeSyncFooter(state: BangumiFooterState): BangumiFooterButt
 				content: '生成预览',
 				type: 'primary',
 				loading: state.previewing,
-				disabled: !state.mappedCount,
+				// 匹配进行中也要禁用：此时季→条目的映射还是上一轮的旧值，
+				// 点下去会在旧映射上并发跑一次预览（每季一次模型对齐），白花 token
+				disabled: !state.mappedCount || state.matching,
 			},
 		];
 	}

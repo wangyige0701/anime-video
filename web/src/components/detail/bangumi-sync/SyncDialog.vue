@@ -16,7 +16,7 @@
 		</div>
 
 		<div v-if="step === 0 && !started" class="scope-row">
-			<SearchScope v-model="searchPages" variant="trigger" />
+			<SearchScope v-model="searchPages" />
 		</div>
 
 		<div v-loading="busy" class="body">

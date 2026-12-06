@@ -523,6 +523,8 @@ describe('describeSyncFooter', () => {
 		const buttons = describeSyncFooter({ ...base, matching: true });
 		expect(buttons[0]!.disabled).toBe(true);
 		expect(buttons[1]!.loading).toBe(true);
+		// 映射还是上一轮的旧值，此时生成预览会在旧映射上并发跑一次模型对齐
+		expect(buttons.find((button) => button.key === 'preview')!.disabled).toBe(true);
 	});
 
 	it('第二步给出取消、上一步、重新对齐、应用，且按钮文案带数量', () => {

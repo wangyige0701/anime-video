@@ -100,8 +100,22 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		// 加载成功的根由启动流程与 `dir` 命令负责，这里不重复 loadAll——
 		// 否则每次刷新都要重新解析全部库文件，异常还会在请求里变成 500。
 		const result: Series[] = [];
+		/**
+		 * 配置里存在、但这次扫描拿不到的根：盘符离线、旧格式库登记后未能加载等。
+		 *
+		 * 这类根里的系列会从 result 里消失，而合并关系规范化只看得到 result——
+		 * 直接跑会把指向它们的 `mergedIds` / `hostSeasonId` 当成悬空引用清掉（且立即落盘），
+		 * 盘符恢复后合并关系已经永久丢失。因此只要有不可用根就跳过这一次规范化，
+		 * 悬空值留给读取层兜底（`decodeImageOrder` 跳过未知前缀、`normalizeHostSeasonId` 回落）。
+		 */
+		const unavailableRoots: string[] = [];
 		for (const directory of directories) {
+			if (!LibraryRoot.isLoaded(directory)) {
+				unavailableRoots.push(directory);
+				continue;
+			}
 			if (!(await isFileExist(directory)) || !(await isDirectory(directory))) {
+				unavailableRoots.push(directory);
 				continue;
 			}
 
@@ -153,8 +167,11 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		}
 
 		this.isIndexed = true;
-		// 扫描是全量视角，只有这里能判断合并关系是否还指向存在的系列。
-		await Series.normalizeMergeRelations(result);
+		// 扫描是全量视角，只有这里能判断合并关系是否还指向存在的系列；
+		// 有根没扫到时「不在 result 里」不等于「已被删除」，必须跳过，见 unavailableRoots。
+		if (!unavailableRoots.length) {
+			await Series.normalizeMergeRelations(result);
+		}
 		return result;
 	}
 
@@ -767,15 +784,21 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	public async updateImageOrder(images: string[]) {
 		const group = await this.getMergeGroup();
 		const seasonsBySeries = new Map<Series, Season[]>();
+		/** 每个实体自己的图片（保留重复引用：同一张图可能既是系列封面又是季封面） */
+		const ownPaths = new Map<Series | Season, string[]>();
 		const pool: Array<{ owner: Series | Season; path: string }> = [];
 		for (const series of group) {
 			const seasons = await series.seasons;
 			seasonsBySeries.set(series, seasons);
-			for (const image of await series.images) {
+			const seriesImages = await series.images;
+			ownPaths.set(series, seriesImages);
+			for (const image of seriesImages) {
 				pool.push({ owner: series, path: image });
 			}
 			for (const season of seasons) {
-				for (const image of await season.images) {
+				const seasonImages = await season.images;
+				ownPaths.set(season, seasonImages);
+				for (const image of seasonImages) {
 					pool.push({ owner: season, path: image });
 				}
 			}
@@ -790,6 +813,26 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			images.map((image) => path.resolve(image)),
 			(item) => path.resolve(item.path),
 		);
+		// `applyExplicitOrder` 按路径去重：同一文件被系列与季同时引用时，池里只会留下先出现
+		// 的那个 owner。子序**不能**从去重后的 ordered 反推，否则另一边的引用会被写成空数组
+		// （季封面在系列也引用同一张图时静默丢失）。这里按最终名次对每个实体自己的引用排序，
+		// 保留各自完整的引用集合；未进入最终顺序的按原相对顺序排到末尾。
+		const rank = new Map<string, number>();
+		ordered.forEach((item, index) => {
+			const key = path.resolve(item.path);
+			if (!rank.has(key)) {
+				rank.set(key, index);
+			}
+		});
+		const sortOwn = (paths: string[]) =>
+			paths
+				.map((image, index) => ({
+					image,
+					index,
+					rank: rank.get(path.resolve(image)) ?? Number.MAX_SAFE_INTEGER,
+				}))
+				.sort((left, right) => left.rank - right.rank || left.index - right.index)
+				.map((item) => item.image);
 		const order = ordered.map((item) => item.path);
 		const entityCount =
 			group.length + [...seasonsBySeries.values()].reduce((count, list) => count + list.length, 0);
@@ -797,13 +840,13 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		// 避免留下指向不存在池子的残留键。
 		await this.write('mergedImageOrder', entityCount > 1 ? this.library.encodeImageOrder(order) : []);
 		for (const series of group) {
-			const own = ordered.filter((item) => item.owner === series).map((item) => item.path);
+			const own = sortOwn(ownPaths.get(series) ?? []);
 			await series.write(
 				'images',
 				own.map((image, index) => ({ path: series.imageRefOf(image), sort: index + 1 })),
 			);
 			for (const season of seasonsBySeries.get(series) ?? []) {
-				const seasonOwn = ordered.filter((item) => item.owner === season).map((item) => item.path);
+				const seasonOwn = sortOwn(ownPaths.get(season) ?? []);
 				await season.writeImageOrder(seasonOwn.map((image) => series.imageRefOf(image)));
 			}
 		}
@@ -898,8 +941,13 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 * 会带着旧位置复活，与用户当时的预期不符。
 	 */
 	private async pruneMergeOrder(member: Series) {
-		const seasonIds = new Set(await Promise.all((await member.seasons).map((season) => season.id)));
-		const imagePaths = new Set((await member.images).map((image) => path.resolve(image)));
+		const seasons = await member.seasons;
+		const seasonIds = new Set(await Promise.all(seasons.map((season) => season.id)));
+		// 成员的**季图**也在主系列的可见图序里；只清系列图会留下键，脱离后主系列仍能解出
+		// 那些图片（详情页的池子过滤能挡住，但 DTO 里是脏数据，重新合并时还会带旧位置复活）。
+		const memberImages = await member.images;
+		const seasonImages = (await Promise.all(seasons.map((season) => season.images))).flat();
+		const imagePaths = new Set([...memberImages, ...seasonImages].map((image) => path.resolve(image)));
 		const currentSeasons = await this.mergedSeasonOrder;
 		if (currentSeasons.some((id) => seasonIds.has(id))) {
 			await this.write(

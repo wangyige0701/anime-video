@@ -424,6 +424,16 @@ export class LibraryRoot {
 		return library;
 	}
 
+	/**
+	 * 该根目录是否已加载。
+	 *
+	 * 扫描路径用它区分「目录不存在」与「目录存在但库没加载」（旧格式库登记失败、
+	 * 运行中新增目录）：两种情况都不能当空库处理，否则会把跨库引用清掉或直接 500。
+	 */
+	static isLoaded(root: string): boolean {
+		return LibraryRoot.roots.has(path.resolve(root));
+	}
+
 	/** 丢弃门面缓存（扫描刷新与目录变更后由调用方触发） */
 	static invalidate(root?: string) {
 		if (root) {

@@ -1,6 +1,7 @@
 import type Koa from 'koa';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, it, expect } from 'vitest';
@@ -971,6 +972,148 @@ describe('Video Data Config', () => {
 
 		const saved = (await getJsonFIle()).find((item: any) => item.id === seriesId)!;
 		expect(saved.seasons.find((item: any) => item.id === seasonId)?.status).toBe(0);
+	});
+
+	it('Should keep a season image that shares the file with series images', async () => {
+		const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === '视频1')!;
+		const season = (await series.seasons)[0]!;
+		const sharedRef = '.img/1.webp';
+		const sharedPath = path.join(series.getDirectory(), '.img', '1.webp');
+
+		await series.addImages([sharedRef]);
+		await season.updateImages([sharedRef]);
+		expect(await season.images).toEqual([sharedPath]);
+
+		const seriesImages = await series.images;
+		const order = [sharedPath, ...seriesImages.filter((image) => image !== sharedPath)];
+		await series.updateImageOrder(order);
+		await series.waitDataSave();
+
+		// 统一图序按路径去重，但写子序必须保留每个实体自己的引用：
+		// 系列与季同时引用一张图时，不能把季那侧写成空数组。
+		expect(await season.images).toEqual([sharedPath]);
+		const seriesId = await series.id;
+		const seasonId = await season.id;
+		const saved = (await getJsonFIle()).find((item: any) => item.id === seriesId)!;
+		expect(saved.seasons.find((item: any) => item.id === seasonId)?.images).toEqual([{ path: sharedRef, sort: 1 }]);
+
+		await season.updateImages([]);
+		await series.waitDataSave();
+	});
+
+	it('Should drop detached member season images from merged order', async () => {
+		const memberName = '合并季图成员';
+		const memberDirectory = path.join(dir, memberName);
+
+		try {
+			await fs.rm(memberDirectory, { recursive: true, force: true });
+			await fs.mkdir(path.join(memberDirectory, '第一季'), { recursive: true });
+			await fs.mkdir(path.join(memberDirectory, '.img'), { recursive: true });
+			await fs.writeFile(path.join(memberDirectory, '第一季', '1.mp4'), '');
+			await fs.writeFile(path.join(memberDirectory, '.img', '季封面.png'), '');
+			await Series.clearCache();
+			await setDirectories(dir);
+
+			const all = await Series.getAllSeries(true);
+			const main = all.find((item) => item.getSeriesName() === '视频1')!;
+			const member = all.find((item) => item.getSeriesName() === memberName)!;
+			const memberSeason = (await member.seasons)[0]!;
+			await memberSeason.updateImages(['.img/季封面.png']);
+			const memberSeasonImage = path.join(member.getDirectory(), '.img', '季封面.png');
+			expect(await memberSeason.images).toEqual([memberSeasonImage]);
+
+			const mainId = await main.id;
+			const memberId = await member.id;
+			await Series.mergeSeries(memberId, mainId);
+			await main.updateImageOrder([memberSeasonImage, ...(await main.images)]);
+			expect(await main.mergedImageOrder).toContain(memberSeasonImage);
+
+			// 脱离后主系列的可见图序里不能残留成员的季图（只清系列图会漏）
+			await Series.detachSeries(mainId, memberId);
+			expect(await main.mergedImageOrder).not.toContain(memberSeasonImage);
+			// 脱离只改主系列，成员自己的图集保持原样
+			expect(await memberSeason.images).toEqual([memberSeasonImage]);
+		} finally {
+			await fs.rm(memberDirectory, { recursive: true, force: true });
+			await Series.updateSeries();
+			await Series.clearCache();
+		}
+	});
+
+	it('Should keep cross-library merge refs when a configured root is unavailable', async () => {
+		const offlineRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'anime-offline-'));
+		const prefix = 'abcdef123456';
+		const memberName = '离线成员';
+		const memberId = createHash('md5').update(`${prefix}/${memberName}`).digest('hex');
+		const memberSeasonId = createHash('md5').update(`${prefix}/${memberName}/第一季`).digest('hex');
+
+		try {
+			await fs.mkdir(path.join(offlineRoot, memberName, '第一季'), { recursive: true });
+			await fs.mkdir(path.join(offlineRoot, '.data'), { recursive: true });
+			await fs.writeFile(path.join(offlineRoot, memberName, '第一季', '1.mp4'), '');
+			await fs.writeFile(
+				path.join(offlineRoot, '.data', 'library.json'),
+				JSON.stringify({
+					version: 2,
+					idPrefix: prefix,
+					series: [
+						{
+							id: memberId,
+							name: memberName,
+							title: memberName,
+							description: '',
+							date: [],
+							types: [],
+							status: 0,
+							images: [],
+							mergedIds: [],
+							mergedSeasonOrder: [],
+							mergedImageOrder: [],
+							seasons: [
+								{
+									id: memberSeasonId,
+									sort: 1,
+									path: '第一季',
+									title: '第一季',
+									images: [],
+									subjectIds: [],
+									asEntry: false,
+									hostSeasonId: '',
+									episodes: [],
+								},
+							],
+						},
+					],
+				}),
+				'utf-8',
+			);
+			await setDirectories(dir, offlineRoot);
+
+			const all = await Series.getAllSeries(true);
+			const main = all.find((item) => item.getSeriesName() === '视频1')!;
+			const member = all.find((item) => item.getSeriesName() === memberName)!;
+			const mainId = await main.id;
+			await Series.mergeSeries(memberId, mainId);
+			expect(await main.mergedIds).toContain(memberId);
+
+			// 模拟盘符离线 / 旧格式库加载失败：目录还在白名单里，但库实例没加载。
+			// 扫描必须跳过它，且不能把「没扫到」当成「已删除」去清合并关系。
+			await LibraryRoot.reset(offlineRoot);
+			const scanned = await Series.getAllSeries(true);
+			const mainAfter = scanned.find((item) => item.getSeriesName() === '视频1')!;
+			expect(await mainAfter.mergedIds).toContain(memberId);
+
+			const saved = JSON.parse(await fs.readFile(path.join(dir, '.data', 'library.json'), 'utf-8')) as {
+				series: Array<{ id: string; mergedIds: string[] }>;
+			};
+			expect(saved.series.find((item) => item.id === mainId)?.mergedIds).toContain(memberId);
+		} finally {
+			await fs.rm(offlineRoot, { recursive: true, force: true });
+			await Series.setDirectories(dir);
+			await LibraryRoot.loadAll([dir]);
+			await Series.updateSeries();
+			await Series.clearCache();
+		}
 	});
 
 	it('Should await detail DTO in season and episode controllers', async () => {

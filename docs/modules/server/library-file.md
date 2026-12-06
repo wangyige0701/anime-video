@@ -40,7 +40,9 @@
 
 根目录不存在时 `load` 抛 `missing`；`loadAll` 会跳过（配置里的已删除根目录不算错误，与扫描一致）。
 
-**加载只在两个时机发生**：服务启动与 `dir add|set|del`。扫描路径只调 `LibraryRoot.get()`，未加载直接抛错——不要在那里补 `loadAll`，否则每次刷新都要重解析全部库文件，门禁异常也会变成请求里的 500。
+**加载只在两个时机发生**：服务启动与 `dir add|set|del`。扫描路径**不补 `loadAll`**，但也不能对未加载的根抛错：配置里可能存在「目录还在、库没加载」的根（盘符离线、旧格式库登记后等待迁移），`GET /data/series` 直接 500 会让整个片库不可用。扫描用 `LibraryRoot.isLoaded()` 跳过这类根，并把它们记入 `unavailableRoots`。
+
+**有不可用根时跳过合并关系规范化**：`normalizeMergeRelations()` 只能看到本次扫到的系列，把「没扫到」当成「已删除」会清掉指向离线库的 `mergedIds` / `hostSeasonId` 并立即落盘，盘符恢复后合并关系已经丢失。悬空值由读取层兜底（`decodeImageOrder` 跳过未知前缀、`normalizeHostSeasonId` 回落空串）。
 
 ## ID 规则
 

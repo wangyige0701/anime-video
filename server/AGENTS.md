@@ -142,7 +142,8 @@ Series 只扫描允许根目录的直接子目录；Season 只扫描 series 的�
 - 实体 ID 统一为 `md5(idPrefix + "/" + 库内相对路径)`：系列 = 目录名，季 = `系列/季`，集 = `系列/季/文件名`。相对路径各段 trim、POSIX `/` 分隔、整体 NFC，不做大小写折叠。id 只在 `LibraryRoot.makeId()` 里算，出现第二处 `createHash('md5')` 就是 bug。
 - 库前缀 12 位小写 hex，写在库文件里并随片库搬走；`loadAll` 检测到两个库同前缀（整库复制）时直接报冲突，两个库都不索引，用 `pnpm server cli library reset-prefix --root <副本> --apply` 修复。
 - 库文件**不存绝对路径**：`series[].path` 在 v2 删除，DTO 的 `path` 由 `readers` 用「库根 + 系列目录名」派生；`mergedImageOrder` 存图序键 `"<idPrefix>/<系列名>/<图片引用名>"`，读取时由门面解码成绝对路径。
-- **加载时机只有两处**：服务启动（`server/cli/server.ts`，监听端口之前）与 `dir add|set|del`（改完白名单后调 `LibraryRoot.loadAll`）。扫描路径（`Series.getAllSeries()`）只读已加载实例，**不再 loadAll**：`LibraryRoot.get()` 未加载会直接抛错——宁可让时序问题在开发期暴露，也不让每次刷新都重新解析全部库文件、把异常变成请求里的 500。
+- **加载时机只有两处**：服务启动（`server/cli/server.ts`，监听端口之前）与 `dir add|set|del`（改完白名单后调 `LibraryRoot.loadAll`）。扫描路径（`Series.getAllSeries()`）只读已加载实例，**不再 loadAll**：不要为了「新根没加载」重新解析全部库文件；但也不能对未加载的根抛错——用 `LibraryRoot.isLoaded()` 跳过，否则「目录还在、库没加载」（盘符离线、旧格式库等待迁移）会让 `GET /data/series` 直接 500。
+- 有不可用根（未加载或目录不存在）时**跳过 `normalizeMergeRelations()`**：本次没扫到不等于已删除，规范化会把指向离线库的 `mergedIds` / `hostSeasonId` 清掉并落盘，盘符恢复后无法找回；悬空值交给读取层兜底。
 - 启动同时给每个根 `markHidden(.data)`（幂等，失败只告警）。诊断入口 `pnpm server cli library status|scope`；整库复制导致前缀冲突时用 `library reset-prefix --root <副本>`（默认 dry-run，写入需 `--apply --yes` 且要求服务已停）。
 
 细节（加载判定表、图序键、前缀冲突修复、开发隔离）见 `docs/modules/server/library-file.md`。
@@ -205,6 +206,8 @@ Series 初始化会验证数据文件和系列目录都在允许范围内，然�
 `updateImages()` 用调用方给出的有效引用重建并从 1 排序（全无效时保持原配置）；`addImages()` 校验存在性与扩展名后追加到当前最大 sort 之后，已存在的引用与批次内重复项直接跳过；`removeImages()` 按引用删除并把剩余项重编号。**落库前不能 `path.basename()`**——那会把 `.img/cover.jpg` 截成 `cover.jpg`，表现为拖动后排好的图消失。`filterImageRefs()` 只接受 `.img/` 的直接子文件（绝对路径、`../`、子目录、系列根目录旧引用一律无效），季图集复用同一套校验。
 
 `getImageLibrary()` 枚举 `.img` 目录返回文件与引用情况（系列排序、哪些季引用），供图片选择器展示未引用文件；它和扫描一样跳过点开头的临时文件与非图片扩展名。图片只回收引用、不删文件。
+
+统一图序（`updateImageOrder()`）写回子序时按「最终名次 + 该实体自己的引用集合」排：`applyExplicitOrder()` 会按路径去重，同一张图同时被系列与季引用时只剩一个 owner，从去重结果反推会把另一侧写成空数组。脱离合并（`detachSeries()`）清理主系列图序时要同时覆盖成员的**系列图与季图**。
 
 Series 还负责 title、description、date、types、status 更新。`addTypes()` 按追加语义写入并对已有项去重（重复提交同一批类型不会产生重复值）；`removeTypes()` 删除匹配项；输入范围与 operation 合法性由装饰器 controller 校验。`updateTitle()` 会先去首尾空白，空字符串按默认标题（系列目录名）落库，与 `resolveTitleConfig()` 的 `config.title || name` 保持同一规则；Season 与 Episode 的 `updateTitle()` 同理，分别回落到季目录名与文件名去扩展名。
 

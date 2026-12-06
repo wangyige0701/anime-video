@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	BANGUMI_SEARCH_PAGE_SIZE,
 	DEFAULT_BANGUMI_SEARCH_PAGES,
 	normalizeBangumiSearchPages,
 	BANGUMI_SEARCH_PAGES_MAX,
@@ -7,12 +8,27 @@ import {
 import { collectSubjectPages } from '~server/src/integrations/bangumi/sync';
 import { bangumiMatchSchema } from '~server/src/schema/bangumi-sync';
 
+/**
+ * 单页条数的红线段言。
+ *
+ * 上游不传 `limit` 时回 10 条，这正是加「搜索范围」之前的候选规模；
+ * 把一页改成 20 会让默认配置下的候选与提示词体积直接翻倍（实测多 700 字符/关键词），
+ * 而多出来的是剧场版、总篇集这类长尾。要扩大范围应该加页数，不是加单页条数。
+ */
+describe('BANGUMI_SEARCH_PAGE_SIZE', () => {
+	it('一页等于上游默认的 10 条，默认页数下不增加任何候选开销', () => {
+		expect(BANGUMI_SEARCH_PAGE_SIZE).toBe(10);
+		// 实测上游搜索接口单次最多给 20 条（传 50 也只回 20），超过它没有意义
+		expect(BANGUMI_SEARCH_PAGE_SIZE).toBeLessThanOrEqual(20);
+	});
+});
+
 /** 假上游：按 offset 切片返回，记录每次请求的 offset，便于断言翻没翻页 */
 function fakeSearch(total: number) {
 	const offsets: number[] = [];
 	const fetchPage = async (_keyword: string, offset = 0) => {
 		offsets.push(offset);
-		const size = 20;
+		const size = BANGUMI_SEARCH_PAGE_SIZE;
 		const count = Math.max(0, Math.min(size, total - offset));
 		const data = Array.from({ length: count }, (_, index) => ({
 			id: offset + index + 1,
@@ -24,35 +40,37 @@ function fakeSearch(total: number) {
 	return { fetchPage, offsets };
 }
 
+const SIZE = BANGUMI_SEARCH_PAGE_SIZE;
+
 describe('collectSubjectPages', () => {
 	it('默认只取一页', async () => {
 		const { fetchPage, offsets } = fakeSearch(45);
 		const rows = await collectSubjectPages('关键词', 1, fetchPage);
-		expect(rows).toHaveLength(20);
+		expect(rows).toHaveLength(SIZE);
 		expect(offsets).toEqual([0]);
 	});
 
 	it('按 offset 串行翻页', async () => {
 		const { fetchPage, offsets } = fakeSearch(45);
 		const rows = await collectSubjectPages('关键词', 2, fetchPage);
-		expect(rows).toHaveLength(40);
-		expect(offsets).toEqual([0, 20]);
+		expect(rows).toHaveLength(SIZE * 2);
+		expect(offsets).toEqual([0, SIZE]);
 		expect(rows[0]!.id).toBe(1);
-		expect(rows[39]!.id).toBe(40);
+		expect(rows[SIZE * 2 - 1]!.id).toBe(SIZE * 2);
 	});
 
 	it('命中总数已取完时不再多请求一页', async () => {
-		const { fetchPage, offsets } = fakeSearch(20);
+		const { fetchPage, offsets } = fakeSearch(SIZE);
 		const rows = await collectSubjectPages('关键词', 3, fetchPage);
-		expect(rows).toHaveLength(20);
+		expect(rows).toHaveLength(SIZE);
 		expect(offsets).toEqual([0]);
 	});
 
 	it('末页不满一页时按命中总数停下，不再多翻一次空页', async () => {
-		const { fetchPage, offsets } = fakeSearch(30);
+		const { fetchPage, offsets } = fakeSearch(SIZE + 5);
 		const rows = await collectSubjectPages('关键词', 3, fetchPage);
-		expect(rows).toHaveLength(30);
-		expect(offsets).toEqual([0, 20]);
+		expect(rows).toHaveLength(SIZE + 5);
+		expect(offsets).toEqual([0, SIZE]);
 	});
 
 	it('上游不报总数时靠空页停下', async () => {
@@ -61,7 +79,7 @@ describe('collectSubjectPages', () => {
 			offsets.push(offset);
 			const data =
 				offset === 0
-					? Array.from({ length: 20 }, (_, index) => ({
+					? Array.from({ length: SIZE }, (_, index) => ({
 							id: index + 1,
 							name: `subject-${index + 1}`,
 							name_cn: '',
@@ -70,8 +88,8 @@ describe('collectSubjectPages', () => {
 			return { data, total: 0 };
 		};
 		const rows = await collectSubjectPages('关键词', 3, fetchPage);
-		expect(rows).toHaveLength(20);
-		expect(offsets).toEqual([0, 20]);
+		expect(rows).toHaveLength(SIZE);
+		expect(offsets).toEqual([0, SIZE]);
 	});
 
 	it('上游无结果时只请求一次', async () => {

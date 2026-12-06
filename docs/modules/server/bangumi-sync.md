@@ -78,10 +78,10 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 搜索接口分页返回，用户能调的是「每个关键词查几页」，不是单页条数：
 
-- **单页固定 20 条**（`shared/bangumi-search.ts` 的 `BANGUMI_SEARCH_PAGE_SIZE`）。上游 `limit` 上限是 50，但 20 正好复刻「每关键词最多 20 个候选」的历史行为，页数 × 20 也方便向用户解释候选规模。
+- **单页固定 10 条**（`shared/bangumi-search.ts` 的 `BANGUMI_SEARCH_PAGE_SIZE`）。10 是上游不传 `limit` 时的默认值，也是加这个功能之前的实际候选规模（旧代码只有 `.slice(0, 20)` 这个客户端上限，请求从未带过 `limit`）；实测上游搜索接口单次最多只给 20 条（传 50 也回 20），所以「一页 = 历史行为」是唯一合理的锚点——把一页写成 20 等于默认配置下候选与提示词体积直接翻倍。
 - **页数 1–5，默认 1**，由 `match` 请求体的 `searchPages` 传入（`bangumi-sync.ts` 的 zod 校验范围，编排层再用 `normalizeBangumiSearchPages()` 兜底）。它是**这一次同步的参数**，不进 `settings.json`：不同名字的同名作品数量差别很大，逐次选择比一个全局值合理。
-- **分页参数必须放 query**：`POST /v0/search/subjects?limit=20&offset=40`。放 body 会被上游忽略并永远返回第一页（已用真实接口核对）；`client.ts` 的 `searchSubjects(keyword, offset)` 返回 `{ data, total }`。
-- **单关键词串行翻页**：`collectSubjectPages()` 按 `offset += 本页条数` 逐页取，遇到空页、已取满 `total`、或页数用完即停；最后一页不满 20 条时靠 `total` 停下，不硬翻一页必然为空的请求。关键词之间仍按 `bangumi.concurrency` 并发。
+- **分页参数必须放 query**：`POST /v0/search/subjects?limit=10&offset=30`。放 body 会被上游忽略并永远返回第一页（已用真实接口核对）；`client.ts` 的 `searchSubjects(keyword, offset)` 返回 `{ data, total }`。
+- **单关键词串行翻页**：`collectSubjectPages()` 按 `offset += 本页条数` 逐页取，遇到空页、已取满 `total`、或页数用完即停；最后一页不满一页的条数时靠 `total` 停下，不硬翻一页必然为空的请求。关键词之间仍按 `bangumi.concurrency` 并发。
 - 上次匹配没命中时，把页数调大再点「重新匹配」即可扩大候选池，不需要改全局设置。
 
 ## 用户补充说明（人工纠正）

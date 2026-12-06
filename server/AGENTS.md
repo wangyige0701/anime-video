@@ -262,6 +262,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - **采集循环不进控制器**：系统信息的采样、定时器与广播在 `server/src/system/broadcast.ts`（`SystemInfoBroadcaster` + `bindSystemInfoBroadcast()`），由 `server/cli/server.ts` 在组装进程时接线，靠 `system` 订阅数启停。`controller/` 只放路由——不要在那里挂模块级定时器或采集器，那会把「被扫描到」当成「服务已启动」；同一生产者重复 `start()` 必须只维持一条循环。细节见 `docs/modules/server/system-info.md`。
 - **检索进度走事件推送**：`bangumi/progress.ts` 维护 `seriesId → 快照`，`recordSearchProgress()` 写表并广播完整快照，`clearSearchProgress()` 推 `progress: null`（`match` 在 `finally` 里清）。前端按 `seriesId` 过滤，多个对话框并行不串。
 - **检索失败要能看见**：`searchSubjects()` 对非 200 / body 无法解析 / 网络失败一律抛 `ApiError`，不要静默返回空页（限流与「没有结果」必须能区分）。`searchCandidates()` 按关键词隔离失败并把原因交给 `runMatch()`：部分失败 → 写进 `warnings`（候选可能不全）照常返回；全部失败 → 抛 502 带每个关键词的原因；全部成功但 0 条 → 才是「搜索无结果」。
+- **出网请求的 `Host` 头要带端口**：`src/integrations/http.ts` 用 `target.host` 而不是 `target.hostname`——自建 Bangumi 常跑在 8080 之类，少了端口会被虚拟主机路由判给默认站点。默认端口时两者一致，没有副作用。
 - **补充说明（hint）只在有人填时才存在**：`match` / `preview` 的可选 `hint` 由 `normalizeHint()` 归一化（trim 后为空 = 未填写），只在非空时以「附加规则 + 说明正文」拼到 system 末尾，payload 与不带说明时逐字相同。不要把这段规则写进固定提示词，那会让首轮匹配也受影响。`preview` 带说明时每一季都强制走模型（规则确证的是集号，用户否定的是归属）；次数上限在 `hint-limit.ts`（进程内滑动窗口，`shared/bangumi-hint.ts` 定义 5 次 / 10 分钟，match 与 preview 合并计数），超限抛 400 并给出等待秒数，不带说明的请求不计数。
 - **顺序只由本地文件名决定**：Bangumi 的 `ep` 完全不用（跨条目重复、SP 恒为 0），`sort` 只用于核对，落库的排序是 1..N 的位置号，统一走 `Season.rewriteEpisodeOrder(ids)`。不要用字符串排序，混排目录会整季错位。
 - **规则优先**：`alignByRules()` 能形成唯一映射就不调模型，模型只负责「文件 → 官方集」的对应关系与季映射，返回结果必须再做一次双射校验。模型不参与决定播放顺序。

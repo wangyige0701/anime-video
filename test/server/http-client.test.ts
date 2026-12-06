@@ -62,6 +62,22 @@ describe('requestJsonWithRetry', () => {
 		});
 	});
 
+	it('Host 头带上非默认端口，自建上游才路由得到', async () => {
+		let host = '';
+		const server = createServer((request, response) => {
+			host = request.headers.host ?? '';
+			response.writeHead(200, { 'content-type': 'application/json' });
+			response.end(JSON.stringify({ ok: true }));
+		});
+		opened.push(server);
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const { port } = server.address() as AddressInfo;
+
+		await requestJsonWithRetry(`http://127.0.0.1:${port}/data`);
+		// 只写 hostname 会让虚拟主机把请求判给默认站点，自建在 8080 之类的上游直接 404
+		expect(host).toBe(`127.0.0.1:${port}`);
+	});
+
 	it('5xx 会重试并在成功后返回结果', async () => {
 		let attempts = 0;
 		const server = createServer((_, response) => {

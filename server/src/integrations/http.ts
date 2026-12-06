@@ -106,7 +106,9 @@ export async function requestJson<T>(url: string, options: JsonRequestOptions = 
 	const isHttps = target.protocol === 'https:';
 	const payload = isUndefined(options.body) ? void 0 : JSON.stringify(options.body);
 	const headers: Record<string, string | number> = {
-		Host: target.hostname,
+		// `host` 而不是 `hostname`：非默认端口必须带在 Host 里，否则虚拟主机路由会把它
+		// 判给另一个站点（自建的 Bangumi 服务常跑在 8080 之类）。默认端口时两者相同
+		Host: target.host,
 		Accept: 'application/json',
 		...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
 		...options.headers,

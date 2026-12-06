@@ -5,7 +5,7 @@ import {
 	normalizeBangumiSearchPages,
 	BANGUMI_SEARCH_PAGES_MAX,
 } from '~shared/bangumi-search';
-import { collectSubjectPages } from '~server/src/integrations/bangumi/sync';
+import { collectSubjectPages, searchCandidates } from '~server/src/integrations/bangumi/sync';
 import { buildSearchPath } from '~server/src/integrations/bangumi/client';
 import { bangumiMatchSchema } from '~server/src/schema/bangumi-sync';
 
@@ -150,6 +150,98 @@ describe('collectSubjectPages', () => {
 		const rows = await collectSubjectPages('关键词', 5, fetchPage);
 		expect(rows).toHaveLength(0);
 		expect(offsets).toEqual([0]);
+	});
+
+	it('每查完一页报一次进度，末页标记 done', async () => {
+		const events: Array<[number, number, boolean]> = [];
+		const { fetchPage } = fakeSearch(SIZE + 5);
+		const rows = await collectSubjectPages('关键词', 3, fetchPage, (donePages, count, done) =>
+			events.push([donePages, count, done]),
+		);
+		expect(rows).toHaveLength(SIZE + 5);
+		expect(events).toEqual([
+			[1, SIZE, false],
+			[2, SIZE + 5, true],
+		]);
+	});
+
+	it('页数用完时最后一页也标 done，即使没有取满 total', async () => {
+		const events: Array<[number, number, boolean]> = [];
+		const offsets: number[] = [];
+		const fetchPage = async (_keyword: string, offset = 0) => {
+			offsets.push(offset);
+			const data = Array.from({ length: SIZE }, (_, index) => ({
+				id: offset + index + 1,
+				name: `subject-${offset + index + 1}`,
+				name_cn: '',
+			}));
+			return { data, total: 0 };
+		};
+		await collectSubjectPages('关键词', 2, fetchPage, (donePages, count, done) =>
+			events.push([donePages, count, done]),
+		);
+		expect(offsets).toEqual([0, SIZE]);
+		expect(events).toEqual([
+			[1, SIZE, false],
+			[2, SIZE * 2, true],
+		]);
+	});
+});
+
+describe('searchCandidates', () => {
+	/** 假上游：按关键词给互不相同的 id，便于断言去重与请求次数 */
+	function fakeFetch(calls: Array<{ keyword: string; offset: number }>) {
+		return async (keyword: string, offset = 0) => {
+			calls.push({ keyword, offset });
+			const base = keyword === 'A' ? 0 : 1000;
+			const data = Array.from({ length: SIZE }, (_, index) => ({
+				id: base + offset + index + 1,
+				name: `${keyword}-${offset + index + 1}`,
+				name_cn: '',
+			}));
+			return { data, total: SIZE * 2 };
+		};
+	}
+
+	it('把页数传到每个关键词，每关键词按页号取 offset', async () => {
+		const calls: Array<{ keyword: string; offset: number }> = [];
+		const candidates = await searchCandidates(['A', 'B'], 2, fakeFetch(calls));
+
+		expect(candidates).toHaveLength(SIZE * 4);
+		// 两个关键词各查两页，offset 分别是 0 与 SIZE
+		expect(calls.filter((item) => item.keyword === 'A').map((item) => item.offset)).toEqual([0, SIZE]);
+		expect(calls.filter((item) => item.keyword === 'B').map((item) => item.offset)).toEqual([0, SIZE]);
+	});
+
+	it('默认只查一页，并带上关键词名报进度', async () => {
+		const calls: Array<{ keyword: string; offset: number }> = [];
+		const events: Array<{ keyword: string; donePages: number }> = [];
+		await searchCandidates(['A', 'B'], DEFAULT_BANGUMI_SEARCH_PAGES, fakeFetch(calls), (keyword, donePages) =>
+			events.push({ keyword, donePages }),
+		);
+
+		expect(calls).toHaveLength(2);
+		expect(events).toHaveLength(2);
+		expect(events.every((event) => event.donePages === 1)).toBe(true);
+		expect(new Set(events.map((event) => event.keyword))).toEqual(new Set(['A', 'B']));
+	});
+
+	it('跨关键词重复的条目会去重', async () => {
+		let call = 0;
+		const sameIds = async () => {
+			call++;
+			return {
+				data: Array.from({ length: SIZE }, (_, index) => ({
+					id: index + 1,
+					name: `s-${index + 1}`,
+					name_cn: '',
+				})),
+				total: SIZE,
+			};
+		};
+		const candidates = await searchCandidates(['A', 'B'], 1, sameIds);
+		expect(call).toBe(2);
+		expect(candidates).toHaveLength(SIZE);
 	});
 });
 

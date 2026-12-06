@@ -43,6 +43,7 @@
 					:candidates="candidates"
 					:notes="matchNotes"
 					:matching="status.matching"
+					:progress-text="progressText"
 					@update-subjects="setSubjectIds"
 				/>
 				<PreviewStep
@@ -108,6 +109,7 @@ const {
 	candidates,
 	matchNotes,
 	searchPages,
+	progressText,
 	preview,
 	diff,
 	selection,

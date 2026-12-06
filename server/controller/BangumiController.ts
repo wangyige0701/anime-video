@@ -13,6 +13,11 @@ import {
 } from '~server/src/integrations/bangumi/sync';
 import { normalizeBangumiSearchPages } from '~shared/bangumi-search';
 import { hintLimiter } from '~server/src/integrations/bangumi/hint-limit';
+import {
+	clearSearchProgress,
+	readSearchProgress,
+	recordSearchProgress,
+} from '~server/src/integrations/bangumi/progress';
 import type { ApplyInput, LocalSeasonInput, SeasonMappingInput } from '~server/src/integrations/bangumi/sync';
 
 /**
@@ -50,7 +55,11 @@ export class BangumiController {
 			readLocalSeasons(group),
 			Promise.all(group.slice(1).map((member) => member.title)),
 		]);
-		const result = await runMatch(seriesName, seriesTitle, seasons, memberTitles, instruction, pages);
+		const result = await this.runWithProgress(seriesId, () =>
+			runMatch(seriesName, seriesTitle, seasons, memberTitles, instruction, pages, (event) =>
+				recordSearchProgress(seriesId, event),
+			),
+		);
 		ctx.log.info(
 			{
 				event: 'series.bangumi.matched',
@@ -112,6 +121,31 @@ export class BangumiController {
 			'Bangumi data applied',
 		);
 		return ctx.Success(applied);
+	}
+
+	/**
+	 * 当前匹配的检索进度。
+	 *
+	 * `match` 是同步请求，中间状态只能轮询：还没开始或已经结束都返回 `null`。
+	 * 纯读、无副作用，也不打日志——前端 700ms 轮一次，记日志会把日志刷满。
+	 */
+	@HttpMethod.Get('/series/:seriesId/bangumi/match/progress')
+	public async matchProgress(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
+		return ctx.Success(readSearchProgress(seriesId));
+	}
+
+	/**
+	 * 跑一次匹配并在结束后清掉进度。
+	 *
+	 * 清除放在 `finally`：失败时前端会立刻停轮询，但残留的状态会让下一次
+	 * 打开对话框先看到上一轮的「第 2/3 页」，所以不能只在成功路径清。
+	 */
+	private async runWithProgress<T>(seriesId: string, task: () => Promise<T>): Promise<T> {
+		try {
+			return await task();
+		} finally {
+			clearSearchProgress(seriesId);
+		}
 	}
 
 	/**

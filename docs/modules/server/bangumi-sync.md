@@ -84,6 +84,17 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 - **单关键词串行翻页**：`collectSubjectPages()` 的 `offset` 一律按 `页号 × BANGUMI_SEARCH_PAGE_SIZE` 推进，**不看上一页实际返回了多少条**——条数与步长绑在一起才不会跳着取。末页判定优先用上游的 `total`（取满即停）；只有上游不报总数（`total = 0`）时才把「不足一页」当末页，否则上游某一页给得偏少就会静默少取候选。关键词之间仍按 `bangumi.concurrency` 并发。
 - 上次匹配没命中时，把页数调大再点「重新匹配」即可扩大候选池，不需要改全局设置。
 
+## 检索进度（轮询）
+
+`match` 是同步请求：搜索与模型挑选都在同一个响应里完成。页数调大后每个关键词要串行翻 2–5 次，上游单次 2–11s，期间前端只有一整块 loading。为了能显示「查到第几页」，加了进程内进度表与一个只读端点：
+
+- `progress.ts` 维护 `seriesId → 快照`，记录每个关键词的 `donePages / rows / done`、总 `rows` 与阶段（`search` / `model`）；
+- 事件由编排层发出：`runMatch()` 发 `begin`（页数与关键词）、`collectSubjectPages()` 每查完一页发 `page`、搜索结束发 `model`；控制器用 `recordSearchProgress()` 写表；
+- `GET /data/series/:seriesId/bangumi/match/progress` 返回快照（副本），没有进度时返回 `null`；纯读、不打日志（前端 700ms 轮一次）；
+- 请求结束（成功或失败）在 `finally` 里 `clearSearchProgress()`，避免下一次打开对话框先看到上一轮的页数。
+
+刻意**不做 SSE**：现有 axios 封装是「请求 → 响应」，全仓没有流式通道，为一个 20 秒的进度另起一条长连接不值得。也不做历史：同系列的并发 match 由前端单请求策略挡住，真并发时 `begin` 直接覆盖。
+
 ## 用户补充说明（人工纠正）
 
 模型只有一次输入、没有上下文，结果不符合预期时唯一的修正手段是「把说明带过去重算」。为此 `match` 与 `preview` 各接受一个可选 `hint` 字段（≤ `HINT_MAX_LENGTH`，见 `shared/bangumi-hint.ts`）。

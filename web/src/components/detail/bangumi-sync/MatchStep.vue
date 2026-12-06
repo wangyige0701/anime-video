@@ -10,6 +10,7 @@
 				<SearchScope v-model="pages" :candidate-count="props.candidates.length" :matching="props.matching" />
 			</template>
 		</SyncHint>
+		<p v-if="props.matching && props.progressText" class="progress">{{ props.progressText }}</p>
 		<div v-for="(season, index) in props.seasons" :key="season.seasonId" class="season">
 			<div class="season-head">
 				<span class="path">{{ season.path }}</span>
@@ -65,6 +66,8 @@ const props = defineProps<{
 	candidates: BangumiCandidate[];
 	notes: string[];
 	matching: boolean;
+	/** 检索进度文案（由 `describeSearchProgress()` 生成）；空串表示不显示 */
+	progressText?: string;
 }>();
 
 /** 补充说明：由外层持有，重新匹配时随请求一起发出，组件只负责编辑 */
@@ -136,6 +139,20 @@ function candidateLabel(candidate: BangumiCandidate) {
 .empty {
 	margin: 0;
 	@include text.text(0.875rem, 1.5, map.get(token.$theme, 'l-6'));
+}
+
+/**
+ * 检索进度：一行 12px 的次级文字，放在说明下方。
+ *
+ * 不做成进度条：页数只有 1–5、每页条数不定，百分比是假的；
+ * 「第 2/3 页 · 已取回 12 条」是真实可核对的信息。
+ */
+.progress {
+	margin: -4px 0 10px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-6'));
 }
 
 .notes {

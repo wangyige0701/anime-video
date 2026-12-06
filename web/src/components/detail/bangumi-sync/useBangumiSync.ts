@@ -1,4 +1,9 @@
-import type { BangumiMatchResult, BangumiMatchSeason, BangumiPreviewResult } from '@/@types/bangumi-sync';
+import type {
+	BangumiMatchResult,
+	BangumiMatchSeason,
+	BangumiPreviewResult,
+	BangumiSearchProgress,
+} from '@/@types/bangumi-sync';
 import type {
 	BangumiCurrentSnapshot,
 	BangumiPreviewDiff,
@@ -10,11 +15,12 @@ import { useVueStatusRef } from 'status-ref/vue';
 import { DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
 import { getSeriesStatusName } from '~shared/series-status';
 import { getSeriesTypeName } from '~shared/series-types';
-import { applyBangumi, matchBangumi, previewBangumi } from '@/api/bangumi';
+import { applyBangumi, getMatchProgress, matchBangumi, previewBangumi } from '@/api/bangumi';
 import {
 	buildApplyInput,
 	buildSeasonMapping,
 	createSelection,
+	describeSearchProgress,
 	describeSelectionSummary,
 	describeSyncFooter,
 	diffPreview,
@@ -91,12 +97,18 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 重新匹配用的就是当前值，改完直接点页脚按钮即可。
 	 */
 	const searchPages = ref(DEFAULT_BANGUMI_SEARCH_PAGES);
+	/** 匹配中的检索进度；只在请求进行时有值，结束后清空 */
+	const progress = ref<BangumiSearchProgress | null>(null);
+	/** 进度轮询定时器；`match` 结束即清，不跨请求存活 */
+	let progressTimer: ReturnType<typeof setTimeout> | undefined;
 	const selection = ref<BangumiSelection>(emptySelection());
 
 	/** 任何一步请求进行中都算忙碌：此时关闭对话框会让请求结果无处落地 */
 	const busy = computed(() => status.matching || status.previewing || status.applying);
 	const candidates = computed(() => match.value?.candidates ?? []);
 	const mappedCount = computed(() => seasons.value.filter((season) => season.subjectIds.length).length);
+	/** 进度文案：字符串拼装在纯函数里，组件只负责渲染 */
+	const progressText = computed(() => describeSearchProgress(progress.value));
 	const applyInput = computed(() => (preview.value ? buildApplyInput(preview.value, selection.value) : {}));
 	const summary = computed(() => summarizeSelection(applyInput.value));
 	const summaryText = computed(() => describeSelectionSummary(summary.value));
@@ -214,8 +226,40 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		await loadMatch();
 	}
 
+	/** 停掉进度轮询并清空进度：请求结束（成功或失败）都不该再显示「正在查第几页」 */
+	function stopProgressPolling() {
+		if (progressTimer) {
+			clearTimeout(progressTimer);
+			progressTimer = undefined;
+		}
+		progress.value = null;
+	}
+
+	/**
+	 * 轮询一次检索进度。
+	 *
+	 * `match` 是同步请求、慢的时候要十几秒，期间只有一整块 loading，用户不知道查到哪了。
+	 * 每 700ms 拉一次服务端中间状态；请求结束后 `status.matching` 变假，循环自然停下，
+	 * 不需要在卸载时强制清理。进度只是增强信息，接口失败就跳过这一轮，不影响匹配本身。
+	 */
+	async function pollProgress() {
+		progressTimer = undefined;
+		if (!status.matching) {
+			return;
+		}
+		try {
+			progress.value = await getMatchProgress(props.seriesId);
+		} catch {
+			// 忽略：下一轮继续尝试，进度拿不到不该让匹配失败
+		}
+		if (status.matching) {
+			progressTimer = setTimeout(() => void pollProgress(), 700);
+		}
+	}
+
 	async function loadMatch() {
 		status.onMatching();
+		void pollProgress();
 		try {
 			const result = await matchBangumi(props.seriesId, {
 				hint: compactHint(matchHint.value),
@@ -228,6 +272,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 			// 请求失败的提示由 API 层统一给出；保留对话框，用户可以就地重试
 		} finally {
 			status.offMatching();
+			stopProgressPolling();
 		}
 	}
 
@@ -341,6 +386,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		candidates,
 		matchNotes,
 		match,
+		progressText,
 		preview,
 		diff,
 		selection,

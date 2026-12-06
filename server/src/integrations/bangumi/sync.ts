@@ -28,6 +28,7 @@ import { getAiConfig } from '../ai/config';
 import { mapWithConcurrency } from '~server/src/utils/concurrency';
 import { getBangumiConfig } from './config';
 import { getSubject, getSubjectEpisodes, searchSubjects } from './client';
+import type { SearchProgressEvent } from './progress';
 import { alignByRules, collectOfficialEpisodes, orderLocalFiles } from './align';
 import type { OfficialEpisode, OfficialPart } from './align';
 import { parseEpisodeNumber } from './filenames';
@@ -443,11 +444,13 @@ export function buildKeywords(seriesName: string, seriesTitle: string, extraTitl
  * 硬翻下一页只会多一次必然为空的请求（也更容易触发上游限流）。
  *
  * `fetchPage` 只为测试注入：真实路径永远是默认值，不让调用方自定义请求。
+ * `onPage` 是进度回调：每查完一页报一次（含是否已到末页），给前端的「第几页」用。
  */
 export async function collectSubjectPages(
 	keyword: string,
 	pages: number,
 	fetchPage: typeof searchSubjects = searchSubjects,
+	onPage?: (donePages: number, rows: number, done: boolean) => void,
 ) {
 	const rows: Awaited<ReturnType<typeof searchSubjects>>['data'] = [];
 	const pageCount = normalizeBangumiSearchPages(pages);
@@ -456,8 +459,12 @@ export async function collectSubjectPages(
 		rows.push(...data);
 		// total 已知以它为准；上游不报总数时，不足一页即末页
 		if (!data.length || (total > 0 ? rows.length >= total : data.length < BANGUMI_SEARCH_PAGE_SIZE)) {
+			// 已到末页：空页、取满 total，或（上游不报总数时）不足一页
+			onPage?.(page + 1, rows.length, true);
 			break;
 		}
+		// 最后一页查完也算结束，否则进度会停在「最后一个关键词还差一页」
+		onPage?.(page + 1, rows.length, page + 1 >= pageCount);
 	}
 	return rows;
 }
@@ -466,11 +473,22 @@ export async function collectSubjectPages(
  * 搜索候选条目。
  *
  * @param pages 每个关键词最多翻几页；由同步对话框按次传入，默认 1 页
+ * @param fetchPage 只为测试注入；真实路径永远是 `searchSubjects`
+ * @param onPage 进度回调：关键词各自并行，所以把关键词名一起带出去
  */
-export async function searchCandidates(keywords: string[], pages: number = DEFAULT_BANGUMI_SEARCH_PAGES) {
+export async function searchCandidates(
+	keywords: string[],
+	pages: number = DEFAULT_BANGUMI_SEARCH_PAGES,
+	fetchPage: typeof searchSubjects = searchSubjects,
+	onPage?: (keyword: string, donePages: number, rows: number, done: boolean) => void,
+) {
 	const { concurrency } = await getBangumiConfig();
 	// 结果按关键词顺序拼接：`normalizeCandidates()` 依赖「先搜到的排在前面」
-	const lists = await mapWithConcurrency(keywords, concurrency, (keyword) => collectSubjectPages(keyword, pages));
+	const lists = await mapWithConcurrency(keywords, concurrency, (keyword) =>
+		collectSubjectPages(keyword, pages, fetchPage, (donePages, rows, done) =>
+			onPage?.(keyword, donePages, rows, done),
+		),
+	);
 	return normalizeCandidates(lists.flat());
 }
 
@@ -482,12 +500,20 @@ export async function runMatch(
 	extraTitles: string[] = [],
 	rawHint?: string | null,
 	searchPages: number = DEFAULT_BANGUMI_SEARCH_PAGES,
+	onProgress?: (event: SearchProgressEvent) => void,
 ): Promise<MatchResult> {
 	const hint = normalizeHint(rawHint);
-	const candidates = await searchCandidates(buildKeywords(seriesName, seriesTitle, extraTitles), searchPages);
+	const pages = normalizeBangumiSearchPages(searchPages);
+	const keywords = buildKeywords(seriesName, seriesTitle, extraTitles);
+	onProgress?.({ type: 'begin', pages, keywords });
+	const candidates = await searchCandidates(keywords, pages, searchSubjects, (keyword, donePages, rows, done) =>
+		onProgress?.({ type: 'page', keyword, donePages, rows, done }),
+	);
 	if (!candidates.length) {
 		throw new ApiError(Status.BadGateway, `Bangumi 搜索无结果：${seriesTitle}`);
 	}
+	// 搜索结束、模型还没回来的这段常常是最久的：进度切到「正在挑选」
+	onProgress?.({ type: 'model' });
 	const summaries = seasons.map((season, index) => summarizeSeason(season, `s${index + 1}`));
 	const { content, usage } = await chatJson(buildMatchMessages(seriesTitle, summaries, candidates, hint));
 	const parsed = parseMatchResult(

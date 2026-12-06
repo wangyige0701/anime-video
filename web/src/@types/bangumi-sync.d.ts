@@ -36,6 +36,29 @@ export interface BangumiMatchResult {
 	warnings: string[];
 }
 
+/** 某个关键词查到第几页；与服务端 `bangumi/progress.ts` 一一对应 */
+export interface BangumiSearchKeywordProgress {
+	keyword: string;
+	/** 已完成的页数，0 表示第一页还没回来 */
+	donePages: number;
+	pages: number;
+	/** 该关键词已取回条数 */
+	rows: number;
+	done: boolean;
+}
+
+/** 匹配中的检索进度，由 `GET .../bangumi/match/progress` 轮询得到 */
+export interface BangumiSearchProgress {
+	pages: number;
+	keywords: BangumiSearchKeywordProgress[];
+	/** 所有关键词累计条数，去重前 */
+	rows: number;
+	/** `search` 还在查 Bangumi；`model` 搜索完成、正在让模型挑选 */
+	phase: 'search' | 'model';
+	startedAt: number;
+	updatedAt: number;
+}
+
 /** 预览里的一集：`position` 是落库位置，`officialSort` 仅用于核对 */
 export interface BangumiPreviewEpisode {
 	episodeId: string;

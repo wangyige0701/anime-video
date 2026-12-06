@@ -7,6 +7,7 @@ import {
 	buildSeasonMapping,
 	createSelection,
 	describeAlignment,
+	describeSearchProgress,
 	describeSelectionSummary,
 	describeSyncFooter,
 	diffPreview,
@@ -552,5 +553,60 @@ describe('describeSyncFooter', () => {
 		expect(buttons[0]!.disabled).toBe(true);
 		expect(buttons[1]!.disabled).toBe(true);
 		expect(buttons[3]!.loading).toBe(true);
+	});
+});
+
+describe('describeSearchProgress', () => {
+	const base = {
+		pages: 2,
+		rows: 12,
+		phase: 'search' as const,
+		startedAt: 0,
+		updatedAt: 0,
+	};
+
+	it('没有进度时不显示任何文案', () => {
+		expect(describeSearchProgress(null)).toBe('');
+	});
+
+	it('单个关键词报到第几页，并给出已取回条数', () => {
+		const text = describeSearchProgress({
+			...base,
+			keywords: [{ keyword: '进击的巨人', donePages: 1, pages: 3, rows: 12, done: false }],
+		});
+		expect(text).toContain('进击的巨人');
+		expect(text).toContain('第 2/3 页');
+		expect(text).toContain('已取回 12 条');
+	});
+
+	it('多个关键词并行时只报完成数', () => {
+		const text = describeSearchProgress({
+			...base,
+			keywords: [
+				{ keyword: 'A', donePages: 2, pages: 2, rows: 20, done: true },
+				{ keyword: 'B', donePages: 0, pages: 2, rows: 0, done: false },
+				{ keyword: 'C', donePages: 0, pages: 2, rows: 0, done: false },
+			],
+		});
+		expect(text).toContain('3 个关键词');
+		expect(text).toContain('1/3 完成');
+	});
+
+	it('已完成的页数越过配置页数时夹到末页', () => {
+		const text = describeSearchProgress({
+			...base,
+			keywords: [{ keyword: 'A', donePages: 2, pages: 2, rows: 20, done: true }],
+		});
+		expect(text).toContain('第 2/2 页');
+	});
+
+	it('进入模型阶段后换成挑选文案', () => {
+		const text = describeSearchProgress({
+			...base,
+			phase: 'model',
+			keywords: [{ keyword: 'A', donePages: 2, pages: 2, rows: 20, done: true }],
+		});
+		expect(text).toContain('正在让模型挑选条目');
+		expect(text).toContain('已取回 12 条');
 	});
 });

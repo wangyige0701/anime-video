@@ -3,6 +3,7 @@ import type {
 	BangumiApplyResult,
 	BangumiMatchResult,
 	BangumiPreviewResult,
+	BangumiSearchProgress,
 } from '@/@types/bangumi-sync';
 import { AxiosRequest } from 'axios-useful';
 import { ServerRoot } from '~shared/server-route-config';
@@ -37,6 +38,19 @@ export function matchBangumi(seriesId: string, options: BangumiMatchOptions = {}
 	return API.post<any, BangumiMatchResult>(
 		`${ServerRoot.DATA}/series/${seriesId}/bangumi/match`,
 		Object.keys(body).length ? body : null,
+		{},
+	);
+}
+
+/**
+ * 匹配进行中的检索进度。
+ *
+ * `match` 是同步请求，中间状态只能轮询拿；没有进度（未开始或已结束）时返回 `null`。
+ * 这是纯读接口，失败不该影响主流程，调用方自己吞掉异常。
+ */
+export function getMatchProgress(seriesId: string) {
+	return API.get<any, BangumiSearchProgress | null>(
+		`${ServerRoot.DATA}/series/${seriesId}/bangumi/match/progress`,
 		{},
 	);
 }

@@ -6,6 +6,7 @@ import type {
 	BangumiPreviewEpisode,
 	BangumiPreviewResult,
 	BangumiPreviewSeason,
+	BangumiSearchProgress,
 } from '@/@types/bangumi-sync';
 
 /**
@@ -427,6 +428,36 @@ export interface BangumiFooterState {
  * **未开始时只给「取消 / 开始同步」**：检索要调 Bangumi、还可能调模型，
  * 不能因为点开面板就自动发生，必须由用户明确确认一次。
  */
+/**
+ * 匹配进行中的进度文案。
+ *
+ * 搜索是「关键词并行、单关键词串行翻页」，所以只有一个关键词时能说清「第几页」，
+ * 多个关键词只能报「完成几个」。空串表示不显示（没拿到进度或已结束）。
+ *
+ * 注意 `rows` 是**去重前**的累计条数：它描述的是「网络上取回了多少」，不是最终候选数，
+ * 所以文案用「已取回」而不是「候选」——两者在关键词有重叠时会差一截。
+ */
+export function describeSearchProgress(progress: BangumiSearchProgress | null): string {
+	if (!progress) {
+		return '';
+	}
+	if (progress.phase === 'model') {
+		return `搜索完成，正在让模型挑选条目…（已取回 ${progress.rows} 条）`;
+	}
+	const total = progress.keywords.length;
+	if (!total) {
+		return '正在检索 Bangumi…';
+	}
+	if (total === 1) {
+		const only = progress.keywords[0]!;
+		// donePages 是「已完成的页数」，正在查的是下一页；夹一下防止上游提前返回导致越界
+		const current = Math.min(only.donePages + 1, only.pages);
+		return `正在查询「${only.keyword}」第 ${current}/${only.pages} 页 · 已取回 ${progress.rows} 条`;
+	}
+	const finished = progress.keywords.filter((item) => item.done).length;
+	return `正在查询 ${total} 个关键词（${finished}/${total} 完成）· 已取回 ${progress.rows} 条`;
+}
+
 export function describeSyncFooter(state: BangumiFooterState): BangumiFooterButton[] {
 	if (!state.started) {
 		return [

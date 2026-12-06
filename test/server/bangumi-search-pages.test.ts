@@ -5,6 +5,8 @@ import {
 	normalizeBangumiSearchPages,
 	BANGUMI_SEARCH_PAGES_MAX,
 } from '~shared/bangumi-search';
+import { Status } from '~shared/http-status';
+import { ApiError } from '~server/src/error';
 import { collectSubjectPages, searchCandidates, resolveSearchKeywords } from '~server/src/integrations/bangumi/sync';
 import { buildSearchPath } from '~server/src/integrations/bangumi/client';
 import { bangumiMatchSchema } from '~server/src/schema/bangumi-sync';
@@ -242,6 +244,40 @@ describe('searchCandidates', () => {
 		const candidates = await searchCandidates(['A', 'B'], 1, sameIds);
 		expect(call).toBe(2);
 		expect(candidates).toHaveLength(SIZE);
+	});
+
+	it('单个关键词失败不拖垮其它关键词，失败原因交给调用方', async () => {
+		const failures: Array<{ keyword: string; message: string }> = [];
+		const events: Array<{ keyword: string; rows: number; done: boolean }> = [];
+		const fetchPage = async (keyword: string, offset = 0) => {
+			if (keyword === 'B') {
+				throw new ApiError(Status.BadGateway, 'Bangumi 搜索接口返回 HTTP 503', 'Bangumi 搜索接口返回 HTTP 503');
+			}
+			return {
+				data: Array.from({ length: SIZE }, (_, index) => ({
+					id: offset + index + 1,
+					name: `${keyword}-${index + 1}`,
+					name_cn: '',
+				})),
+				total: SIZE,
+			};
+		};
+
+		const candidates = await searchCandidates(
+			['A', 'B'],
+			1,
+			fetchPage,
+			(keyword, _donePages, rows, done) => events.push({ keyword, rows, done }),
+			(keyword, error) =>
+				failures.push({ keyword, message: error instanceof Error ? error.message : String(error) }),
+		);
+
+		// A 的候选照常进入结果
+		expect(candidates).toHaveLength(SIZE);
+		expect(candidates.every((item) => item.name.startsWith('A-'))).toBe(true);
+		expect(failures).toEqual([{ keyword: 'B', message: 'Bangumi 搜索接口返回 HTTP 503' }]);
+		// 失败的关键词也要报「已查完、0 条」，否则前端的多关键词进度会停在中间
+		expect(events.find((event) => event.keyword === 'B')).toEqual({ keyword: 'B', rows: 0, done: true });
 	});
 });
 

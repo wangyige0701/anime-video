@@ -494,24 +494,57 @@ export async function collectSubjectPages(
 /**
  * 搜索候选条目。
  *
+ * **单个关键词失败不拖垮整次匹配**：多关键词时还有别的名字可试，失败原因通过
+ * `onFailure` 交给调用方汇总成告警；全部失败时由调用方把第一条原因抛给用户。
+ * 失败的关键词按「已查完、0 条」上报进度，否则前端的「N/M 完成」会永远停在中间。
+ *
  * @param pages 每个关键词最多翻几页；由同步对话框按次传入，默认 1 页
  * @param fetchPage 只为测试注入；真实路径永远是 `searchSubjects`
  * @param onPage 进度回调：关键词各自并行，所以把关键词名一起带出去
+ * @param onFailure 某个关键词检索失败时的回调（含网络错误与上游非 200）
  */
 export async function searchCandidates(
 	keywords: string[],
 	pages: number = DEFAULT_BANGUMI_SEARCH_PAGES,
 	fetchPage: typeof searchSubjects = searchSubjects,
 	onPage?: (keyword: string, donePages: number, rows: number, done: boolean) => void,
+	onFailure?: (keyword: string, error: unknown) => void,
 ) {
 	const { concurrency } = await getBangumiConfig();
 	// 结果按关键词顺序拼接：`normalizeCandidates()` 依赖「先搜到的排在前面」
-	const lists = await mapWithConcurrency(keywords, concurrency, (keyword) =>
-		collectSubjectPages(keyword, pages, fetchPage, (donePages, rows, done) =>
-			onPage?.(keyword, donePages, rows, done),
-		),
-	);
+	const lists = await mapWithConcurrency(keywords, concurrency, async (keyword) => {
+		try {
+			return await collectSubjectPages(keyword, pages, fetchPage, (donePages, rows, done) =>
+				onPage?.(keyword, donePages, rows, done),
+			);
+		} catch (error) {
+			onFailure?.(keyword, error);
+			onPage?.(keyword, 0, 0, true);
+			return [];
+		}
+	});
 	return normalizeCandidates(lists.flat());
+}
+
+/** 关键词失败原因的可读文案：`ApiError` 自带 message，其它异常兜底成字符串 */
+function describeFailure(error: unknown) {
+	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 部分关键词失败时的告警。
+ *
+ * 不写成「匹配失败」：其余关键词仍取到了候选，模型照常挑选，只是候选池可能缺一块——
+ * 用户需要知道的是「结果可能不全，原因是什么」，以及要不要调小范围重试。
+ */
+function describeSearchFailures(failures: Array<{ keyword: string; message: string }>, total: number) {
+	if (!failures.length) {
+		return null;
+	}
+	const names = failures.map((item) => `「${item.keyword}」`).join('、');
+	return failures.length === 1
+		? `${names}检索失败（${failures[0]!.message}），候选可能不全`
+		: `${failures.length}/${total} 个关键词检索失败（${names}），候选可能不全`;
 }
 
 /** `runMatch` 的可选参数：集中成一个对象，避免再堆位置参数 */
@@ -538,12 +571,23 @@ export async function runMatch(
 	const keywords = resolveSearchKeywords(seriesName, seriesTitle, extraTitles, options.memberKeywords);
 	const onProgress = options.onProgress;
 	onProgress?.({ type: 'begin', pages, keywords });
-	const candidates = await searchCandidates(keywords, pages, searchSubjects, (keyword, donePages, rows, done) =>
-		onProgress?.({ type: 'page', keyword, donePages, rows, done }),
+	const failures: Array<{ keyword: string; message: string }> = [];
+	const candidates = await searchCandidates(
+		keywords,
+		pages,
+		searchSubjects,
+		(keyword, donePages, rows, done) => onProgress?.({ type: 'page', keyword, donePages, rows, done }),
+		(keyword, error) => failures.push({ keyword, message: describeFailure(error) }),
 	);
 	if (!candidates.length) {
-		throw new ApiError(Status.BadGateway, `Bangumi 搜索无结果：${seriesTitle}`);
+		// 全失败时把上游原因抛出去：只说「没有结果」会让用户去调页数，方向完全错了
+		const reason = failures.map((item) => `${item.keyword}：${item.message}`).join('；');
+		throw new ApiError(
+			Status.BadGateway,
+			failures.length ? `Bangumi 检索失败：${reason}` : `Bangumi 搜索无结果：${seriesTitle}`,
+		);
 	}
+	const searchWarning = describeSearchFailures(failures, keywords.length);
 	// 搜索结束、模型还没回来的这段常常是最久的：进度切到「正在挑选」
 	onProgress?.({ type: 'model' });
 	const summaries = seasons.map((season, index) => summarizeSeason(season, `s${index + 1}`));
@@ -576,6 +620,7 @@ export async function runMatch(
 		notes: parsed.notes,
 		warnings: [
 			...(hint ? ['已按补充说明重新匹配'] : []),
+			...(searchWarning ? [searchWarning] : []),
 			...parsed.warnings,
 			`季映射消耗 ${usage?.total_tokens ?? '?'} tokens`,
 		],

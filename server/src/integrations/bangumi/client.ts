@@ -70,9 +70,9 @@ export function buildSearchPath(offset = 0) {
  *
  * 同时用中文名和日文名各搜一次由调用方决定；这里只负责单次查询。
  * 页大小固定为 `BANGUMI_SEARCH_PAGE_SIZE`，调用方只需要给 `offset`（见 `buildSearchPath()`）。
- * 上游返回非 200（含重试后仍是 429/5xx）时返回空页，让其它关键词继续搜；网络层失败
- * （超时、代理不可用、DNS 失败）仍然抛出——那不是「这个关键词没有结果」，重试也没用，
- * 必须让用户看到原因。
+ * **上游失败一律抛 `ApiError`**（非 200、body 无法解析、网络层失败）：静默返回空页会让
+ * 「这个关键词被限流了」看起来和「这个名字没有结果」一模一样，候选少了一批也没人知道。
+ * 是否继续用其它关键词搜由调用方决定（`searchCandidates()` 会收集失败并降级为告警）。
  */
 export async function searchSubjects(keyword: string, offset = 0): Promise<BangumiSearchPage> {
 	const { url, headers, timeout, proxy } = await endpoint(buildSearchPath(offset));
@@ -90,8 +90,11 @@ export async function searchSubjects(keyword: string, offset = 0): Promise<Bangu
 		// type 限定为动画，避免同名书籍、音乐混进候选
 		body: { keyword, filter: { type: [SUBJECT_TYPE_ANIME] } },
 	});
-	if (response.status !== 200 || !response.data) {
-		return { data: [], total: 0 };
+	if (response.status !== 200) {
+		throw upstreamError(`Bangumi 搜索接口返回 HTTP ${response.status}`);
+	}
+	if (!response.data) {
+		throw upstreamError('Bangumi 搜索接口返回了无法解析的内容');
 	}
 	const page = { data: response.data.data ?? [], total: response.data.total ?? 0 };
 	writeCachedSearchPage(cacheKey, page);

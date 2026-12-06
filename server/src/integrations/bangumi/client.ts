@@ -70,7 +70,9 @@ export function buildSearchPath(offset = 0) {
  *
  * 同时用中文名和日文名各搜一次由调用方决定；这里只负责单次查询。
  * 页大小固定为 `BANGUMI_SEARCH_PAGE_SIZE`，调用方只需要给 `offset`（见 `buildSearchPath()`）。
- * 搜索失败不抛错而是返回空页：匹配阶段还有别的关键词可试，整体失败由调用方判断。
+ * 上游返回非 200（含重试后仍是 429/5xx）时返回空页，让其它关键词继续搜；网络层失败
+ * （超时、代理不可用、DNS 失败）仍然抛出——那不是「这个关键词没有结果」，重试也没用，
+ * 必须让用户看到原因。
  */
 export async function searchSubjects(keyword: string, offset = 0): Promise<BangumiSearchPage> {
 	const { url, headers, timeout, proxy } = await endpoint(buildSearchPath(offset));

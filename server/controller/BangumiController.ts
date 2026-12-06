@@ -13,12 +13,8 @@ import {
 } from '~server/src/integrations/bangumi/sync';
 import { normalizeBangumiSearchPages } from '~shared/bangumi-search';
 import { hintLimiter } from '~server/src/integrations/bangumi/hint-limit';
-import {
-	clearSearchProgress,
-	readSearchProgress,
-	recordSearchProgress,
-} from '~server/src/integrations/bangumi/progress';
-import type { ApplyInput, LocalSeasonInput, SeasonMappingInput } from '~server/src/integrations/bangumi/sync';
+import { clearSearchProgress, recordSearchProgress } from '~server/src/integrations/bangumi/progress';
+import type { ApplyInput, SeasonMappingInput } from '~server/src/integrations/bangumi/sync';
 
 /**
  * Bangumi 数据同步。

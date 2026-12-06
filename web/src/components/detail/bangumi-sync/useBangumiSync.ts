@@ -262,6 +262,11 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	}
 
 	async function loadMatch() {
+		// 页脚的加载态只靠 CSS 挡住鼠标（Element 的 `is-loading` 是 pointer-events: none），
+		// 键盘回车仍能再触发一次；两次 match 会各调一次模型、还会互相顶掉进度订阅
+		if (status.matching) {
+			return;
+		}
 		status.onMatching();
 		watchProgress();
 		try {

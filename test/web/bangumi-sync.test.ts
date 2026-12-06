@@ -540,6 +540,8 @@ describe('describeSyncFooter', () => {
 		const buttons = describeSyncFooter({ ...base, step: 1, previewing: true });
 		expect(buttons.find((button) => button.key === 'realign')!.loading).toBe(true);
 		expect(buttons[1]!.disabled).toBe(true);
+		// 预览数据还是上一轮的：此时应用会把旧标题写进库
+		expect(buttons.find((button) => button.key === 'apply')!.disabled).toBe(true);
 	});
 
 	it('没有勾选任何变更时不能应用', () => {

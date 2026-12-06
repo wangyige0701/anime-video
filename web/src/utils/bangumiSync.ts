@@ -491,7 +491,8 @@ export function describeSyncFooter(state: BangumiFooterState): BangumiFooterButt
 			content: `应用 ${state.total} 项`,
 			type: 'primary',
 			loading: state.applying,
-			disabled: !state.total,
+			// 重新对齐期间禁用：预览数据还是上一轮的，点下去会把旧标题写进库
+			disabled: !state.total || state.previewing,
 		},
 	];
 }

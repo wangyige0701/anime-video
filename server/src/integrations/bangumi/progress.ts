@@ -2,8 +2,9 @@
  * 一次匹配的检索进度。
  *
  * `match` 是同步请求：搜索、模型挑选都在同一个响应里完成，慢的时候能到十几秒，
- * 前端只有一整块 loading，看不到「查到第几页」。这里用进程内状态表记录中间进度，
- * 由前端轮询读取；`match` 结束时立即清除，不做历史。
+ * 前端只有一整块 loading，看不到「查到第几页」。这里用进程内状态表拼出中间快照，
+ * 每变一次就广播到统一事件连接（`EVENT_NAMES.bangumiMatchProgress`）；`match` 结束时
+ * 推一条 `progress: null` 并清除，不做历史。
  *
  * 取舍：
  * - **不做队列**：同系列的重复 match 由前端单请求策略保证不会并发，
@@ -99,7 +100,8 @@ export function switchSearchProgressToModel(seriesId: string) {
 /**
  * 读取快照（副本）。
  *
- * 必须返回深拷贝：轮询方拿到的是普通对象，若直接给内部引用，前端改一下就把服务端状态改了。
+ * 必须返回深拷贝：广播出去的是普通对象，若直接给内部引用，任何一端的修改都会串回
+ * 状态表；快照是「某一瞬间的样子」，不该和后续更新共享对象。
  */
 export function readSearchProgress(seriesId: string): SearchProgressSnapshot | null {
 	const snapshot = store.get(seriesId);

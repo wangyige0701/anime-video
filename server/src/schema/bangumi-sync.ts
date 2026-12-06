@@ -37,8 +37,10 @@ const searchPagesField = z
 export const bangumiMatchSchema = z
 	.object({
 		hint: hintField,
-		// 额外纳入搜索的合并成员标题：按成员逐个勾选，服务端会与真实成员标题求交集
-		memberKeywords: z.array(z.string().trim().min(1).max(HINT_MAX_LENGTH)).max(10).optional(),
+		// 额外纳入搜索的合并成员标题：按成员逐个勾选，服务端会与真实成员标题求交集。
+		// 条数上限只是挡住异常大的数组——真实成员数远小于它，设得太紧会让「合并了很多季」
+		// 的正常系列在勾选后直接 400
+		memberKeywords: z.array(z.string().trim().min(1).max(HINT_MAX_LENGTH)).max(50).optional(),
 		searchPages: searchPagesField,
 	})
 	.nullish();

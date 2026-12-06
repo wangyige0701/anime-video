@@ -58,7 +58,9 @@ async function loadMembers(series: Series) {
 	);
 	const list = members.filter((member): member is Series => !!member);
 	return {
-		titles: list.map((member) => member.title),
+		// 标题既是说明文案也是勾选项的值：同名的两个成员合并后是同一个关键词，
+		// 留着会渲染成重复的 checkbox（同一个值勾一个等于勾两个），干脆先去重
+		titles: [...new Set(list.map((member) => member.title).filter(Boolean))],
 		seasons: list.flatMap((member) =>
 			[...member.seasons].map((season) => ({
 				id: season.id,

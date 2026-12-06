@@ -7,7 +7,7 @@
  */
 
 export const EVENT_NAMES = {
-	/** 系统信息采样，载荷是统一的 `Response<SystemInfo>` 外壳 */
+	/** 系统信息采样，载荷 `{ type: 'system' | 'error', data }`，成功时 data 是响应外壳 */
 	systemInfo: 'system',
 	/** 匹配检索进度，载荷 `{ seriesId, progress }`；`progress` 为 null 表示已结束 */
 	bangumiMatchProgress: 'bangumi.match.progress',

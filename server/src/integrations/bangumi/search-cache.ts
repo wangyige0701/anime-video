@@ -68,12 +68,17 @@ export function writeCachedSearchPage(key: string, page: CachedSearchPage) {
 	}
 }
 
-/** 清空缓存：测试与「设置里的地址/凭据变了」时用 */
+/**
+ * 清空缓存。
+ *
+ * 生产路径不需要调用：键里已经带上地址与 `limit`/`offset`，改配置自然读到新键；
+ * 这个入口只给用例做隔离，不要为了「设置保存后清缓存」再加一处调用。
+ */
 export function clearSearchCache() {
 	store.clear();
 }
 
-/** 当前条目数：只给测试与日志用，业务不要依赖它 */
+/** 当前条目数：只给测试与排查用，业务不要依赖它 */
 export function searchCacheSize() {
 	return store.size;
 }

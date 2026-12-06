@@ -3,6 +3,7 @@ import type {
 	BangumiMatchSeason,
 	BangumiPreviewResult,
 	BangumiSearchProgress,
+	BangumiSearchProgressEvent,
 } from '@/@types/bangumi-sync';
 import type {
 	BangumiCurrentSnapshot,
@@ -15,7 +16,9 @@ import { useVueStatusRef } from 'status-ref/vue';
 import { DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
 import { getSeriesStatusName } from '~shared/series-status';
 import { getSeriesTypeName } from '~shared/series-types';
-import { applyBangumi, getMatchProgress, matchBangumi, previewBangumi } from '@/api/bangumi';
+import { EVENT_NAMES } from '~shared/events';
+import { applyBangumi, matchBangumi, previewBangumi } from '@/api/bangumi';
+import { subscribe } from '@/event/bus';
 import {
 	buildApplyInput,
 	buildSeasonMapping,
@@ -104,10 +107,10 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 但成员不总是同义——续作换名、OVA 是独立条目时不搜就搜不到，所以只能逐个勾选。
 	 */
 	const memberKeywords = ref<string[]>([]);
-	/** 匹配中的检索进度；只在请求进行时有值，结束后清空 */
+	/** 匹配中的检索进度；由 `bangumi.match.progress` 事件推来，请求结束清空 */
 	const progress = ref<BangumiSearchProgress | null>(null);
-	/** 进度轮询定时器；`match` 结束即清，不跨请求存活 */
-	let progressTimer: ReturnType<typeof setTimeout> | undefined;
+	/** 进度订阅；每次匹配开始时重新订阅，结束退订，不跨请求存活 */
+	let unsubscribeProgress: (() => void) | undefined;
 	const selection = ref<BangumiSelection>(emptySelection());
 
 	/** 任何一步请求进行中都算忙碌：此时关闭对话框会让请求结果无处落地 */
@@ -233,40 +236,34 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		await loadMatch();
 	}
 
-	/** 停掉进度轮询并清空进度：请求结束（成功或失败）都不该再显示「正在查第几页」 */
-	function stopProgressPolling() {
-		if (progressTimer) {
-			clearTimeout(progressTimer);
-			progressTimer = undefined;
-		}
+	/** 退订进度事件并清空状态：请求结束（成功或失败）都不该再显示「正在查第几页」 */
+	function stopProgressWatcher() {
+		unsubscribeProgress?.();
+		unsubscribeProgress = undefined;
 		progress.value = null;
 	}
 
 	/**
-	 * 轮询一次检索进度。
+	 * 订阅本次匹配的检索进度。
 	 *
-	 * `match` 是同步请求、慢的时候要十几秒，期间只有一整块 loading，用户不知道查到哪了。
-	 * 每 700ms 拉一次服务端中间状态；请求结束后 `status.matching` 变假，循环自然停下，
-	 * 不需要在卸载时强制清理。进度只是增强信息，接口失败就跳过这一轮，不影响匹配本身。
+	 * `match` 是同步请求、慢的时候要十几秒，期间只有一整块 loading。服务端把进度写成
+	 * 事件推给唯一的那条 SSE 连接，这里按 `seriesId` 过滤——多个对话框同时打开也不会串。
+	 * 订阅放在请求之前：进度从 begin 事件开始，晚一步就错过第一个关键词。
 	 */
-	async function pollProgress() {
-		progressTimer = undefined;
-		if (!status.matching) {
-			return;
-		}
-		try {
-			progress.value = await getMatchProgress(props.seriesId);
-		} catch {
-			// 忽略：下一轮继续尝试，进度拿不到不该让匹配失败
-		}
-		if (status.matching) {
-			progressTimer = setTimeout(() => void pollProgress(), 700);
-		}
+	function watchProgress() {
+		unsubscribeProgress?.();
+		progress.value = null;
+		unsubscribeProgress = subscribe<BangumiSearchProgressEvent>(EVENT_NAMES.bangumiMatchProgress, (payload) => {
+			if (payload?.seriesId !== props.seriesId) {
+				return;
+			}
+			progress.value = payload.progress;
+		});
 	}
 
 	async function loadMatch() {
 		status.onMatching();
-		void pollProgress();
+		watchProgress();
 		try {
 			const result = await matchBangumi(props.seriesId, {
 				hint: compactHint(matchHint.value),
@@ -280,7 +277,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 			// 请求失败的提示由 API 层统一给出；保留对话框，用户可以就地重试
 		} finally {
 			status.offMatching();
-			stopProgressPolling();
+			stopProgressWatcher();
 		}
 	}
 

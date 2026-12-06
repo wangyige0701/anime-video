@@ -11,6 +11,8 @@
  * - **不做持久化**：进度只在内存里活一次请求，进程重启即失效，不落盘。
  * - **不记录提示词**：只有关键词与页数，没有用户写的说明正文。
  */
+import { EVENT_NAMES } from '~shared/events';
+import { eventBus } from '~server/src/event/bus';
 
 export interface SearchKeywordProgress {
 	keyword: string;
@@ -113,17 +115,23 @@ export function readSearchProgress(seriesId: string): SearchProgressSnapshot | n
 /** 请求结束（成功或失败）都要清掉，避免前端拿到过期进度 */
 export function clearSearchProgress(seriesId: string) {
 	store.delete(seriesId);
+	// 结束也要推一次：前端据此收起「正在查询第几页」，不必等下一次匹配
+	eventBus.emit(EVENT_NAMES.bangumiMatchProgress, { seriesId, progress: null });
 }
 
-/** 把事件写进状态表；`match` 只负责发事件，不关心存储细节 */
+/**
+ * 把事件写进状态表并推给订阅者。
+ *
+ * 状态表负责「拼完整快照」（前端不自己拼），总线负责「送到那条唯一的 SSE 连接」。
+ * 推的是快照而不是原始事件：前端只需按 `seriesId` 过滤，不必维护关键词列表。
+ */
 export function recordSearchProgress(seriesId: string, event: SearchProgressEvent) {
 	if (event.type === 'begin') {
 		beginSearchProgress(seriesId, event.pages, event.keywords);
-		return;
-	}
-	if (event.type === 'model') {
+	} else if (event.type === 'model') {
 		switchSearchProgressToModel(seriesId);
-		return;
+	} else {
+		advanceSearchProgress(seriesId, event.keyword, event.donePages, event.rows, event.done);
 	}
-	advanceSearchProgress(seriesId, event.keyword, event.donePages, event.rows, event.done);
+	eventBus.emit(EVENT_NAMES.bangumiMatchProgress, { seriesId, progress: readSearchProgress(seriesId) });
 }

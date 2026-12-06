@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { EVENT_NAMES } from '~shared/events';
+import { eventBus } from '~server/src/event/bus';
 import {
 	advanceSearchProgress,
 	beginSearchProgress,
@@ -13,6 +15,7 @@ const SERIES = 'series-under-test';
 describe('检索进度状态表', () => {
 	beforeEach(() => {
 		clearSearchProgress(SERIES);
+		eventBus.reset();
 	});
 
 	it('begin 登记页数与全部关键词，初始未完成', () => {
@@ -88,5 +91,38 @@ describe('检索进度状态表', () => {
 
 		recordSearchProgress(SERIES, { type: 'model' });
 		expect(readSearchProgress(SERIES)!.phase).toBe('model');
+	});
+});
+
+describe('检索进度广播', () => {
+	beforeEach(() => {
+		clearSearchProgress(SERIES);
+		eventBus.reset();
+	});
+
+	it('每次状态变化都推一份完整快照，带 seriesId', () => {
+		const events: Array<{ seriesId: string; progress: { rows: number } | null }> = [];
+		eventBus.on(EVENT_NAMES.bangumiMatchProgress, (payload) => {
+			events.push(payload as { seriesId: string; progress: { rows: number } | null });
+		});
+
+		recordSearchProgress(SERIES, { type: 'begin', pages: 2, keywords: ['A'] });
+		recordSearchProgress(SERIES, { type: 'page', keyword: 'A', donePages: 1, rows: 10, done: false });
+
+		expect(events.map((item) => item.seriesId)).toEqual([SERIES, SERIES]);
+		expect(events[0]!.progress).toMatchObject({ pages: 2, rows: 0, phase: 'search' });
+		expect(events[1]!.progress).toMatchObject({ rows: 10 });
+	});
+
+	it('结束后推一条 progress=null，让前端收起进度', () => {
+		const events: Array<{ seriesId: string; progress: unknown }> = [];
+		eventBus.on(EVENT_NAMES.bangumiMatchProgress, (payload) => {
+			events.push(payload as { seriesId: string; progress: unknown });
+		});
+
+		recordSearchProgress(SERIES, { type: 'begin', pages: 1, keywords: ['A'] });
+		clearSearchProgress(SERIES);
+
+		expect(events.at(-1)).toEqual({ seriesId: SERIES, progress: null });
 	});
 });

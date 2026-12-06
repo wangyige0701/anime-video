@@ -112,13 +112,13 @@ AI 只读一次输入、没有上下文，结果不对时能改的只有「把�
 
 ### 检索进度
 
-`match` 是同步请求，页数调大后要等十几秒。`useBangumiSync` 在请求期间每 700ms 轮 `GET .../bangumi/match/progress`，把快照交给纯函数 `describeSearchProgress()` 生成一行文案（`MatchStep` 的 `.progress`），请求结束即停：
+`match` 是同步请求，页数调大后要等十几秒。进度走统一事件连接（`@/event/bus` 的 `subscribe(...)`），`useBangumiSync` 在请求开始前订阅 `bangumi.match.progress`、按 `seriesId` 过滤，把快照交给纯函数 `describeSearchProgress()` 生成一行文案（`MatchStep` 的 `.progress`）；请求结束退订并把进度清空：
 
 - **单个关键词**：「正在查询「进击的巨人」第 2/3 页 · 已取回 12 条」——只有一个关键词时页号才有意义；
 - **多个关键词**（并行）：「正在查询 3 个关键词（1/3 完成）· 已取回 24 条」；
 - **搜索完成**：「正在让模型挑选条目…（已取回 N 条）」——模型调用往往是最久的一段，不能停在「最后一页」；
 - `rows` 是去重前的原始条数，所以用「已取回」而不是「候选」；
-- 轮询失败直接跳过这一轮，不影响匹配；循环以 `status.matching` 为终止条件，请求结束自然停下，不需要在卸载时强制清理。
+- 订阅只在请求期间存在，`finally` 里退订；服务端最后会推一条 `progress: null`，晚到的帧也不会残留状态。
 
 ## 6. 已知限制
 

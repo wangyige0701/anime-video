@@ -135,20 +135,9 @@ export class BangumiController {
 	}
 
 	/**
-	 * 当前匹配的检索进度。
-	 *
-	 * `match` 是同步请求，中间状态只能轮询：还没开始或已经结束都返回 `null`。
-	 * 纯读、无副作用，也不打日志——前端 700ms 轮一次，记日志会把日志刷满。
-	 */
-	@HttpMethod.Get('/series/:seriesId/bangumi/match/progress')
-	public async matchProgress(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
-		return ctx.Success(readSearchProgress(seriesId));
-	}
-
-	/**
 	 * 跑一次匹配并在结束后清掉进度。
 	 *
-	 * 清除放在 `finally`：失败时前端会立刻停轮询，但残留的状态会让下一次
+	 * 清除放在 `finally`：失败时也会推一条「进度结束」，残留状态会让下一次
 	 * 打开对话框先看到上一轮的「第 2/3 页」，所以不能只在成功路径清。
 	 */
 	private async runWithProgress<T>(seriesId: string, task: () => Promise<T>): Promise<T> {

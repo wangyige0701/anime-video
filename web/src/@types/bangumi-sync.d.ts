@@ -47,7 +47,7 @@ export interface BangumiSearchKeywordProgress {
 	done: boolean;
 }
 
-/** 匹配中的检索进度，由 `GET .../bangumi/match/progress` 轮询得到 */
+/** 匹配中的检索进度，由 `bangumi.match.progress` 事件推送 */
 export interface BangumiSearchProgress {
 	pages: number;
 	keywords: BangumiSearchKeywordProgress[];
@@ -57,6 +57,12 @@ export interface BangumiSearchProgress {
 	phase: 'search' | 'model';
 	startedAt: number;
 	updatedAt: number;
+}
+
+/** 事件载荷：`progress` 为 null 表示这次匹配已结束（连接上要收起进度） */
+export interface BangumiSearchProgressEvent {
+	seriesId: string;
+	progress: BangumiSearchProgress | null;
 }
 
 /** 预览里的一集：`position` 是落库位置，`officialSort` 仅用于核对 */

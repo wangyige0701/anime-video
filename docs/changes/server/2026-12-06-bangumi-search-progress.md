@@ -67,3 +67,7 @@
 - `web/AGENTS.md`「Bangumi 同步」章节；
 - `docs/modules/server/bangumi-sync.md`「检索进度（轮询）」；
 - `docs/modules/web/bangumi-sync.md`「检索进度」。
+
+## 后续修正
+
+2026-12-06：本条的轮询方案（`GET .../bangumi/match/progress`，前端 700ms 轮询）已被统一事件连接取代。进度改为 `bangumi.match.progress` 事件推送，一条 `/data/events` 承载它和系统信息；轮询端点已删除。详见 [2026-12-06-event-stream](2026-12-06-event-stream.md)。

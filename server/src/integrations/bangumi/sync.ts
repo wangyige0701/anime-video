@@ -12,7 +12,11 @@
 import { isUndefined } from '@wang-yige/utils';
 import { Status } from '~shared/http-status';
 import type { EpisodeKind } from '~shared/episode-kind';
-import { normalizeBangumiSearchPages, DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
+import {
+	BANGUMI_SEARCH_PAGE_SIZE,
+	normalizeBangumiSearchPages,
+	DEFAULT_BANGUMI_SEARCH_PAGES,
+} from '~shared/bangumi-search';
 import type { Series } from '~server/data/series';
 import type { Season } from '~server/data/season';
 import type { Episode } from '~server/data/episode';
@@ -430,8 +434,10 @@ export function buildKeywords(seriesName: string, seriesTitle: string, extraTitl
 /**
  * 拉取单个关键词的候选项。
  *
- * 翻页必须串行：下一页的 `offset` 依赖上一页返回的条数，并行翻页会互相不知道翻到哪。
- * 三个提前停止条件——空页、命中总数已取完、页数用完；最后一页通常不满一页的条数，
+ * 页大小是本项目固定的 `limit`，所以 `offset` 按**页号 × 页大小**推进，不依赖上一页
+ * 实际返回的条数：条数与步长必须绑在一起，否则上游多给或少给一条，下一页就会跳着取。
+ * 翻页必须串行——并行发出去的请求不知道彼此取到哪。
+ * 三个提前停止条件——空页 / 不足一页（视为末页）、命中总数已取完、页数用完；
  * 硬翻下一页只会多一次必然为空的请求（也更容易触发上游限流）。
  *
  * `fetchPage` 只为测试注入：真实路径永远是默认值，不让调用方自定义请求。
@@ -442,11 +448,11 @@ export async function collectSubjectPages(
 	fetchPage: typeof searchSubjects = searchSubjects,
 ) {
 	const rows: Awaited<ReturnType<typeof searchSubjects>>['data'] = [];
-	const limit = normalizeBangumiSearchPages(pages);
-	for (let page = 0; page < limit; page++) {
-		const { data, total } = await fetchPage(keyword, rows.length);
+	const pageCount = normalizeBangumiSearchPages(pages);
+	for (let page = 0; page < pageCount; page++) {
+		const { data, total } = await fetchPage(keyword, page * BANGUMI_SEARCH_PAGE_SIZE);
 		rows.push(...data);
-		if (!data.length || (total > 0 && rows.length >= total)) {
+		if (data.length < BANGUMI_SEARCH_PAGE_SIZE || (total > 0 && rows.length >= total)) {
 			break;
 		}
 	}

@@ -53,16 +53,26 @@ export interface BangumiSearchPage {
 }
 
 /**
+ * 搜索请求的路径。
+ *
+ * `limit` 显式传入且由本项目固定（`BANGUMI_SEARCH_PAGE_SIZE`）：页大小不受上游默认值摆布，
+ * 「每页几条」和「翻几页」才是同一套可预期的算术。`offset` 必须按页号 × 页大小推进，
+ * 不能靠上一页实际返回的条数算——那样一旦上游多给/少给，步长就和页大小脱钩了。
+ * 两个参数都必须放 query：放 body 会被上游忽略，永远返回第一页。
+ */
+export function buildSearchPath(offset = 0) {
+	return `/v0/search/subjects?limit=${BANGUMI_SEARCH_PAGE_SIZE}&offset=${offset}`;
+}
+
+/**
  * 搜索动画条目的一页。
  *
  * 同时用中文名和日文名各搜一次由调用方决定；这里只负责单次查询。
- * `limit` / `offset` 必须放在 **query** 上：放 body 会被上游忽略，永远返回第一页。
+ * 页大小固定为 `BANGUMI_SEARCH_PAGE_SIZE`，调用方只需要给 `offset`（见 `buildSearchPath()`）。
  * 搜索失败不抛错而是返回空页：匹配阶段还有别的关键词可试，整体失败由调用方判断。
  */
 export async function searchSubjects(keyword: string, offset = 0): Promise<BangumiSearchPage> {
-	const { url, headers, timeout, proxy } = await endpoint(
-		`/v0/search/subjects?limit=${BANGUMI_SEARCH_PAGE_SIZE}&offset=${offset}`,
-	);
+	const { url, headers, timeout, proxy } = await endpoint(buildSearchPath(offset));
 	const response = await requestJsonWithRetry<BangumiSearchResponse>(url, {
 		method: 'POST',
 		headers,

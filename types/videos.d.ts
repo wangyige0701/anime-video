@@ -21,10 +21,10 @@ export interface Series {
 	 * 视频系列图片路径数组，默认为空，可手动添加。
 	 *
 	 * 存储数据结构如下：
-	 * - path 图片路径，存储时只存储文件名（包含扩展名），解析时会手动拼接完整路径
+	 * - path 图片引用，形如 `.img/cover.jpg`（相对系列目录），解析时拼成绝对路径
 	 * - sort 图片排序, 从 1 开始
 	 *
-	 * 读取时自动解析为图片完整路径的数组
+	 * 读取时解析为图片完整路径的数组；图片文件统一放在 `<系列>/.img/`。
 	 */
 	images: string[];
 	/**
@@ -68,9 +68,10 @@ export interface Series {
 	 */
 	mergedSeasonOrder: string[];
 	/**
-	 * 合并组内图片的最终顺序，元素为图片绝对路径（与 `images` 同一形式），默认为空。
+	 * 系列详情页可见图片的最终顺序（系列图 + 各季图 + 合并成员图），默认为空。
 	 *
-	 * 与 `mergedSeasonOrder` 同理：跨系列排列图片无法用各系列自己的 `sort` 表达。
+	 * **存储**为图序键 `"<idPrefix>/<系列目录名>/<图片引用名>"`（换机器不失效），
+	 * **DTO** 输出绝对路径（由数据层编解码）。
 	 * 未出现在其中的图片按默认顺序追加在末尾。
 	 */
 	mergedImageOrder: string[];
@@ -100,6 +101,23 @@ export type SeriesImagesStoreStruct = Array<{
 	path: string;
 	sort: number;
 }>;
+
+/**
+ * 图片库中的一个文件及其引用情况（`GET /data/series/:seriesId/images`）。
+ *
+ * `name` 是相对系列目录的引用名（`.img/x.jpg`），前端据此调用 add/remove/set。
+ */
+export interface SeriesImageFile {
+	name: string;
+	/** 文件字节数 */
+	size: number;
+	/** 是否被系列自己的图集引用 */
+	usedBySeries: boolean;
+	/** 系列图集里的排序值；未被系列引用时为 null */
+	seriesSort: number | null;
+	/** 被哪些季引用，以及在该季图集里的排序值 */
+	usedBySeasons: Array<{ seasonId: string; sort: number }>;
+}
 
 /**
  * 列表接口的一项：系列摘要 + 轻量季摘要。

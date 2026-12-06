@@ -4,6 +4,7 @@ import { ref, unref } from 'vue';
 import { Common, patchField, serverTitle, type FieldRefs } from './common';
 import {
 	updateSeasonEntry,
+	updateSeasonImages,
 	updateSeasonProfile,
 	updateSeasonSort,
 	updateSeasonTitle,
@@ -32,7 +33,7 @@ export class Season extends Common implements SeasonValue {
 		seriesId: ref(''),
 	};
 
-	private requestStatus = this.createStatus('title', 'sort', 'profile', 'entry');
+	private requestStatus = this.createStatus('title', 'sort', 'profile', 'entry', 'images');
 
 	private _episodes!: Ref<Episode[]>;
 	private episodesTrack!: Fn<[]>;
@@ -146,6 +147,10 @@ export class Season extends Common implements SeasonValue {
 	public get entryRef() {
 		return this.requestStatus.get('entry');
 	}
+
+	public get imagesRef() {
+		return this.requestStatus.get('images');
+	}
 	// endregion
 
 	// region 更新标题
@@ -193,6 +198,13 @@ export class Season extends Common implements SeasonValue {
 	 */
 	public async updateProfile(patch: SeasonProfilePatch) {
 		const season = await this.requestStatus.run('profile', () => updateSeasonProfile(this.id, patch));
+		this.applyDto(season);
+		return season;
+	}
+
+	/** 覆盖季图集（`.img/` 引用数组，空数组 = 解绑） */
+	public async updateImages(images: string[]) {
+		const season = await this.requestStatus.run('images', () => updateSeasonImages(this.id, images));
 		this.applyDto(season);
 		return season;
 	}

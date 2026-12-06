@@ -1,7 +1,13 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
-import type { Series as ISeries, SeriesImagesStoreStruct, SeriesIndexItem, SeriesStoreStruct } from '~types/videos';
+import type {
+	Series as ISeries,
+	SeriesImageFile,
+	SeriesImagesStoreStruct,
+	SeriesIndexItem,
+	SeriesStoreStruct,
+} from '~types/videos';
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
 import { NotFoundError } from '~server/src/error/notFound';
@@ -576,70 +582,70 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	}
 
 	/**
-	 * 更新视频系列图片，可以用来更新排序
+	 * 覆盖系列图集（同时定义顺序）。
 	 *
-	 * @param imageNames 图片名称数组，仅更新位于当前系列目录下的图片，不要传绝对路径
+	 * @param imageRefs `.img/<文件名>` 引用数组（系列目录内相对路径），不要传绝对路径。
+	 *                  入参即最终集合与顺序，不存在的引用被过滤；全空时保持原配置。
 	 */
-	public async updateImages(imageNames: string[]) {
-		const filterImages = await this.filterImageNames(imageNames);
+	public async updateImages(imageRefs: string[]) {
+		const filterImages = await this.filterImageRefs(imageRefs);
 		if (!filterImages.length) {
 			return;
 		}
 		await this.write(
 			'images',
 			filterImages.map((image, index) => {
-				return { path: path.basename(image), sort: index + 1 } satisfies SeriesImagesStoreStruct[number];
+				return { path: image, sort: index + 1 } satisfies SeriesImagesStoreStruct[number];
 			}),
 		);
 	}
 
 	/**
-	 * 向视频系列中添加图片数据
+	 * 向视频系列图集追加图片。
 	 *
-	 * @param imageNames 图片名称数组，仅添加位于当前系列目录下的图片，不要传绝对路径
+	 * @param imageRefs `.img/<文件名>` 引用数组
 	 */
-	public async addImages(imageNames: string[]) {
-		if (!imageNames.length) {
+	public async addImages(imageRefs: string[]) {
+		if (!imageRefs.length) {
 			return;
 		}
-		const filterImages = await this.filterImageNames(imageNames);
+		const filterImages = await this.filterImageRefs(imageRefs);
 		if (!filterImages.length) {
 			return;
 		}
 		await this.mutate('images', (images) => {
-			// 追加语义要幂等：已存在的图片不重复写入，批次内的同名项也只保留一个。
+			// 追加语义要幂等：已存在的引用不重复写入，批次内的重复项也只保留一个。
 			const names = new Set(images.map((image) => image.path));
 			const append = [] as string[];
 			for (const image of filterImages) {
-				const name = path.basename(image);
-				if (names.has(name)) {
+				if (names.has(image)) {
 					continue;
 				}
-				names.add(name);
-				append.push(name);
+				names.add(image);
+				append.push(image);
 			}
 			if (!append.length) {
 				return;
 			}
-			const maxSort = Math.max(1, ...images.map((image) => image.sort));
+			const maxSort = Math.max(0, ...images.map((image) => image.sort));
 			images.push(
-				...append.map((name, index) => {
-					return { path: name, sort: maxSort + index + 1 } satisfies SeriesImagesStoreStruct[number];
+				...append.map((image, index) => {
+					return { path: image, sort: maxSort + index + 1 } satisfies SeriesImagesStoreStruct[number];
 				}),
 			);
 		});
 	}
 
 	/**
-	 * 从视频系列中移除指定图片
+	 * 从视频系列图集中移除指定图片（只改引用，不删文件）。
 	 *
-	 * @param imageNames 图片名称数组，仅删除位于当前系列目录下的图片，不要传绝对路径
+	 * @param imageRefs `.img/<文件名>` 引用数组
 	 */
-	public async removeImages(imageNames: string[]) {
-		if (!imageNames.length) {
+	public async removeImages(imageRefs: string[]) {
+		if (!imageRefs.length) {
 			return;
 		}
-		const filterImages = imageNames.filter((image) => image).map((image) => path.basename(image));
+		const filterImages = imageRefs.filter((image) => image);
 		// 重编号必须按当前排序进行，否则配置数组的写入顺序会决定剩余图片的展示顺序。
 		const oldImages = (await this.imagesRaw()).slice().sort((a, b) => a.sort - b.sort);
 		const newImages = [] as SeriesImagesStoreStruct;
@@ -744,20 +750,33 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	}
 
 	/**
-	 * 按前端提交的完整顺序重写合并组的图片顺序。
+	 * 按前端提交的完整顺序重写「系列详情页可见图片」的顺序。
 	 *
-	 * 与季顺序同理，但图片的键是**绝对路径**（与 `images` 同一形式）：同一张图在不同
-	 * 系列目录下可能同名，路径才能唯一定位。不属于合并组或已从磁盘删除的路径直接跳过，
-	 * 因为界面传来的可能是外部删除文件之前的旧快照。
+	 * 池子 = 合并组内每个系列的图集 + 它们的**每个季**的图集（绝对路径去重前先按实体分组）。
+	 * 写回三处，缺任一处都会让顺序在某个入口回弹：
 	 *
-	 * @returns 落库后的完整顺序
+	 * 1. 主系列的 `mergedImageOrder`（存储为图序键），可见实体数 > 1 时才有意义；
+	 * 2. 每个系列自己的 `images` 子序；
+	 * 3. **每个季自己的 `images` 子序**（漏掉它，季图拖到最前后离开详情页就回到旧顺序）。
+	 *
+	 * 不属于可见集合或已从磁盘删除的路径直接跳过：界面可能传来外部删文件之前的旧快照。
+	 *
+	 * @returns 落库后的完整顺序（绝对路径）
 	 */
-	public async updateMergedImageOrder(images: string[]) {
+	public async updateImageOrder(images: string[]) {
 		const group = await this.getMergeGroup();
-		const pool: Array<{ series: Series; path: string }> = [];
+		const seasonsBySeries = new Map<Series, Season[]>();
+		const pool: Array<{ owner: Series | Season; path: string }> = [];
 		for (const series of group) {
+			const seasons = await series.seasons;
+			seasonsBySeries.set(series, seasons);
 			for (const image of await series.images) {
-				pool.push({ series, path: image });
+				pool.push({ owner: series, path: image });
+			}
+			for (const season of seasons) {
+				for (const image of await season.images) {
+					pool.push({ owner: season, path: image });
+				}
 			}
 		}
 		if (!pool.length) {
@@ -771,19 +790,35 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			(item) => path.resolve(item.path),
 		);
 		const order = ordered.map((item) => item.path);
-		// 落盘用图序键 `<idPrefix>/<相对路径>`：换机器不失效。只有真正的合并组才需要显式顺序，
-		// 脱离到只剩自己时清空，避免残留指向成员的键。
-		await this.write('mergedImageOrder', group.length > 1 ? this.library.encodeImageOrder(order) : []);
+		const entityCount =
+			group.length + [...seasonsBySeries.values()].reduce((count, list) => count + list.length, 0);
+		// 落盘用图序键 `<idPrefix>/<相对路径>`：换机器不失效。只有一个可见实体时清空，
+		// 避免留下指向不存在池子的残留键。
+		await this.write('mergedImageOrder', entityCount > 1 ? this.library.encodeImageOrder(order) : []);
 		for (const series of group) {
-			const own = ordered.filter((item) => item.series === series).map((item) => item.path);
+			const own = ordered.filter((item) => item.owner === series).map((item) => item.path);
 			await series.write(
 				'images',
-				own.map((image, index) => ({ path: path.basename(image), sort: index + 1 })),
+				own.map((image, index) => ({ path: series.imageRefOf(image), sort: index + 1 })),
 			);
+			for (const season of seasonsBySeries.get(series) ?? []) {
+				const seasonOwn = ordered.filter((item) => item.owner === season).map((item) => item.path);
+				await season.writeImageOrder(seasonOwn.map((image) => series.imageRefOf(image)));
+			}
 		}
 		// 成员可能在别的根目录下，各自的库文件必须全部落盘后才算成功
 		await Promise.all(group.map((series) => series.waitDataSave()));
 		return order;
+	}
+
+	/**
+	 * 兼容旧入口 `PUT /series/:id/merge/images`。
+	 *
+	 * 合并组的图片顺序已并入「系列详情页统一图序」，旧端点保留只为不让旧前端 404；
+	 * 新代码一律走 `updateImageOrder()`。
+	 */
+	public async updateMergedImageOrder(images: string[]) {
+		return await this.updateImageOrder(images);
 	}
 
 	/**
@@ -891,23 +926,111 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	}
 
 	/**
-	 * 过滤掉不存在、非图片或不在当前系列目录下的图片名称。
+	 * 从配置里的原始记录（`{ path, sort }[]`）派生有效图集。
+	 *
+	 * 只做两件事：丢掉不合法或文件已不存在的引用（包括指向系列根目录的旧引用）、按 sort 排序。
+	 * **不扫描 `.img` 新增引用**，也不写盘：扫描不该给库文件带来意外变更。
 	 */
-	private async filterImageNames(imageNames: string[]) {
-		const filterImages = [] as string[];
-		for (const image of imageNames) {
-			if (!image) {
+	private async resolveImageRefs(value: unknown): Promise<SeriesImagesStoreStruct> {
+		if (!Array.isArray(value)) {
+			return [];
+		}
+		const sortMap = new Map<string, number>();
+		for (const item of value) {
+			if (!item || typeof item !== 'object') {
 				continue;
 			}
-			const imagePath = path.join(this.directory, image);
+			const reference = (item as { path?: unknown }).path;
+			const sort = (item as { sort?: unknown }).sort;
+			if (typeof reference === 'string' && !sortMap.has(reference)) {
+				sortMap.set(reference, typeof sort === 'number' && Number.isFinite(sort) ? sort : sortMap.size + 1);
+			}
+		}
+		const valid = await this.filterImageRefs([...sortMap.keys()]);
+		return valid
+			.map((reference, index) => ({ path: reference, sort: sortMap.get(reference) ?? index + 1 }))
+			.sort((a, b) => a.sort - b.sort);
+	}
+
+	/** 系列目录内的绝对路径 → 库内相对引用（`.img/x.jpg`）；池内图片都来自本系列，必定能转换 */
+	public imageRefOf(absolute: string) {
+		return path.relative(this.directory, absolute).split(path.sep).join('/');
+	}
+
+	/**
+	 * 列出 `.img/` 里的图片文件与引用情况。
+	 *
+	 * 枚举目录而不是读 `Series.images`：图片选择器的「已有图片」需要看到未引用的文件，
+	 * 而扫描并不自动登记它们。只返回允许扩展名的普通文件，跳过点开头的临时文件。
+	 */
+	public async getImageLibrary(): Promise<SeriesImageFile[]> {
+		const directory = path.join(this.directory, '.img');
+		// `.img` 不存在视为无图，不报错
+		const entries = await fs.readdir(directory, { withFileTypes: true }).catch(() => null);
+		if (!entries) {
+			return [];
+		}
+
+		const seriesImages = (await this.imagesRaw()).slice().sort((a, b) => a.sort - b.sort);
+		const seasonUsage = new Map<string, Array<{ seasonId: string; sort: number }>>();
+		for (const season of await this.seasons) {
+			const seasonId = await season.id;
+			for (const entry of await season.imageEntries()) {
+				const usage = seasonUsage.get(entry.path) ?? [];
+				usage.push({ seasonId, sort: entry.sort });
+				seasonUsage.set(entry.path, usage);
+			}
+		}
+
+		const files: SeriesImageFile[] = [];
+		for (const entry of entries) {
+			if (!entry.isFile() || entry.name.startsWith('.')) {
+				continue;
+			}
+			if (!SERVER.allowedImageExtensions.includes(path.extname(entry.name).toLowerCase())) {
+				continue;
+			}
+			const reference = `.img/${entry.name}`;
+			let size: number;
+			try {
+				size = (await fs.stat(path.join(directory, entry.name))).size;
+			} catch {
+				continue;
+			}
+			const used = seriesImages.find((image) => image.path === reference);
+			files.push({
+				name: reference,
+				size,
+				usedBySeries: Boolean(used),
+				seriesSort: used?.sort ?? null,
+				usedBySeasons: seasonUsage.get(reference) ?? [],
+			});
+		}
+		files.sort((a, b) => a.name.localeCompare(b.name));
+		return files;
+	}
+
+	/**
+	 * 校验并返回 `.img/` 引用数组（去重保序）。
+	 *
+	 * 只接受系列目录下 `.img/` 的直接子文件：绝对路径、`../`、子目录、以及指向系列根目录的旧引用
+	 * 一律无效。季图集也走这里，保证「一条引用规则、一处校验」。
+	 */
+	public async filterImageRefs(imageRefs: string[]) {
+		const filterImages = [] as string[];
+		for (const reference of imageRefs) {
+			if (!isImageReference(reference) || filterImages.includes(reference)) {
+				continue;
+			}
+			const imagePath = path.join(this.directory, reference);
 			if (!(await isFileExist(imagePath))) {
 				continue;
 			}
-			const extension = path.extname(imagePath);
+			const extension = path.extname(imagePath).toLowerCase();
 			if (!SERVER.allowedImageExtensions.includes(extension)) {
 				continue;
 			}
-			filterImages.push(image);
+			filterImages.push(reference);
 		}
 		return filterImages;
 	}
@@ -990,21 +1113,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 
 	private async resolveSeriesConfig(configs: SeriesStore[]) {
 		const id = this.hashId;
-		const name = path.basename(this.directory);
-		const images = [] as SeriesImagesStoreStruct;
-
-		// 图片目录扫描同样复用 Dirent，目录和普通文件无需重复查询文件状态。
-		for (const entry of await fs.readdir(this.directory, { withFileTypes: true })) {
-			const filePath = path.join(this.directory, entry.name);
-			if (entry.isDirectory() || (entry.isSymbolicLink() && (await isDirectory(filePath)))) {
-				continue;
-			}
-			const extension = path.extname(filePath);
-			if (!SERVER.allowedImageExtensions.includes(extension)) {
-				continue;
-			}
-			images.push({ path: entry.name, sort: images.length + 1 });
-		}
+		const name = this.seriesName;
 
 		if (!configs.find((config) => config.id === id)) {
 			// 新配置必须通过代理写入，否则不会标脏。v2 不写 `path`：绝对路径由库根派生。
@@ -1012,7 +1121,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 				id: id,
 				name: name,
 				title: name,
-				images: images,
+				images: [],
 				date: [],
 				types: [],
 				mergedIds: [],
@@ -1026,18 +1135,13 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 
 		const config = configs.find((config) => config.id === id)!;
 
-		// 图片重排序
-		const oldImages = config.images || [];
-		let maxSort = Math.max(0, ...oldImages.map((image) => image.sort));
-		for (const image of images) {
-			const oldImage = oldImages.find((item) => item.path === image.path);
-			image.sort = oldImage ? oldImage.sort : ++maxSort;
-		}
+		// 图片只做失效清理与排序，**不枚举 `.img` 新增引用**：绑定必须是显式的。
+		// 自动登记会让「未绑定」这个状态永远不存在，清理脚本也就永远删不掉东西。
+		config.images = await this.resolveImageRefs(config.images);
 
 		config.id = id;
 		config.name = name;
 		config.title = config.title || name;
-		config.images = images;
 		config.date = config.date || [];
 		config.types = config.types || [];
 		// 旧数据没有该字段；规范化在扫描末尾统一处理悬空 id 与重复项。
@@ -1052,4 +1156,13 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		return config;
 	}
 	// endregion
+}
+
+/** 配置里的图片引用：必须是 `.img/` 的直接子文件，形如 `.img/cover.jpg` */
+export function isImageReference(reference: unknown): reference is string {
+	if (typeof reference !== 'string' || !reference.startsWith('.img/')) {
+		return false;
+	}
+	const name = reference.slice('.img/'.length);
+	return Boolean(name) && !name.includes('/') && !name.includes('\\');
 }

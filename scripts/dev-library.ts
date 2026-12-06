@@ -111,12 +111,12 @@ async function create() {
 	await fs.mkdir(root, { recursive: true });
 	await fs.writeFile(path.join(root, MARKER), new Date().toISOString(), 'utf-8');
 
-	// 占位图写在系列根目录：当前扫描仍只认系列目录直接子文件（`.img` 收敛是后续批次）。
-	const images = ['cover.png', 'poster.png'];
+	// 图片统一放在 `<系列>/.img/`；扫描不会自动登记，引用由库文件显式写入。
+	const imageRefs = ['.img/cover.png', '.img/poster.png'];
 	for (const seriesName of seriesNames) {
 		const seriesDir = path.join(root, seriesName);
-		await fs.mkdir(seriesDir, { recursive: true });
-		for (const image of images) {
+		await fs.mkdir(path.join(seriesDir, '.img'), { recursive: true });
+		for (const image of imageRefs) {
 			await fs.writeFile(path.join(seriesDir, image), '');
 		}
 		for (const seasonName of seasonNames) {
@@ -142,7 +142,7 @@ async function writeLibrary() {
 		id: entityId(prefix, [seriesName]),
 		name: seriesName,
 		title: seriesName,
-		images: ['cover.png', 'poster.png'].map((image, index) => ({ path: image, sort: index + 1 })),
+		images: imageRefs.map((image, index) => ({ path: image, sort: index + 1 })),
 		date: [] as number[],
 		types: [] as number[],
 		status: 0,
@@ -198,7 +198,7 @@ async function writeLegacyLibrary() {
 			path: seriesDir,
 			name: seriesName,
 			title: seriesName,
-			images: ['cover.png', 'poster.png'].map((image, index) => ({ path: image, sort: index + 1 })),
+			images: imageRefs.map((image, index) => ({ path: image, sort: index + 1 })),
 			date: [] as number[],
 			types: [] as number[],
 			status: 0,

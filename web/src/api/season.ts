@@ -85,3 +85,8 @@ export function updateSeasonEntry(seasonId: string, entry: { asEntry: boolean; h
 		},
 	});
 }
+
+/** 覆盖季图集（`.img/` 引用数组，空数组 = 解绑） */
+export function updateSeasonImages(seasonId: string, images: string[]) {
+	return API.put<any, Season>(`${ServerRoot.DATA}/season/${seasonId}/images`, { images });
+}

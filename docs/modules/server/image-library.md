@@ -1,0 +1,62 @@
+# 图片库（`.img`）与统一图序
+
+- 状态：当前实现。扫描、引用写入与统一图序已就绪；选择器/上传界面在后续批次。
+- 代码入口：`server/data/series.ts`（`filterImageRefs` / `resolveImageRefs` / `getImageLibrary` / `updateImageOrder`）、`server/data/season.ts`（`updateImages` / `writeImageOrder`）。
+- 相关：`server/AGENTS.md`「Series 扫描与整理」「合并组的跨系列排序」、`docs/changes/server/2026-12-06-image-library-and-order.md`。
+
+## 布局与引用规则
+
+```text
+系列目录/
+├── .img/                 # 全系列唯一图片存放处
+│   ├── cover.jpg         # 用户原有图片（迁移后保留文件名）
+│   └── bgm-12345-large.jpg
+└── 季目录/
+```
+
+- 配置只存引用名 `".img/<文件名>"` 与 `sort`；对外 DTO 是拼好的绝对路径。
+- 引用必须是 `.img/` 的**直接子文件**：绝对路径、`../`、子目录、系列根目录旧引用一律无效。
+- `.img` 是点目录，`Season.getAllSeasons()` 会跳过，不会变成季。
+- 图片文件改名等于「旧引用失效」：与改造前「改名即新图」一致。
+
+## 扫描只清失效、不新增
+
+`resolveSeriesConfig()` 对 `Series.images` 只做两件事：丢掉不合法/文件已不存在的引用，按 `sort` 排序。**不枚举 `.img` 新增引用，也不写盘**。
+
+原因：一旦 `.img` 的每个文件都自动进 `Series.images`，① 季图会同时出现在系列图里；②「未绑定」这个状态永远不存在，清理脚本的保留集合会把所有文件都保住。
+
+未引用文件通过 `GET /series/:seriesId/images` 暴露（枚举目录），图片选择器的「已有图片」用它，因此不自动登记也不会「看不见文件」。
+
+## 写入接口
+
+| 方法  | 路径                                       | 语义                                         |
+| ----- | ------------------------------------------ | -------------------------------------------- |
+| `GET` | `/data/series/:seriesId/images`            | `.img` 文件 + 大小 + 是否被系列/哪些季引用   |
+| `PUT` | `/data/series/:seriesId/images/:operation` | 系列图集 `add/remove/set`，入参 `.img/` 引用 |
+| `PUT` | `/data/series/:seriesId/images/order`      | 统一图序，入参绝对路径，返回落库顺序         |
+| `PUT` | `/data/season/:seasonId/images`            | 季图集覆盖，空数组 = 解绑                    |
+
+- 系列图集 `add` 幂等、过滤不存在项；季图集是**覆盖语义**：任何不存在/不在本系列 `.img` 内的引用整次 400，不静默丢项（否则面板里排好的顺序会少图）。
+- 落库前**不要 `path.basename()`**：会把 `.img/cover.jpg` 截成 `cover.jpg`，表现为拖动后图片消失。`imageRefOf()` 是从绝对路径回到引用的唯一入口。
+- 图片文件不因解绑而删除：回收只由后续的清理脚本负责。
+
+## 统一图序
+
+系列详情页可见图片 = 系列图 + 每个季图 + 合并成员图。`PUT /images/order` 接收**完整顺序**（绝对路径），数据层：
+
+1. 构池：合并组内每个系列的 `images` + 它们的每个季的 `images`；
+2. `applyExplicitOrder()` 按入参排序，未知/已删除路径跳过；
+3. 写回主系列 `mergedImageOrder`（存图序键，可见实体数 > 1 时才写）；
+4. 写回每个系列自己的 `images` 子序（引用 + sort）；
+5. **写回每个季自己的 `images` 子序**。
+
+第 5 步是本次最容易漏的一处：只写 `mergedImageOrder` 时，拖到最前的季图在合并上下文里正确，但离开详情页（季详情、下次扫描、清理脚本）就回到旧顺序。
+
+`PUT /series/:seriesId/merge/images` 保留为兼容别名，新代码走 `/images/order`。
+
+## 封面回落（后续批次实现）
+
+- 首页系列卡片：`Series.images[0]`，为空时取第一个有图的季的首图（新建系列的图绑在季上）。
+- 首页季卡片：季图集首张 → 系列首图 → 同系列任一有图季首图 → 占位。
+- 系列详情页轮播：并集去重后应用 `mergedImageOrder`，其余按「系列在前、季按 sort、季内按图片 sort」追加。
+- 章节与实现落点见设计 `06` 第五节；回落规则必须在数据层（`entryOfSeries`）收敛，不要在前端各算一遍。

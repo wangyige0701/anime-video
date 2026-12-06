@@ -38,6 +38,13 @@ describe('Video Data Config', () => {
 	const createdFixtures: string[] = [];
 	let createdDirectory = false;
 
+	// 系列图片必须放在 `.img/`：扫描不再登记系列根目录下的图片。
+	// 仓库里跟踪的 `1.webp` / `2.jpg` 留在原处（避免改夹具历史），这里复制一份进图片库。
+	const seriesDirectory = path.join(dir, '视频1');
+	const imageDirectory = path.join(seriesDirectory, '.img');
+	const imageFixtures = ['1.webp', '2.jpg'].map((name) => path.join(imageDirectory, name));
+	let createdImageDirectory = false;
+
 	beforeAll(async () => {
 		await resetLibraryFixture();
 		try {
@@ -54,6 +61,21 @@ describe('Video Data Config', () => {
 				createdFixtures.push(file);
 			}
 		}
+		try {
+			await fs.access(imageDirectory);
+		} catch {
+			await fs.mkdir(imageDirectory, { recursive: true });
+			createdImageDirectory = true;
+		}
+		for (const name of ['1.webp', '2.jpg']) {
+			const target = path.join(imageDirectory, name);
+			try {
+				await fs.access(target);
+			} catch {
+				await fs.copyFile(path.join(seriesDirectory, name), target);
+				createdFixtures.push(target);
+			}
+		}
 	});
 
 	afterAll(async () => {
@@ -61,6 +83,9 @@ describe('Video Data Config', () => {
 		if (createdDirectory) {
 			// 目录非空时删除会失败，说明另有内容残留，保留现场即可（`rm` 删目录需要 recursive）。
 			await fs.rmdir(seasonFixtureDirectory).catch(() => {});
+		}
+		if (createdImageDirectory) {
+			await fs.rm(imageDirectory, { recursive: true, force: true }).catch(() => {});
 		}
 		await resetLibraryFixture();
 	});
@@ -76,6 +101,11 @@ describe('Video Data Config', () => {
 		const library = LibraryRoot.get(dir);
 		const relative = path.relative(library.root, absolutePath).split(path.sep).join('/');
 		return `${library.idPrefix}/${relative}`;
+	}
+
+	/** 配置里 `images[].path` 存的是相对**系列**目录的引用名（`.img/x.jpg`） */
+	function imageRef(absolutePath: string) {
+		return path.relative(path.join(dir, '视频1'), absolutePath).split(path.sep).join('/');
 	}
 
 	async function getJsonFIle() {
@@ -211,11 +241,11 @@ describe('Video Data Config', () => {
 	});
 
 	it('Should handle video data correctly', async () => {
-		const originImagePath1 = path.join(dir, '视频1', '1.webp');
-		const originImagePath2 = path.join(dir, '视频1', '2.jpg');
-		// 新增图片
-		const testImagePath1 = path.join(dir, '视频1', '测试.png');
-		const testImagePath2 = path.join(dir, '视频1', '测试2.png');
+		const originImagePath1 = path.join(imageDirectory, '1.webp');
+		const originImagePath2 = path.join(imageDirectory, '2.jpg');
+		// 新增图片（同样放进 `.img`：扫描不再登记系列根目录下的图片）
+		const testImagePath1 = path.join(imageDirectory, '测试.png');
+		const testImagePath2 = path.join(imageDirectory, '测试2.png');
 
 		try {
 			await fs.unlink(testImagePath1);
@@ -234,7 +264,8 @@ describe('Video Data Config', () => {
 			expect(await series.path).toBe(path.join(dir, '视频1'));
 			expect(await series.name).toBe('视频1');
 			expect(await series.title).toBe('视频1');
-			expect(await series.images).toEqual([originImagePath1, originImagePath2]);
+			// 扫描不自动登记图片：绑定必须是显式的，否则「未引用」状态永远不存在
+			expect(await series.images).toEqual([]);
 			expect(await series.description).toBe('');
 			expect(await series.date).toEqual([]);
 			expect(await series.types).toEqual([]);
@@ -270,86 +301,55 @@ describe('Video Data Config', () => {
 			// 测试系列图片
 			await fs.writeFile(testImagePath1, '');
 			await fs.writeFile(testImagePath2, '');
-			await series.addImages([path.basename(testImagePath1), path.basename(testImagePath2)]);
+			await series.addImages(['.img/1.webp', '.img/2.jpg', '.img/测试.png', '.img/测试2.png']);
 			await series.waitDataSave();
 			const dataWithImage1 = await getJsonFIle();
 			expect(await series.images).toEqual([originImagePath1, originImagePath2, testImagePath1, testImagePath2]);
+			// 落库只存引用名（`.img/x.jpg`），不能被截成 basename
 			expect(dataWithImage1[0].images).toEqual([
-				{
-					path: path.basename(originImagePath1),
-					sort: 1,
-				},
-				{
-					path: path.basename(originImagePath2),
-					sort: 2,
-				},
-				{
-					path: path.basename(testImagePath1),
-					sort: 3,
-				},
-				{
-					path: path.basename(testImagePath2),
-					sort: 4,
-				},
+				{ path: '.img/1.webp', sort: 1 },
+				{ path: '.img/2.jpg', sort: 2 },
+				{ path: '.img/测试.png', sort: 3 },
+				{ path: '.img/测试2.png', sort: 4 },
 			]);
-			// 追加接口幂等：重复提交已存在的图片（含同一批次内的重复项）不新增记录
-			await series.addImages([path.basename(testImagePath1), path.basename(testImagePath1)]);
+			// 追加接口幂等：重复提交已存在的引用（含同一批次内的重复项）不新增记录
+			await series.addImages(['.img/测试.png', '.img/测试.png']);
 			await series.waitDataSave();
 			const dataWithImageAgain = await getJsonFIle();
 			expect(dataWithImageAgain[0].images).toEqual(dataWithImage1[0].images);
 
 			await fs.unlink(testImagePath2);
-			await series.removeImages([path.basename(testImagePath2)]);
+			await series.removeImages(['.img/测试2.png']);
 			await series.waitDataSave();
 			const dataWithImage2 = await getJsonFIle();
 			expect(dataWithImage2[0].images).toEqual([
-				{
-					path: path.basename(originImagePath1),
-					sort: 1,
-				},
-				{
-					path: path.basename(originImagePath2),
-					sort: 2,
-				},
-				{
-					path: path.basename(testImagePath1),
-					sort: 3,
-				},
+				{ path: '.img/1.webp', sort: 1 },
+				{ path: '.img/2.jpg', sort: 2 },
+				{ path: '.img/测试.png', sort: 3 },
 			]);
-			await series.updateImages([
-				path.basename(testImagePath1),
-				path.basename(originImagePath2),
-				path.basename(originImagePath1),
-			]);
+			await series.updateImages(['.img/测试.png', '.img/2.jpg', '.img/1.webp']);
 			await series.waitDataSave();
 			const dataWithImage3 = await getJsonFIle();
 			expect(dataWithImage3[0].images).toEqual([
-				{
-					path: path.basename(testImagePath1),
-					sort: 1,
-				},
-				{
-					path: path.basename(originImagePath2),
-					sort: 2,
-				},
-				{
-					path: path.basename(originImagePath1),
-					sort: 3,
-				},
+				{ path: '.img/测试.png', sort: 1 },
+				{ path: '.img/2.jpg', sort: 2 },
+				{ path: '.img/1.webp', sort: 3 },
 			]);
 			// 配置数组顺序与 sort 不一致时（历史数据），移除图片仍按 sort 重编号，
 			// 否则剩余图片的展示顺序会退化成配置文件里的数组顺序。
 			const configWithImages = await series.getConfig();
 			configWithImages.images.reverse();
-			await series.removeImages([path.basename(testImagePath1)]);
+			await series.removeImages(['.img/测试.png']);
 			expect(configWithImages.images).toEqual([
-				{ path: path.basename(originImagePath2), sort: 1 },
-				{ path: path.basename(originImagePath1), sort: 2 },
+				{ path: '.img/2.jpg', sort: 1 },
+				{ path: '.img/1.webp', sort: 2 },
 			]);
 			await fs.unlink(testImagePath1);
 			await series.waitDataSave();
 
 			const season1 = new Season('第一季', series);
+			// `.img` 是点目录，不能被扫描成季
+			expect((await series.seasons).map((item) => item.getSeasonName())).not.toContain('.img');
 			// 移动到第 3 位会被夹到末位：第一季 sort 2，第二季 sort 1。
 			await season1.updateSort(3);
 			await series.waitDataSave();
@@ -575,28 +575,39 @@ describe('Video Data Config', () => {
 		}
 	});
 
-	it('Should discover images added after an initially empty series is refreshed', async () => {
+	it('Should ignore series-root images and not auto-register .img files', async () => {
 		const seriesName = '刷新图片测试';
 		const seriesDirectory = path.join(dir, seriesName);
-		const imagePath = path.join(seriesDirectory, 'cover.png');
+		const imageDirectory = path.join(seriesDirectory, '.img');
+		const imagePath = path.join(imageDirectory, 'cover.png');
 
 		try {
 			await fs.rm(seriesDirectory, { recursive: true, force: true });
-			await fs.mkdir(seriesDirectory);
+			await fs.mkdir(imageDirectory, { recursive: true });
+			await fs.writeFile(path.join(seriesDirectory, 'root.png'), '');
 			await Series.clearCache();
 			await Series.setDirectories(dir);
 
 			const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === seriesName)!;
+			// 系列根目录下的图片直接忽略
 			expect(await series.images).toEqual([]);
 
+			// `.img` 里的文件不会自动变成引用：未绑定状态必须存在，清理脚本才不会删不掉东西
 			await fs.writeFile(imagePath, '');
 			await Series.updateSeries(await series.id);
+			expect(await series.images).toEqual([]);
+
+			// 图片库列表能看到未引用文件，但引用仍要显式添加
+			const library = await series.getImageLibrary();
+			expect(library.map((item) => [item.name, item.usedBySeries])).toEqual([['.img/cover.png', false]]);
+			await series.addImages(['.img/cover.png']);
+			await series.waitDataSave();
 
 			expect(await series.images).toEqual([imagePath]);
 			const data = await getJsonFIle();
 			const seriesId = await series.id;
 			expect(data.find((item: any) => item.id === seriesId)?.images).toEqual([
-				{ path: path.basename(imagePath), sort: 1 },
+				{ path: '.img/cover.png', sort: 1 },
 			]);
 		} finally {
 			await fs.rm(seriesDirectory, { recursive: true, force: true });
@@ -663,8 +674,9 @@ describe('Video Data Config', () => {
 		try {
 			await fs.rm(memberDirectory, { recursive: true, force: true });
 			await fs.mkdir(path.join(memberDirectory, '第一季'), { recursive: true });
+			await fs.mkdir(path.join(memberDirectory, '.img'), { recursive: true });
 			await fs.writeFile(path.join(memberDirectory, '第一季', '1.mp4'), '');
-			await fs.writeFile(path.join(memberDirectory, '封面.png'), '');
+			await fs.writeFile(path.join(memberDirectory, '.img', '封面.png'), '');
 			await Series.clearCache();
 			await Series.setDirectories(dir);
 
@@ -673,6 +685,8 @@ describe('Video Data Config', () => {
 			const member = all.find((item) => item.getSeriesName() === memberName)!;
 			const mainId = await main.id;
 			const memberId = await member.id;
+			// 成员图集同样要显式绑定，扫描不会自动登记 `.img` 里的文件
+			await member.addImages(['.img/封面.png']);
 			await Series.mergeSeries(memberId, mainId);
 
 			const mainIds = await Promise.all((await main.seasons).map((season) => season.id));
@@ -724,8 +738,8 @@ describe('Video Data Config', () => {
 				mergedImages.map(imageOrderKey),
 			);
 			expect(imageData.find((item: any) => item.id === mainId)?.images).toEqual([
-				{ path: path.basename(mainImages[1]!), sort: 1 },
-				{ path: path.basename(mainImages[0]!), sort: 2 },
+				{ path: imageRef(mainImages[1]!), sort: 1 },
+				{ path: imageRef(mainImages[0]!), sort: 2 },
 			]);
 
 			// 不属于合并组或已被删除的路径直接跳过
@@ -875,6 +889,56 @@ describe('Video Data Config', () => {
 		expect(entry.cover).toBe('');
 		expect(entry.imageCount).toBe(0);
 		expect('episodes' in entry).toBe(false);
+	});
+
+	it('Should write season images and unify order across series and seasons', async () => {
+		const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === '视频1')!;
+		const seasons = await series.seasons;
+		const season = seasons[0]!;
+		const seasonImagePath = path.join(series.getDirectory(), '.img', 'season.png');
+
+		try {
+			// 只接受 `.img/` 直接子文件；绝对路径、子目录、系列根目录引用一律无效
+			expect(await series.filterImageRefs(['.img/1.webp', '.img/2.jpg'])).toEqual(['.img/1.webp', '.img/2.jpg']);
+			expect(await series.filterImageRefs(['/abs/cover.png', '.img/sub/a.png', 'cover.jpg'])).toEqual([]);
+
+			// 季图集用独立的一张，便于验证跨实体顺序
+			await fs.writeFile(seasonImagePath, '');
+			await season.updateImages(['.img/season.png']);
+			expect(await season.images).toEqual([seasonImagePath]);
+
+			// 非法引用整次拒绝：季图集不能静默丢项，否则面板里排好的顺序会少图
+			await expect(season.updateImages(['.img/不存在.png'])).rejects.toThrow('不存在');
+			await expect(season.updateImages(['cover.jpg'])).rejects.toThrow('不存在');
+			expect(await season.images).toEqual([seasonImagePath]);
+
+			// 统一图序：季图排最前，写回主系列 mergedImageOrder + 系列子序 + 季子序
+			const seriesImages = await series.images;
+			expect(seriesImages.length).toBeGreaterThan(1);
+			const order = [seasonImagePath, seriesImages[1]!, seriesImages[0]!];
+			expect(await series.updateImageOrder(order)).toEqual(order);
+			await series.waitDataSave();
+
+			const seriesId = await series.id;
+			const seasonId = await season.id;
+			const saved = (await getJsonFIle()).find((item: any) => item.id === seriesId)!;
+			expect(saved.mergedImageOrder).toEqual(order.map(imageOrderKey));
+			expect(saved.images).toEqual([
+				{ path: imageRef(seriesImages[1]!), sort: 1 },
+				{ path: imageRef(seriesImages[0]!), sort: 2 },
+			]);
+			// 漏掉这一步，季图拖到最前后离开详情页就会回到旧顺序
+			expect(saved.seasons.find((item: any) => item.id === seasonId)?.images).toEqual([
+				{ path: '.img/season.png', sort: 1 },
+			]);
+
+			// 空数组是合法的解绑
+			await season.updateImages([]);
+			expect(await season.images).toEqual([]);
+		} finally {
+			await fs.rm(seasonImagePath, { force: true });
+			await season.waitDataSave();
+		}
 	});
 
 	it('Should map a missing video resource to a not-found error', async () => {

@@ -197,9 +197,11 @@ cache 删除必须级联：删除 Series 时删除其 Season/Episode，删除 Se
 
 Series 初始化会验证数据文件和系列目录都在允许范围内，然后从所属根目录的 Data 实例找到或创建配置。新 series 默认使用目录名作为 name/title，date/types 为空、status 为 0、description 为空，并初始化 images/seasons 数组。
 
-series 图片仅扫描系列目录直接包含的允许扩展名文件。刷新时会删除磁盘上已不存在的图片；已有图片沿用旧 sort，新图片从历史最大 sort 之后追加。对外 `images` 按 sort 排列并转换为绝对路径，配置文件中只保存 basename 和 sort。
+图片统一放在 `<系列>/.img/`，配置只存引用名（`.img/cover.jpg`）与 sort，对外 `images` 按 sort 排列并拼成绝对路径。**扫描不再枚举 `.img` 新增引用**：只移除「不以 `.img/` 开头」或「文件已不存在」的失效引用并排序；`.img` 不存在视为无图，不报错。绑定必须是显式的——一旦自动登记，季图会混进系列图集，「未引用」状态也就不存在了。
 
-`updateImages()` 使用调用方给出的有效图片名重建并从 1 排序；没有任何有效图片时保持原配置。`addImages()` 验证文件与扩展名后追加到当前最大 sort 之后，已存在的 basename 与同一批次内的重复项直接跳过（追加幂等）；`removeImages()` 按 basename 删除并把剩余项从 1 重新排序。图片参数是 series 目录内名称而非任意绝对路径。
+`updateImages()` 用调用方给出的有效引用重建并从 1 排序（全无效时保持原配置）；`addImages()` 校验存在性与扩展名后追加到当前最大 sort 之后，已存在的引用与批次内重复项直接跳过；`removeImages()` 按引用删除并把剩余项重编号。**落库前不能 `path.basename()`**——那会把 `.img/cover.jpg` 截成 `cover.jpg`，表现为拖动后排好的图消失。`filterImageRefs()` 只接受 `.img/` 的直接子文件（绝对路径、`../`、子目录、系列根目录旧引用一律无效），季图集复用同一套校验。
+
+`getImageLibrary()` 枚举 `.img` 目录返回文件与引用情况（系列排序、哪些季引用），供图片选择器展示未引用文件；它和扫描一样跳过点开头的临时文件与非图片扩展名。图片只回收引用、不删文件。
 
 Series 还负责 title、description、date、types、status 更新。`addTypes()` 按追加语义写入并对已有项去重（重复提交同一批类型不会产生重复值）；`removeTypes()` 删除匹配项；输入范围与 operation 合法性由装饰器 controller 校验。`updateTitle()` 会先去首尾空白，空字符串按默认标题（系列目录名）落库，与 `resolveTitleConfig()` 的 `config.title || name` 保持同一规则；Season 与 Episode 的 `updateTitle()` 同理，分别回落到季目录名与文件名去扩展名。
 
@@ -252,7 +254,8 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 
 - `mergedSeasonOrder`：季 id 数组；`mergedImageOrder`：**图序键**数组，形如 `"<idPrefix>/<系列目录名>/<图片引用名>"`。键用库根一拼就是绝对路径，换机器不失效；数据层用 `LibraryRoot.encodeImageOrder()` / `decodeImageOrder()` 编解码，业务代码只看到绝对路径。
 - 数组只记录用户定义过的顺序，未覆盖的季/图片按默认顺序（主系列在前、成员按 `mergedIds`）追加在末尾，新增季与新合并的成员都不需要迁移；历史配置缺字段时补空数组，不写盘。
-- 端点：`PUT /series/:seriesId/merge/seasons`（body `{ seasonIds }`）与 `PUT /series/:seriesId/merge/images`（body `{ images }`），都返回落库后的完整顺序。参数模式在 `src/schema/series-merge.ts`，数组元素非空，**空数组合法**（清空显式顺序）。
+- 端点：`PUT /series/:seriesId/merge/seasons`（body `{ seasonIds }`）与统一图序 `PUT /series/:seriesId/images/order`（body `{ images }`），都返回落库后的完整顺序；`PUT /series/:seriesId/merge/images` 保留为兼容别名。参数模式在 `src/schema/{series-merge,images}.ts`，数组元素非空，**空数组合法**（清空显式顺序）。
+- 统一图序的池子是「系列图 + 各季图 + 合并成员图」，写回三处：主系列 `mergedImageOrder`、每个系列自己的图集子序、**每个季自己的图集子序**。漏掉第三处，季图拖到最前后离开详情页就回到旧顺序。
 - 写入顺序由 `Series.rewriteMergedSeasonOrder()` / `updateMergedImageOrder()` 完成，必须两点：季 id 不属于当前合并组或重复时整次 `ApiError` 拒绝（图片路径则跳过，因为可能是外部删文件后的旧快照）；写完后把**每个系列**自己的季 `sort` 重编为该顺序中的子序并原地重排数组——这是「脱离合并不影响单系列顺序」的唯一保证。季排序与单系列排序共用 `seasonSortQueue`，不能绕过队列。
 - 合成规则只有一份实现：`shared/series-order.ts` 的 `applyExplicitOrder()`（显式优先、未覆盖追加、不修改入参）。前端渲染必须调用同一函数，否则刷新后顺序会变。
 - `mergeSeries()` 清空被并入系列自己的顺序记录；`detachSeries()` 从主系列剔除属于该成员的季 id 与图序键，避免成员重新合并时带着旧位置复活。
@@ -260,7 +263,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 ### 数据接口边界
 
 - `DirectoryController` 负责允许根目录读取和设置。
-- `SeriesController` 负责列表、详情、刷新及 series 可编辑字段与合并关系。
+- `SeriesController` 负责列表、详情、刷新及 series 可编辑字段、合并关系与图片库：`GET /series/:seriesId/images`（`.img` 文件与引用情况）、`PUT /series/:seriesId/images/order`（统一图序）、`PUT /series/:seriesId/images/:operation`（系列图集 add/remove/set，入参是 `.img/` 引用名）。季图集是 `PUT /season/:seasonId/images`（空数组 = 解绑，非法引用整次 400）。
 - series 的 title、description、date、status 字段端点保持「一个字段一个接口」，公共流程由 `SeriesController.commitSeries()` 统一完成「取实体 → 写入 → `waitDataSave()` → 日志」，参数模式集中在 `src/schema/series-fields.ts`。新增字段写接口时复用这两处，不要复制流程或另写一套校验。
 - `SeasonController`、`EpisodeController` 负责按父级/ID 读取和 title/sort 更新，参数模式分别位于 `src/schema/season-fields.ts`、`src/schema/episode-fields.ts`。季资料 `PUT /season/:seasonId/profile`（字段可选、只写传入项）与归属 `PUT /season/:seasonId/entry`（`asEntry` / `hostSeasonId`）走 `SeasonController.commitSeason()`，参数模式在 `src/schema/season-profile.ts`；两者都返回完整季 DTO，前端整体替换本地字段。三者共用的约定是：参数模式集中在 `src/schema/`（不写进装饰器）、`@Validate()` 只负责解析与校验、控制器不重复实现校验规则。
 - 标题端点（series/season/episode）在写入后返回 `ctx.Success(实际标题)`：空标题会被数据层还原为默认标题，前端依赖该返回值同步本地值。不要改回返回 `null`。

@@ -1,4 +1,4 @@
-import type { Series, SeriesIndexItem, SeriesMergeResult } from '~types/videos';
+import type { Series, SeriesImageFile, SeriesIndexItem, SeriesMergeResult } from '~types/videos';
 import { AxiosRequest } from 'axios-useful';
 import { ServerRoot } from '~shared/server-route-config';
 import { API } from '@/api';
@@ -199,3 +199,22 @@ export function updateSeriesImages(type: 'add' | 'remove' | 'set', seriesId: str
 }
 
 // endregion
+
+/** 列出 `.img/` 里的图片文件与引用情况（图片选择器的「已有图片」） */
+export function getSeriesImages(seriesId: string) {
+	return API.get<any, SeriesImageFile[]>(`${ServerRoot.DATA}/series/${seriesId}/images`, {
+		retry: {
+			count: 2,
+			delay: 500,
+		},
+	});
+}
+
+/**
+ * 覆盖系列详情页可见图片的顺序（系列图 + 各季图 + 合并成员图）。
+ *
+ * 入参与返回都是绝对路径；服务端同时回写系列与各季自己的子序。
+ */
+export function updateSeriesImageOrder(seriesId: string, images: string[]) {
+	return API.put<any, string[]>(`${ServerRoot.DATA}/series/${seriesId}/images/order`, { images });
+}

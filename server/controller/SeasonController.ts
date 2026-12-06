@@ -6,6 +6,7 @@ import type { Season } from '~server/data/season';
 import { Validate } from '~server/decorators/validate';
 import { seasonSortSchema, seasonTitleSchema } from '~server/src/schema/season-fields';
 import { seasonEntrySchema, seasonProfileSchema } from '~server/src/schema/season-profile';
+import { imageRefsSchema } from '~server/src/schema/images';
 
 @Singleton()
 @Controller(ServerRoot.DATA)
@@ -60,6 +61,23 @@ export class SeasonController {
 			event: 'season.profile.updated',
 			message: 'Season profile updated',
 			details: { fields: Object.keys(patch) },
+		});
+		return ctx.Success(await season.getValue());
+	}
+
+	/**
+	 * 覆盖季图集（入参是 `.img/` 引用数组，空数组 = 解绑）。
+	 *
+	 * 与系列图集不同：任何不存在或不在本系列 `.img` 内的引用整次拒绝，不静默丢项。
+	 */
+	@HttpMethod.Put('/season/:seasonId/images')
+	@Validate(() => imageRefsSchema)
+	public async updateSeasonImages(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
+		const { images } = ctx.request.body as { images: string[] };
+		const season = await this.commitSeason(ctx, seasonId, (season) => season.updateImages(images), {
+			event: 'season.images.updated',
+			message: 'Season images updated',
+			details: { count: images.length },
 		});
 		return ctx.Success(await season.getValue());
 	}

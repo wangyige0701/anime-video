@@ -37,6 +37,11 @@ describe('getSeriesImageName', () => {
 		expect(getSeriesImageName('D:\\video\\某系列', 'E:\\other\\cover.jpg')).toBe('cover.jpg');
 	});
 
+	it('.img 目录内的图片保留 `.img/` 前缀，可直接作为引用名回传', () => {
+		expect(getSeriesImageName('D:\\video\\某系列', 'D:\\video\\某系列\\.img\\cover.jpg')).toBe('.img\\cover.jpg');
+		expect(getSeriesImageName('/mnt/video/某系列', '/mnt/video/某系列/.img/cover.jpg')).toBe('.img/cover.jpg');
+	});
+
 	it('只有文件名或系列目录为空时原样取文件名', () => {
 		expect(getSeriesImageName('D:\\video\\某系列', 'cover.jpg')).toBe('cover.jpg');
 		expect(getSeriesImageName('', 'D:\\video\\某系列\\cover.jpg')).toBe('cover.jpg');

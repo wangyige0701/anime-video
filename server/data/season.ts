@@ -344,6 +344,43 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		await this.write('sort', sort);
 	}
 
+	/**
+	 * 季图集的有效记录（引用名 + sort，按 sort 升序）。
+	 *
+	 * 图片库列表接口用它标注「哪些季引用了这张图、排第几」，不经过绝对路径转换。
+	 */
+	public async imageEntries() {
+		const store = await this.store;
+		return store.images
+			.slice()
+			.sort((a, b) => a.sort - b.sort)
+			.map((image) => ({ path: image.path, sort: image.sort }));
+	}
+
+	/**
+	 * 覆盖季图集（入参即最终集合与顺序，引用形如 `.img/x.jpg`）。
+	 *
+	 * 与系列图集的「过滤不存在项」不同：这里**整次拒绝**任何不存在或不在本系列 `.img` 内的引用。
+	 * 季图集如果静默丢项，用户在面板里排好的顺序会莫名少图。空数组是合法的解绑。
+	 */
+	public async updateImages(imageRefs: string[]) {
+		const unique = [...new Set(imageRefs)];
+		const valid = await this.series.filterImageRefs(unique);
+		if (valid.length !== unique.length) {
+			const message = '图片引用不存在或不在本系列的 .img 内';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		await this.writeImageOrder(unique);
+	}
+
+	/** 按给定引用顺序覆盖季图集（内部使用：统一图序回写子序时不再重复校验） */
+	public async writeImageOrder(imageRefs: string[]) {
+		await this.write(
+			'images',
+			imageRefs.map((reference, index) => ({ path: reference, sort: index + 1 })),
+		);
+	}
+
 	/** 更新季标题；空标题（含纯空白）恢复默认标题，即季目录名 */
 	public async updateTitle(title: string) {
 		await this.write('title', title.trim() || this.seasonName);

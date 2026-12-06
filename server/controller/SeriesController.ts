@@ -11,7 +11,8 @@ import {
 	seriesStatusSchema,
 	seriesTitleSchema,
 } from '~server/src/schema/series-fields';
-import { seriesMergeSchema, mergedImageOrderSchema, mergedSeasonOrderSchema } from '~server/src/schema/series-merge';
+import { seriesMergeSchema, mergedSeasonOrderSchema } from '~server/src/schema/series-merge';
+import { imageOrderSchema } from '~server/src/schema/images';
 import { seriesTypes } from '~shared/series-types';
 import { ApiError } from '~server/src/error';
 
@@ -110,23 +111,50 @@ export class SeriesController {
 	}
 
 	/**
-	 * 覆盖合并组内图片的最终顺序。
+	 * 系列详情页可见图片的完整顺序（系列图 + 各季图 + 合并成员图）。
 	 *
-	 * 元素是图片绝对路径（与 `images` 同一形式）：同一张图在不同系列目录下可能同名，
-	 * 只有路径能唯一定位。不属于合并组的路径由数据层跳过。
+	 * 元素是绝对路径。数据层会回写主系列的 `mergedImageOrder`、每个系列与每个季自己的
+	 * 图集子序；不属于可见集合的路径跳过。
+	 */
+	@HttpMethod.Put('/series/:seriesId/images/order')
+	@Validate(() => imageOrderSchema)
+	public async updateImageOrder(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
+		const { images } = ctx.request.body as { images: string[] };
+		const series = await Series.getSeriesById(seriesId);
+		const order = await series.updateImageOrder(images);
+		await series.waitDataSave();
+		ctx.log.info({ event: 'series.images.reordered', seriesId, count: order.length }, 'Series images reordered');
+		return ctx.Success(order);
+	}
+
+	/**
+	 * 兼容旧入口：合并组图片顺序已并入统一图序，保留路由只为不让旧前端 404。
+	 *
+	 * @deprecated 使用 `PUT /series/:seriesId/images/order`
 	 */
 	@HttpMethod.Put('/series/:seriesId/merge/images')
-	@Validate(() => mergedImageOrderSchema)
+	@Validate(() => imageOrderSchema)
 	public async updateMergedImageOrder(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
 		const { images } = ctx.request.body as { images: string[] };
 		const series = await Series.getSeriesById(seriesId);
-		const order = await series.updateMergedImageOrder(images);
+		const order = await series.updateImageOrder(images);
 		await series.waitDataSave();
 		ctx.log.info(
 			{ event: 'series.merge.images.reordered', seriesId, count: order.length },
 			'Merged images reordered',
 		);
 		return ctx.Success(order);
+	}
+
+	/**
+	 * 列出 `.img/` 里的图片文件与引用情况。
+	 *
+	 * 枚举目录而不是读 `Series.images`：图片选择器的「已有图片」需要看到未引用文件。
+	 */
+	@HttpMethod.Get('/series/:seriesId/images')
+	public async getSeriesImages(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
+		const series = await Series.getSeriesById(seriesId);
+		return ctx.Success(await series.getImageLibrary());
 	}
 
 	@HttpMethod.Put('/series/:seriesId/title')

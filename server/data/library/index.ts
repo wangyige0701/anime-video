@@ -148,6 +148,11 @@ export async function inspectLibrary(root: string): Promise<LibraryInspection> {
 			};
 		} catch (error) {
 			const isFileError = error instanceof LibraryFileError;
+			// 「有文件、无前缀、系列为空」等价于新库：没有可丢的数据，生成前缀即可。
+			// 只要有系列记录就必须拒绝——残缺文件不能猜前缀，猜错等于把整库 id 换掉。
+			if (isFileError && isEmptyLibraryFile(await tryReadJson(filePath).catch(() => null))) {
+				return { root: resolvedRoot, exists, state: 'new', filePath, fileLocation };
+			}
 			return {
 				root: resolvedRoot,
 				exists,
@@ -224,6 +229,19 @@ export async function inspectLibrary(root: string): Promise<LibraryInspection> {
 	}
 
 	return { root: resolvedRoot, exists, state: 'new', filePath, fileLocation };
+}
+
+/** `.data/library.json` 里没有任何系列记录（前缀缺失时据此判定「可当新库处理」） */
+function isEmptyLibraryFile(raw: unknown) {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+		return false;
+	}
+	const record = raw as Record<string, unknown>;
+	// 版本高于支持值时必须走「拒绝加载」，不能被当成空库覆盖：那可能是新版本写的文件。
+	if (record.version !== undefined && record.version !== LIBRARY_VERSION) {
+		return false;
+	}
+	return Array.isArray(record.series) && record.series.length === 0;
 }
 
 async function writeLibraryFile(filePath: string, file: LibraryFile) {
@@ -316,7 +334,15 @@ export class LibraryRoot {
 				await writeLibraryFile(filePath, decodeLibrary(raw));
 			}
 		} else {
-			idPrefix = createIdPrefix(knownPrefixes ?? LibraryRoot.collectLoadedPrefixes());
+			// 同一次 loadAll 里可能连续创建多个空库：生成后必须立刻登记，
+			// 否则后一个只跟「调用方传入的旧集合」比较，理论上会撞上前一个。
+			const known = knownPrefixes ?? LibraryRoot.collectLoadedPrefixes();
+			if (known instanceof Set) {
+				idPrefix = createIdPrefix(known);
+				known.add(idPrefix);
+			} else {
+				idPrefix = createIdPrefix(known);
+			}
 			await ensureDataDir(resolvedRoot);
 			await writeLibraryFile(filePath, createLibraryFile(idPrefix));
 			await fs.writeFile(
@@ -457,11 +483,17 @@ export class LibraryRoot {
 			if (index <= 0) {
 				continue;
 			}
+			const segments = key.slice(index + 1).split('/');
+			// 键是「前缀 + 库内相对路径」，出现 `..`/空段说明文件被手改或损坏：
+			// 拼出来的路径会逃出库根，直接跳过（读取层只负责解码，不做越界修补）。
+			if (!segments.length || segments.some((segment) => !segment || segment === '.' || segment === '..')) {
+				continue;
+			}
 			const library = LibraryRoot.findByPrefix(key.slice(0, index));
 			if (!library) {
 				continue;
 			}
-			result.push(path.join(library.root, ...key.slice(index + 1).split('/')));
+			result.push(path.join(library.root, ...segments));
 		}
 		return result;
 	}

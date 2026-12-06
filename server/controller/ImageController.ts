@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import { ServerRoot } from '~shared/server-route-config';
 import { ImageNotFoundError } from '~server/src/error/notFound';
+import { assertUserReadablePath } from '~server/src/library/paths';
 import { Series } from '~server/data/series';
 
 const SERVER = __APP_CONFIG__.server;
@@ -35,6 +36,9 @@ async function checkDirectory(pathName: string): Promise<string> {
 		throw new ImageNotFoundError('文件路径编码无效');
 	}
 	const imagePath = path.resolve(decodedPath);
+	// `.data` 是库级内部数据（库文件、备份、idmap）：按路径段直接当「不存在」处理，
+	// 不依赖 `isAllowedDirectory` 的实现细节，读入口也有一道自己的边界。
+	assertUserReadablePath(imagePath);
 	const extension = path.extname(imagePath).toLowerCase();
 	if (!(await Series.isAllowedDirectory(imagePath))) {
 		throw new ImageNotFoundError('文件目录不允许访问', imagePath);

@@ -23,20 +23,24 @@
 
 `LibraryRoot.load(root)` 只看文件位置与内容，不看 `settings.json`：
 
-| 磁盘状态                             | 行为                                                           |
-| ------------------------------------ | -------------------------------------------------------------- |
-| `.data/library.json` 合法            | 加载（缺 `version` 时按 v2 处理并补写）                        |
-| 只有根 `.video.json`（数组）         | 抛 `E_LIBRARY_NEEDS_MIGRATION`，提示迁移脚本；**不改任何文件** |
-| `.data` 与 `.video.json` 都不存在    | 新库：生成前缀，写库文件与 `.initialized`                      |
-| `.data` 为空（允许 `desktop.ini`）   | 新库（同上）                                                   |
-| `.data` 有 `.initialized` 但缺库文件 | 损坏/误删：拒绝加载，提示从 `backup/` 恢复                     |
-| `.data` 含无法识别的文件             | 视为用户自己的目录：拒绝，要求改名，绝不覆盖                   |
-| 两代库文件并存                       | 冲突：拒绝，要求用户确认保留哪份                               |
-| 根 `.video.json` 是对象（v2 形状）   | 旧开发遗留：拒绝，迁移脚本不接管                               |
-| `version` 高于支持值                 | 拒绝，提示升级程序                                             |
-| JSON 解析失败 / 形状不合法           | 拒绝并保留原文件，**不用空库覆盖**                             |
+| 磁盘状态                                   | 行为                                                           |
+| ------------------------------------------ | -------------------------------------------------------------- |
+| `.data/library.json` 合法                  | 加载（缺 `version` 时按 v2 处理并补写）                        |
+| `.data/library.json` 无前缀、`series` 为空 | 视为新库：生成前缀并补写                                       |
+| `.data/library.json` 无前缀、`series` 非空 | 拒绝（残缺文件，不猜前缀）                                     |
+| 只有根 `.video.json`（数组）               | 抛 `E_LIBRARY_NEEDS_MIGRATION`，提示迁移脚本；**不改任何文件** |
+| `.data` 与 `.video.json` 都不存在          | 新库：生成前缀，写库文件与 `.initialized`                      |
+| `.data` 为空（允许 `desktop.ini`）         | 新库（同上）                                                   |
+| `.data` 有 `.initialized` 但缺库文件       | 损坏/误删：拒绝加载，提示从 `backup/` 恢复                     |
+| `.data` 含无法识别的文件                   | 视为用户自己的目录：拒绝，要求改名，绝不覆盖                   |
+| 两代库文件并存                             | 冲突：拒绝，要求用户确认保留哪份                               |
+| 根 `.video.json` 是对象（v2 形状）         | 旧开发遗留：拒绝，迁移脚本不接管                               |
+| `version` 高于支持值                       | 拒绝，提示升级程序                                             |
+| JSON 解析失败 / 形状不合法                 | 拒绝并保留原文件，**不用空库覆盖**                             |
 
 根目录不存在时 `load` 抛 `missing`；`loadAll` 会跳过（配置里的已删除根目录不算错误，与扫描一致）。
+
+**加载只在两个时机发生**：服务启动与 `dir add|set|del`。扫描路径只调 `LibraryRoot.get()`，未加载直接抛错——不要在那里补 `loadAll`，否则每次刷新都要重解析全部库文件，门禁异常也会变成请求里的 500。
 
 ## ID 规则
 
@@ -65,7 +69,9 @@ id = md5(idPrefix + "/" + 库内相对路径)
 
 整库复制后再把副本加为根目录，会出现两个同前缀的库。`loadAll` 检测到重复时抛出冲突，**两个库都不参与索引**（不猜哪个是正本），`pnpm server cli library status` 会列出冲突路径与前缀。
 
-修复：`pnpm server cli library reset-prefix --root <副本路径> --apply` —— 备份 → 生成新前缀 → 重算该库全部 id → 重写图序键前缀 → 丢弃指向库外的 `mergedIds` / `mergedSeasonOrder` / `hostSeasonId` → 产出 `idmap.json`。
+修复：`pnpm server cli library reset-prefix --root <副本路径>`（默认 dry-run，写入加 `--apply --yes`，并且要求服务已停止）—— 备份 → 生成新前缀 → 重算该库全部 id → 重写图序键前缀 → 丢弃指向库外的 `mergedIds` / `mergedSeasonOrder` / `hostSeasonId` 与其它库前缀的图序键 → 产出 `idmap.json`。
+
+新前缀会避开**全部已配置根目录**的前缀，而不只是当前这个库。纯数据变换在 `server/src/library/reset-prefix.ts`（`resetPrefixContent()`，有单测），CLI 只负责备份、停机检测与写盘。
 
 ## id 映射（迁移后前端重映射）
 

@@ -96,8 +96,9 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			return [...this.cache.values()];
 		}
 		const directories = await this.getDirectories();
-		// 库文件只在启动与目录变更后加载；这里补一次幂等加载，保证运行期新增的根目录立即可用。
-		await LibraryRoot.loadAll(directories);
+		// 扫描路径只读已加载的库实例（`LibraryRoot.get` 未加载会直接抛错）：
+		// 加载成功的根由启动流程与 `dir` 命令负责，这里不重复 loadAll——
+		// 否则每次刷新都要重新解析全部库文件，异常还会在请求里变成 500。
 		const result: Series[] = [];
 		for (const directory of directories) {
 			if (!(await isFileExist(directory)) || !(await isDirectory(directory))) {

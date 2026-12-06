@@ -108,6 +108,43 @@ describe('库加载门禁：运行时只认 v2', () => {
 		expect(await fs.readFile(filePath, 'utf-8')).toBe('{ not json');
 	});
 
+	it('库文件无前缀但 series 为空时当作新库：补写前缀，不丢数据', async () => {
+		const root = await makeRoot('no-prefix-empty');
+		const filePath = path.join(root, DATA_DIR_NAME, 'library.json');
+		await fs.mkdir(path.dirname(filePath), { recursive: true });
+		await fs.writeFile(filePath, JSON.stringify({ version: 2, series: [] }), 'utf-8');
+
+		expect((await inspectLibrary(root)).state).toBe('new');
+		const library = await LibraryRoot.load(root);
+		expect(library.idPrefix).toMatch(/^[a-f0-9]{12}$/);
+		const written = JSON.parse(await fs.readFile(filePath, 'utf-8'));
+		expect(written.idPrefix).toBe(library.idPrefix);
+	});
+
+	it('库文件无前缀但已有系列时拒绝加载，不猜前缀', async () => {
+		const root = await makeRoot('no-prefix-series');
+		const filePath = path.join(root, DATA_DIR_NAME, 'library.json');
+		await fs.mkdir(path.dirname(filePath), { recursive: true });
+		const content = JSON.stringify({ version: 2, series: [{ id: 'x', name: '某动画', seasons: [] }] });
+		await fs.writeFile(filePath, content, 'utf-8');
+
+		await expect(LibraryRoot.load(root)).rejects.toThrow('idPrefix');
+		expect((await inspectLibrary(root)).state).toBe('invalid');
+		expect(await fs.readFile(filePath, 'utf-8')).toBe(content);
+	});
+
+	it('未来版本且无前缀的空库仍按「不支持版本」拒绝，不能被当作新库覆盖', async () => {
+		const root = await makeRoot('future-no-prefix');
+		const filePath = path.join(root, DATA_DIR_NAME, 'library.json');
+		await fs.mkdir(path.dirname(filePath), { recursive: true });
+		const content = JSON.stringify({ version: 99, series: [] });
+		await fs.writeFile(filePath, content, 'utf-8');
+
+		await expect(LibraryRoot.load(root)).rejects.toThrow('请升级程序');
+		expect((await inspectLibrary(root)).state).toBe('unsupported-version');
+		expect(await fs.readFile(filePath, 'utf-8')).toBe(content);
+	});
+
 	it('空 .data 目录（含 Windows desktop.ini）视为新库', async () => {
 		const root = await makeRoot('empty-data');
 		await fs.mkdir(path.join(root, DATA_DIR_NAME), { recursive: true });

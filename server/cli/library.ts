@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import net from 'node:net';
+import path from 'node:path';
 import { type Command } from 'commander';
 
 type PathsModule = typeof import('~server/src/library/paths');
@@ -59,10 +61,14 @@ export function addLibraryCommands(program: Command) {
 			const entries = await Promise.all(
 				rows.map(async (row) => ({ ...row, ...(await countDiskSeries(row.root, row.state)) })),
 			);
+			const problems = collectScopeProblems(entries, conflicts);
 
 			if (options.json) {
-				process.stdout.write(`${JSON.stringify({ roots: entries, conflicts })}\n`);
-			} else if (!entries.length) {
+				// JSON 与人类可读结论不能混在一个 stdout 里，否则 `--json` 无法直接解析
+				process.stdout.write(`${JSON.stringify({ roots: entries, conflicts, ok: !problems.length })}\n`);
+				return;
+			}
+			if (!entries.length) {
 				process.stdout.write('未配置根目录。\n');
 			} else {
 				process.stdout.write(
@@ -79,20 +85,6 @@ export function addLibraryCommands(program: Command) {
 				}
 			}
 
-			const problems: string[] = [];
-			for (const entry of entries) {
-				if (!entry.exists) {
-					problems.push(`${entry.root} 不存在`);
-					continue;
-				}
-				if (entry.state !== 'v2') {
-					problems.push(`${entry.root}：${describeState(entry.state, entry.message)}`);
-				}
-			}
-			if (conflicts.length) {
-				problems.push(`前缀重复：${conflicts.map((item) => item.prefix).join(', ')}`);
-			}
-
 			if (!problems.length) {
 				process.stdout.write('全部库均为 v2，前缀互不重复。\n');
 				return;
@@ -101,6 +93,20 @@ export function addLibraryCommands(program: Command) {
 				throw new Error(`范围核对未通过：\n- ${problems.join('\n- ')}`);
 			}
 			process.stdout.write(`\n告警：\n- ${problems.join('\n- ')}\n`);
+		});
+
+	command
+		.command('reset-prefix')
+		.description('为整库副本重新生成前缀并重算全部 id（默认 dry-run）')
+		.requiredOption('--root <path>', '要修复的库根目录')
+		.option('--apply', '真正写入（必须同时给出 --yes）')
+		.option('--yes', '确认执行：会改写库文件并断开跨库引用')
+		.option('--json', '以 JSON 输出')
+		.action(async (options: { root: string; apply?: boolean; yes?: boolean; json?: boolean }) => {
+			const result = await resetPrefix(options);
+			if (options.json) {
+				process.stdout.write(`${JSON.stringify(result)}\n`);
+			}
 		});
 
 	command.action(() => {
@@ -221,4 +227,168 @@ function describeState(state: string, message?: string) {
 		default:
 			return state;
 	}
+}
+
+function collectScopeProblems(entries: RootRow[], conflicts: Array<{ prefix: string }>) {
+	const problems: string[] = [];
+	for (const entry of entries) {
+		if (!entry.exists) {
+			problems.push(`${entry.root} 不存在`);
+			continue;
+		}
+		if (entry.state !== 'v2') {
+			problems.push(`${entry.root}：${describeState(entry.state, entry.message)}`);
+		}
+	}
+	if (conflicts.length) {
+		problems.push(`前缀重复：${conflicts.map((item) => item.prefix).join(', ')}`);
+	}
+	return problems;
+}
+
+interface ResetPrefixResult {
+	root: string;
+	oldPrefix: string;
+	newPrefix: string;
+	applied: boolean;
+	series: number;
+	seasons: number;
+	episodes: number;
+	dropped: number;
+	backupFile?: string;
+}
+
+/**
+ * 整库副本的前缀修复（复制片库后的必备操作）。
+ *
+ * 复制整库会得到两份同前缀的库，`loadAll` 判定前缀冲突后**两个库都不索引**——
+ * 不猜哪个是正本。这里给副本换一个新前缀，并按新前缀重算全部 id：
+ *
+ * 1. 备份库文件（`.data/backup/`），失败可整份还原；
+ * 2. 新前缀避开**全部已配置根目录**的前缀，不只当前这个；
+ * 3. 重算系列/季/集的 id，同步改写 `mergedImageOrder` 的键前缀；
+ * 4. **丢弃指向库外的引用**（`mergedIds` / `mergedSeasonOrder` / `hostSeasonId`）：
+ *    副本与原库的合并关系本来就该断开，留着只会在扫描时被当成悬空值清掉；
+ * 5. 产出 `.data/idmap.json`，浏览器里的历史/收藏可按旧 id 找回。
+ *
+ * 默认 dry-run；`--apply --yes` 才写入，并要求服务已停止（运行中的服务持有内存快照，
+ * 下一次写盘会把旧前缀写回去）。
+ */
+async function resetPrefix(options: {
+	root: string;
+	apply?: boolean;
+	yes?: boolean;
+	json?: boolean;
+}): Promise<ResetPrefixResult> {
+	const root = path.resolve(options.root);
+	const [{ inspectLibrary }, { createIdPrefix }, { resetPrefixContent }, paths] = await Promise.all([
+		getLibrary(),
+		getIds(),
+		import('~server/src/library/reset-prefix'),
+		getPaths(),
+	]);
+
+	const inspection = await inspectLibrary(root);
+	if (inspection.state !== 'v2' || !inspection.idPrefix) {
+		throw new Error(`${root} 不是可用的 v2 库（当前：${describeState(inspection.state, inspection.message)}）`);
+	}
+	const oldPrefix = inspection.idPrefix;
+	const raw = JSON.parse(await fs.readFile(inspection.filePath, 'utf-8'));
+
+	// 新前缀要避开**全部已配置根目录**的现有前缀：只避开自己所在的库，仍可能撞上别的库
+	const otherPrefixes = new Set<string>();
+	for (const configured of await getConfiguredRoots()) {
+		const other = await inspectLibrary(configured).catch(() => null);
+		if (other?.idPrefix) {
+			otherPrefixes.add(other.idPrefix);
+		}
+	}
+	const newPrefix = createIdPrefix(otherPrefixes);
+	const converted = resetPrefixContent(raw, newPrefix);
+	const result: ResetPrefixResult = {
+		root,
+		oldPrefix,
+		newPrefix,
+		applied: false,
+		series: converted.series,
+		seasons: converted.seasons,
+		episodes: converted.episodes,
+		dropped: converted.dropped,
+	};
+
+	if (!options.json) {
+		process.stdout.write(
+			`库 ${root}：前缀 ${oldPrefix} → ${newPrefix}，系列 ${result.series}、季 ${result.seasons}、集 ${result.episodes}，丢弃库外引用 ${result.dropped} 条\n`,
+		);
+	}
+	if (!options.apply) {
+		if (!options.json) {
+			process.stdout.write('（dry-run，未写盘；确认后加 --apply --yes）\n');
+		}
+		return result;
+	}
+	if (!options.yes) {
+		throw new Error('--apply 需要同时给出 --yes（会改写库文件并断开跨库引用）');
+	}
+	await assertServiceStopped();
+
+	const backupDir = paths.backupDirOf(root);
+	await fs.mkdir(backupDir, { recursive: true });
+	const backupFile = path.join(backupDir, `library.reset-prefix.${resetTimestamp()}.bak.json`);
+	await fs.copyFile(paths.libraryFileOf(root), backupFile);
+
+	const tmpFile = `${inspection.filePath}.tmp-${Date.now().toString(36)}`;
+	await fs.writeFile(tmpFile, JSON.stringify(converted.file), 'utf-8');
+	await fs.rename(tmpFile, inspection.filePath);
+	await fs.writeFile(paths.idMapFileOf(root), JSON.stringify(converted.idmap), 'utf-8');
+
+	result.applied = true;
+	result.backupFile = path.relative(root, backupFile);
+	if (!options.json) {
+		process.stdout.write(`已写入；备份 ${backupFile}\n运行 library status 复核，并重启服务。\n`);
+	}
+	return result;
+}
+
+/** 写入前确认服务已停：运行中的服务持有内存快照，会把旧前缀写回去 */
+async function assertServiceStopped() {
+	const { request } = await import('~server/cli/manager/client');
+	let running = false;
+	try {
+		const result = await request('status', undefined, []);
+		running = (result.services ?? []).some(
+			(service: { state?: string }) => service.state === 'running' || service.state === 'starting',
+		);
+	} catch {
+		// 没有 manager 端点时退回端口探测
+	}
+	if (running) {
+		throw new Error('服务正在运行，先执行 pnpm server cli stop');
+	}
+	const port = __APP_CONFIG__.server.port;
+	const reachable = await new Promise<boolean>((resolve) => {
+		const socket = net.connect({ host: '127.0.0.1', port });
+		const finish = (value: boolean) => {
+			socket.destroy();
+			resolve(value);
+		};
+		socket.setTimeout(800);
+		socket.once('connect', () => finish(true));
+		socket.once('timeout', () => finish(false));
+		socket.once('error', () => finish(false));
+	});
+	if (reachable) {
+		throw new Error(`端口 ${port} 仍可连接，服务可能还在运行，先执行 pnpm server cli stop`);
+	}
+}
+
+function resetTimestamp(date = new Date()) {
+	const pad = (value: number) => String(value).padStart(2, '0');
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}-${pad(
+		date.getMinutes(),
+	)}-${pad(date.getSeconds())}`;
+}
+
+async function getIds(): Promise<typeof import('~server/data/library/ids')> {
+	return await import('~server/data/library/ids');
 }

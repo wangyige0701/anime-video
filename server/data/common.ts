@@ -1,6 +1,5 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import crypto from 'node:crypto';
 import { Data } from './data';
 import { RestElements } from '@wang-yige/utils';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
@@ -197,13 +196,6 @@ export abstract class Common {
 	/** 目录配置变更后丢弃真实路径缓存 */
 	private static invalidateResolvedRoots() {
 		this.resolvedRoots = null;
-	}
-
-	/**
-	 * 对字符串进行md5哈希处理
-	 */
-	public static hash(str: string) {
-		return crypto.createHash('md5').update(str).digest('hex');
 	}
 
 	/**

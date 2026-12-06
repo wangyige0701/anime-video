@@ -142,7 +142,8 @@ Series 只扫描允许根目录的直接子目录；Season 只扫描 series 的�
 - 实体 ID 统一为 `md5(idPrefix + "/" + 库内相对路径)`：系列 = 目录名，季 = `系列/季`，集 = `系列/季/文件名`。相对路径各段 trim、POSIX `/` 分隔、整体 NFC，不做大小写折叠。id 只在 `LibraryRoot.makeId()` 里算，出现第二处 `createHash('md5')` 就是 bug。
 - 库前缀 12 位小写 hex，写在库文件里并随片库搬走；`loadAll` 检测到两个库同前缀（整库复制）时直接报冲突，两个库都不索引，用 `pnpm server cli library reset-prefix --root <副本> --apply` 修复。
 - 库文件**不存绝对路径**：`series[].path` 在 v2 删除，DTO 的 `path` 由 `readers` 用「库根 + 系列目录名」派生；`mergedImageOrder` 存图序键 `"<idPrefix>/<系列名>/<图片引用名>"`，读取时由门面解码成绝对路径。
-- 服务启动（`server/cli/server.ts`）在监听端口之前 `LibraryRoot.loadAll(await Common.getDirectories())`，并对每个根 `markHidden(.data)`（幂等，失败只告警）；`Series.getAllSeries()` 也会幂等补一次加载，保证运行期新增根目录可用。诊断入口是 `pnpm server cli library status|scope`。
+- **加载时机只有两处**：服务启动（`server/cli/server.ts`，监听端口之前）与 `dir add|set|del`（改完白名单后调 `LibraryRoot.loadAll`）。扫描路径（`Series.getAllSeries()`）只读已加载实例，**不再 loadAll**：`LibraryRoot.get()` 未加载会直接抛错——宁可让时序问题在开发期暴露，也不让每次刷新都重新解析全部库文件、把异常变成请求里的 500。
+- 启动同时给每个根 `markHidden(.data)`（幂等，失败只告警）。诊断入口 `pnpm server cli library status|scope`；整库复制导致前缀冲突时用 `library reset-prefix --root <副本>`（默认 dry-run，写入需 `--apply --yes` 且要求服务已停）。
 
 细节（加载判定表、图序键、前缀冲突修复、开发隔离）见 `docs/modules/server/library-file.md`。
 

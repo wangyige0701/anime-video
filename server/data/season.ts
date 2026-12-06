@@ -604,10 +604,7 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		config.date = Array.isArray(config.date) ? config.date : [];
 		config.types = Array.isArray(config.types) ? config.types : [];
 		config.status = config.status ?? 0;
-		config.images = normalizeSeasonImages(
-			(config as { images?: unknown }).images ?? (config as { image?: unknown }).image,
-		);
-		delete (config as { image?: unknown }).image;
+		config.images = normalizeSeasonImages((config as { images?: unknown }).images);
 		config.subjectIds = normalizeSubjectIds(config.subjectIds);
 		// 缺省按「有绑定即独立」派生，只在这一处发生；前端与编排层只读 asEntry。
 		config.asEntry = typeof config.asEntry === 'boolean' ? config.asEntry : config.subjectIds.length > 0;
@@ -625,13 +622,11 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 /**
  * 归一化季图集配置。
  *
- * 接受 `{ path, sort }[]`；历史单图字段（字符串）在这里顺带转成一条记录，
- * 迁移脚本仍应把文件搬进 `.img` 并改写引用（P1）。脏值逐项丢弃，不阻断整个季。
+ * 只接受 `{ path, sort }[]`：季图集是本轮新增的字段，不存在任何历史形状
+ * （v1 的季没有图片字段），因此这里不做字符串/单值兜底——那类兼容分支只能进迁移脚本。
+ * 脏值逐项丢弃，不阻断整个季。
  */
 function normalizeSeasonImages(value: unknown): SeriesImagesStoreStruct {
-	if (typeof value === 'string') {
-		return value ? [{ path: value, sort: 1 }] : [];
-	}
 	if (!Array.isArray(value)) {
 		return [];
 	}

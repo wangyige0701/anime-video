@@ -16,6 +16,6 @@
 			"~shared/*": ["./shared/*"]
 		}
 	},
-	"include": ["server", "test", "dev", "test", "web", "types", "shared"],
+	"include": ["server", "test", "dev", "test", "web", "types", "shared", "scripts"],
 	"exclude": ["node_modules"]
 }

@@ -31,6 +31,17 @@ describe('Video Data Config', () => {
 		await Series.clearCache();
 	}
 
+	/**
+	 * 设置白名单并加载库文件。
+	 *
+	 * 生产上「加载」发生在启动与 `dir` 命令里，扫描路径只读已加载实例（未加载会直接抛错）；
+	 * 用例要模拟这条时序，否则 `new Series()` 会因「库尚未加载」失败。
+	 */
+	async function setDirectories(...directories: string[]) {
+		await Series.setDirectories(...directories);
+		await LibraryRoot.loadAll(directories);
+	}
+
 	// 夹具中的 mp4 占位文件和「第一季」目录都不会进 git（`*.mp4` 被忽略、目录无法单独跟踪），
 	// 这里在用例开始前补齐，结束后只清理本次新建的部分，保证干净检出也能跑通。
 	const seasonFixtureDirectory = path.join(dir, '视频1', '第一季');
@@ -119,7 +130,7 @@ describe('Video Data Config', () => {
 			await fs.access(configPath);
 			await fs.unlink(configPath);
 		} catch (error) {}
-		await Series.setDirectories(dir);
+		await setDirectories(dir);
 		const directories = await Series.getDirectories();
 		expect(directories).toEqual([dir]);
 		expect(await Series.isAllowedDirectory(`${dir}-outside`)).toBe(false);
@@ -256,7 +267,7 @@ describe('Video Data Config', () => {
 		await resetLibraryFixture();
 
 		try {
-			await Series.setDirectories(dir);
+			await setDirectories(dir);
 			const allSeries = await Series.getAllSeries();
 
 			const series = allSeries[0];
@@ -586,7 +597,7 @@ describe('Video Data Config', () => {
 			await fs.mkdir(imageDirectory, { recursive: true });
 			await fs.writeFile(path.join(seriesDirectory, 'root.png'), '');
 			await Series.clearCache();
-			await Series.setDirectories(dir);
+			await setDirectories(dir);
 
 			const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === seriesName)!;
 			// 系列根目录下的图片直接忽略
@@ -625,7 +636,7 @@ describe('Video Data Config', () => {
 			await fs.mkdir(path.join(memberDirectory, '第一季'), { recursive: true });
 			await fs.writeFile(path.join(memberDirectory, '第一季', '1.mp4'), '');
 			await Series.clearCache();
-			await Series.setDirectories(dir);
+			await setDirectories(dir);
 
 			const all = await Series.getAllSeries(true);
 			const main = all.find((item) => item.getSeriesName() === '视频1')!;
@@ -678,7 +689,7 @@ describe('Video Data Config', () => {
 			await fs.writeFile(path.join(memberDirectory, '第一季', '1.mp4'), '');
 			await fs.writeFile(path.join(memberDirectory, '.img', '封面.png'), '');
 			await Series.clearCache();
-			await Series.setDirectories(dir);
+			await setDirectories(dir);
 
 			const all = await Series.getAllSeries(true);
 			const main = all.find((item) => item.getSeriesName() === '视频1')!;
@@ -938,6 +949,33 @@ describe('Video Data Config', () => {
 		} finally {
 			await fs.rm(seasonImagePath, { force: true });
 			await season.waitDataSave();
+		}
+	});
+
+	it('Should keep the library file free of absolute paths and ids consistent', async () => {
+		const series = (await Series.getAllSeries())[0]!;
+		await series.waitDataSave();
+		const library = LibraryRoot.get(dir);
+		const raw = JSON.parse(await fs.readFile(dataPath, 'utf-8')) as { series: any[] };
+
+		// 「配置不含绝对路径」不变量：盘符、UNC、POSIX 根都不允许出现在库文件里
+		const json = JSON.stringify(raw.series);
+		expect(json).not.toMatch(/[A-Za-z]:[\\/]/);
+		expect(json).not.toMatch(/"\\\\/);
+		expect(json).not.toMatch(/"\//);
+
+		for (const item of raw.series) {
+			expect(item.path).toBeUndefined();
+			expect(item.id).toBe(library.makeId(item.name));
+			for (const image of item.images) {
+				expect(image.path.startsWith('.img/')).toBe(true);
+			}
+			for (const season of item.seasons) {
+				expect(season.id).toBe(library.makeId(item.name, season.path));
+				for (const episode of season.episodes) {
+					expect(episode.id).toBe(library.makeId(item.name, season.path, episode.path));
+				}
+			}
 		}
 	});
 

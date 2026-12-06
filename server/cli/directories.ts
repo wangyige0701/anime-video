@@ -89,12 +89,26 @@ export function addDirectoryCommands(program: Command) {
  * 这里把失败降级成提示：迁移脚本正是靠这份范围工作的，不能让 `dir add` 在迁移前不可用。
  */
 async function refreshAfterDirectoryChange(Series: SeriesData) {
+	// 扫描只读已加载的库实例：新增/移除根目录后必须先重新加载库文件，
+	// 否则 `Series` 构造会因「库未加载」直接失败（这正是启动阶段做的事）。
+	const [{ LibraryRoot, LibraryError }, { Common }] = await Promise.all([
+		import('~server/data/library'),
+		import('~server/data/common'),
+	]);
 	try {
+		await LibraryRoot.loadAll(await Common.getDirectories());
 		await Series.updateSeries();
 	} catch (error) {
-		if (error instanceof Error && error.message.includes('E_LIBRARY_NEEDS_MIGRATION')) {
+		// 白名单已经落盘，下列两种都是「登记成功但暂时不能索引」，降级成指引而不是失败退出
+		if (error instanceof LibraryError && error.code === 'needs-migration') {
 			process.stdout.write(
 				'目录已登记；其中有旧格式库，先运行 scripts/migrate-library.ts --stage data --apply --yes 再刷新。\n',
+			);
+			return;
+		}
+		if (error instanceof LibraryError && error.code === 'conflict') {
+			process.stdout.write(
+				'目录已登记；检测到整库复制导致的前缀重复（两个库都不参与索引）：用 pnpm server cli library reset-prefix --root <副本路径> --apply --yes 修复后重启。\n',
 			);
 			return;
 		}

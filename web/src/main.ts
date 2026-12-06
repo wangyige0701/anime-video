@@ -42,7 +42,12 @@ document.addEventListener('visibilitychange', () => {
 
 // 库迁移后把本地历史/收藏/进度接到新 id。没有映射或请求失败都静默跳过：
 // 它只影响旧记录能否点开，不该阻塞首屏。
-void getStorageDatabase().then((database) => applyPendingIdMap(database));
+// **必须先于 `useLibraryStore().initialize()`**：两边都读写同一批表，先读后改会让
+// store 缓存住旧 id（首屏「上次浏览」标注丢失、点历史打开旧 id 404），直到刷新页面才恢复。
+void getStorageDatabase()
+	.then((database) => applyPendingIdMap(database))
+	.catch(() => undefined)
+	.finally(() => useLibraryStore().initialize());
 document.addEventListener('pagehide', () => void flushStorage());
 
 // 播放器偏好（音量、自动连播、字幕开关等）在首屏并不需要立刻可用，
@@ -54,6 +59,4 @@ void usePlayerStore()
 		console.warn('[player] 读取播放器偏好失败', error);
 	});
 
-// 收藏与浏览历史同理：首页的「上次浏览」标注与两个列表都读它，早一点读能避免
-// 首帧没有标注、下一帧才补上。`initialize()` 内部已吞掉失败，这里不再兜底。
-void useLibraryStore().initialize();
+// 收藏与浏览历史：由上面的 id 映射链在重映射完成后读取（见注释），这里不再单独触发。

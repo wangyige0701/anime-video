@@ -67,7 +67,7 @@ const map: LibraryIdMap = {
 
 function seedData() {
 	return {
-		[STORAGE_TABLE.settings]: [] as StorageRow[],
+		[STORAGE_TABLE.settings]: [{ key: 'lastSeriesId', value: 'old-series' }] as StorageRow[],
 		[STORAGE_TABLE.series]: [
 			{ key: 'old-series', seriesId: 'old-series', lastSeasonId: 'old-season', lastEpisodeId: 'old-episode' },
 		],
@@ -93,7 +93,7 @@ describe('本地 id 重映射', () => {
 		const { database, tables } = createDatabase(seedData());
 		const result = await applyIdMap(database, map);
 
-		expect(result).toEqual({ applied: true, migrated: 5 });
+		expect(result).toEqual({ applied: true, migrated: 6 });
 
 		const series = tables.get(STORAGE_TABLE.series)!;
 		expect(series.rows.has('old-series')).toBe(false);
@@ -131,6 +131,8 @@ describe('本地 id 重映射', () => {
 		});
 
 		expect(tables.get(STORAGE_TABLE.settings)!.rows.get(ID_MAP_APPLIED_KEY)?.value).toBe(map.generatedAt);
+		// settings 里的 lastSeriesId 不是表主键，必须单独按值改写
+		expect(tables.get(STORAGE_TABLE.settings)!.rows.get('lastSeriesId')?.value).toBe('new-series');
 	});
 
 	it('同一份映射只应用一次', async () => {

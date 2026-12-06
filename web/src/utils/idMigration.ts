@@ -3,6 +3,7 @@ import { STORAGE_TABLE } from '@/storage/schema';
 import type { StorageDatabase } from '@/storage/database';
 import type { StorageRow } from '@/storage/types';
 import { getIdMap } from '@/api/library';
+import { LAST_SERIES_ID_STORAGE_KEY } from '@/config/constants';
 
 /** `settings` 表里记录"这份映射已经应用过"的键 */
 export const ID_MAP_APPLIED_KEY = 'idMapAppliedAt';
@@ -29,6 +30,9 @@ export interface IdMapApplyResult {
  * | `episode_state` | 集 id | `seriesId`、`seasonId`、`episodeId` |
  * | `collect_state` | 系列 id | `seriesId`（`position` 保留） |
  * | `history_state` | 系列 id | `seriesId`（`viewedAt` 保留） |
+ *
+ * 另外 `settings` 表里的 `lastSeriesId` 也存的是系列 id（播放器恢复上次会话用），
+ * 它不是表主键，需要单独改值——漏掉会让「上次播放」指向已不存在的 id。
  *
  * 幂等：`settings` 表记录 `idMapAppliedAt`，映射的 `generatedAt` 不比它新时直接跳过。
  * 失败不阻断使用——只影响旧历史能否点开，用户仍可正常浏览。
@@ -59,8 +63,32 @@ export async function applyIdMap(database: StorageDatabase, map: LibraryIdMap): 
 	migrated += await migrateTable(database, STORAGE_TABLE.collect, map.series, { seriesId: map.series });
 	migrated += await migrateTable(database, STORAGE_TABLE.history, map.series, { seriesId: map.series });
 
+	// settings 不是 id 表：只有 `lastSeriesId` 一个已知的 id 值，按值映射就地改写。
+	migrated += await migrateSettingValue(settings, LAST_SERIES_ID_STORAGE_KEY, map.series);
+
 	await settings.set({ key: ID_MAP_APPLIED_KEY, value: map.generatedAt });
 	return { applied: true, migrated };
+}
+
+/** `settings` 表只用到读单键与写单行，窄接口避免把整张表的泛型带进来 */
+interface SettingTableLike {
+	get(key: string): Promise<StorageRow | undefined>;
+	set(row: StorageRow): Promise<boolean>;
+}
+
+/** 把 settings 里某个「值是 id」的键按映射改写；其它类型或未命中映射时保持原样 */
+async function migrateSettingValue(settings: SettingTableLike, key: string, keyMap: Record<string, string>) {
+	const row = await settings.get(key);
+	const current = row?.value;
+	if (typeof current !== 'string') {
+		return 0;
+	}
+	const next = keyMap[current];
+	if (!next || next === current) {
+		return 0;
+	}
+	await settings.set({ ...row, key, value: next } as StorageRow);
+	return 1;
 }
 
 /**

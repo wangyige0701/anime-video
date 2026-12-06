@@ -10,6 +10,7 @@ import { ApiError } from '~server/src/error';
 import { resolveBangumiConfig } from './config';
 import { isBangumiConfigured, readSettings } from '~server/src/settings/store';
 import { requestJsonWithRetry } from '../http';
+import { readCachedSearchPage, searchCacheKey, writeCachedSearchPage } from './search-cache';
 import type { BangumiEpisodePage, BangumiSearchResponse, BangumiSubjectSummary } from './types';
 
 /** 动画条目在 Bangumi 里的 type 值 */
@@ -73,6 +74,12 @@ export function buildSearchPath(offset = 0) {
  */
 export async function searchSubjects(keyword: string, offset = 0): Promise<BangumiSearchPage> {
 	const { url, headers, timeout, proxy } = await endpoint(buildSearchPath(offset));
+	// 同一关键词的同一页在多次匹配里高度重复（调页数后重搜、连续重新匹配），命中就不发请求
+	const cacheKey = searchCacheKey(url, keyword);
+	const cached = readCachedSearchPage(cacheKey);
+	if (cached) {
+		return cached;
+	}
 	const response = await requestJsonWithRetry<BangumiSearchResponse>(url, {
 		method: 'POST',
 		headers,
@@ -84,7 +91,9 @@ export async function searchSubjects(keyword: string, offset = 0): Promise<Bangu
 	if (response.status !== 200 || !response.data) {
 		return { data: [], total: 0 };
 	}
-	return { data: response.data.data ?? [], total: response.data.total ?? 0 };
+	const page = { data: response.data.data ?? [], total: response.data.total ?? 0 };
+	writeCachedSearchPage(cacheKey, page);
+	return page;
 }
 
 /** 取条目详情；不存在时返回 null，由调用方决定是跳过还是报错 */

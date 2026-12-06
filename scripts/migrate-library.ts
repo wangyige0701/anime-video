@@ -62,7 +62,6 @@ interface LegacySeason {
 	types?: unknown;
 	status?: number;
 	images?: unknown;
-	image?: unknown;
 	subjectIds?: unknown;
 	asEntry?: boolean;
 	hostSeasonId?: string;
@@ -102,8 +101,10 @@ interface RootReport {
 	episodes: number;
 	rewritten: { mergedIds: number; mergedSeasonOrder: number; mergedImageOrder: number; hostSeasonId: number };
 	dropped: Array<{ field: string; value: string }>;
+	/** 不阻断迁移、但需要用户知道的事（如配置里的系列名与目录名不一致） */
+	warnings: string[];
 	backupFile?: string;
-	images?: { moved: number; renamed: number; skipped: number };
+	images?: { moved: number; renamed: number; deduped: number; skipped: number };
 }
 
 /** 全局映射：旧 id → 新 id；迁移脚本内唯一允许计算「绝对路径 md5」的地方 */
@@ -212,6 +213,7 @@ async function planRoot(root: string, options: MigrationOptions): Promise<RootPl
 		episodes: 0,
 		rewritten: { mergedIds: 0, mergedSeasonOrder: 0, mergedImageOrder: 0, hostSeasonId: 0 },
 		dropped: [],
+		warnings: [],
 	};
 
 	if (!inspection.exists) {
@@ -315,7 +317,7 @@ async function applyDataStage(plans: RootPlan[], options: MigrationOptions) {
 
 	const converted = new Map<RootPlan, { file: Record<string, unknown>; idmap: Record<string, unknown> }>();
 	for (const plan of v1Plans) {
-		converted.set(plan, convertRoot(plan, maps));
+		converted.set(plan, convertRoot(plan, maps, plans));
 	}
 
 	if (options.root) {
@@ -456,9 +458,9 @@ function assertNoMappingConflicts(maps: GlobalMaps) {
 	}
 }
 
-function convertRoot(plan: RootPlan, maps: GlobalMaps) {
+function convertRoot(plan: RootPlan, maps: GlobalMaps, plans: RootPlan[]) {
 	const prefix = plan.prefix!;
-	const series = plan.series.map((item) => convertSeries(plan, item, maps, prefix));
+	const series = plan.series.map((item) => convertSeries(plan, item, maps, prefix, plans));
 	// 每个库只写自己的映射：前端合并全部库的 idmap，跨库引用靠对方那份补齐
 	const idmapSeries: Record<string, string> = {};
 	const idmapSeasons: Record<string, string> = {};
@@ -490,10 +492,13 @@ function convertRoot(plan: RootPlan, maps: GlobalMaps) {
 	};
 }
 
-function convertSeries(plan: RootPlan, item: LegacySeries, maps: GlobalMaps, prefix: string) {
+function convertSeries(plan: RootPlan, item: LegacySeries, maps: GlobalMaps, prefix: string, plans: RootPlan[]) {
 	const name = seriesNameOf(item, plan.root);
-	const seriesPath = path.resolve(item.path!);
 	const report = plan.report;
+	if (item.path && typeof item.name === 'string' && item.name && item.name.normalize('NFC') !== name) {
+		// 目录被改过名：按目录名生成 id 才与运行时一致，但要让用户知道 id 变了
+		report.warnings.push(`系列 ${item.name} 的目录名是 ${name}，按目录名生成 id`);
+	}
 
 	const mergedIds: string[] = [];
 	for (const oldId of item.mergedIds ?? []) {
@@ -509,12 +514,15 @@ function convertSeries(plan: RootPlan, item: LegacySeries, maps: GlobalMaps, pre
 	}
 	const mergedImageOrder: string[] = [];
 	for (const absolute of item.mergedImageOrder ?? []) {
-		const relative = path.relative(seriesPath, path.resolve(absolute)).split(path.sep).join('/');
-		if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+		// 图序键按「图片所属系列」编码，不能只看主系列：v1 的 mergedImageOrder 里
+		// 同时含有成员系列的图片绝对路径，写成 `${prefix}/${name}/...` 会把成员路径
+		// 拼成 `prefix/主系列/../成员/x.jpg` 这类非法键（旧实现直接丢弃，顺序静默丢失）。
+		const key = imageOrderKey(plans, absolute);
+		if (!key) {
 			report.dropped.push({ field: 'mergedImageOrder', value: absolute });
 			continue;
 		}
-		mergedImageOrder.push(`${prefix}/${name}/${relative}`);
+		mergedImageOrder.push(key);
 	}
 	report.rewritten.mergedIds = mergedIds.length;
 	report.rewritten.mergedSeasonOrder = mergedSeasonOrder.length;
@@ -536,7 +544,6 @@ function convertSeries(plan: RootPlan, item: LegacySeries, maps: GlobalMaps, pre
 			types: season.types,
 			status: season.status,
 			images: season.images,
-			image: season.image,
 			subjectIds: season.subjectIds,
 			asEntry: season.asEntry,
 			hostSeasonId,
@@ -568,8 +575,44 @@ function convertSeries(plan: RootPlan, item: LegacySeries, maps: GlobalMaps, pre
 	};
 }
 
+/**
+ * 系列的库内相对路径（= 目录名）。
+ *
+ * 必须与运行时一致：`Series` 用扫描到的**目录项名**构造（id = makeId(目录名)），
+ * 而 v1 的 `name` 是配置里的旧值，目录改过名时它就是过期的。用 `name` 会让新 id
+ * 与运行时算出的 id 对不上，表现为「迁移后系列消失、重新登记成空壳」。
+ */
+/** 绝对图片路径 → 图序键 `<idPrefix>/<库内相对路径>`；不在本库内返回空串 */
+/**
+ * 绝对图片路径 → 图序键 `<idPrefix>/<库内相对路径>`；不属于任何已迁移库时返回空串。
+ *
+ * 键必须按**图片所属的库与系列**编码：
+ * - v1 的 mergedImageOrder 是跨系列混排的绝对路径，按主系列目录算会逃逸成 `..`；
+ * - 合并组还能跨库，成员的键要用成员库自己的前缀，否则解码时找不到库根。
+ *
+ * 根目录之间不允许嵌套（`assertRootsDistinct`），因此「第一个包含该路径的根」就是唯一答案。
+ */
+function imageOrderKey(plans: RootPlan[], absolute: string) {
+	if (typeof absolute !== 'string' || !absolute) {
+		return '';
+	}
+	const resolved = path.resolve(absolute);
+	for (const plan of plans) {
+		if (!plan.prefix) {
+			continue;
+		}
+		const relative = path.relative(path.resolve(plan.root), resolved);
+		if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+			continue;
+		}
+		return `${plan.prefix}/${relative.split(path.sep).join('/').normalize('NFC')}`;
+	}
+	return '';
+}
+
 function seriesNameOf(item: LegacySeries, root: string) {
-	const name = typeof item.name === 'string' && item.name ? item.name : path.basename(item.path ?? root);
+	const fromDirectory = item.path ? path.basename(path.resolve(item.path)) : '';
+	const name = fromDirectory || (typeof item.name === 'string' && item.name ? item.name : path.basename(root));
 	return name.normalize('NFC');
 }
 
@@ -670,8 +713,15 @@ async function verifyLibraryFile(plan: RootPlan, file: string) {
 			}
 		}
 		for (const key of series.mergedImageOrder ?? []) {
-			if (!String(key).startsWith(`${prefix}/${series.name}/`)) {
-				throw new Error(`${file} 读回校验失败：图序键 ${key} 不属于该系列`);
+			// 键可以指向本库任意系列，也可以指向**另一个已迁移库**的成员系列（合并组跨库）。
+			// 这里只校验形状：合法前缀 + 非空相对路径；解析不到库时读取层会跳过该键。
+			const parts = String(key).split('/');
+			const bad =
+				parts.length < 3 ||
+				!/^[a-f0-9]{12}$/.test(parts[0]! ?? '') ||
+				parts.slice(1).some((part) => !part || part === '.' || part === '..');
+			if (bad) {
+				throw new Error(`${file} 读回校验失败：图序键 ${key} 形状不合法`);
 			}
 		}
 	}
@@ -703,97 +753,287 @@ async function rollbackOne(plan: RootPlan, backupFile: string) {
 // endregion
 
 // region images 阶段
+/** 一处计划中的移动：`from` → `to`；`dedupe` 表示目标已存在同内容文件，只需删源 */
+interface PlannedImageMove {
+	seriesName: string;
+	from: string;
+	to: string;
+	dedupe: boolean;
+	renamed: boolean;
+}
+
+interface ImageRootPlan {
+	plan: RootPlan;
+	libraryFile: string;
+	raw: Record<string, unknown>;
+	series: Array<Record<string, unknown>>;
+	prefix: string;
+	moves: PlannedImageMove[];
+	/** 每个系列：旧引用名 → `.img/<新名>` */
+	refMaps: Map<string, Map<string, string>>;
+	seriesCount: number;
+}
+
+/**
+ * `.img` 收敛。
+ *
+ * 顺序固定为「只读规划 → 移动文件 → 改写引用 → 写库文件」：
+ *
+ * 1. **dry-run 只做第一步**，磁盘一个字节都不动（旧实现边算边 `rename`，
+ *    结果 dry-run 真的把图片搬走了、库文件却还指着旧路径）；
+ * 2. 引用映射来自实际移动结果，不猜字符串；
+ * 3. 图序键按「键里写的那个系列」查映射，因此主系列里混排的成员系列键也能改对，
+ *    包括跨库成员的键；
+ * 4. 任何一步失败都回滚：库文件从备份恢复，已移动的文件搬回原位。
+ */
 async function applyImagesStage(plans: RootPlan[], options: MigrationOptions) {
 	const candidates = plans.filter((plan) => plan.kind !== 'empty');
 	if (!candidates.length) {
 		return false;
 	}
 	const allowed = new Set(runtime.config.server.allowedImageExtensions.map((item: string) => item.toLowerCase()));
-	const timestamp = fileTimestamp();
-	const movedByRoot: Array<{ plan: RootPlan; backupFile: string }> = [];
 
+	const prepared: ImageRootPlan[] = [];
 	for (const plan of candidates) {
 		const inspection = await runtime.inspectLibrary(plan.root);
 		if (inspection.state !== 'v2') {
-			if (!options.apply) {
-				plan.report.images = { moved: 0, renamed: 0, skipped: 0 };
-				continue;
+			if (options.apply) {
+				throw new Error(`${plan.root} 还不是 v2，先执行 --stage data`);
 			}
-			throw new Error(`${plan.root} 还不是 v2，先执行 --stage data`);
-		}
-		const libraryFile = inspection.filePath;
-		const raw = await readJson(libraryFile);
-		const series = Array.isArray(raw?.series) ? (raw.series as Array<Record<string, unknown>>) : [];
-
-		// 先备份整个库文件：图片阶段会同时改文件与引用，失败可整份回退
-		if (options.apply) {
-			const backupDir = runtime.paths.backupDirOf(plan.root);
-			await fs.mkdir(backupDir, { recursive: true });
-			const backupFile = await uniqueBackupPath(backupDir, `library.image-migrate.${timestamp}.bak.json`);
-			await fs.copyFile(libraryFile, backupFile);
-			movedByRoot.push({ plan, backupFile });
-		}
-		let moved = 0;
-		let renamed = 0;
-		let skipped = 0;
-
-		for (const item of series) {
-			const seriesName = String(item.name ?? '');
-			const seriesDirectory = path.join(plan.root, seriesName);
-			const imageDirectory = path.join(seriesDirectory, '.img');
-			const refMap = new Map<string, string>();
-			const entries = await fs.readdir(seriesDirectory, { withFileTypes: true }).catch(() => null);
-			if (!entries) {
-				skipped += 1;
-				continue;
-			}
-			for (const entry of entries) {
-				if (!entry.isFile() || entry.name.startsWith('.')) continue;
-				const extension = path.extname(entry.name).toLowerCase();
-				if (!allowed.has(extension)) continue;
-				const source = path.join(seriesDirectory, entry.name);
-				await fs.mkdir(imageDirectory, { recursive: true });
-				const target = await uniqueImagePath(imageDirectory, entry.name);
-				if (target !== path.join(imageDirectory, entry.name)) renamed += 1;
-				await fs.rename(source, target);
-				moved += 1;
-				refMap.set(entry.name, `.img/${path.basename(target)}`);
-			}
-			// 引用改写：系列图集 + 各季图集 + 图序键（同一趟遍历）
-			item.images = mapImageRefs(item.images, refMap);
-			for (const season of (item.seasons as Array<Record<string, unknown>>) ?? []) {
-				season.images = mapImageRefs(season.images, refMap);
-			}
-			item.mergedImageOrder = mapOrderKeys(item.mergedImageOrder, seriesName, refMap);
-		}
-
-		plan.report.images = { moved, renamed, skipped };
-		if (!options.apply) {
+			// dry-run 时库还是 v1：图片计划要等 data 落盘后才算得准，别用「移动 0」误导用户
+			plan.report.warnings.push(`${plan.root} 还不是 v2：images 阶段要等 --stage data 落盘后再跑`);
 			continue;
 		}
-		const tmpFile = `${libraryFile}.tmp-${randomBytes(4).toString('hex')}`;
-		await fs.writeFile(tmpFile, JSON.stringify(raw), 'utf-8');
-		await fs.rename(tmpFile, libraryFile);
-		await appendReport(plan);
+		const raw = await readJson(inspection.filePath);
+		const series = Array.isArray(raw?.series) ? (raw.series as Array<Record<string, unknown>>) : [];
+		const entry: ImageRootPlan = {
+			plan,
+			libraryFile: inspection.filePath,
+			raw,
+			series,
+			prefix: String(raw?.idPrefix ?? ''),
+			moves: [],
+			refMaps: new Map(),
+			seriesCount: 0,
+		};
+		await planRootImages(entry, allowed);
+		prepared.push(entry);
 	}
 
 	printImagePlan(candidates, options);
 	if (!options.apply) {
 		return false;
 	}
-	return movedByRoot.length > 0;
+	if (!options.yes) {
+		throw new Error('--apply 需要同时给出 --yes（图片阶段会移动文件并改写引用）');
+	}
+
+	const timestamp = fileTimestamp();
+	const bookings: Array<{ entry: ImageRootPlan; backupFile: string }> = [];
+	const done: PlannedImageMove[] = [];
+	const dedupeSources: string[] = [];
+	try {
+		// 1) 先备份全部库文件，再动磁盘
+		for (const entry of prepared) {
+			const backupDir = runtime.paths.backupDirOf(entry.plan.root);
+			await fs.mkdir(backupDir, { recursive: true });
+			const backupFile = await uniqueBackupPath(backupDir, `library.image-migrate.${timestamp}.bak.json`);
+			await fs.copyFile(entry.libraryFile, backupFile);
+			bookings.push({ entry, backupFile });
+		}
+
+		// 2) 移动文件。单个失败只跳过该图并撤掉映射，不阻断其它图片
+		for (const entry of prepared) {
+			for (const seriesName of [...entry.refMaps.keys()]) {
+				const refMap = entry.refMaps.get(seriesName)!;
+				const imageDirectory = path.join(entry.plan.root, seriesName, '.img');
+				for (const move of entry.moves.filter((item) => item.seriesName === seriesName)) {
+					if (move.dedupe) {
+						dedupeSources.push(move.from);
+						continue;
+					}
+					try {
+						await fs.mkdir(imageDirectory, { recursive: true });
+						await fs.rename(move.from, move.to);
+						done.push(move);
+					} catch (error) {
+						entry.plan.report.warnings.push(
+							`图片 ${move.from} 移动失败（${error instanceof Error ? error.message : String(error)}），保留原引用`,
+						);
+						for (const [reference, target] of refMap) {
+							if (target === `.img/${path.basename(move.to)}`) {
+								refMap.delete(reference);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// 3) 移动全部完成后再改写引用：映射表已被失败项修正过，改写必须看到最终结果
+		rewriteImageRefs(prepared);
+
+		// 4) 写库文件
+		for (const entry of prepared) {
+			const tmpFile = `${entry.libraryFile}.tmp-${randomBytes(4).toString('hex')}`;
+			await fs.writeFile(tmpFile, JSON.stringify(entry.raw), 'utf-8');
+			await fs.rename(tmpFile, entry.libraryFile);
+			await appendReport(entry.plan);
+		}
+
+		// 5) 库文件全部落盘后才删「同内容重复」的源文件：中途失败时它们还在
+		for (const source of dedupeSources) {
+			await fs.rm(source, { force: true }).catch(() => void 0);
+		}
+
+		// 用实际结果修正计数：移动失败的图不计入「已移动」
+		for (const entry of prepared) {
+			const finished = done.filter((move) => entry.moves.includes(move));
+			entry.plan.report.images = {
+				moved: finished.length,
+				renamed: finished.filter((move) => move.renamed).length,
+				deduped: entry.moves.filter((move) => move.dedupe).length,
+				skipped: entry.plan.report.images?.skipped ?? 0,
+			};
+		}
+		printWarnings(candidates);
+	} catch (error) {
+		await rollbackImages(bookings, done);
+		throw error;
+	}
+
+	return prepared.some((entry) => entry.moves.length > 0);
 }
 
-async function uniqueImagePath(directory: string, fileName: string) {
+/**
+ * 按最终映射改写引用与图序键。
+ *
+ * 必须在移动之后调用：移动失败的图片会从映射里撤掉，此时改写才不会把引用指向
+ * 一个不存在的 `.img/` 路径（那会在扫刷新时被当成失效引用删掉图片）。
+ */
+function rewriteImageRefs(prepared: ImageRootPlan[]) {
+	const prefixToRoot = new Map(prepared.map((item) => [item.prefix, item.plan.root]));
+	for (const entry of prepared) {
+		for (const item of entry.series) {
+			const seriesName = String(item.name ?? '');
+			const refMap = entry.refMaps.get(seriesName) ?? new Map<string, string>();
+			item.images = mapImageRefs(item.images, refMap);
+			for (const season of (item.seasons as Array<Record<string, unknown>>) ?? []) {
+				season.images = mapImageRefs(season.images, refMap);
+			}
+			item.mergedImageOrder = mapOrderKeys(item.mergedImageOrder, prefixToRoot, prepared);
+		}
+	}
+}
+
+/** 规划一个库的图片移动与引用映射（只读） */
+async function planRootImages(entry: ImageRootPlan, allowed: Set<string>) {
+	for (const item of entry.series) {
+		const seriesName = String(item.name ?? '');
+		if (!seriesName) {
+			continue;
+		}
+		const seriesDirectory = path.join(entry.plan.root, seriesName);
+		const imageDirectory = path.join(seriesDirectory, '.img');
+		const refMap = new Map<string, string>();
+		entry.refMaps.set(seriesName, refMap);
+		entry.seriesCount += 1;
+
+		const entries = await fs.readdir(seriesDirectory, { withFileTypes: true }).catch(() => null);
+		if (!entries) {
+			entry.plan.report.images ??= { moved: 0, renamed: 0, deduped: 0, skipped: 0 };
+			entry.plan.report.images.skipped += 1;
+			continue;
+		}
+		// `.img` 里已存在的文件名：决定「同名时去重还是加序号」，规划阶段就要算准
+		const taken = new Set<string>();
+		for (const existing of (await fs.readdir(imageDirectory, { withFileTypes: true }).catch(() => [])) ?? []) {
+			if (existing.isFile()) {
+				taken.add(existing.name);
+			}
+		}
+
+		for (const candidate of entries) {
+			if (!candidate.isFile() || candidate.name.startsWith('.')) {
+				continue;
+			}
+			if (!allowed.has(path.extname(candidate.name).toLowerCase())) {
+				continue;
+			}
+			const source = path.join(seriesDirectory, candidate.name);
+			const occupied = taken.has(candidate.name);
+			let targetName = candidate.name;
+			if (occupied) {
+				const target = path.join(imageDirectory, candidate.name);
+				if (await isSameFile(source, target)) {
+					// 同内容：不搬，引用指向已有文件，删除动作留到库文件写完之后
+					entry.moves.push({ seriesName, from: source, to: target, dedupe: true, renamed: false });
+					refMap.set(candidate.name, `.img/${candidate.name}`);
+					continue;
+				}
+				targetName = reserveImageName(taken, candidate.name);
+			} else {
+				taken.add(candidate.name);
+			}
+			entry.moves.push({
+				seriesName,
+				from: source,
+				to: path.join(imageDirectory, targetName),
+				dedupe: false,
+				renamed: targetName !== candidate.name,
+			});
+			refMap.set(candidate.name, `.img/${targetName}`);
+		}
+	}
+
+	const moves = entry.moves;
+	const report = {
+		moved: moves.filter((move) => !move.dedupe).length,
+		renamed: moves.filter((move) => move.renamed).length,
+		deduped: moves.filter((move) => move.dedupe).length,
+		skipped: entry.plan.report.images?.skipped ?? 0,
+	};
+	entry.plan.report.images = report;
+}
+
+/** 在 `taken` 里占一个不冲突的文件名；`cover.jpg` → `cover-2.jpg` → `cover-3.jpg` */
+function reserveImageName(taken: Set<string>, fileName: string) {
 	const extension = path.extname(fileName);
 	const base = path.basename(fileName, extension);
-	let target = path.join(directory, fileName);
 	let index = 2;
-	while (await exists(target)) {
-		target = path.join(directory, `${base}-${index}${extension}`);
+	let candidate = fileName;
+	while (taken.has(candidate)) {
+		candidate = `${base}-${index}${extension}`;
 		index += 1;
 	}
-	return target;
+	taken.add(candidate);
+	return candidate;
+}
+
+/** 同名文件去重判据：大小相同 + sha256 相同 */
+async function isSameFile(left: string, right: string) {
+	try {
+		const [leftStat, rightStat] = await Promise.all([fs.stat(left), fs.stat(right)]);
+		if (leftStat.size !== rightStat.size) {
+			return false;
+		}
+		const [leftHash, rightHash] = await Promise.all([
+			fs.readFile(left).then((buffer) => createHash('sha256').update(buffer).digest('hex')),
+			fs.readFile(right).then((buffer) => createHash('sha256').update(buffer).digest('hex')),
+		]);
+		return leftHash === rightHash;
+	} catch {
+		return false;
+	}
+}
+
+function mapSingleRef(reference: string, refMap: Map<string, string>) {
+	// 已经是 `.img/` 引用说明此前迁过（或来自新版本）：本次移动不会改变它，
+	// 继续按 basename 反查会把「同名但不同文件」的新引用误指到 `-2` 副本上。
+	if (reference.startsWith('.img/')) {
+		return reference;
+	}
+	return refMap.get(reference) ?? refMap.get(path.basename(reference)) ?? reference;
 }
 
 function mapImageRefs(value: unknown, refMap: Map<string, string>) {
@@ -802,24 +1042,50 @@ function mapImageRefs(value: unknown, refMap: Map<string, string>) {
 		if (!item || typeof item !== 'object') return item;
 		const reference = (item as { path?: unknown }).path;
 		if (typeof reference !== 'string') return item;
-		const next = refMap.get(reference) ?? refMap.get(path.basename(reference)) ?? reference;
+		const next = mapSingleRef(reference, refMap);
 		if (next === reference) return item;
 		return { ...(item as Record<string, unknown>), path: next };
 	});
 }
 
-function mapOrderKeys(value: unknown, seriesName: string, refMap: Map<string, string>) {
+/**
+ * 改写图序键：`<idPrefix>/<系列名>/<引用名>` 的后两段分别定位「哪个库的哪个系列」。
+ *
+ * 不能用「当前系列」代替键里的系列：合并组的顺序里混着成员系列的图片，
+ * 按当前系列改会把成员键漏掉（表现为主系列封面顺序对、成员图顺序回弹）。
+ */
+function mapOrderKeys(value: unknown, prefixToRoot: Map<string, string>, prepared: ImageRootPlan[]) {
 	if (!Array.isArray(value)) return value;
 	return value.map((key) => {
 		if (typeof key !== 'string') return key;
-		const marker = `/${seriesName}/`;
-		const index = key.indexOf(marker);
-		if (index === -1) return key;
-		const head = key.slice(0, index + marker.length);
-		const reference = key.slice(index + marker.length);
-		const next = refMap.get(reference);
-		return next ? `${head}${next}` : key;
+		const parts = key.split('/');
+		if (parts.length < 3) return key;
+		const [prefix, seriesName, ...rest] = parts;
+		const reference = rest.join('/');
+		if (!reference) return key;
+		if (reference.startsWith('.img/')) {
+			return key;
+		}
+		const root = prefixToRoot.get(prefix);
+		// 前缀不在本次范围内（跨库合并的另一个库）：无从得知它的移动结果，原样保留
+		const refMap = root ? prepared.find((entry) => entry.plan.root === root)?.refMaps.get(seriesName) : undefined;
+		const next = refMap?.get(reference) ?? refMap?.get(path.basename(reference));
+		if (!next) return key;
+		return `${prefix}/${seriesName}/${next}`;
 	});
+}
+
+/** 图片阶段的回滚：库文件从备份恢复，已移动的文件搬回原位（重复源文件此时尚未删除） */
+async function rollbackImages(bookings: Array<{ entry: ImageRootPlan; backupFile: string }>, done: PlannedImageMove[]) {
+	for (const move of done.reverse()) {
+		await fs.rename(move.to, move.from).catch(() => void 0);
+	}
+	for (const { entry, backupFile } of bookings.reverse()) {
+		await fs.copyFile(backupFile, entry.libraryFile).catch(() => void 0);
+	}
+	if (bookings.length) {
+		process.stderr.write(`图片阶段失败：已恢复 ${bookings.length} 个库文件并搬回 ${done.length} 张图片。\n`);
+	}
 }
 // endregion
 
@@ -834,7 +1100,17 @@ function printPlan(plans: RootPlan[], options: MigrationOptions) {
 			`${plan.root}\t${plan.kind}\t${plan.prefix ?? '-'}\t${plan.report.series}\t${plan.report.seasons}\t${plan.report.episodes}\n`,
 		);
 	}
+	printWarnings(plans);
 	process.stdout.write(options.apply ? '开始写入…\n' : '（dry-run，未写盘）\n');
+}
+
+/** 不阻断迁移但需要用户知道的差异（名称不一致、单张图移动失败等） */
+function printWarnings(plans: RootPlan[]) {
+	for (const plan of plans) {
+		for (const warning of plan.report.warnings) {
+			process.stdout.write(`注意：${warning}\n`);
+		}
+	}
 }
 
 function printApplied(plans: RootPlan[], options: MigrationOptions) {
@@ -849,6 +1125,7 @@ function printApplied(plans: RootPlan[], options: MigrationOptions) {
 			`库 ${plan.root}：v1 → v2，prefix=${plan.prefix}，丢弃无法映射的引用 ${dropped} 条，备份 ${plan.report.backupFile ?? '-'}\n`,
 		);
 	}
+	printWarnings(plans);
 	process.stdout.write('完成。启动服务前确认不再有根 .video.json，并运行 library status 复核。\n');
 }
 
@@ -860,8 +1137,8 @@ function printImagePlan(plans: RootPlan[], options: MigrationOptions) {
 		const images = plan.report.images;
 		if (!images) continue;
 		process.stdout.write(
-			`库 ${plan.root}：图片移动 ${images.moved}、重命名 ${images.renamed}、跳过 ${images.skipped}${
-				options.apply ? '（已写入）' : '（dry-run）'
+			`库 ${plan.root}：图片移动 ${images.moved}、重命名 ${images.renamed}、同内容去重 ${images.deduped}、跳过 ${images.skipped}${
+				options.apply ? '（已写入）' : '（dry-run，未改动磁盘）'
 			}\n`,
 		);
 	}

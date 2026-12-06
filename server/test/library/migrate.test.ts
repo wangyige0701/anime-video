@@ -265,6 +265,145 @@ describe('库迁移脚本', () => {
 		expect(backups.some((name) => name.startsWith('library.image-migrate.'))).toBe(true);
 	});
 
+	it('images 阶段 dry-run 不移动任何文件', async () => {
+		const root = await makeRoot('images-dry');
+		const seriesDirectory = path.join(root, '某动画');
+		await fs.mkdir(path.join(seriesDirectory, '第一季'), { recursive: true });
+		await fs.writeFile(path.join(seriesDirectory, 'cover.png'), 'cover');
+		await writeLegacy(root, { series: [{ name: '某动画', seasons: ['第一季'], images: ['cover.png'] }] });
+		await runMigration({
+			roots: [root],
+			stage: 'data',
+			apply: true,
+			yes: true,
+			skipEmpty: false,
+			json: false,
+			skipStopCheck: true,
+		});
+		const libraryBefore = await fs.readFile(libraryFileOf(root), 'utf-8');
+
+		await runMigration({
+			roots: [root],
+			stage: 'images',
+			apply: false,
+			yes: false,
+			skipEmpty: false,
+			json: false,
+			skipStopCheck: true,
+		});
+
+		// 旧实现这里会把 cover.png 真搬进 .img（dry-run 只该打印计划）
+		expect(await fs.readFile(path.join(seriesDirectory, 'cover.png'), 'utf-8')).toBe('cover');
+		await expect(fs.access(path.join(seriesDirectory, '.img'))).rejects.toThrow();
+		expect(await fs.readFile(libraryFileOf(root), 'utf-8')).toBe(libraryBefore);
+	});
+
+	it('images 阶段改写成员系列的图序键（跨系列混排的绝对路径）', async () => {
+		const root = await makeRoot('images-merged');
+		const mainDirectory = path.join(root, '主系列');
+		const memberDirectory = path.join(root, '成员系列');
+		for (const directory of [mainDirectory, memberDirectory]) {
+			await fs.mkdir(path.join(directory, '第一季'), { recursive: true });
+			await fs.writeFile(path.join(directory, 'cover.png'), path.basename(directory));
+		}
+		const mainId = md5(mainDirectory);
+		const memberId = md5(memberDirectory);
+		await writeLegacy(root, {
+			series: [
+				{
+					name: '主系列',
+					seasons: ['第一季'],
+					images: ['cover.png'],
+					mergedIds: [memberId],
+					// v1 的图序是跨系列绝对路径：主系列在前、成员在后
+					mergedImageOrder: ['cover.png', '../成员系列/cover.png'],
+				},
+				{ name: '成员系列', seasons: ['第一季'], images: ['cover.png'] },
+			],
+		});
+		await runMigration({
+			roots: [root],
+			stage: 'data',
+			apply: true,
+			yes: true,
+			skipEmpty: false,
+			json: false,
+			skipStopCheck: true,
+		});
+		const prepared = JSON.parse(await fs.readFile(libraryFileOf(root), 'utf-8'));
+		const prefix = prepared.idPrefix;
+		// 成员图片按「成员系列」编码，而不是被主系列目录的 `..` 丢弃
+		expect(prepared.series.find((item: any) => item.id === md5(`${prefix}/主系列`)).mergedImageOrder).toEqual([
+			`${prefix}/主系列/cover.png`,
+			`${prefix}/成员系列/cover.png`,
+		]);
+
+		await runMigration({
+			roots: [root],
+			stage: 'images',
+			apply: true,
+			yes: true,
+			skipEmpty: false,
+			json: false,
+			skipStopCheck: true,
+		});
+		const library = JSON.parse(await fs.readFile(libraryFileOf(root), 'utf-8'));
+		const main = library.series.find((item: any) => item.id === md5(`${prefix}/主系列`));
+		expect(main.mergedImageOrder).toEqual([`${prefix}/主系列/.img/cover.png`, `${prefix}/成员系列/.img/cover.png`]);
+		expect(await fs.readFile(path.join(memberDirectory, '.img', 'cover.png'), 'utf-8')).toBe('成员系列');
+		expect(mainId).not.toBe(memberId);
+	});
+
+	it('images 阶段同名文件：同内容去重、不同内容加序号', async () => {
+		const root = await makeRoot('images-collision');
+		const seriesDirectory = path.join(root, '某动画');
+		await fs.mkdir(path.join(seriesDirectory, '第一季'), { recursive: true });
+		await fs.mkdir(path.join(seriesDirectory, '.img'), { recursive: true });
+		// .img 里已有同内容的一份（上次迁移中段），以及一张同名的不同内容图
+		await fs.writeFile(path.join(seriesDirectory, '.img', 'same.png'), 'same');
+		await fs.writeFile(path.join(seriesDirectory, 'same.png'), 'same');
+		await fs.writeFile(path.join(seriesDirectory, '.img', 'diff.png'), 'new');
+		await fs.writeFile(path.join(seriesDirectory, 'diff.png'), 'old');
+		await writeLegacy(root, {
+			series: [
+				{
+					name: '某动画',
+					seasons: ['第一季'],
+					images: ['same.png', 'diff.png'],
+				},
+			],
+		});
+		await runMigration({
+			roots: [root],
+			stage: 'data',
+			apply: true,
+			yes: true,
+			skipEmpty: false,
+			json: false,
+			skipStopCheck: true,
+		});
+
+		await runMigration({
+			roots: [root],
+			stage: 'images',
+			apply: true,
+			yes: true,
+			skipEmpty: false,
+			json: false,
+			skipStopCheck: true,
+		});
+
+		const library = JSON.parse(await fs.readFile(libraryFileOf(root), 'utf-8'));
+		// 同内容：引用指向已有的 .img/same.png，源文件被删除，不产生 -2 副本
+		expect(library.series[0].images).toEqual([
+			{ path: '.img/same.png', sort: 1 },
+			{ path: '.img/diff-2.png', sort: 2 },
+		]);
+		await expect(fs.access(path.join(seriesDirectory, 'same.png'))).rejects.toThrow();
+		expect(await fs.readFile(path.join(seriesDirectory, '.img', 'diff.png'), 'utf-8')).toBe('new');
+		expect(await fs.readFile(path.join(seriesDirectory, '.img', 'diff-2.png'), 'utf-8')).toBe('old');
+	});
+
 	it('时间戳不含 Windows 不允许的冒号', () => {
 		expect(fileTimestamp(new Date('2026-12-06T19:00:05'))).toBe('2026-12-06T19-00-05');
 	});

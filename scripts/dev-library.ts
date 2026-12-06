@@ -42,8 +42,11 @@ if (!isInside(root, repoRoot) && !isInside(root, path.resolve(process.env.TEMP ?
 
 const legacyFileName = (process.env.SERVER_VIDEO_CONFIG_PREFIX ?? '') + (process.env.SERVER_DATA_FILE ?? '.video.json');
 const seriesNames = ['测试系列 A', '测试系列 B', '测试系列 C'];
-// 图片统一放在 `<系列>/.img/`；扫描不会自动登记，引用由库文件显式写入。
-const imageRefs = ['.img/cover.png', '.img/poster.png'];
+// v2：图片在 `<系列>/.img/`，引用写 `.img/x.png`；扫描不会自动登记，引用由库文件显式写入。
+// v1：图片在系列根目录，引用是裸文件名——迁移脚本必须按真实旧格式演练，否则测不到搬图逻辑。
+const imageNames = ['cover.png', 'poster.png'];
+const imageRefs = imageNames.map((name) => `.img/${name}`);
+const legacyImageRefs = imageNames.slice();
 const seasonNames = ['第 1 季', '第 2 季'];
 const episodeNames = ['01.mkv', '02.mkv', '03.mkv'];
 
@@ -113,13 +116,19 @@ async function create() {
 	await fs.mkdir(root, { recursive: true });
 	await fs.writeFile(path.join(root, MARKER), new Date().toISOString(), 'utf-8');
 
-	// 图片统一放在 `<系列>/.img/`；扫描不会自动登记，引用由库文件显式写入。
-	const imageRefs = ['.img/cover.png', '.img/poster.png'];
 	for (const seriesName of seriesNames) {
 		const seriesDir = path.join(root, seriesName);
-		await fs.mkdir(path.join(seriesDir, '.img'), { recursive: true });
-		for (const image of imageRefs) {
-			await fs.writeFile(path.join(seriesDir, image), '');
+		await fs.mkdir(seriesDir, { recursive: true });
+		if (values.legacy) {
+			// 真实 v1 形态：图片直接放在系列目录下
+			for (const image of imageNames) {
+				await fs.writeFile(path.join(seriesDir, image), '');
+			}
+		} else {
+			await fs.mkdir(path.join(seriesDir, '.img'), { recursive: true });
+			for (const image of imageRefs) {
+				await fs.writeFile(path.join(seriesDir, image), '');
+			}
 		}
 		for (const seasonName of seasonNames) {
 			const seasonDir = path.join(seriesDir, seasonName);
@@ -170,10 +179,10 @@ async function writeLibrary() {
 
 	if (mergeWithArgument) {
 		const other = path.resolve(mergeWithArgument);
-		const otherSeries = await readFirstSeriesId(other);
+		const otherSeries = await readFirstSeries(other);
 		if (otherSeries) {
 			// 跨库合并：mergedIds 允许指向另一个库的系列，用于验证全局 id 映射。
-			series[0]!.mergedIds.push(otherSeries);
+			series[0]!.mergedIds.push(otherSeries.id);
 		} else {
 			process.stderr.write(`与 ${other} 建立合并失败：未读到该库的系列\n`);
 		}
@@ -200,7 +209,7 @@ async function writeLegacyLibrary() {
 			path: seriesDir,
 			name: seriesName,
 			title: seriesName,
-			images: imageRefs.map((image, index) => ({ path: image, sort: index + 1 })),
+			images: legacyImageRefs.map((image, index) => ({ path: image, sort: index + 1 })),
 			date: [] as number[],
 			types: [] as number[],
 			status: 0,
@@ -233,28 +242,39 @@ async function writeLegacyLibrary() {
 
 	if (mergeWithArgument) {
 		const other = path.resolve(mergeWithArgument);
-		const otherSeries = await readFirstSeriesId(other);
+		const otherSeries = await readFirstSeries(other);
 		if (otherSeries) {
-			series[0]!.mergedIds.push(otherSeries);
+			series[0]!.mergedIds.push(otherSeries.id);
+			// v1 的图序是**跨系列混排的绝对路径**：迁移必须把成员图片也编码成
+			// `prefix/成员系列/x.png`，只按主系列目录算会丢掉成员那几条。
+			series[0]!.mergedImageOrder = [
+				path.join(root, seriesNames[0]!, imageNames[0]!),
+				path.join(other, otherSeries.name, imageNames[0]!),
+			];
 		}
 	}
 
 	await fs.writeFile(path.join(root, legacyFileName), JSON.stringify(series), 'utf-8');
 }
 
-async function readFirstSeriesId(otherRoot: string): Promise<string | undefined> {
-	try {
-		const raw = JSON.parse(await fs.readFile(path.join(otherRoot, '.data', 'library.json'), 'utf-8'));
-		const first = Array.isArray(raw?.series) ? raw.series[0] : undefined;
-		return typeof first?.id === 'string' ? first.id : undefined;
-	} catch {
-		// 另一个 root 可能是 v1：它的 id 就在数组第一项
+/** 读另一个 root 的第一个系列（id + 目录名），v1/v2 都支持 */
+async function readFirstSeries(otherRoot: string): Promise<{ id: string; name: string } | undefined> {
+	const read = async (file: string) => {
+		try {
+			return JSON.parse(await fs.readFile(file, 'utf-8'));
+		} catch {
+			return undefined;
+		}
+	};
+	const v2 = await read(path.join(otherRoot, '.data', 'library.json'));
+	const first = Array.isArray(v2?.series) ? v2.series[0] : undefined;
+	if (typeof first?.id === 'string' && typeof first?.name === 'string') {
+		return { id: first.id, name: first.name };
 	}
-	try {
-		const raw = JSON.parse(await fs.readFile(path.join(otherRoot, legacyFileName), 'utf-8'));
-		const first = Array.isArray(raw) ? raw[0] : undefined;
-		return typeof first?.id === 'string' ? first.id : undefined;
-	} catch {
-		return undefined;
+	const v1 = await read(path.join(otherRoot, legacyFileName));
+	const legacy = Array.isArray(v1) ? v1[0] : undefined;
+	if (typeof legacy?.id === 'string') {
+		return { id: legacy.id, name: path.basename(String(legacy.path ?? '')) };
 	}
+	return undefined;
 }

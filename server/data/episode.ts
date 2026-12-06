@@ -31,8 +31,9 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		const result = [] as Array<{ episode: Episode; sort: number }>;
 		for (const entry of await fs.readdir(season.getDirectory(), { withFileTypes: true })) {
 			const extension = path.extname(entry.name).toLowerCase();
+			// 点开头的是临时/内部文件（`.upload-*.part`、`.replace-*.part`），不能登记为集。
 			// 只有普通文件且扩展名在服务端白名单中时，才会作为可播放剧集登记。
-			if (!entry.isFile() || !SERVER.allowedVideoExtensions.includes(extension)) {
+			if (entry.name.startsWith('.') || !entry.isFile() || !SERVER.allowedVideoExtensions.includes(extension)) {
 				continue;
 			}
 			const episode = new Episode(entry.name, season);
@@ -52,7 +53,7 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 				episodes.splice(i, 1);
 			}
 		}
-		await season.getSeries().getDataInstance().save();
+		await season.getSeries().waitDataSave();
 		// 删除文件后同步回收对应的内存实例，避免旧 ID 命中已失效缓存。
 		for (const [id, cached] of this.cache) {
 			if (cached.getSeason() === season && !ids.has(id)) {
@@ -80,7 +81,8 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		private season: Season,
 	) {
 		const directory = path.join(season.getDirectory(), episodeName);
-		const id = Episode.hash(directory);
+		// id 由「库前缀 + 系列/季/文件名」派生，与盘符、挂载点无关。
+		const id = season.makeId(episodeName);
 		if (Episode.cache.has(id)) {
 			return Episode.cache.get(id)!;
 		}

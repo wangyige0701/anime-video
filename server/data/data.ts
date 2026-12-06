@@ -16,6 +16,40 @@ export class Data<T extends object> {
 		return new Data<T>(configPath, defaultContent);
 	}
 
+	/**
+	 * 丢弃指定路径的进程内实例与已排期的写盘。
+	 *
+	 * 用于「文件被整体删除或重建」的场景（测试夹具、迁移后重载）：缓存里的代理仍指向旧对象，
+	 * 不丢弃就会把旧数据写回新文件。未落盘的修改一并丢弃，调用方会在新一轮读取里拿到磁盘版本。
+	 */
+	public static discard(configPath: string) {
+		const resolvedPath = path.resolve(configPath);
+		const instance = Data.cache.get(resolvedPath);
+		if (!instance) {
+			return Promise.resolve();
+		}
+		Data.cache.delete(resolvedPath);
+		return instance.cancelScheduledSave();
+	}
+
+	private async cancelScheduledSave() {
+		// 实例被丢弃后，旧引用（业务层持有的 LibraryRoot / Series）仍可能调用 save() 或触发标脏；
+		// 用 disposed 让这些迟到写入全部空转，避免它们撞到已经被删除的目录。
+		this.disposed = true;
+		if (this.saveTimeout) {
+			clearTimeout(this.saveTimeout);
+			this.saveTimeout = void 0;
+		}
+		// 在途写盘不能中断：调用方随后会删除目录，先等它落完，避免写文件撞到已删除的路径。
+		while (this.isSaveWorking) {
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		for (const waiter of this.saveWaiters.splice(0)) {
+			waiter.resolve();
+		}
+		this.isDirty = false;
+	}
+
 	private configPath!: string;
 	private tmpPath!: string;
 	private data!: Promise<T>;
@@ -101,6 +135,8 @@ export class Data<T extends object> {
 	}
 
 	private saveTimeout?: NodeJS.Timeout;
+	// 实例已被 Data.discard() 丢弃：后续迟到写入一律空转。
+	private disposed = false;
 	// 同一 Data 实例内一次只允许一个实际写盘任务执行。
 	private isSaveWorking = false;
 	// 脏标记用于跳过没有修改的数据扫描所触发的 save()。
@@ -115,6 +151,9 @@ export class Data<T extends object> {
 	}> = [];
 
 	private markDirty() {
+		if (this.disposed) {
+			return;
+		}
 		this.isDirty = true;
 		this.revision++;
 		// 每次修改重置定时器，将短时间内的连续更新合并为一次写盘。
@@ -147,7 +186,7 @@ export class Data<T extends object> {
 	}
 
 	private async doSave() {
-		if (this.isSaveWorking || this.savedRevision >= this.revision) {
+		if (this.disposed || this.isSaveWorking || this.savedRevision >= this.revision) {
 			// 已有任务在写入或当前版本已落盘时，无需重复启动写盘。
 			return;
 		}

@@ -46,6 +46,11 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 		const result = [] as Array<{ season: Season; sort: number }>;
 		// 普通目录项由 readdir 直接判别类型，符号链接才需要额外 stat 以兼容旧行为。
 		for (const entry of await fs.readdir(series.getDirectory(), { withFileTypes: true })) {
+			// 点开头的是内部数据：`.img`（图片库）、`.data`（库文件）都不能变成季。
+			// 这是最容易漏、后果最直接的一处：漏了会在详情页多出一个「季」，里面全是图片或 JSON。
+			if (entry.name.startsWith('.')) {
+				continue;
+			}
 			const entryPath = path.join(series.getDirectory(), entry.name);
 			if (!entry.isDirectory() && !(entry.isSymbolicLink() && (await isDirectory(entryPath)))) {
 				continue;
@@ -68,7 +73,7 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 				seasons.splice(i, 1);
 			}
 		}
-		await series.getDataInstance().save();
+		await series.waitDataSave();
 		// 刷新后回收已删除目录的季及其剧集缓存。
 		for (const [id, cached] of this.cache) {
 			if (cached.getSeries() === series && !ids.has(id)) {
@@ -103,7 +108,8 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 		private series: Series,
 	) {
 		const directory = path.join(series.getDirectory(), seasonName);
-		const id = Season.hash(directory);
+		// id 由「库前缀 + 系列目录名/季目录名」派生，与盘符、挂载点无关。
+		const id = series.makeId(seasonName);
 		if (Season.cache.has(id)) {
 			return Season.cache.get(id)!;
 		}
@@ -156,6 +162,11 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 
 	public getSeries() {
 		return this.series;
+	}
+
+	/** 由季目录名继续拼接集文件名，得到库内相对路径并生成 id */
+	public makeId(...segments: string[]) {
+		return this.series.makeId(this.seasonName, ...segments);
 	}
 
 	public async waitDataSave() {

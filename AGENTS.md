@@ -118,7 +118,7 @@ pnpm --dir hls install --ignore-workspace
 
 不要用根锁文件替代 `hls/pnpm-lock.yaml`，也不要在没有评估构建、Node ABI 和发布方式前把 `hls` 加入根 workspace。首次获取仓库时还需要初始化 Git 子模块，`hls` 的提交指针变更应作为子模块变更单独审查。
 
-`desktop/` 同样不属于 pnpm workspace，是独立的 Cargo 项目。它在开发构建中从仓库根目录执行 `pnpm run server cli <命令>`，调用既有的服务管理、配置查询与目录管理 CLI；发布构建以托盘 EXE 所在目录为根，通过同级 `runtime/node.exe` 执行 `server/cli.js`。桌面端启动后预取服务状态与 `config --json` 提供的 Web 地址，退出时通过 CLI 停止全部受管服务；不得绕过 CLI 直接修改服务 manager 状态或 `.video.json`。发布桌面程序的最终文件名由 `config.yaml` 的 `application.executableName` 决定。
+`desktop/` 同样不属于 pnpm workspace，是独立的 Cargo 项目。它在开发构建中从仓库根目录执行 `pnpm run server cli <命令>`，调用既有的服务管理、配置查询与目录管理 CLI；发布构建以托盘 EXE 所在目录为根，通过同级 `runtime/node.exe` 执行 `server/cli.js`。桌面端启动后预取服务状态与 `config --json` 提供的 Web 地址，退出时通过 CLI 停止全部受管服务；不得绕过 CLI 直接修改服务 manager 状态或库文件（`<库根>/.data/library.json`）。发布桌面程序的最终文件名由 `config.yaml` 的 `application.executableName` 决定。
 
 ### 脚本与过滤器
 

@@ -90,7 +90,8 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `controller/`：装饰器控制器；按 data、video、image、system 等领域暴露 HTTP 接口。
 - `decorators/`：项目自定义装饰器，当前 `Validate` 使用 Zod 校验并替换解析后的 request body。校验失败的响应 `message` 由 `formatValidationMessage()` 组装成「字段路径：中文原因」一行，只取第一条问题——`ZodError.message` 是整段 issues 的 JSON，直接回传会让前端弹出一大段 JSON；因此参数模式里每个约束都要带中文提示，不要依赖 Zod 的默认英文文案。
 - `middlewares/`：请求日志、统一异常映射和 JSON 响应辅助。
-- `data/`：扫描允许的视频目录，构建 Series/Season/Episode 数据树，维护实例缓存、排序及 `.video.json` 配置持久化；`data/entity.ts` 提供字段派生、写入与失效的公共基类。
+- `data/`：扫描允许的视频目录，构建 Series/Season/Episode 数据树，维护实例缓存、排序与库文件（`<库根>/.data/library.json`）持久化；`data/library/` 是库文件门面（前缀、id、图序编解码），`data/entity.ts` 提供字段派生、写入与失效的公共基类。
+- `src/library/paths.ts`：库内数据目录 `.data` 的常量、路径段判定（`isDataDirPath`）、读写拒绝与 Windows 隐藏属性。
 - `src/hls.ts`：原生 HLS 实例、分片预加载、TS/图片缓存和生命周期管理。
 - `src/security/csrf.ts`：CSRF 来源规则与令牌校验中间件；令牌签发在 `shared/csrf-secret.ts`。
 - `src/security/local-host.ts`：本机主机名白名单（回环、网卡地址、计算机名、模拟器别名）与 `Host` 头解析，供 `middlewares/host-guard.ts` 判断请求是否指向本机，防 DNS rebinding。
@@ -106,37 +107,52 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 
 ## 系列、季、集数据层
 
-`server/data/` 以文件系统为媒体资源事实来源，以 `DATA_FILE` JSON 保存目录白名单、可编辑元数据和排序。`Series -> Season -> Episode` 对应“系列目录 -> 季目录 -> 视频文件”，控制器只通过这些领域对象读取或修改数据，不能自行扫描并维护另一套缓存。
+`server/data/` 以文件系统为媒体资源事实来源，以库文件 JSON（`<库根>/.data/library.json`）保存可编辑元数据和排序。`Series -> Season -> Episode` 对应“系列目录 -> 季目录 -> 视频文件”，控制器只通过这些领域对象读取或修改数据，不能自行扫描并维护另一套缓存。
 
 ### 磁盘布局与配置归属
 
-`DATA_FILE` 由 `server.videoConfigPrefix + server.dataFile` 生成，默认文件名为 `.video.json`。对应环境变量为 `SERVER_VIDEO_CONFIG_PREFIX` 和 `SERVER_DATA_FILE`。同名文件有两种不同用途：
+同名 `.video.json` 有两份用途不同、位置不同的数据，不能混：
 
-- 通过桌面 EXE 启动并携带内部标记 `ANIME_VIDEO_DESKTOP=1` 时，全局目录白名单保存到应用数据目录中的 `DATA_FILE`；Windows 默认目录为 `%LOCALAPPDATA%\Anime Video`。直接运行 server 项目时使用 `getServerRoot()` 返回的服务目录。两条分支与用户设置（`settings.json`）共用 `src/utils/user-data-dir.ts` 的 `getDataDirectory()`，`ANIME_VIDEO_DATA_DIR` 在两种模式下都优先。
-- 每个允许根目录下的 `DATA_FILE` 保存该根目录直接包含的所有 series 配置，内部继续嵌套 seasons 和 episodes 元数据。
+- **目录白名单**：应用数据目录下的 `DATA_FILE`（`server.videoConfigPrefix + server.dataFile`，默认 `.video.json`），保存允许的根目录列表。桌面 EXE（`ANIME_VIDEO_DESKTOP=1`）写系统用户目录 `%LOCALAPPDATA%\Anime Video`，直接运行 server 项目时写 `getServerRoot()`；两条分支与 `settings.json` 共用 `src/utils/user-data-dir.ts` 的 `getDataDirectory()`，`ANIME_VIDEO_DATA_DIR` 两种模式都优先。
+- **库文件**：每个允许根目录下的 `.data/library.json`，形状固定为 `{ version: 2, idPrefix, series }`，series 内继续嵌套 seasons/episodes。库级内部数据（备份、id 映射、迁移报告、锁）都在同一个 `.data` 目录里。
+- 根目录下的 `.video.json` 是**历史库格式（v1，顶层数组）**，运行时不再读取，只由一次性迁移脚本转换。
 
 目录结构约定如下：
 
 ```text
 允许根目录/
-├── .video.json
+├── .data/                 # 库级内部数据（隐藏）
+│   ├── library.json       # 唯一运行时库文件
+│   └── .initialized       # 初始化标记
+├── .video.json            # 仅 v1 旧库；迁移后不再存在
 └── 系列目录/
     ├── 封面图片.jpg
     └── 季目录/
         └── 剧集文件.mkv
 ```
 
-Series 只扫描允许根目录的直接子目录；Season 只扫描 series 的直接子目录；Episode 只登记 season 下扩展名属于 `allowedVideoExtensions` 的普通文件。series 根目录的直接图片按 `allowedImageExtensions` 登记，目录和指向目录的链接不作为图片。修改目录层级约定会同时影响扫描、ID、配置和客户端数据结构，不能只改某一级。
+Series 只扫描允许根目录的直接子目录；Season 只扫描 series 的直接子目录；Episode 只登记 season 下扩展名属于 `allowedVideoExtensions` 的普通文件。**扫描一律跳过点开头的目录与文件**（`.data`、`.img`、`.upload-*.part` 等），否则 `.data` 会变成系列、`.img` 会变成季。series 根目录的直接图片按 `allowedImageExtensions` 登记，目录和指向目录的链接不作为图片。修改目录层级约定会同时影响扫描、ID、配置和客户端数据结构，不能只改某一级。
 
 目录配置由 `DirectoryController` 接收：Zod 先校验非空字符串，`normalizeDirectories()` 再执行 `path.resolve()`、目录存在检查、`fs.realpath()` 和真实路径去重。`Common.setDirectories()` 只写入根目录列表，本身不会刷新实体；现有接口随后调用 `Series.updateSeries()` 完成扫描和缓存对账。
 
-### 路径授权与稳定 ID
+### 库文件、前缀与 ID
+
+- `data/library/` 是唯一门面：`index.ts`（`LibraryRoot`：缓存、`loadAll`、前缀唯一性、`makeId`、图序编解码）、`file.ts`（v2 编解码与写前规范化）、`ids.ts`（md5 与相对路径归一化）。业务层只调用门面，不出现格式判断；旧格式知识只允许存在于一次性迁移脚本。
+- 运行时**只有 v2**。根目录只剩 `.video.json` 时 `LibraryRoot.load` 抛 `E_LIBRARY_NEEDS_MIGRATION`，服务在端口监听前退出；两代并存、`.initialized` 缺库文件、JSON 损坏、`version` 高于支持值同样拒绝加载，**绝不用空库覆盖**。
+- 实体 ID 统一为 `md5(idPrefix + "/" + 库内相对路径)`：系列 = 目录名，季 = `系列/季`，集 = `系列/季/文件名`。相对路径各段 trim、POSIX `/` 分隔、整体 NFC，不做大小写折叠。id 只在 `LibraryRoot.makeId()` 里算，出现第二处 `createHash('md5')` 就是 bug。
+- 库前缀 12 位小写 hex，写在库文件里并随片库搬走；`loadAll` 检测到两个库同前缀（整库复制）时直接报冲突，两个库都不索引，用 `pnpm server cli library reset-prefix --root <副本> --apply` 修复。
+- 库文件**不存绝对路径**：`series[].path` 在 v2 删除，DTO 的 `path` 由 `readers` 用「库根 + 系列目录名」派生；`mergedImageOrder` 存图序键 `"<idPrefix>/<系列名>/<图片引用名>"`，读取时由门面解码成绝对路径。
+- 服务启动（`server/cli/server.ts`）在监听端口之前 `LibraryRoot.loadAll(await Common.getDirectories())`，并对每个根 `markHidden(.data)`（幂等，失败只告警）；`Series.getAllSeries()` 也会幂等补一次加载，保证运行期新增根目录可用。诊断入口是 `pnpm server cli library status|scope`。
+
+细节（加载判定表、图序键、前缀冲突修复、开发隔离）见 `docs/modules/server/library-file.md`。
+
+### 路径授权
 
 所有 series、season、episode 和媒体/图片资源都必须位于允许根目录内。`Common.isAllowedDirectory()` 会解析真实路径，已存在资源直接使用 `realpath()`；不存在的叶子路径逐级寻找最近的可解析祖先，再拼回缺失部分，用于阻止符号链接或 Windows Junction 绕过白名单。
 
 授权判断使用 `path.relative(root, target)`，只有目标等于根目录或相对路径未逃逸到 `..` 且不是绝对路径时才允许。新增文件写入、配置文件或资源路由必须复用该判断，不要仅依赖字符串前缀。
 
-三类实体 ID 均为对应绝对目录/文件路径的 MD5：Series 使用系列目录，Season 使用季目录，Episode 使用视频文件路径。路径移动或重命名会产生新 ID，刷新时旧 ID 的配置项和实例缓存应被移除。
+`isAllowedDirectory()` 还**按路径段拒绝 `.data`**：它虽然在根目录内，但属于内部数据，`ImageController` / `VideoController` 与所有写入口共享这一道边界。`src/library/paths.ts` 的 `assertUserWritablePath()` / `assertUserReadablePath()` 供新增读写入口统一调用；隐藏属性只防误触，不是安全措施。
 
 ### Data JSON 持久化
 
@@ -188,11 +204,11 @@ Series 还负责 title、description、date、types、status 更新。`addTypes(
 
 ### Season 与 Episode 扫描
 
-`Season.getAllSeasons(series)` 扫描 series 的直接子目录和指向目录的符号链接。每个 season 从所属 series 的嵌套配置读取或创建：ID 来自季目录路径，默认 sort 为现有最大值加 1，path 保存目录名，title 默认目录名，episodes 默认为空。结果按 sort 升序返回。
+`Season.getAllSeasons(series)` 扫描 series 的直接子目录和指向目录的符号链接，并跳过所有点开头的目录（`.img`、`.data` 不能变成季）。每个 season 从所属 series 的嵌套配置读取或创建：ID 来自 `series.makeId(季目录名)`，默认 sort 为现有最大值加 1，path 保存目录名，title 默认目录名，episodes 默认为空。结果按 sort 升序返回。
 
 扫描完成后，Season 会从配置数组删除磁盘上已不存在的季，并级联回收属于当前 series 的失效 Season/Episode cache，然后等待所属 Data 保存。
 
-`Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内；其他文件、目录和链接文件当前不会登记。新 episode 的 ID 来自文件路径，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename。结果按 sort 升序返回。
+`Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内，并跳过点开头的临时文件（`.upload-*.part`）；其他文件、目录和链接文件不会登记。新 episode 的 ID 来自 `season.makeId(文件名)`，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename。结果按 sort 升序返回。
 
 扫描完成后，Episode 会删除配置中已不存在的剧集、回收当前 season 下失效的 Episode cache，并等待所属 Series Data 保存。文件系统新增、删除或重命名不会由普通缓存读取自动完整发现，必须通过刷新流程对账。
 
@@ -229,12 +245,12 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 
 单个系列的 `sort` 只在系列内部有意义，表达不了「成员 B 的季排在成员 A 的季前面」。因此合并组的最终顺序单独记录在主系列上，与 `mergedIds` 同属主系列、脱离后自动失效：
 
-- `mergedSeasonOrder`：季 id 数组；`mergedImageOrder`：图片**绝对路径**数组（不同目录可能同名，只有路径能唯一定位）。
+- `mergedSeasonOrder`：季 id 数组；`mergedImageOrder`：**图序键**数组，形如 `"<idPrefix>/<系列目录名>/<图片引用名>"`。键用库根一拼就是绝对路径，换机器不失效；数据层用 `LibraryRoot.encodeImageOrder()` / `decodeImageOrder()` 编解码，业务代码只看到绝对路径。
 - 数组只记录用户定义过的顺序，未覆盖的季/图片按默认顺序（主系列在前、成员按 `mergedIds`）追加在末尾，新增季与新合并的成员都不需要迁移；历史配置缺字段时补空数组，不写盘。
 - 端点：`PUT /series/:seriesId/merge/seasons`（body `{ seasonIds }`）与 `PUT /series/:seriesId/merge/images`（body `{ images }`），都返回落库后的完整顺序。参数模式在 `src/schema/series-merge.ts`，数组元素非空，**空数组合法**（清空显式顺序）。
 - 写入顺序由 `Series.rewriteMergedSeasonOrder()` / `updateMergedImageOrder()` 完成，必须两点：季 id 不属于当前合并组或重复时整次 `ApiError` 拒绝（图片路径则跳过，因为可能是外部删文件后的旧快照）；写完后把**每个系列**自己的季 `sort` 重编为该顺序中的子序并原地重排数组——这是「脱离合并不影响单系列顺序」的唯一保证。季排序与单系列排序共用 `seasonSortQueue`，不能绕过队列。
 - 合成规则只有一份实现：`shared/series-order.ts` 的 `applyExplicitOrder()`（显式优先、未覆盖追加、不修改入参）。前端渲染必须调用同一函数，否则刷新后顺序会变。
-- `mergeSeries()` 清空被并入系列自己的顺序记录；`detachSeries()` 从主系列剔除属于该成员的季 id 与图片路径，避免成员重新合并时带着旧位置复活。
+- `mergeSeries()` 清空被并入系列自己的顺序记录；`detachSeries()` 从主系列剔除属于该成员的季 id 与图序键，避免成员重新合并时带着旧位置复活。
 
 ### 数据接口边界
 

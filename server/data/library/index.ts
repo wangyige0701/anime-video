@@ -1,0 +1,511 @@
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import type { SeriesStoreStruct } from '~types/videos';
+import { Data } from '../data';
+import {
+	DATA_DIR_NAME,
+	INIT_MARKER_NAME,
+	LIBRARY_FILE_NAME,
+	dataDirOf,
+	ensureDataDir,
+	legacyLibraryFileName,
+	legacyLibraryFileOf,
+	libraryFileOf,
+} from '~server/src/library/paths';
+import {
+	LIBRARY_VERSION,
+	LibraryFileError,
+	createLibraryFile,
+	decodeLibrary,
+	prepareWrite,
+	type LibraryFile,
+} from './file';
+import { createIdPrefix, makeEntityId, normalizeRelativePath } from './ids';
+
+/** 运行时遇到旧格式库时抛出的固定码：启动断言与 `library scope` 共用 */
+export const E_LIBRARY_NEEDS_MIGRATION = 'E_LIBRARY_NEEDS_MIGRATION';
+
+export type LibraryErrorCode =
+	| 'needs-migration'
+	| 'conflict'
+	| 'damaged'
+	| 'invalid'
+	| 'unsupported-version'
+	| 'missing';
+
+/**
+ * 库文件不可用。
+ *
+ * 这是断言，不是引导流程：没有「跳过该根继续启动」这种分支。
+ * 旧文件残留时拒绝加载，只为一件事——不让它被当成新库重扫后覆盖掉备份。
+ */
+export class LibraryError extends Error {
+	constructor(
+		message: string,
+		readonly code: LibraryErrorCode,
+	) {
+		super(message);
+		this.name = 'LibraryError';
+	}
+}
+
+export type LibraryStateKind =
+	| 'v2'
+	| 'new'
+	| 'needs-migration'
+	| 'conflict'
+	| 'damaged'
+	| 'invalid'
+	| 'unsupported-version'
+	| 'missing';
+
+/**
+ * 库现状（只读诊断，不写任何文件）。
+ *
+ * `library status` / `library scope` 用它输出表格：正常加载失败时也要能说清「是哪种问题」。
+ */
+export interface LibraryInspection {
+	root: string;
+	exists: boolean;
+	state: LibraryStateKind;
+	message?: string;
+	filePath: string;
+	/** 库文件位置：`.data/library.json`、根旧格式文件、两代并存或都没有 */
+	fileLocation: 'data' | 'legacy' | 'both' | 'none';
+	version?: number;
+	idPrefix?: string;
+	seriesCount?: number;
+	legacySeriesCount?: number;
+}
+
+async function isDirectory(target: string) {
+	try {
+		return (await fs.stat(target)).isDirectory();
+	} catch {
+		return false;
+	}
+}
+
+async function tryReadJson(filePath: string): Promise<unknown> {
+	return JSON.parse(await fs.readFile(filePath, 'utf-8'));
+}
+
+function hasEntry(entries: string[], name: string) {
+	return entries.some((entry) => entry.toLowerCase() === name.toLowerCase());
+}
+
+/**
+ * 诊断库根目录的磁盘状态，按「世代判定表」给出唯一结论。
+ *
+ * 判定只看文件内容与位置，不看 `settings.json`，避免出现「配置说 v2、文件还是数组」的双重真相。
+ */
+export async function inspectLibrary(root: string): Promise<LibraryInspection> {
+	const resolvedRoot = path.resolve(root);
+	const filePath = libraryFileOf(resolvedRoot);
+	const exists = await isDirectory(resolvedRoot);
+	if (!exists) {
+		return { root: resolvedRoot, exists, state: 'missing', filePath, fileLocation: 'none' };
+	}
+
+	const legacyPath = legacyLibraryFileOf(resolvedRoot);
+	const [libraryExists, legacyExists] = await Promise.all([
+		fs.access(filePath).then(
+			() => true,
+			() => false,
+		),
+		fs.access(legacyPath).then(
+			() => true,
+			() => false,
+		),
+	]);
+	const fileLocation = libraryExists ? (legacyExists ? 'both' : 'data') : legacyExists ? 'legacy' : 'none';
+
+	if (libraryExists && legacyExists) {
+		return {
+			root: resolvedRoot,
+			exists,
+			state: 'conflict',
+			message: `.data/${LIBRARY_FILE_NAME} 与 ${legacyLibraryFileName} 同时存在，请确认保留哪一份`,
+			filePath,
+			fileLocation,
+		};
+	}
+
+	if (libraryExists) {
+		try {
+			const raw = await tryReadJson(filePath);
+			const file = decodeLibrary(raw);
+			return {
+				root: resolvedRoot,
+				exists,
+				state: 'v2',
+				filePath,
+				fileLocation,
+				version: (raw as { version?: number })?.version ?? LIBRARY_VERSION,
+				idPrefix: file.idPrefix,
+				seriesCount: file.series.length,
+			};
+		} catch (error) {
+			const isFileError = error instanceof LibraryFileError;
+			return {
+				root: resolvedRoot,
+				exists,
+				state: isFileError && error.kind === 'unsupported-version' ? 'unsupported-version' : 'invalid',
+				message: error instanceof Error ? error.message : String(error),
+				filePath,
+				fileLocation,
+			};
+		}
+	}
+
+	if (legacyExists) {
+		// 只识别「根目录数组」这一种历史格式；v2 形状的文件出现在根目录属于旧开发版本遗留，
+		// 迁移脚本只处理 v1→v2 一种语义，不接管这种混合状态。
+		try {
+			const raw = await tryReadJson(legacyPath);
+			if (Array.isArray(raw)) {
+				return {
+					root: resolvedRoot,
+					exists,
+					state: 'needs-migration',
+					message: `库 ${resolvedRoot} 仍是旧格式（${legacyLibraryFileName}）`,
+					filePath: legacyPath,
+					fileLocation,
+					legacySeriesCount: raw.length,
+				};
+			}
+			return {
+				root: resolvedRoot,
+				exists,
+				state: 'invalid',
+				message: `根目录 ${legacyLibraryFileName} 不是旧格式数组，疑似旧开发版本遗留，请手工确认后搬进 .data 或删除`,
+				filePath: legacyPath,
+				fileLocation,
+			};
+		} catch (error) {
+			return {
+				root: resolvedRoot,
+				exists,
+				state: 'invalid',
+				message: error instanceof Error ? error.message : String(error),
+				filePath: legacyPath,
+				fileLocation,
+			};
+		}
+	}
+
+	const dataDirectory = dataDirOf(resolvedRoot);
+	if (await isDirectory(dataDirectory)) {
+		const entries = await fs.readdir(dataDirectory);
+		// Windows 会在被「自定义/隐藏」的目录里生成 desktop.ini，它不是用户数据。
+		const meaningful = entries.filter((entry) => entry.toLowerCase() !== 'desktop.ini');
+		if (!meaningful.length) {
+			return { root: resolvedRoot, exists, state: 'new', filePath, fileLocation };
+		}
+		if (hasEntry(meaningful, INIT_MARKER_NAME)) {
+			return {
+				root: resolvedRoot,
+				exists,
+				state: 'damaged',
+				message: `.data 中存在 ${INIT_MARKER_NAME} 但缺少 ${LIBRARY_FILE_NAME}，请从 .data/backup 恢复`,
+				filePath,
+				fileLocation,
+			};
+		}
+		return {
+			root: resolvedRoot,
+			exists,
+			state: 'damaged',
+			message: `.data 中存在无法识别的文件（${meaningful.slice(0, 3).join(', ')}），请确认是否可改名后重试`,
+			filePath,
+			fileLocation,
+		};
+	}
+
+	return { root: resolvedRoot, exists, state: 'new', filePath, fileLocation };
+}
+
+async function writeLibraryFile(filePath: string, file: LibraryFile) {
+	const tmpPath = `${filePath}.tmp-${randomBytes(4).toString('hex')}`;
+	await fs.writeFile(tmpPath, JSON.stringify(file), 'utf-8');
+	await fs.rename(tmpPath, filePath);
+}
+
+function toPosixRelative(relative: string) {
+	return relative.split(path.sep).join('/').normalize('NFC');
+}
+
+/**
+ * 一个允许根目录及其库文件。
+ *
+ * 门面只暴露 `makeId`、图序编解码与读写：`idPrefix` 只给 CLI、诊断与迁移用，业务代码不该读。
+ * 内部用 `Data` 持有磁盘载荷（与改造前一致），因此嵌套修改仍会自动标脏并防抖落盘。
+ */
+export class LibraryRoot {
+	private static roots = new Map<string, LibraryRoot>();
+
+	private constructor(
+		/** 配置里的根目录（`path.resolve` 后） */
+		readonly root: string,
+		/** `fs.realpath(root)`：识别「同一物理库被 Junction 配置了两次」 */
+		readonly physicalRoot: string,
+		readonly idPrefix: string,
+		private readonly data: Data<LibraryFile>,
+	) {}
+
+	/** 固定为 `<root>/.data/library.json` */
+	get filePath() {
+		return libraryFileOf(this.root);
+	}
+
+	/**
+	 * 加载单个库；已加载的直接返回。
+	 *
+	 * 只在服务启动、`dir add` 与测试里调用。文件内容非法时抛 `LibraryError`，不做任何兜底。
+	 *
+	 * @param knownPrefixes 本次要一起加载的所有库前缀，用于新库生成前缀时排重；
+	 *                      不传时只与已加载实例比较（单库场景下不存在跨库冲突）
+	 */
+	static async load(root: string, knownPrefixes?: ReadonlySet<string>): Promise<LibraryRoot> {
+		const resolvedRoot = path.resolve(root);
+		const cached = LibraryRoot.roots.get(resolvedRoot);
+		if (cached) {
+			return cached;
+		}
+
+		// 符号链接/Junction 指向同一物理库时复用实例：那是同一份数据，不是前缀冲突。
+		const physicalRoot = await fs.realpath(resolvedRoot).catch(() => resolvedRoot);
+		for (const library of new Set(LibraryRoot.roots.values())) {
+			if (library.physicalRoot === physicalRoot) {
+				LibraryRoot.roots.set(resolvedRoot, library);
+				return library;
+			}
+		}
+
+		const inspection = await inspectLibrary(resolvedRoot);
+		if (inspection.state === 'missing') {
+			throw new LibraryError(`库根目录 ${resolvedRoot} 不存在`, 'missing');
+		}
+		if (inspection.state === 'needs-migration') {
+			throw new LibraryError(
+				`${E_LIBRARY_NEEDS_MIGRATION}: ${inspection.message}，先运行 scripts/migrate-library.ts --root "${resolvedRoot}" --stage all --apply`,
+				'needs-migration',
+			);
+		}
+		if (inspection.state !== 'v2' && inspection.state !== 'new') {
+			throw new LibraryError(
+				`库 ${resolvedRoot} 不可用：${inspection.message ?? inspection.state}`,
+				inspection.state === 'conflict'
+					? 'conflict'
+					: inspection.state === 'unsupported-version'
+						? 'unsupported-version'
+						: inspection.state === 'damaged'
+							? 'damaged'
+							: 'invalid',
+			);
+		}
+
+		const filePath = inspection.filePath;
+		let idPrefix: string;
+		if (inspection.state === 'v2') {
+			idPrefix = inspection.idPrefix!;
+			// 「有合法前缀、缺 version」等价 v2，启动时补写一次，之后文件里始终有世代号。
+			const raw = await tryReadJson(filePath).catch(() => null);
+			if (!(raw as { version?: unknown } | null)?.version) {
+				await writeLibraryFile(filePath, decodeLibrary(raw));
+			}
+		} else {
+			idPrefix = createIdPrefix(knownPrefixes ?? LibraryRoot.collectLoadedPrefixes());
+			await ensureDataDir(resolvedRoot);
+			await writeLibraryFile(filePath, createLibraryFile(idPrefix));
+			await fs.writeFile(
+				path.join(dataDirOf(resolvedRoot), INIT_MARKER_NAME),
+				JSON.stringify({ createdAt: new Date().toISOString(), version: LIBRARY_VERSION }),
+				'utf-8',
+			);
+		}
+
+		const data = Data.instance<LibraryFile>(filePath, createLibraryFile(idPrefix));
+		// 先读一次，让文件形状错误在启动阶段就暴露，而不是等某个请求才 500。
+		await data.read();
+		const library = new LibraryRoot(resolvedRoot, physicalRoot, idPrefix, data);
+		LibraryRoot.roots.set(resolvedRoot, library);
+		return library;
+	}
+
+	/**
+	 * 加载全部配置根目录，并做跨库前缀唯一性检查。
+	 *
+	 * 只在服务启动与目录变更后调用；扫描路径只读已加载实例，不重复解析库文件。
+	 */
+	static async loadAll(roots: readonly string[]): Promise<void> {
+		const resolvedRoots = [...new Set(roots.map((root) => path.resolve(root)))];
+		// 白名单里已经移除的根目录要连内存快照一起丢掉，否则它仍会被后续 scan 的缓存命中。
+		for (const [key, library] of LibraryRoot.roots) {
+			if (!resolvedRoots.includes(key)) {
+				LibraryRoot.roots.delete(key);
+				await Data.discard(library.filePath);
+			}
+		}
+		const knownPrefixes = new Set<string>();
+		for (const root of resolvedRoots) {
+			const inspection = await inspectLibrary(root);
+			if (inspection.idPrefix) {
+				knownPrefixes.add(inspection.idPrefix);
+			}
+		}
+
+		for (const root of resolvedRoots) {
+			const inspection = await inspectLibrary(root);
+			// 配置里残留的已删除根目录不算错误：扫描会跳过它，与改造前一致。
+			if (inspection.state === 'missing') {
+				continue;
+			}
+			await LibraryRoot.load(root, knownPrefixes);
+		}
+
+		const groups = new Map<string, LibraryRoot[]>();
+		for (const root of resolvedRoots) {
+			const library = LibraryRoot.roots.get(root);
+			if (!library) {
+				continue;
+			}
+			const group = groups.get(library.idPrefix) ?? [];
+			if (!group.includes(library)) {
+				group.push(library);
+			}
+			groups.set(library.idPrefix, group);
+		}
+		const conflicts = [...groups.entries()].filter(([, libraries]) => libraries.length > 1);
+		if (conflicts.length) {
+			const detail = conflicts
+				.map(([prefix, libraries]) => `${prefix}: ${libraries.map((library) => library.root).join(' / ')}`)
+				.join('；');
+			throw new LibraryError(
+				`库前缀重复（复制整库导致的冲突），两个库都不参与索引：${detail}，用 library reset-prefix 修复副本`,
+				'conflict',
+			);
+		}
+	}
+
+	/** 同步取已加载实例；未加载直接抛错，不回退、不重建 */
+	static get(root: string): LibraryRoot {
+		const library = LibraryRoot.roots.get(path.resolve(root));
+		if (!library) {
+			throw new Error(`库 ${root} 尚未加载，先调用 LibraryRoot.loadAll()`);
+		}
+		return library;
+	}
+
+	/** 丢弃门面缓存（扫描刷新与目录变更后由调用方触发） */
+	static invalidate(root?: string) {
+		if (root) {
+			LibraryRoot.roots.delete(path.resolve(root));
+			return;
+		}
+		LibraryRoot.roots.clear();
+	}
+
+	/**
+	 * 丢弃门面缓存与内存快照。
+	 *
+	 * 只在库文件被整体删除/重建后使用（测试夹具、迁移后重载）。普通刷新只能调 `invalidate()`：
+	 * 业务层仍持有旧的配置代理，把 Data 也丢掉会让两边指向不同的数组。
+	 */
+	static async reset(root?: string) {
+		if (root) {
+			const resolvedRoot = path.resolve(root);
+			const library = LibraryRoot.roots.get(resolvedRoot);
+			LibraryRoot.roots.delete(resolvedRoot);
+			if (library) {
+				await Data.discard(library.filePath);
+			}
+			return;
+		}
+		const libraries = new Set(LibraryRoot.roots.values());
+		LibraryRoot.roots.clear();
+		await Promise.all([...libraries].map((library) => Data.discard(library.filePath)));
+	}
+
+	static findByPrefix(prefix: string): LibraryRoot | undefined {
+		for (const library of new Set(LibraryRoot.roots.values())) {
+			if (library.idPrefix === prefix) {
+				return library;
+			}
+		}
+		return undefined;
+	}
+
+	private static collectLoadedPrefixes() {
+		return new Set([...LibraryRoot.roots.values()].map((library) => library.idPrefix));
+	}
+
+	/** 由相对路径段生成实体 id */
+	makeId(...segments: string[]): string {
+		return makeEntityId(this.idPrefix, segments);
+	}
+
+	/** 图序键 `<idPrefix>/<相对路径>` → 绝对路径；解析不到的（库已移除）直接跳过 */
+	decodeImageOrder(stored: readonly string[]): string[] {
+		const result: string[] = [];
+		for (const key of stored) {
+			if (typeof key !== 'string') {
+				continue;
+			}
+			const index = key.indexOf('/');
+			if (index <= 0) {
+				continue;
+			}
+			const library = LibraryRoot.findByPrefix(key.slice(0, index));
+			if (!library) {
+				continue;
+			}
+			result.push(path.join(library.root, ...key.slice(index + 1).split('/')));
+		}
+		return result;
+	}
+
+	/** 绝对路径 → 图序键；不属于任何已加载库的路径跳过（成员库被移除后的残留） */
+	encodeImageOrder(absolute: readonly string[]): string[] {
+		const result: string[] = [];
+		for (const image of absolute) {
+			const owner = LibraryRoot.locate(image);
+			if (!owner) {
+				continue;
+			}
+			result.push(`${owner.library.idPrefix}/${toPosixRelative(owner.relative)}`);
+		}
+		return result;
+	}
+
+	private static locate(target: string) {
+		const resolved = path.resolve(target);
+		for (const library of new Set(LibraryRoot.roots.values())) {
+			const relative = path.relative(library.root, resolved);
+			if (!relative || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+				continue;
+			}
+			return { library, relative };
+		}
+		return null;
+	}
+
+	/** 库文件中的 series 数组（代理对象，原地修改即标脏） */
+	async read(): Promise<SeriesStoreStruct[]> {
+		const file = await this.data.read();
+		return file.series;
+	}
+
+	async save(): Promise<void> {
+		prepareWrite(await this.data.read());
+		await this.data.save();
+	}
+
+	/** 库内某文件的相对路径（POSIX），用于图序键与诊断输出 */
+	relativeOf(absolute: string) {
+		return normalizeRelativePath(path.relative(this.root, absolute).split(path.sep));
+	}
+}
+
+export { DATA_DIR_NAME, LIBRARY_FILE_NAME, LIBRARY_VERSION };

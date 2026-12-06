@@ -1,20 +1,35 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import { Series } from '~server/data/series';
 import { Season } from '~server/data/season';
 import { Episode } from '~server/data/episode';
 import { Data } from '~server/data/data';
+import { LibraryRoot } from '~server/data/library';
 import { NotFoundError } from '~server/src/error/notFound';
+import { getDataDirectory } from '~server/src/utils/user-data-dir';
 
 const SERVER = __APP_CONFIG__.server;
 const DATA_FILE = SERVER.videoConfigPrefix + SERVER.dataFile;
+const LIBRARY_FILE = 'library.json';
 
 describe('Video Data Config', () => {
 	const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), './videos');
-	const configPath = path.join(process.cwd(), DATA_FILE);
-	const dataPath = path.resolve(dir, DATA_FILE);
+	// 目录白名单仍在应用数据目录；库文件在 `<库根>/.data/library.json`，两者同名不同物。
+	const configPath = path.join(getDataDirectory(), DATA_FILE);
+	const dataDir = path.join(dir, '.data');
+	const dataPath = path.join(dataDir, LIBRARY_FILE);
+
+	/** 旧格式夹具与上次运行留下的库文件都会被启动断言拒绝，运行前先清干净 */
+	async function resetLibraryFixture() {
+		// 先等在途写盘结束并丢弃内存快照，再删目录：反序会让后台写盘撞到已删除的路径。
+		await LibraryRoot.reset();
+		await fs.rm(dataDir, { recursive: true, force: true });
+		await fs.rm(path.join(dir, DATA_FILE), { force: true });
+		await Series.clearCache();
+	}
 
 	// 夹具中的 mp4 占位文件和「第一季」目录都不会进 git（`*.mp4` 被忽略、目录无法单独跟踪），
 	// 这里在用例开始前补齐，结束后只清理本次新建的部分，保证干净检出也能跑通。
@@ -24,6 +39,7 @@ describe('Video Data Config', () => {
 	let createdDirectory = false;
 
 	beforeAll(async () => {
+		await resetLibraryFixture();
 		try {
 			await fs.access(seasonFixtureDirectory);
 		} catch {
@@ -46,12 +62,26 @@ describe('Video Data Config', () => {
 			// 目录非空时删除会失败，说明另有内容残留，保留现场即可（`rm` 删目录需要 recursive）。
 			await fs.rmdir(seasonFixtureDirectory).catch(() => {});
 		}
+		await resetLibraryFixture();
 	});
 
+	/** 库文件里只存相对路径与 id；id 由「库前缀 + 库内相对路径」决定 */
+	function expectId(relativePath: string) {
+		const library = LibraryRoot.get(dir);
+		return createHash('md5').update(`${library.idPrefix}/${relativePath}`).digest('hex');
+	}
+
+	/** `mergedImageOrder` 的存储形式是图序键 `<idPrefix>/<库内相对路径>`，不是绝对路径 */
+	function imageOrderKey(absolutePath: string) {
+		const library = LibraryRoot.get(dir);
+		const relative = path.relative(library.root, absolutePath).split(path.sep).join('/');
+		return `${library.idPrefix}/${relative}`;
+	}
+
 	async function getJsonFIle() {
-		const json = await fs.readFile(dataPath, 'utf-8');
-		const data = JSON.parse(json);
-		return data;
+		const data = JSON.parse(await fs.readFile(dataPath, 'utf-8'));
+		// v2 库文件是 `{ version, idPrefix, series }`；用例只关心 series 部分。
+		return data.series;
 	}
 
 	it('Should set video directory', async () => {
@@ -192,18 +222,16 @@ describe('Video Data Config', () => {
 			await fs.unlink(testImagePath2);
 		} catch (error) {}
 
-		try {
-			await fs.access(dataPath);
-			await fs.unlink(dataPath);
-		} catch (error) {}
+		// 删除整个 `.data` 而不是只删库文件：只剩 `.initialized` 会被判定为「误删」并拒绝加载。
+		await resetLibraryFixture();
 
 		try {
 			await Series.setDirectories(dir);
 			const allSeries = await Series.getAllSeries();
 
 			const series = allSeries[0];
-			expect(await series.id).toBe(Series.hash(await series.path));
-			expect(await series.path).toBe(path.resolve(dataPath, '..', '视频1'));
+			expect(await series.id).toBe(expectId('视频1'));
+			expect(await series.path).toBe(path.join(dir, '视频1'));
 			expect(await series.name).toBe('视频1');
 			expect(await series.title).toBe('视频1');
 			expect(await series.images).toEqual([originImagePath1, originImagePath2]);
@@ -218,7 +246,7 @@ describe('Video Data Config', () => {
 			await series.updateDate(2026, 1);
 			await series.updateTypes([1, 2]);
 			await series.updateStatus(1);
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 			const dataSeries = await getJsonFIle();
 			expect(dataSeries[0].title).toBe('测试视频标题');
 			expect(dataSeries[0].description).toBe('测试视频描述');
@@ -243,7 +271,7 @@ describe('Video Data Config', () => {
 			await fs.writeFile(testImagePath1, '');
 			await fs.writeFile(testImagePath2, '');
 			await series.addImages([path.basename(testImagePath1), path.basename(testImagePath2)]);
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 			const dataWithImage1 = await getJsonFIle();
 			expect(await series.images).toEqual([originImagePath1, originImagePath2, testImagePath1, testImagePath2]);
 			expect(dataWithImage1[0].images).toEqual([
@@ -266,13 +294,13 @@ describe('Video Data Config', () => {
 			]);
 			// 追加接口幂等：重复提交已存在的图片（含同一批次内的重复项）不新增记录
 			await series.addImages([path.basename(testImagePath1), path.basename(testImagePath1)]);
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 			const dataWithImageAgain = await getJsonFIle();
 			expect(dataWithImageAgain[0].images).toEqual(dataWithImage1[0].images);
 
 			await fs.unlink(testImagePath2);
 			await series.removeImages([path.basename(testImagePath2)]);
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 			const dataWithImage2 = await getJsonFIle();
 			expect(dataWithImage2[0].images).toEqual([
 				{
@@ -293,7 +321,7 @@ describe('Video Data Config', () => {
 				path.basename(originImagePath2),
 				path.basename(originImagePath1),
 			]);
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 			const dataWithImage3 = await getJsonFIle();
 			expect(dataWithImage3[0].images).toEqual([
 				{
@@ -319,21 +347,21 @@ describe('Video Data Config', () => {
 				{ path: path.basename(originImagePath1), sort: 2 },
 			]);
 			await fs.unlink(testImagePath1);
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 
 			const season1 = new Season('第一季', series);
 			// 移动到第 3 位会被夹到末位：第一季 sort 2，第二季 sort 1。
 			await season1.updateSort(3);
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 			const season2 = new Season('第二季', series);
 			const seasons = await series.seasons;
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 			// 季列表按 sort 升序返回，第一季被移动到末位后顺序为 [第二季, 第一季]。
 			expect(await Promise.all(seasons.map((item) => item.id))).toEqual([await season2.id, await season1.id]);
 			const season = seasons[1]!;
 			expect(await season.id).toBe(await season1.id);
-			expect(await season.id).toBe(Series.hash(await season.path));
-			expect(await season.path).toBe(path.resolve(dataPath, '..', '视频1', '第一季'));
+			expect(await season.id).toBe(expectId('视频1/第一季'));
+			expect(await season.path).toBe(path.join(dir, '视频1', '第一季'));
 			expect(await season.sort).toBe(2);
 			expect(await season2.sort).toBe(1);
 			expect(await season.title).toBe('第一季');
@@ -343,7 +371,7 @@ describe('Video Data Config', () => {
 			expect(await season2.sort).toBe(2);
 			// 测试文件内容更新
 			await season.updateTitle('测试第一季');
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 			const dataSeason = await getJsonFIle();
 			const expectSeasonId = await season.id;
 			expect(dataSeason[0].seasons.find((item: any) => item.id === expectSeasonId)?.title).toBe('测试第一季');
@@ -367,8 +395,8 @@ describe('Video Data Config', () => {
 			]);
 			const episode = episodes[1]!;
 			expect(await episode.id).toBe(await episode1.id);
-			expect(await episode.id).toBe(Series.hash(await episode.path));
-			expect(await episode.path).toBe(path.resolve(dataPath, '..', '视频1', '第一季', '1.mp4'));
+			expect(await episode.id).toBe(expectId('视频1/第一季/1.mp4'));
+			expect(await episode.path).toBe(path.join(dir, '视频1', '第一季', '1.mp4'));
 			expect(await episode.sort).toBe(2);
 			expect(await episode2.sort).toBe(1);
 			expect(await episode.title).toBe('1');
@@ -449,7 +477,7 @@ describe('Video Data Config', () => {
 				await episode2.id,
 			]);
 			// 落库值与内存顺序必须一致，否则刷新页面会回到旧顺序。
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 			const dataRewritten = await getJsonFIle();
 			const rewrittenSeasonData = dataRewritten[0].seasons.find((item: any) => item.id === expectSeasonId);
 			expect(
@@ -477,7 +505,7 @@ describe('Video Data Config', () => {
 			expect(await episode3.sort).toBe(3);
 			// 测试文件内容更新
 			await episode.updateTitle('测试1');
-			await series.getDataInstance().save();
+			await series.waitDataSave();
 			const dataEpisode = await getJsonFIle();
 			const expectEpisodeId = await episode.id;
 			const seasonData = dataEpisode[0].seasons.find((item: any) => item.id === expectSeasonId);
@@ -668,7 +696,9 @@ describe('Video Data Config', () => {
 
 			await main.waitDataSave();
 			const imageData = await getJsonFIle();
-			expect(imageData.find((item: any) => item.id === mainId)?.mergedImageOrder).toEqual(mergedImages);
+			expect(imageData.find((item: any) => item.id === mainId)?.mergedImageOrder).toEqual(
+				mergedImages.map(imageOrderKey),
+			);
 			expect(imageData.find((item: any) => item.id === mainId)?.images).toEqual([
 				{ path: path.basename(mainImages[1]!), sort: 1 },
 				{ path: path.basename(mainImages[0]!), sort: 2 },

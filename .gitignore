@@ -17,6 +17,9 @@ server/www/
 
 *.video.json
 
+# 库级内部数据目录：测试夹具与开发库会生成 <根>/.data/library.json 等
+.data/
+
 # 开发态的用户设置（含密钥）：开发时落在服务目录，与安装版互不覆盖
 server/settings.json
 

@@ -92,6 +92,25 @@ export default function getInstance() {
 			throw new Error('Server is already running');
 		}
 
+		// 库文件必须在端口监听之前加载：旧格式、两代并存、损坏都让进程起不来。
+		// 若放行，第一次扫描会把旧库当成新库重建，直接覆盖掉用户备份。
+		const [{ LibraryRoot }, { Common }, { dataDirOf, markHidden }] = await Promise.all([
+			import('~server/data/library'),
+			import('~server/data/common'),
+			import('~server/src/library/paths'),
+		]);
+		try {
+			const directories = await Common.getDirectories();
+			await LibraryRoot.loadAll(directories);
+			// 隐藏属性跨盘/同步工具会丢，启动无条件重设一次；失败只告警，不阻断启动。
+			for (const directory of directories) {
+				await markHidden(dataDirOf(directory));
+			}
+		} catch (error) {
+			logger.error({ component: 'app', source: 'startup', error }, 'Library load failed');
+			throw error;
+		}
+
 		const { promise, resolve, reject } = createPromise<void>();
 		const server = await createAppServer(app, SERVER.protocol);
 		lastServer = server;

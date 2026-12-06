@@ -102,6 +102,20 @@ export type SeriesImagesStoreStruct = Array<{
 }>;
 
 /**
+ * 库文件（`.data/library.json`）中系列的存储形状。
+ *
+ * 与 DTO `Series` 的差异只有两处：
+ * - **不含 `path`**：绝对路径由「库根 + 系列目录名」派生，配置里不出现绝对路径；
+ * - `images` 存引用名与排序，不存绝对路径。
+ *
+ * 该类型同时被 `library/file.ts`（编码层）与 `data/series.ts`（业务层）引用，
+ * 放在共享 `types/` 里避免两者互相 import 形成环。
+ */
+export type SeriesStoreStruct = Omit<Series, 'path' | 'images'> & {
+	images: SeriesImagesStoreStruct;
+};
+
+/**
  * 季
  */
 export interface Season {

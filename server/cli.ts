@@ -6,6 +6,7 @@ import { addCertificateCommands } from './cli/cert';
 import { addDirectoryCommands } from './cli/directories';
 import { ensureDesktopCertificates } from './cli/ensure-certificates';
 import { addPairingCommands } from './cli/pair';
+import { addLibraryCommands } from './cli/library';
 import { request } from './cli/manager/client';
 import type { ManagerAction, ManagerResponse, ServiceName } from './cli/manager/protocol';
 
@@ -110,6 +111,7 @@ configCommand.action((options: { json?: boolean }) => {
 addDirectoryCommands(program);
 addCertificateCommands(program);
 addPairingCommands(program);
+addLibraryCommands(program);
 
 program.addHelpText(
 	'after',

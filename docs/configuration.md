@@ -80,7 +80,7 @@ AI 接口与 Bangumi 的地址、密钥、代理、超时**不在 `config.yaml`*
 | `server.allowedVideoExtensions` | `SERVER_ALLOWED_VIDEO_EXTENSIONS` | `--server-allowed-video-extensions` | `.mp4`、`.mkv`、`.avi`、`.flv`、`.m4v`、`.mov`、`.webm`、`.wmv` |
 | `server.dataFileSaveDelay`      | `SERVER_DATA_FILE_SAVE_DELAY`     | `--server-data-file-save-delay`     | `500`                                                           |
 
-通过桌面 EXE 启动服务时，全局视频目录配置文件保存在应用数据目录中；Windows 默认目录为 `%LOCALAPPDATA%\Anime Video`。直接运行 server 项目时仍保存到 `getServerRoot()` 返回的服务目录，与 `settings.json` 同目录。`ANIME_VIDEO_DATA_DIR` 两种模式都优先。每个视频根目录下的 `.video.json` 仍用于保存该目录的媒体元数据。
+通过桌面 EXE 启动服务时，全局视频目录配置文件保存在应用数据目录中；Windows 默认目录为 `%LOCALAPPDATA%\Anime Video`。直接运行 server 项目时仍保存到 `getServerRoot()` 返回的服务目录，与 `settings.json` 同目录。`ANIME_VIDEO_DATA_DIR` 两种模式都优先。媒体元数据不再写在根目录：每个视频根目录下的 `<库根>/.data/library.json` 是唯一运行时库文件；根目录的 `.video.json` 是历史格式，只能由一次性迁移脚本转换，运行时遇到会拒绝启动。
 
 ## Web
 

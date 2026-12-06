@@ -1,21 +1,20 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
-import type { Series as ISeries, SeriesImagesStoreStruct } from '~types/videos';
+import type { Series as ISeries, SeriesImagesStoreStruct, SeriesStoreStruct } from '~types/videos';
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
 import { NotFoundError } from '~server/src/error/notFound';
 import { isDirectory, isFileExist } from '~server/src/utils/fs';
 import { normalizeMergeGroups } from '~server/src/utils/merge-groups';
 import { applyExplicitOrder } from '~shared/series-order';
-import { Data } from './data';
 import { Season } from './season';
 import { Episode } from './episode';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
+import { LibraryRoot } from './library';
 import { mapWithConcurrency } from '~server/src/utils/concurrency';
 
 const SERVER = __APP_CONFIG__.server;
-const DATA_FILE = SERVER.videoConfigPrefix + SERVER.dataFile;
 
 /**
  * 首次扫描的并发上限。
@@ -25,7 +24,7 @@ const DATA_FILE = SERVER.videoConfigPrefix + SERVER.dataFile;
  */
 const SERIES_SCAN_CONCURRENCY = 8;
 
-type SeriesStore = Omit<ISeries, 'images'> & { images: SeriesImagesStoreStruct };
+type SeriesStore = SeriesStoreStruct;
 type SeriesValue = Omit<ISeries, 'seasons'>;
 
 /**
@@ -91,6 +90,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			return [...this.cache.values()];
 		}
 		const directories = await this.getDirectories();
+		// 库文件只在启动与目录变更后加载；这里补一次幂等加载，保证运行期新增的根目录立即可用。
+		await LibraryRoot.loadAll(directories);
 		const result: Series[] = [];
 		for (const directory of directories) {
 			if (!(await isFileExist(directory)) || !(await isDirectory(directory))) {
@@ -103,7 +104,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			// 系列初始化是多次文件系统调用的组合，串行会让首次扫描耗时随系列数量线性增长，
 			// 因此按固定并发上限并行执行，结果顺序仍与目录顺序一致。
 			const entries = (await fs.readdir(directory, { withFileTypes: true })).filter((entry) => {
-				return entry.isDirectory() || entry.isSymbolicLink();
+				// 点开头的是内部数据（`.data`、`.trash` 等），不能变成系列；扫描规则与季保持一致。
+				return !entry.name.startsWith('.') && (entry.isDirectory() || entry.isSymbolicLink());
 			});
 			const initialized = await mapWithConcurrency(entries, SERIES_SCAN_CONCURRENCY, async (entry) => {
 				const entryPath = path.join(directory, entry.name);
@@ -123,8 +125,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 
 			// 从原配置数据中移除不存在的系列数据
 			// 如果有新增的已经在 resolveSeriesConfig 中添加过了，这里只需要移除不存在的系列数据
-			const data = Data.instance<ISeries[]>(path.join(directory, DATA_FILE), []);
-			const currentSeries = await data.read();
+			const library = LibraryRoot.get(directory);
+			const currentSeries = await library.read();
 			const ids = new Set(await Promise.all(temp.map((item) => item.id)));
 			for (let i = currentSeries.length - 1; i >= 0; i--) {
 				const series = currentSeries[i];
@@ -132,7 +134,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 					currentSeries.splice(i, 1);
 				}
 			}
-			await data.save();
+			await library.save();
 			// 磁盘中已删除的目录不能继续由静态缓存返回。
 			for (const [id, cached] of this.cache) {
 				if (path.dirname(cached.getDirectory()) === path.resolve(directory) && !ids.has(id)) {
@@ -166,18 +168,18 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			}
 		}
 		const allSeries = await this.getAllSeries(true);
-		const dataInstances = new Set<Data<SeriesStore[]>>();
+		const libraries = new Set<LibraryRoot>();
 		for (const series of allSeries) {
 			if (seriesId && (await series.id) !== seriesId) {
 				continue;
 			}
 			await series.refreshConfig();
-			dataInstances.add(series.getDataInstance());
+			libraries.add(series.getLibrary());
 			for (const season of await Season.getAllSeasons(series)) {
 				await Episode.getAllEpisodes(season);
 			}
 		}
-		await Promise.all([...dataInstances].map((data) => data.save()));
+		await Promise.all([...libraries].map((library) => library.save()));
 	}
 
 	/**
@@ -357,30 +359,36 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 
 	private seriesName!: string;
 	private directory!: string;
-	private dataFile!: string;
+	private library!: LibraryRoot;
 	private hashId!: string;
 	private seasonSortQueue: Promise<void> = Promise.resolve();
 	private seasonPromise?: Promise<Season[]>;
 
 	/**
-	 * 图片在配置中保存的是「文件名 + 排序值」，对外必须是按排序拼接好的绝对路径。
-	 * 该映射必须留在字段定义里，`getValue()` 通过 `collect()` 取值时才会生效。
+	 * 配置与对外值不一致的字段必须留在这里，`getValue()` 通过 `collect()` 取值时才生效：
+	 * - `images`：配置存「引用名 + 排序」，对外是按排序拼接的绝对路径；
+	 * - `path`：v2 不落盘，DTO 由库根 + 系列目录名派生；
+	 * - `mergedImageOrder`：配置存图序键，对外是绝对路径。
 	 */
 	protected readonly readers: FieldReaders<SeriesStore, SeriesValue> = {
+		path: () => this.directory,
 		images: (store) =>
 			store.images
 				.slice()
 				.sort((a, b) => a.sort - b.sort)
 				.map((image) => path.join(this.directory, image.path)),
+		mergedImageOrder: (store) => this.library.decodeImageOrder(store.mergedImageOrder),
 	};
 
 	/**
-	 * @param rootDirectory 视频系列根目录绝对路径
-	 * @param seriesName 视频系列名称，可以为空，此时 rootDirectory 为视频系列目录绝对路径
+	 * @param rootDirectory 视频系列根目录绝对路径（必须已由 `LibraryRoot.loadAll` 加载）
+	 * @param seriesName 系列目录名
 	 */
 	constructor(rootDirectory: string, seriesName: string) {
-		const directory = path.join(rootDirectory, seriesName);
-		const id = Series.hash(directory);
+		// id 依赖库前缀，必须在 super() 之前算出（要当缓存键），此时 this 还不可用。
+		const library = LibraryRoot.get(rootDirectory);
+		const directory = path.join(path.resolve(rootDirectory), seriesName);
+		const id = library.makeId(seriesName);
 		if (Series.cache.has(id)) {
 			return Series.cache.get(id)!;
 		}
@@ -390,9 +398,9 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		Series.cache.set(id, this);
 
 		this.directory = directory;
-		this.seriesName = path.basename(directory);
+		this.seriesName = seriesName;
 		this.hashId = id;
-		this.dataFile = path.resolve(this.directory, '..', DATA_FILE);
+		this.library = library;
 
 		const { resolve, reject, promise } = createPromise<SeriesStore>();
 		this.store = promise;
@@ -445,15 +453,21 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		return this.store;
 	}
 
-	public getDataInstance() {
-		return Data.instance<SeriesStore[]>(this.dataFile, []);
+	/** 当前系列所属的库（库文件读写、id 派生、图序编解码的唯一入口） */
+	public getLibrary() {
+		return this.library;
+	}
+
+	/** 由系列名继续拼接下层目录名，得到季/集的库内相对路径并生成 id */
+	public makeId(...segments: string[]) {
+		return this.library.makeId(this.seriesName, ...segments);
 	}
 
 	/**
 	 * 等待数据保存完成
 	 */
 	public async waitDataSave() {
-		return await this.getDataInstance().save();
+		return await this.library.save();
 	}
 
 	/**
@@ -739,8 +753,9 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			(item) => path.resolve(item.path),
 		);
 		const order = ordered.map((item) => item.path);
-		// 只有真正的合并组才需要显式顺序；脱离到只剩自己时清空，避免残留指向成员的路径
-		await this.write('mergedImageOrder', group.length > 1 ? order : []);
+		// 落盘用图序键 `<idPrefix>/<相对路径>`：换机器不失效。只有真正的合并组才需要显式顺序，
+		// 脱离到只剩自己时清空，避免残留指向成员的键。
+		await this.write('mergedImageOrder', group.length > 1 ? this.library.encodeImageOrder(order) : []);
 		for (const series of group) {
 			const own = ordered.filter((item) => item.series === series).map((item) => item.path);
 			await series.write(
@@ -748,7 +763,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 				own.map((image, index) => ({ path: path.basename(image), sort: index + 1 })),
 			);
 		}
-		// 成员可能在别的根目录下，各自的 DATA_FILE 必须全部落盘后才算成功
+		// 成员可能在别的根目录下，各自的库文件必须全部落盘后才算成功
 		await Promise.all(group.map((series) => series.waitDataSave()));
 		return order;
 	}
@@ -838,11 +853,12 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 				currentSeasons.filter((id) => !seasonIds.has(id)),
 			);
 		}
+		// `mergedImageOrder` 对外是绝对路径，存储是图序键：过滤在绝对路径上做，写回时重新编码。
 		const currentImages = await this.mergedImageOrder;
 		if (currentImages.some((image) => imagePaths.has(path.resolve(image)))) {
 			await this.write(
 				'mergedImageOrder',
-				currentImages.filter((image) => !imagePaths.has(path.resolve(image))),
+				this.library.encodeImageOrder(currentImages.filter((image) => !imagePaths.has(path.resolve(image)))),
 			);
 		}
 	}
@@ -922,16 +938,12 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 * 系列数据初始化，包括检测目录，读取配置文件，解析目录信息
 	 */
 	private async initialize(resolve: PromiseResolve<SeriesStore>, reject: PromiseReject) {
-		// 四个校验都是独立的文件系统调用，并行执行可少掉三次串行等待
-		const [dataFileAllowed, directoryExists, directoryIsDirectory, directoryAllowed] = await Promise.all([
-			Series.isAllowedDirectory(this.dataFile),
+		// 三个校验都是独立的文件系统调用，并行执行可少掉两次串行等待
+		const [directoryExists, directoryIsDirectory, directoryAllowed] = await Promise.all([
 			isFileExist(this.directory),
 			isDirectory(this.directory),
 			Series.isAllowedDirectory(this.directory),
 		]);
-		if (!dataFileAllowed) {
-			return reject(new Error(`系列数据文件 ${this.dataFile} 不被允许访问`));
-		}
 		if (!directoryExists) {
 			return reject(new Error(`系列目录 ${this.directory} 不存在`));
 		}
@@ -942,18 +954,18 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			return reject(new Error(`系列目录 ${this.directory} 不被允许访问`));
 		}
 
-		await this.getDataInstance()
+		await this.library
 			.read()
 			.then(async (configs) => {
 				resolve(await this.resolveSeriesConfig(configs));
 			})
-			.catch(() => {
-				reject(new Error(`数据文件 ${this.dataFile} 数据初始化异常`));
+			.catch((error) => {
+				reject(error instanceof Error ? error : new Error(`库文件 ${this.library.filePath} 数据初始化异常`));
 			});
 	}
 
 	private async refreshConfig() {
-		const configs = await this.getDataInstance().read();
+		const configs = await this.library.read();
 		await this.resolveSeriesConfig(configs);
 		this.invalidate();
 	}
@@ -977,10 +989,9 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		}
 
 		if (!configs.find((config) => config.id === id)) {
-			// 重新写入配置数据，需要通过代理进行绑定
+			// 新配置必须通过代理写入，否则不会标脏。v2 不写 `path`：绝对路径由库根派生。
 			configs.push({
 				id: id,
-				path: this.directory,
 				name: name,
 				title: name,
 				images: images,

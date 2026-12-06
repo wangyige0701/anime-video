@@ -49,14 +49,22 @@ export abstract class Entity<S extends { id: string }, V extends object> extends
 
 	/**
 	 * 读取字段的对外值，映射来自子类的 `readers`。
+	 *
+	 * `key` 只约束在对外 DTO 的字段里：像 `Series.path`、`Season.seriesId` 这类
+	 * **只存在于 DTO、不落盘**的字段没有配置值，只有 reader，不能要求它也出现在 `S` 上。
 	 */
-	protected field<K extends keyof S & keyof V>(key: K): Promise<V[K]> {
+	protected field<K extends keyof V>(key: K): Promise<V[K]> {
 		const cached = this.fields.get(key as string) as Promise<V[K]> | undefined;
 		if (cached) {
 			return cached;
 		}
 		const read = this.readers[key] as ((store: S) => V[K]) | undefined;
-		const value = this.store.then((store) => (read ? read(store) : (store[key] as unknown as V[K])));
+		const value = this.store.then((store) => {
+			if (read) {
+				return read(store);
+			}
+			return (store as Record<PropertyKey, unknown>)[key as PropertyKey] as V[K];
+		});
 		this.fields.set(key as string, value);
 		return value;
 	}
@@ -82,7 +90,7 @@ export abstract class Entity<S extends { id: string }, V extends object> extends
 
 	/** 批量读取字段组装 DTO，键顺序与传入顺序一致 */
 	protected async collect<K extends keyof V>(keys: readonly K[]): Promise<Pick<V, K>> {
-		const values = await Promise.all(keys.map((key) => this.field(key as unknown as keyof S & keyof V)));
+		const values = await Promise.all(keys.map((key) => this.field(key)));
 		return Object.fromEntries(keys.map((key, index) => [key, values[index]])) as Pick<V, K>;
 	}
 }

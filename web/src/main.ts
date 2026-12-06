@@ -13,7 +13,8 @@ import { pinia } from './stores/pinia';
 import { useLibraryStore } from './stores/library';
 import { usePlayerStore } from './stores/player';
 import { useThemeStore } from './stores/theme';
-import { flushStorage } from './storage';
+import { flushStorage, getStorageDatabase } from './storage';
+import { applyPendingIdMap } from './utils/idMigration';
 
 const app = createApp(App);
 
@@ -38,6 +39,10 @@ document.addEventListener('visibilitychange', () => {
 		void flushStorage();
 	}
 });
+
+// 库迁移后把本地历史/收藏/进度接到新 id。没有映射或请求失败都静默跳过：
+// 它只影响旧记录能否点开，不该阻塞首屏。
+void getStorageDatabase().then((database) => applyPendingIdMap(database));
 document.addEventListener('pagehide', () => void flushStorage());
 
 // 播放器偏好（音量、自动连播、字幕开关等）在首屏并不需要立刻可用，

@@ -103,6 +103,19 @@ export type SeriesImagesStoreStruct = Array<{
 }>;
 
 /**
+ * 库迁移产出的 id 映射（`<库根>/.data/idmap.json`）。
+ *
+ * 只含哈希：不含路径与文件名，可以安全地经 `GET /data/library/id-map` 下发给前端，
+ * 用于把本地历史/收藏/进度重映射到新 id。
+ */
+export interface LibraryIdMap {
+	generatedAt: string;
+	series: Record<string, string>;
+	seasons: Record<string, string>;
+	episodes: Record<string, string>;
+}
+
+/**
  * 图片库中的一个文件及其引用情况（`GET /data/series/:seriesId/images`）。
  *
  * `name` 是相对系列目录的引用名（`.img/x.jpg`），前端据此调用 add/remove/set。

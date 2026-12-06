@@ -67,6 +67,16 @@ id = md5(idPrefix + "/" + 库内相对路径)
 
 修复：`pnpm server cli library reset-prefix --root <副本路径> --apply` —— 备份 → 生成新前缀 → 重算该库全部 id → 重写图序键前缀 → 丢弃指向库外的 `mergedIds` / `mergedSeasonOrder` / `hostSeasonId` → 产出 `idmap.json`。
 
+## id 映射（迁移后前端重映射）
+
+迁移脚本在每个库的 `.data/idmap.json` 写 `{ generatedAt, prefix, series, seasons, episodes }`（只含哈希）。
+
+- `GET /data/library/id-map` 合并全部已迁移库的映射，返回 `{ generatedAt, series, seasons, episodes }`；没有映射文件时 404。
+- 这是 `.data` 对 HTTP 的**唯一读例外**：不含路径与文件名，只读设备拿到也无害。
+- 前端 `web/src/utils/idMigration.ts` 启动时读一次；`settings` 表记录 `idMapAppliedAt`，不比它新就跳过。
+- 重映射必须**主键与业务列一起改**（`series_state` / `season_state` / `episode_state` / `collect_state` / `history_state`），只改列会留下旧主键，下次写入生成重复行。
+- 失败不阻断使用：只影响旧历史能否点开。
+
 ## 诊断命令
 
 ```text

@@ -13,6 +13,9 @@ import config from '../shared/config-parser';
  */
 process.env.SERVER_VIDEO_CONFIG_PREFIX ||= 'test';
 process.env.SERVER_DATA_FILE_SAVE_DELAY ||= '0';
+// 单跑某个测试文件时不经过 vitest.config.ts 的 env，这里兜底一次：
+// 没注入假上游就出网，会直接报错而不是消耗真实配额
+process.env.ANIME_VIDEO_TEST_NO_NETWORK ||= '1';
 
 // `server/env.d.ts` 把 `__APP_CONFIG__` 声明为 const 全局，用 Object.assign 绕过只读声明。
 Object.assign(globalThis, { __APP_CONFIG__: config });

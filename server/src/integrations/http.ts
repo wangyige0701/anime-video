@@ -82,8 +82,27 @@ function openTunnel(proxy: string, target: URL) {
  * 不在此层判断业务状态码：调用方需要区分 404（资源不存在）、429（限流）与网络失败，
  * 统一抛错会丢掉这些信息。超时与连接错误仍然直接 reject，因为重试由 `requestJsonWithRetry` 负责。
  */
+/**
+ * 测试进程的出网闸门。
+ *
+ * 测试里唯一的出网路径就是这里。设了 `ANIME_VIDEO_TEST_NO_NETWORK=1` 就拒绝所有非回环
+ * 请求：写用例时忘了注入假上游，会立刻拿到一条明确的错误，而不是真的去消耗 Bangumi
+ * 配额或模型 token。回环仍然放行——用例可以在本地起假服务。
+ */
+function assertNetworkAllowed(target: URL) {
+	if (process.env.ANIME_VIDEO_TEST_NO_NETWORK !== '1') {
+		return;
+	}
+	const host = target.hostname;
+	if (host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]') {
+		return;
+	}
+	throw new Error(`测试进程禁止访问外网：${target.origin}（请注入假上游，或 mock requestJsonWithRetry）`);
+}
+
 export async function requestJson<T>(url: string, options: JsonRequestOptions = {}): Promise<JsonResponse<T>> {
 	const target = new URL(url);
+	assertNetworkAllowed(target);
 	const isHttps = target.protocol === 'https:';
 	const payload = isUndefined(options.body) ? void 0 : JSON.stringify(options.body);
 	const headers: Record<string, string | number> = {

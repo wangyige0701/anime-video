@@ -10,6 +10,8 @@ export default defineConfig({
 		env: {
 			SERVER_VIDEO_CONFIG_PREFIX: 'test',
 			SERVER_DATA_FILE_SAVE_DELAY: '0',
+			// 测试进程不允许出网：用例必须注入假上游，别真的去消耗 Bangumi 配额或模型 token
+			ANIME_VIDEO_TEST_NO_NETWORK: '1',
 		},
 	},
 	resolve: {

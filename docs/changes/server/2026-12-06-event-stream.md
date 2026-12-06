@@ -62,3 +62,7 @@
 - `docs/modules/server/bangumi-sync.md`「检索进度（事件推送）」；
 - `docs/modules/web/bangumi-sync.md`「检索进度」；
 - `server/AGENTS.md`、`web/AGENTS.md` 的相关条目。
+
+## 后续修正
+
+2026-12-06：本条的采集器还留在 `controller/SystemController.ts`，且保留了 `GET /data/system` 快照接口。同日已把采集循环拆到 `server/src/system/broadcast.ts`、在 `server/cli/server.ts` 接线，并删除无人调用的 `/data/system`。详见 [2026-12-06-system-info-module](2026-12-06-system-info-module.md)。

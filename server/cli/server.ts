@@ -5,6 +5,7 @@ import { createPromise } from '@wang-yige/utils';
 import config from '~shared/config-parser';
 import { runtimePath } from '~shared/runtime';
 import { createDiscoveryService, type DiscoveryService } from '~server/src/discovery/service';
+import { bindSystemInfoBroadcast } from '~server/src/system/broadcast';
 import { createAppServer, describeListenError, type AppServer } from './listen';
 import { createShutdownHandler } from './shutdown';
 
@@ -46,6 +47,10 @@ export default function getInstance() {
 	const decorator = new Decorator(dir);
 	let lastServer: AppServer | null = null;
 	let discovery: DiscoveryService | null = null;
+
+	// 系统信息是「有人连了事件流才采集」的生产者，绑在进程组装处而不是控制器模块：
+	// 控制器只负责路由，模块被 import 不等于服务已启动
+	bindSystemInfoBroadcast();
 
 	app.use(requestLog())
 		.use(error())

@@ -8,17 +8,19 @@
 
 季资料**平铺**在 `Season` 配置里（不嵌套 `profile` 子对象），旧配置零迁移：
 
-| 字段           | 配置存储           | 默认值 / 语义                               |
-| -------------- | ------------------ | ------------------------------------------- |
-| `description`  | 字符串             | 空串 = 未填写                               |
-| `date`         | `[year?, month?]`  | 空数组 = 未设置                             |
-| `types`        | `number[]`         | 复用 `shared/series-types`                  |
-| `status`       | `number`           | 复用可写系列状态，0 = 未设置                |
-| `images`       | `{ path, sort }[]` | `.img/` 引用（P1 接入），对外是绝对路径数组 |
-| `subjectIds`   | `number[]`         | 有序、首个为主条目；空数组 = 未绑定         |
-| `asEntry`      | `boolean`          | 缺省按 `subjectIds` 非空派生                |
-| `hostSeasonId` | `string`           | 未独立时并入的季 id；空串 = 并入系列        |
-| `seriesId`     | **不落盘**         | DTO-only，由父系列 id 派生                  |
+| 字段          | 配置存储          | 默认值 / 语义                |
+| ------------- | ----------------- | ---------------------------- |
+| `description` | 字符串            | 空串 = 未填写                |
+| `date`        | `[year?, month?]` | 空数组 = 未设置              |
+| `types`       | `number[]`        | 复用 `shared/series-types`   |
+| `status`      | `number`          | 复用可写系列状态，0 = 未设置 |
+
+写入只接受可写状态（`writableSeriesStatus`，即 2/3/4）；`0` 只由迁移缺省或 `DELETE /series/:id/status` 产生，季资料端点不能把状态改回「未设置」（真库验收时确认了这一语义，前端选择器同样只列可写状态）。
+| `images` | `{ path, sort }[]` | `.img/` 引用（P1 接入），对外是绝对路径数组 |
+| `subjectIds` | `number[]` | 有序、首个为主条目；空数组 = 未绑定 |
+| `asEntry` | `boolean` | 缺省按 `subjectIds` 非空派生 |
+| `hostSeasonId` | `string` | 未独立时并入的季 id；空串 = 并入系列 |
+| `seriesId` | **不落盘** | DTO-only，由父系列 id 派生 |
 
 读取层（`resolveSeasonConfig()`）补默认值并做归一化，**不写盘**；只有用户改动字段时才落盘。`images` 里历史单图字符串字段会顺带转成一条记录，但运行时仍只认 `.img/` 引用。
 

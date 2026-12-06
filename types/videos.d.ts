@@ -102,6 +102,16 @@ export type SeriesImagesStoreStruct = Array<{
 }>;
 
 /**
+ * 列表接口的一项：系列摘要 + 轻量季摘要。
+ *
+ * 季摘要字段**刻意不叫 `seasons`**：详情 DTO 的 `seasons` 是完整季（含 episodes），
+ * 同名会让「顺手拿来构造 Season 实例」变成静默 bug。需要 Season 时必须走详情/季详情接口。
+ */
+export interface SeriesIndexItem extends SeriesSummary {
+	seasonEntries: SeasonIndexItem[];
+}
+
+/**
  * 库文件（`.data/library.json`）中系列的存储形状。
  *
  * 与 DTO `Series` 的差异只有两处：
@@ -111,8 +121,9 @@ export type SeriesImagesStoreStruct = Array<{
  * 该类型同时被 `library/file.ts`（编码层）与 `data/series.ts`（业务层）引用，
  * 放在共享 `types/` 里避免两者互相 import 形成环。
  */
-export type SeriesStoreStruct = Omit<Series, 'path' | 'images'> & {
+export type SeriesStoreStruct = Omit<Series, 'path' | 'images' | 'seasons'> & {
 	images: SeriesImagesStoreStruct;
+	seasons: SeasonStoreStruct[];
 };
 
 /**
@@ -133,6 +144,86 @@ export interface Season {
 	 */
 	title: string;
 	episodes: Episode[];
+
+	/* ---- 季级独立元数据（全部可选存在于配置中，读取时补默认值） ---- */
+
+	/**
+	 * 季简介，空串表示未填写。
+	 */
+	description: string;
+	/**
+	 * 季上线时间，空数组表示未设置。
+	 */
+	date: [year?: number, month?: number];
+	/**
+	 * 季类型，复用 `shared/series-types` 的 id。
+	 */
+	types: number[];
+	/**
+	 * 季状态，复用 `shared/series-status` 的可写值，0 表示未设置。
+	 */
+	status: number;
+	/**
+	 * 季图集：图片库中的有序引用数组（对外是绝对路径），空数组表示未绑定。
+	 *
+	 * 与 `Series.images` 同构（path + sort），支持多张；首页季卡片只取首张。
+	 */
+	images: string[];
+	/**
+	 * 绑定的 Bangumi 条目 id 列表（有序，首个为主条目）。
+	 *
+	 * 用数组而不是单值：一个季可能对应 split cour 的两个条目。空数组 = 未绑定。
+	 */
+	subjectIds: number[];
+	/**
+	 * 是否作为独立条目展示。
+	 *
+	 * 字段缺省时按 `subjectIds` 非空派生，派生只发生在读取层一处，调用方只读该字段。
+	 */
+	asEntry: boolean;
+	/**
+	 * 未独立时并入的目标季 id；空串表示并入系列条目。
+	 *
+	 * 非空且不是同系列独立季 id 时按空串处理（归一化在读取层与写入校验各做一次）。
+	 */
+	hostSeasonId: string;
+	/**
+	 * 所属系列 id（**DTO 字段，不落盘**，读取时由父系列派生）。
+	 *
+	 * 季详情页用它做面包屑、`markViewed(seriesId)`、回落系列首图。
+	 */
+	seriesId: string;
+}
+
+/**
+ * 库文件中季的存储形状。
+ *
+ * 与 DTO 的差异：`images` 存图片引用与排序（不存绝对路径），`seriesId` 是派生字段不落盘。
+ */
+export type SeasonStoreStruct = Omit<Season, 'images' | 'seriesId'> & {
+	images: SeriesImagesStoreStruct;
+};
+
+/**
+ * 首页条目所需的季摘要：不含 episodes，字段与 Season 对齐。
+ */
+export interface SeasonIndexItem {
+	id: string;
+	seriesId: string;
+	seriesTitle: string;
+	sort: number;
+	title: string;
+	description: string;
+	date: [year?: number, month?: number];
+	types: number[];
+	status: number;
+	/** 首图绝对路径（= images[0]），列表只带这一张，不传整个图集 */
+	cover: string;
+	/** 图集张数，用于卡片角标与「还有 N 张」提示 */
+	imageCount: number;
+	subjectIds: number[];
+	asEntry: boolean;
+	hostSeasonId: string;
 }
 
 /**
@@ -162,4 +253,10 @@ export interface Episode {
 	 * 历史数据可能没有该字段，读取时按 `main` 处理；同步 Bangumi 时会按官方剧集类型写入。
 	 */
 	kind: EpisodeKind;
+	/**
+	 * 片源标识，形如 `mikan:<infohash>`；空串表示未知（本地导入或手动拷贝）。
+	 *
+	 * 只用于追溯与换源去重（同一 infohash 不重复下载），播放/排序/同步都不依赖它。
+	 */
+	sourceId: string;
 }

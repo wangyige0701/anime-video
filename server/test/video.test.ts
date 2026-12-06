@@ -404,9 +404,32 @@ describe('Video Data Config', () => {
 			expect(await episode.kind).toBe('main');
 			// DTO 出口由字段表派生，键集合与顺序必须与接口契约一致。
 			const episodeDetail = await episode.getValue();
-			expect(Object.keys(episodeDetail)).toEqual(['id', 'sort', 'path', 'extension', 'title', 'kind']);
+			expect(Object.keys(episodeDetail)).toEqual([
+				'id',
+				'sort',
+				'path',
+				'extension',
+				'title',
+				'kind',
+				'sourceId',
+			]);
 			const seasonDetail = await season.getValue();
-			expect(Object.keys(seasonDetail)).toEqual(['id', 'sort', 'path', 'title', 'episodes']);
+			expect(Object.keys(seasonDetail)).toEqual([
+				'id',
+				'sort',
+				'path',
+				'title',
+				'description',
+				'date',
+				'types',
+				'status',
+				'images',
+				'subjectIds',
+				'asEntry',
+				'hostSeasonId',
+				'seriesId',
+				'episodes',
+			]);
 			expect(Object.keys(seasonDetail.episodes[0]!)).toEqual([
 				'id',
 				'sort',
@@ -414,6 +437,7 @@ describe('Video Data Config', () => {
 				'extension',
 				'title',
 				'kind',
+				'sourceId',
 			]);
 			const seriesSummary = await series.getValueOmitSeasons();
 			expect(Object.keys(seriesSummary)).toEqual([
@@ -754,6 +778,103 @@ describe('Video Data Config', () => {
 			await Series.updateSeries();
 			await Series.clearCache();
 		}
+	});
+
+	it('Should persist season profile, entry and index DTO', async () => {
+		const all = await Series.getAllSeries();
+		const series = all.find((item) => item.getSeriesName() === '视频1')!;
+		const seasons = await series.seasons;
+		const season = seasons[0]!;
+		const seasonId = await season.id;
+
+		// 资料：空标题回落季目录名，subjectIds 只留正整数且去重保序，日期写年月
+		await season.updateProfile({
+			title: '   ',
+			description: '季简介',
+			date: { year: 2025, month: 10 },
+			types: [1, 3],
+			status: 3,
+			subjectIds: [12345, 12345, 0, -1],
+		});
+		expect(await season.title).toBe(season.getSeasonName());
+		expect(await season.description).toBe('季简介');
+		expect(await season.date).toEqual([2025, 10]);
+		expect(await season.subjectIds).toEqual([12345]);
+		// 绑定不会自动把季翻成独立条目：缺省派生只发生在读取层，写入后保持原值
+		expect(await season.asEntry).toBe(false);
+		expect(await season.seriesId).toBe(await series.id);
+
+		await series.waitDataSave();
+		const seriesId = await series.id;
+		const saved = (await getJsonFIle()).find((item: any) => item.id === seriesId)!;
+		const savedSeason = saved.seasons.find((item: any) => item.id === seasonId);
+		expect(savedSeason.description).toBe('季简介');
+		expect(savedSeason.date).toEqual([2025, 10]);
+		expect(savedSeason.subjectIds).toEqual([12345]);
+		// 配置里不出现绝对路径：季只存目录名，图集存引用
+		expect(savedSeason.path).toBe(season.getSeasonName());
+		expect(savedSeason.images).toEqual([]);
+
+		// 日期传 null 表示清除
+		await season.updateProfile({ date: null });
+		expect(await season.date).toEqual([]);
+
+		// 独立：忽略并清空挂靠
+		await season.updateEntry(true, 'not-a-season');
+		expect(await season.asEntry).toBe(true);
+		expect(await season.hostSeasonId).toBe('');
+
+		// 未独立：可以并入另一个独立季
+		const other = seasons[1]!;
+		await other.updateEntry(true, '');
+		await season.updateEntry(false, await other.id);
+		expect(await season.asEntry).toBe(false);
+		expect(await season.hostSeasonId).toBe(await other.id);
+
+		// 目标不是独立季 → 整次拒绝，不落半截数据
+		await other.updateEntry(false, '');
+		await expect(season.updateEntry(false, await other.id)).rejects.toThrow('未独立');
+		expect(await season.hostSeasonId).toBe(await other.id);
+
+		// 列表 DTO：季摘要带 seriesId / cover / imageCount，且不含 episodes
+		const index = await series.getValueForIndex();
+		expect(Object.keys(index)).toEqual([
+			'id',
+			'path',
+			'name',
+			'title',
+			'images',
+			'description',
+			'date',
+			'types',
+			'mergedIds',
+			'mergedSeasonOrder',
+			'mergedImageOrder',
+			'status',
+			'seasonEntries',
+		]);
+		const entry = index.seasonEntries.find((item) => item.id === seasonId)!;
+		expect(Object.keys(entry)).toEqual([
+			'id',
+			'sort',
+			'title',
+			'description',
+			'date',
+			'types',
+			'status',
+			'subjectIds',
+			'asEntry',
+			'hostSeasonId',
+			'seriesId',
+			'seriesTitle',
+			'cover',
+			'imageCount',
+		]);
+		expect(entry.seriesId).toBe(await series.id);
+		expect(entry.seriesTitle).toBe(await series.title);
+		expect(entry.cover).toBe('');
+		expect(entry.imageCount).toBe(0);
+		expect('episodes' in entry).toBe(false);
 	});
 
 	it('Should map a missing video resource to a not-found error', async () => {

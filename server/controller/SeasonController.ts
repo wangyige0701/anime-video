@@ -2,8 +2,10 @@ import type Koa from 'koa';
 import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
 import { Series } from '~server/data/series';
+import type { Season } from '~server/data/season';
 import { Validate } from '~server/decorators/validate';
 import { seasonSortSchema, seasonTitleSchema } from '~server/src/schema/season-fields';
+import { seasonEntrySchema, seasonProfileSchema } from '~server/src/schema/season-profile';
 
 @Singleton()
 @Controller(ServerRoot.DATA)
@@ -42,5 +44,63 @@ export class SeasonController {
 		ctx.log.info({ event: 'season.title.updated', seasonId, title }, 'Season title updated');
 		// 空标题会被数据层还原为默认标题，返回实际标题供前端同步。
 		return ctx.Success(await season.title);
+	}
+
+	/**
+	 * 覆盖季资料（字段可选，只写传入项）。
+	 *
+	 * 返回完整季 DTO，前端整体替换本地字段：同步确认页可能同时改多个字段，
+	 * 逐字段回填容易漏；并发编辑采用最后写入生效（与系列字段端点一致）。
+	 */
+	@HttpMethod.Put('/season/:seasonId/profile')
+	@Validate(() => seasonProfileSchema)
+	public async updateSeasonProfile(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
+		const patch = ctx.request.body as Parameters<Season['updateProfile']>[0];
+		const season = await this.commitSeason(ctx, seasonId, (season) => season.updateProfile(patch), {
+			event: 'season.profile.updated',
+			message: 'Season profile updated',
+			details: { fields: Object.keys(patch) },
+		});
+		return ctx.Success(await season.getValue());
+	}
+
+	/** 设置 `asEntry` / `hostSeasonId`；两者互斥由数据层校验 */
+	@HttpMethod.Put('/season/:seasonId/entry')
+	@Validate(() => seasonEntrySchema)
+	public async updateSeasonEntry(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
+		const { asEntry, hostSeasonId } = ctx.request.body as { asEntry: boolean; hostSeasonId?: string };
+		const season = await this.commitSeason(
+			ctx,
+			seasonId,
+			(season) => season.updateEntry(asEntry, hostSeasonId ?? ''),
+			{
+				event: 'season.entry.updated',
+				message: 'Season entry updated',
+				details: { asEntry, hostSeasonId: hostSeasonId ?? '' },
+			},
+		);
+		return ctx.Success(await season.getValue());
+	}
+
+	/**
+	 * 季写入的公共流程：取实体 → 写入 → 等待落盘 → 记日志。
+	 *
+	 * 与 `SeriesController.commitSeries()` 同构；新增季写端点时复用它，
+	 * 不要各自重复这四步（漏任何一步都会「接口已返回但未落盘」或「改了没日志」）。
+	 */
+	private async commitSeason(
+		ctx: Koa.Context,
+		seasonId: string,
+		apply: (season: Season) => Promise<void>,
+		log: { event: string; message: string; details?: Record<string, unknown> },
+	) {
+		const season = await Series.getSeasonById(seasonId);
+		await apply(season);
+		await season.waitDataSave();
+		ctx.log.info(
+			{ event: log.event, seasonId, seriesId: season.getSeries().getSeriesId(), ...log.details },
+			log.message,
+		);
+		return season;
 	}
 }

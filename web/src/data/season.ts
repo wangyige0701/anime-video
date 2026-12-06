@@ -2,7 +2,13 @@ import type { Season as ISeason } from '~types/videos';
 import type { Fn } from '@wang-yige/utils';
 import { ref, unref } from 'vue';
 import { Common, patchField, serverTitle, type FieldRefs } from './common';
-import { updateSeasonSort, updateSeasonTitle } from '@/api/season';
+import {
+	updateSeasonEntry,
+	updateSeasonProfile,
+	updateSeasonSort,
+	updateSeasonTitle,
+	type SeasonProfilePatch,
+} from '@/api/season';
 import { Episode } from './episode';
 
 type SeasonValue = Omit<ISeason, 'episodes'>;
@@ -15,9 +21,18 @@ export class Season extends Common implements SeasonValue {
 		sort: ref(0),
 		path: ref(''),
 		title: ref(''),
+		description: ref(''),
+		date: ref<[number?, number?]>([]),
+		types: ref<number[]>([]),
+		status: ref(0),
+		images: ref<string[]>([]),
+		subjectIds: ref<number[]>([]),
+		asEntry: ref(false),
+		hostSeasonId: ref(''),
+		seriesId: ref(''),
 	};
 
-	private requestStatus = this.createStatus('title', 'sort');
+	private requestStatus = this.createStatus('title', 'sort', 'profile', 'entry');
 
 	private _episodes!: Ref<Episode[]>;
 	private episodesTrack!: Fn<[]>;
@@ -71,6 +86,44 @@ export class Season extends Common implements SeasonValue {
 		return this.values.title.value;
 	}
 
+	public get description() {
+		return this.values.description.value;
+	}
+
+	public get date() {
+		return this.values.date.value;
+	}
+
+	public get types() {
+		return this.values.types.value;
+	}
+
+	public get status() {
+		return this.values.status.value;
+	}
+
+	/** 季图集，按顺序的绝对路径；首张即卡片封面 */
+	public get images() {
+		return this.values.images.value;
+	}
+
+	public get subjectIds() {
+		return this.values.subjectIds.value;
+	}
+
+	public get asEntry() {
+		return this.values.asEntry.value;
+	}
+
+	public get hostSeasonId() {
+		return this.values.hostSeasonId.value;
+	}
+
+	/** 所属系列 id（DTO 派生字段） */
+	public get seriesId() {
+		return this.values.seriesId.value;
+	}
+
 	public get episodes() {
 		this.episodesTrack();
 		return unref(this._episodes);
@@ -84,6 +137,14 @@ export class Season extends Common implements SeasonValue {
 
 	public get sortRef() {
 		return this.requestStatus.get('sort');
+	}
+
+	public get profileRef() {
+		return this.requestStatus.get('profile');
+	}
+
+	public get entryRef() {
+		return this.requestStatus.get('entry');
 	}
 	// endregion
 
@@ -120,6 +181,36 @@ export class Season extends Common implements SeasonValue {
 	 */
 	public syncSort(sort: number) {
 		this.values.sort.value = sort;
+	}
+	// endregion
+
+	// region 资料与条目归属
+	/**
+	 * 覆盖季资料并整体替换本地字段。
+	 *
+	 * 不做逐字段乐观更新：同步确认页可能一次改多个字段，逐字段回填容易漏；
+	 * 失败时本地保持不变，由调用方提示重试。
+	 */
+	public async updateProfile(patch: SeasonProfilePatch) {
+		const season = await this.requestStatus.run('profile', () => updateSeasonProfile(this.id, patch));
+		this.applyDto(season);
+		return season;
+	}
+
+	/** 设置条目归属（是否独立、未独立时并入哪个季） */
+	public async updateEntry(asEntry: boolean, hostSeasonId = '') {
+		const season = await this.requestStatus.run('entry', () =>
+			updateSeasonEntry(this.id, { asEntry, hostSeasonId }),
+		);
+		this.applyDto(season);
+		return season;
+	}
+
+	/** 服务端返回完整季 DTO，用它整体覆盖本地字段（episodes 由 `setEpisodes` 单独维护） */
+	private applyDto(season: ISeason) {
+		for (const key of Object.keys(this.values) as Array<keyof SeasonValue>) {
+			(this.values[key] as Ref<unknown>).value = season[key];
+		}
 	}
 	// endregion
 }

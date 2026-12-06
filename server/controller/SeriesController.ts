@@ -22,11 +22,11 @@ const maxSeriesType = seriesTypes[seriesTypes.length - 1].id;
 @Controller(ServerRoot.DATA)
 export class SeriesController {
 	/**
-	 * 获取所有视频系列信息，不包含视频季和视频集信息
+	 * 获取所有视频系列信息，包含季摘要（`seasonEntries`），不包含集信息。
 	 */
 	@HttpMethod.Get('/series')
 	public async getSeries(@Context() ctx: Koa.Context) {
-		const series = Promise.all((await Series.getAllSeries()).map((series) => series.getValueOmitSeasons()));
+		const series = Promise.all((await Series.getAllSeries()).map((series) => series.getValueForIndex()));
 		return ctx.Success(await series);
 	}
 

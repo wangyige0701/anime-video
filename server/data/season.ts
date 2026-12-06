@@ -1,19 +1,62 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
-import type { Season as ISeason } from '~types/videos';
+import type { Season as ISeason, SeasonIndexItem, SeasonStoreStruct } from '~types/videos';
+import { Status } from '~shared/http-status';
+import { ApiError } from '~server/src/error';
+import { normalizeHostSeasonId, normalizeSubjectIds } from '~shared/season-entry';
+import type { SeriesImagesStoreStruct } from '~types/videos';
 import type { Series } from './series';
 import { isDirectory, isFileExist } from '~server/src/utils/fs';
 import { Episode } from './episode';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
 
 type SeasonValue = Omit<ISeason, 'episodes'>;
+type SeasonStore = SeasonStoreStruct;
 
-export class Season extends Entity<ISeason, SeasonValue> implements ServerToPromise<SeasonValue> {
+/** `updateProfile()` 接受的字段集合：全部可选，只写传入项 */
+export interface SeasonProfilePatch {
+	title?: string;
+	description?: string;
+	date?: { year?: number; month?: number } | null;
+	types?: number[];
+	status?: number;
+	subjectIds?: number[];
+}
+
+export class Season extends Entity<SeasonStore, SeasonValue> implements ServerToPromise<SeasonValue> {
 	protected static cache: Map<string, Season> = new Map();
 
-	/** 对外 DTO 字段，顺序与 `getValue()` 的键顺序一致 */
-	private static readonly VALUE_FIELDS = ['id', 'sort', 'path', 'title'] as const;
+	/** 对外 DTO 字段，顺序与 `getValue()` 的键顺序一致（`episodes` 由 `getValue()` 追加在末尾） */
+	private static readonly VALUE_FIELDS = [
+		'id',
+		'sort',
+		'path',
+		'title',
+		'description',
+		'date',
+		'types',
+		'status',
+		'images',
+		'subjectIds',
+		'asEntry',
+		'hostSeasonId',
+		'seriesId',
+	] as const;
+
+	/** 列表摘要字段：与 DTO 同形，只额外补 `cover` / `imageCount` / `seriesTitle` */
+	private static readonly INDEX_FIELDS = [
+		'id',
+		'sort',
+		'title',
+		'description',
+		'date',
+		'types',
+		'status',
+		'subjectIds',
+		'asEntry',
+		'hostSeasonId',
+	] as const;
 
 	public static async clearCache() {
 		for (const [_key, season] of this.cache) {
@@ -94,8 +137,16 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 	 * 配置中的 `path` 只是季目录名，对外必须是绝对路径。
 	 * 该映射必须留在字段定义里，`getValue()` 通过 `collect()` 取值时才会生效。
 	 */
-	protected readonly readers: FieldReaders<ISeason, SeasonValue> = {
+	protected readonly readers: FieldReaders<SeasonStore, SeasonValue> = {
 		path: (store) => path.resolve(this.series.getDirectory(), store.path),
+		// 配置存引用名 + 排序，对外统一是排序后的绝对路径。
+		images: (store) =>
+			store.images
+				.slice()
+				.sort((a, b) => a.sort - b.sort)
+				.map((image) => path.join(this.series.getDirectory(), image.path)),
+		// DTO-only：季详情页需要它做面包屑与回落，存储结构本来就嵌套在系列里。
+		seriesId: () => this.series.getSeriesId(),
 	};
 
 	/**
@@ -122,7 +173,7 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 		this.directory = directory;
 		this.hashId = id;
 
-		const { resolve, reject, promise } = createPromise<ISeason>();
+		const { resolve, reject, promise } = createPromise<SeasonStore>();
 		this.store = promise;
 		// 集关系在构造时即开始派生（与原 registerEpisodes 的时机一致），
 		// 缓存回收等清理路径读取的是已完成或进行中的扫描结果。
@@ -149,6 +200,24 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 
 	public async getValueOmitEpisodes() {
 		return await this.collect(Season.VALUE_FIELDS);
+	}
+
+	/**
+	 * 列表接口用的季摘要。
+	 *
+	 * 不递归 episodes、不展开整个图集：只带首图与张数，避免首屏 JSON 随季数放大。
+	 * `seriesTitle` 供季卡片标注所属系列（成员系列的季也能标出主系列）。
+	 */
+	public async getValueForIndex(): Promise<SeasonIndexItem> {
+		const value = await this.collect(Season.INDEX_FIELDS);
+		const [images, seriesTitle] = await Promise.all([this.images, this.series.title]);
+		return {
+			...value,
+			seriesId: this.series.getSeriesId(),
+			seriesTitle,
+			cover: images[0] ?? '',
+			imageCount: images.length,
+		};
 	}
 
 	public toJSON() {
@@ -205,6 +274,47 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 		return this.field('title');
 	}
 
+	public get description() {
+		return this.field('description');
+	}
+
+	public get date() {
+		return this.field('date');
+	}
+
+	public get types() {
+		return this.field('types');
+	}
+
+	public get status() {
+		return this.field('status');
+	}
+
+	/** 季图集，按 sort 排列的绝对路径；首张即首页季卡片封面 */
+	public get images() {
+		return this.field('images');
+	}
+
+	/** 绑定的 Bangumi 条目 id（有序，首个为主条目） */
+	public get subjectIds() {
+		return this.field('subjectIds');
+	}
+
+	/** 是否作为独立条目展示；缺省派生已在 `resolveSeasonConfig()` 完成 */
+	public get asEntry() {
+		return this.field('asEntry');
+	}
+
+	/** 未独立时并入的目标季 id，空串表示并入系列 */
+	public get hostSeasonId() {
+		return this.field('hostSeasonId');
+	}
+
+	/** 所属系列 id（DTO-only，由父系列派生） */
+	public get seriesId() {
+		return this.field('seriesId');
+	}
+
 	public get episodes() {
 		return (this.episodePromise ??= this.store.then(() => Episode.getAllEpisodes(this)));
 	}
@@ -237,6 +347,68 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 	/** 更新季标题；空标题（含纯空白）恢复默认标题，即季目录名 */
 	public async updateTitle(title: string) {
 		await this.write('title', title.trim() || this.seasonName);
+	}
+
+	/**
+	 * 覆盖季资料（字段全部可选，只写传入项）。
+	 *
+	 * 一次提交多个字段，因为同步确认页是一次原子写入，拆成多个请求会出现「写了一半」的中间态。
+	 * - `title` 空串 = 回落季目录名（与 `updateTitle()` 同一规则）；
+	 * - `date` 传 `null` = 清除，传对象 = 写入该年月；
+	 * - `subjectIds` 与读取层同一套归一化（正整数、去重保序）。
+	 *
+	 * 图集不在这里写：`updateImages()` 是单独入口，避免两条写路径、两套校验。
+	 */
+	public async updateProfile(patch: SeasonProfilePatch) {
+		if (patch.title !== undefined) {
+			await this.write('title', patch.title.trim() || this.seasonName);
+		}
+		if (patch.description !== undefined) {
+			await this.write('description', patch.description);
+		}
+		if (patch.date !== undefined) {
+			await this.write('date', patch.date ? [patch.date.year, patch.date.month] : []);
+		}
+		if (patch.types !== undefined) {
+			await this.write('types', [...new Set(patch.types)]);
+		}
+		if (patch.status !== undefined) {
+			await this.write('status', patch.status);
+		}
+		if (patch.subjectIds !== undefined) {
+			await this.write('subjectIds', normalizeSubjectIds(patch.subjectIds));
+		}
+	}
+
+	/**
+	 * 设置条目归属（是否独立、未独立时并入哪个季）。
+	 *
+	 * 两者互斥：`asEntry=true` 时忽略并清空 `hostSeasonId`（独立季不再「属于」谁，不报错）；
+	 * `asEntry=false` 时目标必须是同系列、非自身、本身独立的季，否则 400。
+	 * 这样不会把矛盾状态写进库文件，读取层也不用猜。
+	 */
+	public async updateEntry(asEntry: boolean, hostSeasonId: string) {
+		if (asEntry) {
+			await this.write('asEntry', true);
+			await this.write('hostSeasonId', '');
+			return;
+		}
+		const independent = [] as string[];
+		for (const season of await this.series.seasons) {
+			if (season === this) {
+				continue;
+			}
+			if (await season.asEntry) {
+				independent.push(await season.id);
+			}
+		}
+		const target = normalizeHostSeasonId(hostSeasonId, independent, await this.id);
+		if (hostSeasonId && !target) {
+			const message = '不能并入一个不属于本系列的季或未独立展示的季';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		await this.write('asEntry', false);
+		await this.write('hostSeasonId', target);
 	}
 
 	public async updateEpisodeSort(getTarget: () => Episode | Promise<Episode>, position: number) {
@@ -346,7 +518,7 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 	}
 	// endregion
 
-	private async initialize(resolve: PromiseResolve<ISeason>, reject: PromiseReject) {
+	private async initialize(resolve: PromiseResolve<SeasonStore>, reject: PromiseReject) {
 		if (!(await isFileExist(this.directory))) {
 			return reject(new Error(`季目录 ${this.directory} 不存在`));
 		}
@@ -363,7 +535,7 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 		this.resolveSeasonConfig(configs, resolve);
 	}
 
-	private resolveSeasonConfig(configs: ISeason[], resolve: PromiseResolve<ISeason>) {
+	private resolveSeasonConfig(configs: SeasonStore[], resolve: PromiseResolve<SeasonStore>) {
 		const id = this.hashId;
 		// 排序要从 1 开始
 		const sort = Math.max(0, ...configs.map((item) => item.sort)) + 1;
@@ -373,15 +545,73 @@ export class Season extends Entity<ISeason, SeasonValue> implements ServerToProm
 				sort: sort,
 				path: this.seasonName,
 				title: this.seasonName,
+				description: '',
+				date: [],
+				types: [],
+				status: 0,
+				images: [],
+				subjectIds: [],
+				asEntry: false,
+				hostSeasonId: '',
 				episodes: [],
-			} satisfies ISeason);
+			} satisfies SeasonStore);
 		}
 		const config = configs.find((item) => item.id === id)!;
 		config.id = id;
 		config.sort = config.sort || sort;
 		config.path = this.seasonName;
 		config.title = config.title || this.seasonName;
+
+		// 季级元数据只在内存里补默认值，不因为扫描而写盘：只有用户真正改动字段时才落盘。
+		config.description = config.description ?? '';
+		config.date = Array.isArray(config.date) ? config.date : [];
+		config.types = Array.isArray(config.types) ? config.types : [];
+		config.status = config.status ?? 0;
+		config.images = normalizeSeasonImages(
+			(config as { images?: unknown }).images ?? (config as { image?: unknown }).image,
+		);
+		delete (config as { image?: unknown }).image;
+		config.subjectIds = normalizeSubjectIds(config.subjectIds);
+		// 缺省按「有绑定即独立」派生，只在这一处发生；前端与编排层只读 asEntry。
+		config.asEntry = typeof config.asEntry === 'boolean' ? config.asEntry : config.subjectIds.length > 0;
+		config.hostSeasonId = typeof config.hostSeasonId === 'string' ? config.hostSeasonId : '';
+		// 独立季不「属于」谁；指向自身的悬空值回落到「并入系列」。
+		if (config.asEntry || config.hostSeasonId === id) {
+			config.hostSeasonId = '';
+		}
+
 		config.episodes = config.episodes || [];
 		resolve(config);
 	}
+}
+
+/**
+ * 归一化季图集配置。
+ *
+ * 接受 `{ path, sort }[]`；历史单图字段（字符串）在这里顺带转成一条记录，
+ * 迁移脚本仍应把文件搬进 `.img` 并改写引用（P1）。脏值逐项丢弃，不阻断整个季。
+ */
+function normalizeSeasonImages(value: unknown): SeriesImagesStoreStruct {
+	if (typeof value === 'string') {
+		return value ? [{ path: value, sort: 1 }] : [];
+	}
+	if (!Array.isArray(value)) {
+		return [];
+	}
+	const images = [] as SeriesImagesStoreStruct;
+	for (const item of value) {
+		if (!item || typeof item !== 'object') {
+			continue;
+		}
+		const reference = (item as { path?: unknown }).path;
+		if (typeof reference !== 'string' || !reference) {
+			continue;
+		}
+		const sort = (item as { sort?: unknown }).sort;
+		images.push({
+			path: reference,
+			sort: typeof sort === 'number' && Number.isFinite(sort) ? sort : images.length + 1,
+		});
+	}
+	return images;
 }

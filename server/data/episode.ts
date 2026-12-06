@@ -14,7 +14,7 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 	protected static cache: Map<string, Episode> = new Map();
 
 	/** 对外 DTO 字段，顺序与 `getValue()` 的键顺序一致 */
-	private static readonly VALUE_FIELDS = ['id', 'sort', 'path', 'extension', 'title', 'kind'] as const;
+	private static readonly VALUE_FIELDS = ['id', 'sort', 'path', 'extension', 'title', 'kind', 'sourceId'] as const;
 
 	public static async clearCache() {
 		this.cache.clear();
@@ -167,6 +167,11 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 	public get kind() {
 		return this.field('kind');
 	}
+
+	/** 片源标识（`mikan:<infohash>` / `upload` / 空串）；只用于追溯与换源去重，不参与播放 */
+	public get sourceId() {
+		return this.field('sourceId');
+	}
 	// endregion
 
 	// region 更新集数据
@@ -196,6 +201,11 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 	 */
 	public async updateKind(kind: EpisodeKind) {
 		await this.write('kind', isEpisodeKind(kind) ? kind : 'main');
+	}
+
+	/** 写入片源标识；换源成功后补一个追溯字段，集 id、路径、标题都不变 */
+	public async updateSourceId(sourceId: string) {
+		await this.write('sourceId', sourceId.trim());
 	}
 	// endregion
 
@@ -230,6 +240,7 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 				extension: extension,
 				title: fileName,
 				kind: 'main',
+				sourceId: '',
 			});
 		}
 		const config = configs.find((config) => config.id === id)!;
@@ -240,6 +251,8 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		config.title = config.title || fileName;
 		// 历史配置没有 kind，按正片补齐，避免 DTO 漏字段
 		config.kind = isEpisodeKind(config.kind) ? config.kind : 'main';
+		// 旧数据没有该字段；读到空串即「来源未知」，不需要迁移。
+		config.sourceId = typeof config.sourceId === 'string' ? config.sourceId : '';
 		resolve(config);
 	}
 }

@@ -15,6 +15,7 @@ export class Episode extends Common implements IEpisode {
 		extension: ref(''),
 		title: ref(''),
 		kind: ref<EpisodeKind>('main'),
+		sourceId: ref(''),
 	};
 
 	private requestStatus = this.createStatus('title', 'sort', 'kind');
@@ -31,6 +32,8 @@ export class Episode extends Common implements IEpisode {
 		}
 		// 历史数据没有 kind，按正片兜底，避免界面出现空白标记
 		this.values.kind.value = isEpisodeKind(episode.kind) ? episode.kind : 'main';
+		// 旧数据没有片源标识，空串即「来源未知」
+		this.values.sourceId.value = typeof episode.sourceId === 'string' ? episode.sourceId : '';
 
 		Episode.cache.set(episode.id, this);
 	}
@@ -59,6 +62,11 @@ export class Episode extends Common implements IEpisode {
 
 	public get kind() {
 		return this.values.kind.value;
+	}
+
+	/** 片源标识；只用于追溯与换源去重，界面不直接展示 */
+	public get sourceId() {
+		return this.values.sourceId.value;
 	}
 	// endregion
 

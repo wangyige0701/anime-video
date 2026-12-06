@@ -1,13 +1,15 @@
-import type { Series, SeriesMergeResult } from '~types/videos';
+import type { Series, SeriesIndexItem, SeriesMergeResult } from '~types/videos';
 import { AxiosRequest } from 'axios-useful';
 import { ServerRoot } from '~shared/server-route-config';
 import { API } from '@/api';
 
 /**
- * 获取所有系列信息，不包含视频集和视频季信息
+ * 获取所有系列信息与季摘要（`seasonEntries`），不包含集信息。
+ *
+ * 季摘要刻意不叫 `seasons`：它不含 episodes，不能拿来构造 Season 实例。
  */
 export function getSeries() {
-	return API.get<any, Series[]>(`${ServerRoot.DATA}/series`, {
+	return API.get<any, SeriesIndexItem[]>(`${ServerRoot.DATA}/series`, {
 		retry: {
 			count: 2,
 			delay: 500,
@@ -16,7 +18,7 @@ export function getSeries() {
 }
 
 export function refreshSeries() {
-	return API.post<any, Series[]>(`${ServerRoot.DATA}/series/refresh`, null, {
+	return API.post<any, SeriesIndexItem[]>(`${ServerRoot.DATA}/series/refresh`, null, {
 		single: {
 			type: AxiosRequest.Single.PREV,
 		},

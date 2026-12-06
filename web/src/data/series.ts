@@ -1,4 +1,4 @@
-import type { Series as ISeries } from '~types/videos';
+import type { Series as ISeries, SeriesIndexItem, SeasonIndexItem } from '~types/videos';
 import { ref, unref } from 'vue';
 import { createPromise, type Fn } from '@wang-yige/utils';
 import {
@@ -217,9 +217,17 @@ export class Series extends Common implements SeriesValue {
 	private seasonsUpdate!: Fn<[Season[]]>;
 
 	/**
+	 * 列表态季摘要（`seasonEntries`），与详情态的 `seasons`（领域对象）分开。
+	 *
+	 * 为列表把所有季实例化会让 `getSeriesDetail()` 误判「季已挂载」而跳过 episodes 加载，
+	 * 因此列表只保存摘要，绝不据此构造 `Season`。
+	 */
+	private seasonEntriesValue = ref<SeasonIndexItem[]>([]);
+
+	/**
 	 * 系列构造函数，因为季和集需要初始化后才能有数据，所以不要直接实例化系列对象，而是通过静态成员方法获取
 	 */
-	constructor(series: ISeries) {
+	constructor(series: ISeries | SeriesIndexItem) {
 		if (Series.cache.has(series.id)) {
 			return Series.cache.get(series.id)!;
 		}
@@ -236,6 +244,9 @@ export class Series extends Common implements SeriesValue {
 			: [];
 		this.values.mergedImageOrder.value = Array.isArray(series.mergedImageOrder)
 			? series.mergedImageOrder.slice()
+			: [];
+		this.seasonEntriesValue.value = Array.isArray((series as SeriesIndexItem).seasonEntries)
+			? ((series as SeriesIndexItem).seasonEntries ?? []).slice()
 			: [];
 
 		if (!Series.hasBindCache(series.id)) {
@@ -313,6 +324,16 @@ export class Series extends Common implements SeriesValue {
 	public get seasons() {
 		this.seasonsTrack();
 		return unref(this._seasons);
+	}
+
+	/** 列表态季摘要；不要把这里的元素当作 `Season` 实例使用 */
+	public get seasonEntries() {
+		return this.seasonEntriesValue.value;
+	}
+
+	/** 季资料写入后同步列表摘要（标题、日期、状态、首图都可能变） */
+	public syncSeasonEntries(entries: SeasonIndexItem[]) {
+		this.seasonEntriesValue.value = entries.slice();
 	}
 	// endregion
 

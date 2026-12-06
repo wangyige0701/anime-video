@@ -179,6 +179,7 @@ Series 只扫描允许根目录的直接子目录；Season 只扫描 series 的�
 - `getPromise()` / `getConfig()` 暴露实体初始化及其配置对象。
 - `getValue()` 等待全部属性并返回普通 DTO；Series/Season 的完整版会递归装配子级。
 - `getValueOmitSeasons()` 和 `getValueOmitEpisodes()` 避免为列表接口不必要地递归读取子级。
+- `GET /data/series` 用 `Series.getValueForIndex()`：系列摘要 + `seasonEntries`（季摘要，含 `seriesId` / `seriesTitle` / `cover` / `imageCount`，不含 episodes）。**字段刻意不叫 `seasons`**，也禁止用列表摘要构造 `Season` 实例；需要完整季时走详情或季详情接口。
 - `toJSON()` 只提供便于诊断的实体描述，不是 API DTO。
 
 cache 删除必须级联：删除 Series 时删除其 Season/Episode，删除 Season 时删除其 Episode；全量 clear 同时让 `Series.isIndexed` 回到 false。新增实体类型或父子关系时必须维护对应清理路径。
@@ -206,9 +207,13 @@ Series 还负责 title、description、date、types、status 更新。`addTypes(
 
 `Season.getAllSeasons(series)` 扫描 series 的直接子目录和指向目录的符号链接，并跳过所有点开头的目录（`.img`、`.data` 不能变成季）。每个 season 从所属 series 的嵌套配置读取或创建：ID 来自 `series.makeId(季目录名)`，默认 sort 为现有最大值加 1，path 保存目录名，title 默认目录名，episodes 默认为空。结果按 sort 升序返回。
 
+**季级元数据的默认值只在内存里补，不因为扫描写盘**（只有用户改动字段才落盘）：`description=''`、`date=[]`、`types=[]`、`status=0`、`images=[]`、`subjectIds=[]`（`normalizeSubjectIds()` 只留正整数、去重保序）、`asEntry` 缺省按「`subjectIds` 非空」派生、`hostSeasonId=''`。独立季不「属于」谁，读取层会清掉 `hostSeasonId`；指向自身或非独立季的值同样回落空串。**派生只发生在这一处**，前端与编排层只读 `asEntry`。
+
+季资料与条目归属的细节见 `docs/modules/server/season-profile.md`。
+
 扫描完成后，Season 会从配置数组删除磁盘上已不存在的季，并级联回收属于当前 series 的失效 Season/Episode cache，然后等待所属 Data 保存。
 
-`Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内，并跳过点开头的临时文件（`.upload-*.part`）；其他文件、目录和链接文件不会登记。新 episode 的 ID 来自 `season.makeId(文件名)`，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename。结果按 sort 升序返回。
+`Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内，并跳过点开头的临时文件（`.upload-*.part`）；其他文件、目录和链接文件不会登记。新 episode 的 ID 来自 `season.makeId(文件名)`，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename，`sourceId` 缺省为空串（来源未知）。结果按 sort 升序返回。
 
 扫描完成后，Episode 会删除配置中已不存在的剧集、回收当前 season 下失效的 Episode cache，并等待所属 Series Data 保存。文件系统新增、删除或重命名不会由普通缓存读取自动完整发现，必须通过刷新流程对账。
 
@@ -257,7 +262,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - `DirectoryController` 负责允许根目录读取和设置。
 - `SeriesController` 负责列表、详情、刷新及 series 可编辑字段与合并关系。
 - series 的 title、description、date、status 字段端点保持「一个字段一个接口」，公共流程由 `SeriesController.commitSeries()` 统一完成「取实体 → 写入 → `waitDataSave()` → 日志」，参数模式集中在 `src/schema/series-fields.ts`。新增字段写接口时复用这两处，不要复制流程或另写一套校验。
-- `SeasonController`、`EpisodeController` 负责按父级/ID 读取和 title/sort 更新，参数模式分别位于 `src/schema/season-fields.ts`、`src/schema/episode-fields.ts`。三者共用的约定是：参数模式集中在 `src/schema/`（不写进装饰器）、`@Validate()` 只负责解析与校验、控制器不重复实现校验规则。
+- `SeasonController`、`EpisodeController` 负责按父级/ID 读取和 title/sort 更新，参数模式分别位于 `src/schema/season-fields.ts`、`src/schema/episode-fields.ts`。季资料 `PUT /season/:seasonId/profile`（字段可选、只写传入项）与归属 `PUT /season/:seasonId/entry`（`asEntry` / `hostSeasonId`）走 `SeasonController.commitSeason()`，参数模式在 `src/schema/season-profile.ts`；两者都返回完整季 DTO，前端整体替换本地字段。三者共用的约定是：参数模式集中在 `src/schema/`（不写进装饰器）、`@Validate()` 只负责解析与校验、控制器不重复实现校验规则。
 - 标题端点（series/season/episode）在写入后返回 `ctx.Success(实际标题)`：空标题会被数据层还原为默认标题，前端依赖该返回值同步本地值。不要改回返回 `null`。
 - request body 通过 `@Validate()` 校验；路由 ID 通过 `@Inject()` 注入，operation 在注入时额外使用 `validateOperation` 转换并校验。
 - 修改接口在领域对象更新并 `waitDataSave()` 后记录 `ctx.log.info()`，再返回 `ctx.Success()`。

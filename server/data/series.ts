@@ -1,7 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
-import type { Series as ISeries, SeriesImagesStoreStruct, SeriesStoreStruct } from '~types/videos';
+import type { Series as ISeries, SeriesImagesStoreStruct, SeriesIndexItem, SeriesStoreStruct } from '~types/videos';
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
 import { NotFoundError } from '~server/src/error/notFound';
@@ -434,12 +434,30 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		return await this.collect(Series.VALUE_FIELDS);
 	}
 
+	/**
+	 * 列表接口 DTO：系列摘要 + 季摘要（`seasonEntries`）。
+	 *
+	 * 季摘要刻意不叫 `seasons`：详情 DTO 的 `seasons` 是完整季（含 episodes），
+	 * 同名会让「顺手拿来构造 Season 实例」变成静默 bug。列表体积因此增长有限
+	 * （每季只有几个短字段 + 首图路径），一次请求就能渲染按季视图，不产生第二套缓存。
+	 */
+	public async getValueForIndex(): Promise<SeriesIndexItem> {
+		const [value, seasons] = await Promise.all([this.collect(Series.VALUE_FIELDS), this.seasons]);
+		const seasonEntries = await Promise.all(seasons.map((season) => season.getValueForIndex()));
+		return { ...value, seasonEntries };
+	}
+
 	public toJSON() {
 		return `[series ${this.seriesName}]`;
 	}
 
 	public getSeriesName() {
 		return this.seriesName;
+	}
+
+	/** 系列 id（构造时已算好）；供季的 `seriesId` reader 同步取用 */
+	public getSeriesId() {
+		return this.hashId;
 	}
 
 	/**

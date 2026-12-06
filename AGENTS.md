@@ -40,6 +40,7 @@ anime-video/
 ├── desktop/                # 独立 Cargo 项目；Windows 托盘服务控制与目录管理浮层
 ├── android/                # 独立 Gradle 项目；WebView 壳，直连电脑上的服务
 ├── dev/                    # 开发期辅助脚本和实验性测试，不属于正式运行入口
+├── scripts/                # 开发/运维脚本；库迁移脚本执行验收后删除，归档靠 git 历史
 ├── ui/                     # 设计与界面参考图片
 ├── docs/                   # 配置覆盖、模块细节文档与变更记录
 ├── front.cmd               # Windows 下把参数转发给 web workspace 脚本

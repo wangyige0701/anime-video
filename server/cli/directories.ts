@@ -24,7 +24,7 @@ export function addDirectoryCommands(program: Command) {
 			const normalizedDirectories = await normalizeDirectories(directories);
 			const Series = await getSeries();
 			await Series.setDirectories(...normalizedDirectories);
-			await Series.updateSeries();
+			await refreshAfterDirectoryChange(Series);
 			printDirectories(await Series.getDirectories());
 		});
 
@@ -37,7 +37,7 @@ export function addDirectoryCommands(program: Command) {
 			const configuredDirectories = await Series.getDirectories();
 			const normalizedDirectories = await normalizeDirectories(directories, configuredDirectories);
 			await Series.addDirectories(...normalizedDirectories);
-			await Series.updateSeries();
+			await refreshAfterDirectoryChange(Series);
 			printDirectories(await Series.getDirectories());
 		});
 
@@ -55,7 +55,7 @@ export function addDirectoryCommands(program: Command) {
 				}
 			}
 			await Series.delDirectories(...indexes);
-			await Series.updateSeries();
+			await refreshAfterDirectoryChange(Series);
 			printDirectories(await Series.getDirectories());
 		});
 
@@ -80,6 +80,26 @@ export function addDirectoryCommands(program: Command) {
 	command.action(() => {
 		command.outputHelp();
 	});
+}
+
+/**
+ * 目录变更后的刷新。
+ *
+ * 新增一个旧格式库时刷新必然失败（运行时只认 v2），但**白名单已经落盘**。
+ * 这里把失败降级成提示：迁移脚本正是靠这份范围工作的，不能让 `dir add` 在迁移前不可用。
+ */
+async function refreshAfterDirectoryChange(Series: SeriesData) {
+	try {
+		await Series.updateSeries();
+	} catch (error) {
+		if (error instanceof Error && error.message.includes('E_LIBRARY_NEEDS_MIGRATION')) {
+			process.stdout.write(
+				'目录已登记；其中有旧格式库，先运行 scripts/migrate-library.ts --stage data --apply --yes 再刷新。\n',
+			);
+			return;
+		}
+		throw error;
+	}
 }
 
 async function getSeries(): Promise<SeriesData> {

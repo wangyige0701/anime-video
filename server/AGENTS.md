@@ -146,6 +146,8 @@ Series 只扫描允许根目录的直接子目录；Season 只扫描 series 的�
 
 细节（加载判定表、图序键、前缀冲突修复、开发隔离）见 `docs/modules/server/library-file.md`。
 
+旧库迁移由**一次性脚本** `scripts/migrate-library.ts` 完成（`--stage data|images`）。`dir add` 遇到旧格式库只登记白名单、不刷新（刷新会被门禁拦下），这是迁移前的预期行为。脚本执行 + 验收后删除，旧格式概念随之消失；细节见 `docs/modules/server/library-migration.md`。
+
 ### 路径授权
 
 所有 series、season、episode 和媒体/图片资源都必须位于允许根目录内。`Common.isAllowedDirectory()` 会解析真实路径，已存在资源直接使用 `realpath()`；不存在的叶子路径逐级寻找最近的可解析祖先，再拼回缺失部分，用于阻止符号链接或 Windows Junction 绕过白名单。

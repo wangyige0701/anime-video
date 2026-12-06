@@ -42,6 +42,8 @@ if (!isInside(root, repoRoot) && !isInside(root, path.resolve(process.env.TEMP ?
 
 const legacyFileName = (process.env.SERVER_VIDEO_CONFIG_PREFIX ?? '') + (process.env.SERVER_DATA_FILE ?? '.video.json');
 const seriesNames = ['测试系列 A', '测试系列 B', '测试系列 C'];
+// 图片统一放在 `<系列>/.img/`；扫描不会自动登记，引用由库文件显式写入。
+const imageRefs = ['.img/cover.png', '.img/poster.png'];
 const seasonNames = ['第 1 季', '第 2 季'];
 const episodeNames = ['01.mkv', '02.mkv', '03.mkv'];
 

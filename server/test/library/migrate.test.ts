@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { runMigration, fileTimestamp } from '../../../scripts/migrate-library';
+import { runMigration, fileTimestamp, applyDataDirFromArgv } from '../../../scripts/migrate-library';
 import {
 	backupDirOf,
 	idMapFileOf,
@@ -110,6 +110,62 @@ describe('库迁移脚本', () => {
 		expect(result.applied).toBe(false);
 		expect(await fs.readFile(legacyLibraryFileOf(root))).toEqual(before);
 		await expect(fs.access(libraryFileOf(root))).rejects.toThrow();
+	});
+
+	it('--data-dir 在运行时加载前解析：分开写与等号写法都生效', () => {
+		const previous = process.env.ANIME_VIDEO_DATA_DIR;
+		try {
+			delete process.env.ANIME_VIDEO_DATA_DIR;
+			applyDataDirFromArgv(['--stage', 'data', '--data-dir', 'C:/tmp/迁移目录']);
+			expect(process.env.ANIME_VIDEO_DATA_DIR).toBe(path.resolve('C:/tmp/迁移目录'));
+
+			applyDataDirFromArgv(['--data-dir=D:/另一套']);
+			expect(process.env.ANIME_VIDEO_DATA_DIR).toBe(path.resolve('D:/另一套'));
+
+			// 没给 --data-dir 时不能把已有值清掉
+			applyDataDirFromArgv(['--stage', 'data']);
+			expect(process.env.ANIME_VIDEO_DATA_DIR).toBe(path.resolve('D:/另一套'));
+		} finally {
+			if (previous === undefined) {
+				delete process.env.ANIME_VIDEO_DATA_DIR;
+			} else {
+				process.env.ANIME_VIDEO_DATA_DIR = previous;
+			}
+		}
+	});
+
+	it('早期 rootPath 记录与缺少 path 的记录都能迁移', async () => {
+		const root = await makeRoot('legacy-path');
+		await writeLegacy(root, {
+			series: [
+				{ name: '早期字段', seasons: ['第一季'] },
+				{ name: '无路径字段', seasons: ['正片'] },
+			],
+		});
+		const file = legacyLibraryFileOf(root);
+		const raw = JSON.parse(await fs.readFile(file, 'utf-8'));
+		// 第一条是字段改名前的存量：只有 rootPath；第二条两个字段都没有，只能按目录名派生
+		raw[0].rootPath = raw[0].path;
+		delete raw[0].path;
+		delete raw[1].path;
+		await fs.writeFile(file, JSON.stringify(raw), 'utf-8');
+
+		const result = await runMigration({
+			roots: [root],
+			stage: 'data',
+			apply: true,
+			yes: true,
+			skipEmpty: false,
+			json: false,
+			skipStopCheck: true,
+		});
+
+		expect(result.applied).toBe(true);
+		const library = JSON.parse(await fs.readFile(libraryFileOf(root), 'utf-8'));
+		expect(library.series.map((item: { name: string }) => item.name)).toEqual(['早期字段', '无路径字段']);
+		for (const item of library.series) {
+			expect(item.id).toBe(md5(`${library.idPrefix}/${item.name}`));
+		}
 	});
 
 	it('两个库全局一次迁移：id 重算、跨库引用与图序键都正确', async () => {

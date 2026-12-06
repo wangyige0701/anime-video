@@ -1,6 +1,6 @@
 # 旧库迁移（一次性脚本）
 
-- 状态：脚本已实现并通过临时库演练；**真库尚未执行**。
+- 状态：脚本已实现并通过临时库演练；**真库已于 2026-12-07 完成 data + images 两阶段**（5 个根，108 系列 / 2298 集），脚本仍保留至前端验收后再删。
 - 文件：`scripts/migrate-library.ts`（临时件，执行 + 验收后删除，`git show` 可取回）。
 - 相关：`docs/modules/server/library-file.md`、`server/AGENTS.md`「库文件、前缀与 ID」。
 
@@ -20,14 +20,14 @@ pnpm --filter server exec tsx ../scripts/migrate-library.ts [--root <path>] \
 - `--stage data`：形状 + 位置 + id + 引用 + 图序键；`--stage images`：`.img` 收敛；`--stage all` 依次执行。
 - `--root`：只升级指定根；如果它引用了范围外尚未迁移的实体，直接拒绝（先把对应根加进白名单）。
 - `--skip-empty`：允许"根存在但没有库文件"的目录跳过（默认拒绝，避免静默漏库）。
-- `--data-dir`：覆盖应用数据目录，等价 `ANIME_VIDEO_DATA_DIR`。
+- `--data-dir`：覆盖应用数据目录，等价 `ANIME_VIDEO_DATA_DIR`。**必须在进程启动前生效**：`server/data/common` 在模块导入阶段就把数据目录算进静态字段，所以脚本在加载运行时前先从 `argv` 预解析该参数（否则白名单仍读服务目录，真库一条都扫不到）。
 - `--json`：机读输出。
 
 ## 前置条件（缺一不可）
 
 1. **范围设全**：`pnpm server cli dir add <所有根>` 后 `pnpm server cli library scope` 核对；`dir add` 遇到旧格式库只登记、不刷新（刷新会因门禁失败），这是预期行为。
 2. **服务已停止**：脚本先查 manager IPC，再探测 `server.port`；任一命中就退出并提示 `pnpm server cli stop`。
-3. 根目录存在、可写；`.data` 不存在或为空；两代库文件不同时存在；旧库 `series[].path` 都在该根下。
+3. 根目录存在、可写；`.data` 不存在或为空；两代库文件不同时存在；旧库 `series[].path` 都在该根下。存量记录有三种形态：`path`（后期）、`rootPath`（早期字段名）、两者都缺失——后两种按「库根 + 系列目录名」派生，这也是运行时的定位方式，不阻断迁移。
 
 ## data 阶段做什么
 
@@ -88,6 +88,8 @@ pnpm server cli library scope --verify      # 全部 v2、前缀不重复
 `server/test/library/migrate.test.ts`（随脚本一起删除）：
 
 - dry-run 不改文件（data 与 images 两个阶段都断言）；
+- `--data-dir` 在运行时加载前解析（分开写 / 等号写法 / 缺省不覆盖）；
+- 早期 `rootPath` 记录与缺少 `path` 的记录都能迁移，id 仍按目录名派生；
 - 两库 + 跨库 `mergedIds` + 图序键：id 公式、引用、备份、idmap、报告；
 - 二次执行跳过、不再生成备份；
 - 缺库文件未加 `--skip-empty` 拒绝；

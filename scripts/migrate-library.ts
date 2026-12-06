@@ -69,7 +69,10 @@ interface LegacySeason {
 }
 interface LegacySeries {
 	id?: string;
+	/** v1 中后期的系列目录绝对路径 */
 	path?: string;
+	/** v1 早期版本的系列目录绝对路径（字段改名前的存量记录） */
+	rootPath?: string;
 	name?: string;
 	title?: string;
 	images?: unknown;
@@ -116,7 +119,27 @@ interface GlobalMaps {
 	v2: { series: Set<string>; seasons: Set<string>; episodes: Set<string> };
 }
 
+// `--data-dir` 必须早于运行时加载：`server/data/common` 在导入阶段就把数据目录算进静态字段，
+// 等 `runMigration` 里再设环境变量已经太晚，白名单仍会读服务目录。
+applyDataDirFromArgv(process.argv.slice(2));
+
 const runtime = await loadRuntime();
+
+export function applyDataDirFromArgv(argv: string[]) {
+	const inline = argv.find((item) => item.startsWith('--data-dir='));
+	if (inline) {
+		const value = inline.slice('--data-dir='.length).trim();
+		if (value) {
+			process.env.ANIME_VIDEO_DATA_DIR = path.resolve(value);
+		}
+		return;
+	}
+	const index = argv.indexOf('--data-dir');
+	const value = index === -1 ? '' : (argv[index + 1] ?? '').trim();
+	if (value) {
+		process.env.ANIME_VIDEO_DATA_DIR = path.resolve(value);
+	}
+}
 
 export async function runMigration(options: MigrationOptions): Promise<{ plans: RootPlan[]; applied: boolean }> {
 	if (options.dataDir) {
@@ -263,9 +286,11 @@ async function planRoot(root: string, options: MigrationOptions): Promise<RootPl
 
 function assertLegacySeriesPaths(series: LegacySeries[], root: string) {
 	for (const item of series) {
-		const seriesPath = item.path;
-		if (typeof seriesPath !== 'string' || !seriesPath) {
-			throw new Error(`旧库 ${root} 中存在缺少 path 的系列，无法核对范围`);
+		// 存量 v1 有 `path` / 早期 `rootPath` / 两者都没有三种形态；运行时本来就用
+		// 「库根 + 系列目录名」定位系列，所以缺少字段不是错误，按目录名派生即可。
+		const seriesPath = item.path || item.rootPath || (item.name ? path.join(root, item.name) : '');
+		if (!seriesPath) {
+			throw new Error(`旧库 ${root} 中存在既无 path 也无 name 的系列，无法核对范围`);
 		}
 		const relative = path.relative(root, path.resolve(seriesPath));
 		if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
@@ -611,7 +636,8 @@ function imageOrderKey(plans: RootPlan[], absolute: string) {
 }
 
 function seriesNameOf(item: LegacySeries, root: string) {
-	const fromDirectory = item.path ? path.basename(path.resolve(item.path)) : '';
+	const recorded = item.path || item.rootPath;
+	const fromDirectory = recorded ? path.basename(path.resolve(recorded)) : '';
 	const name = fromDirectory || (typeof item.name === 'string' && item.name ? item.name : path.basename(root));
 	return name.normalize('NFC');
 }

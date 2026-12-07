@@ -12,7 +12,8 @@ import {
 	seriesTitleSchema,
 } from '~server/src/schema/series-fields';
 import { seriesMergeSchema, mergedSeasonOrderSchema } from '~server/src/schema/series-merge';
-import { imageOrderSchema } from '~server/src/schema/images';
+import { bangumiImageDownloadSchema, imageOrderSchema } from '~server/src/schema/images';
+import { downloadSubjectImages, normalizeDownloadInput } from '~server/src/integrations/bangumi/images';
 import { seriesTypes } from '~shared/series-types';
 import { ApiError } from '~server/src/error';
 
@@ -155,6 +156,35 @@ export class SeriesController {
 	public async getSeriesImages(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
 		const series = await Series.getSeriesById(seriesId);
 		return ctx.Success(await series.getImageLibrary());
+	}
+
+	/**
+	 * 批量下载 Bangumi 封面并入库。
+	 *
+	 * 串行、单张失败不影响其余；`created / skipped / failed` 三组由前端分别展示。
+	 * 只写文件，不改任何图集引用——引用由随后的一次 `apply` 连同资料一起写入，
+	 * 这样「下载成功但用户取消同步」只会留下几个未被引用的文件，不会污染图集。
+	 */
+	@HttpMethod.Post('/series/:seriesId/images/download')
+	@Validate(() => bangumiImageDownloadSchema)
+	public async downloadBangumiImages(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
+		const { subjectIds, sizes } = ctx.request.body as { subjectIds: number[]; sizes: string[] };
+		const input = normalizeDownloadInput(subjectIds, sizes);
+		const series = await Series.getSeriesById(seriesId);
+		const result = await downloadSubjectImages(series, input.subjectIds, input.sizes);
+		ctx.log.info(
+			{
+				event: 'series.images.downloaded',
+				seriesId,
+				subjectIds: input.subjectIds,
+				sizes: input.sizes,
+				created: result.created.length,
+				skipped: result.skipped.length,
+				failed: result.failed.length,
+			},
+			'Bangumi images downloaded',
+		);
+		return ctx.Success(result);
 	}
 
 	@HttpMethod.Put('/series/:seriesId/title')

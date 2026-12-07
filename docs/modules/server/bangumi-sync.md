@@ -18,6 +18,7 @@
 | `bangumi/config.ts`    | 从用户设置解析 Bangumi 请求参数（地址、UA、代理、超时）                   |
 | `bangumi/client.ts`    | 搜索、条目详情、剧集分页                                                  |
 | `bangumi/filenames.ts` | 文件名集号解析、特别篇标记、自然排序                                      |
+| `bangumi/images.ts`    | 封面下载与校验（域名白名单、体积/像素上限、类型嗅探、去重与入库）         |
 | `bangumi/align.ts`     | 官方剧集归一化与「文件 ↔ 官方集」的规则对齐                               |
 | `bangumi/prompts.ts`   | 季映射与集对齐的提示词契约与结果校验                                      |
 | `bangumi/tags.ts`      | 标签到系列类型的映射（规则命中 → 剩余交模型）                             |
@@ -176,6 +177,35 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 - **`asEntry` 的语义**：只写 `true`（独立）或 `false`（并入指定季）；缺省不动归属。`true` 时清空 `hostSeasonId`；`false` 且 `hostSeasonId` 非空时目标必须存在、同系列、非自身且本身已独立，否则 400。
 - **季资料解析**：`preview` 每季返回 `profile`（标题/简介/日期/状态/类型），都取自该季**首个条目**；类型标签按条目缓存，解析失败只把该季类型留空并附告警，不阻断整次预览。没有绑定条目的季不会出现在预览里（前端只给它「并入」选择器）。
 - 集标题与集类型（`kind`）在同一个循环里写：`episodes[].kind` 有值时才调用 `updateKind()`，缺省表示保持用户当前设置，不会被批量同步覆盖。详见 `docs/modules/web/detail-episode-kind.md`。
+
+## 封面下载
+
+`POST /data/series/:seriesId/images/download`，入参 `{ subjectIds, sizes }`：
+
+```jsonc
+// 请求
+{ "subjectIds": [12345, 67890], "sizes": ["large", "common"] }
+// 响应
+{ "created": [".img/bgm-12345-large.jpg"],
+  "skipped": [".img/bgm-67890-common.png"],
+  "failed": [{ "subjectId": 12345, "size": "common", "message": "下载失败（HTTP 502）" }] }
+```
+
+- **地址由服务端解析**：前端只给条目 id 与尺寸，图片 URL 取自 `/v0/subjects/:id`。接受前端传 URL 等于把域名白名单交给调用方。
+- **白名单**：https 且主机名是 `bgm.tv` 或其子域；重定向最多 3 跳，**每一跳都复检**（首跳合法不代表终点合法）。代理与 UA 复用 Bangumi 设置。
+- **校验**：`Content-Type` 必须与 magic bytes 一致（jpg/png/webp/gif），`image-size` 读头部得到宽高并比对 `server.imageMaxPixels`；下载体积上限 `server.imageMaxDownloadBytes`，在收流过程中超限即中止。
+- **文件名**：`bgm-<subjectId>-<size>.<ext>`，扩展名只由嗅探结果决定。已存在且能通过校验 → `skipped`（不再发请求）；存在但损坏 → 重新下载覆盖。写入先落 `.img/.download-*.part` 再 `rename`。
+- **串行**：一次同步最多几十张，并发只会打满带宽且让失败顺序不可复现；单张失败不阻断其余。
+- **只落文件、不改引用**：引用由随后的一次 `apply` 写入（见下条），用户取消同步只会留下未被引用的文件。
+
+`apply` 的图集字段：
+
+| 位置               | 语义                                  | 校验                                                             |
+| ------------------ | ------------------------------------- | ---------------------------------------------------------------- |
+| `series.images`    | 主节点图集，提供即覆盖，空数组 = 清空 | 每项都必须存在于主系列 `.img/`，任一无效整次拒绝                 |
+| `seasons[].images` | 该季图集，提供即覆盖，空数组 = 解绑   | 每项都必须存在于**该季所属系列**的 `.img/`（成员季相对各自目录） |
+
+写入用 `Series.replaceImages()` / `Season.updateImages()`：**严格版**（不静默丢项），与普通的「设置图集」入口（`updateImages()` 会过滤无效项）不是同一条路径。图集校验也排在所有写入之前，避免「资料改了、图集没改」。
 
 ## 错误与日志
 

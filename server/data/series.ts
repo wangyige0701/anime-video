@@ -619,6 +619,28 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	}
 
 	/**
+	 * 覆盖系列图集（严格版）。
+	 *
+	 * 与 `updateImages()` 的差别只有两条：任一项无效就整次拒绝（不静默丢项），
+	 * 且空数组表示清空。同步写入用它——用户在确认页排好的顺序少一张都会被发现，
+	 * 而普通的「设置图集」入口仍保留过滤语义。
+	 */
+	public async replaceImages(imageRefs: string[]) {
+		const unique = [...new Set(imageRefs)];
+		const valid = await this.filterImageRefs(unique);
+		if (valid.length !== unique.length) {
+			const message = '图片引用不存在或不在本系列的 .img 内';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		await this.write(
+			'images',
+			unique.map((image, index) => {
+				return { path: image, sort: index + 1 } satisfies SeriesImagesStoreStruct[number];
+			}),
+		);
+	}
+
+	/**
 	 * 向视频系列图集追加图片。
 	 *
 	 * @param imageRefs `.img/<文件名>` 引用数组
@@ -1060,6 +1082,53 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	}
 
 	/**
+	 * 读取 `.img/` 内的一张图片。
+	 *
+	 * 只接受 `isImageReference()` 通过的名字：同步写入与复用判断都走这里，
+	 * 保证「传给文件系统的路径」始终是 `.img/` 的直接子文件。
+	 */
+	public async readImageFile(reference: string): Promise<Buffer | null> {
+		if (!isImageReference(reference)) {
+			return null;
+		}
+		try {
+			return await fs.readFile(path.join(this.directory, reference));
+		} catch {
+			return null;
+		}
+	}
+
+	/**
+	 * 写入一张已校验的图片到 `.img/`，返回引用。
+	 *
+	 * 先写同目录的临时文件再 `rename`：中途失败不会留下半个文件，
+	 * 而 `.img/` 里的临时文件以点开头，扫描与图片列表都会跳过它。
+	 * 文件名由调用方给定且必须是 `.img/<名字>`，不接受远端文件名。
+	 */
+	public async writeImageFile(name: string, data: Buffer): Promise<string> {
+		const reference = isImageReference(name) ? name : `.img/${path.basename(name)}`;
+		if (!isImageReference(reference)) {
+			const message = '图片文件名无效';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		const directory = path.join(this.directory, '.img');
+		await fs.mkdir(directory, { recursive: true });
+		const target = path.join(this.directory, reference);
+		const temporary = path.join(
+			directory,
+			`.download-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.part`,
+		);
+		try {
+			await fs.writeFile(temporary, data);
+			await fs.rename(temporary, target);
+		} catch (error) {
+			await fs.rm(temporary, { force: true }).catch(() => {});
+			throw error;
+		}
+		return reference;
+	}
+
+	/**
 	 * 校验并返回 `.img/` 引用数组（去重保序）。
 	 *
 	 * 只接受系列目录下 `.img/` 的直接子文件：绝对路径、`../`、子目录、以及指向系列根目录的旧引用
@@ -1213,5 +1282,5 @@ export function isImageReference(reference: unknown): reference is string {
 		return false;
 	}
 	const name = reference.slice('.img/'.length);
-	return Boolean(name) && !name.includes('/') && !name.includes('\\');
+	return Boolean(name) && !name.includes('/') && !name.includes('\\') && name !== '.' && name !== '..';
 }

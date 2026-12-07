@@ -66,6 +66,8 @@ const seasonApplyShape = {
 	// 归属：缺省表示不修改；`asEntry=true` 时服务端忽略并清空 hostSeasonId
 	asEntry: z.boolean().optional(),
 	hostSeasonId: z.string().trim().optional(),
+	// 季图集：提供即覆盖，空数组表示解绑；引用存在性与所属系列在编排层校验
+	images: z.array(z.string().trim().min(1)).optional(),
 	// 排序数组必须是该季全部集的 id 排列，长度与归属在编排层校验
 	order: z.array(z.string().min(1)).optional(),
 	episodes: z

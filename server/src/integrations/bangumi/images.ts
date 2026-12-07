@@ -1,0 +1,254 @@
+/**
+ * Bangumi 封面下载。
+ *
+ * 只在用户确认同步时调用（同步确认页的「图片」面板），因此这里的每条限制都是
+ * 「先拒绝、再下载」：域名白名单、每跳复检、体积与像素上限、类型嗅探。
+ *
+ * 文件名由服务端决定（`bgm-<subjectId>-<size>.<ext>`），不使用远端文件名与扩展名：
+ * 远端可以返回任意 `Content-Disposition` 与 `Content-Type`，而本地 `.img/` 只允许固定的一组扩展名。
+ */
+import { imageSize } from 'image-size';
+import { Status } from '~shared/http-status';
+import { ApiError } from '~server/src/error';
+import { readSettings } from '~server/src/settings/store';
+import { requestBinary } from '../http';
+import { getSubject } from './client';
+import { resolveBangumiConfig } from './config';
+import type { Series } from '~server/data/series';
+
+const SERVER = __APP_CONFIG__.server;
+
+/** 可下载的尺寸；`grid` 是列表缩略图，只用于预览不入库 */
+export const BANGUMI_IMAGE_SIZES = ['large', 'common', 'medium', 'small'] as const;
+export type BangumiImageSize = (typeof BANGUMI_IMAGE_SIZES)[number];
+
+export function isBangumiImageSize(value: unknown): value is BangumiImageSize {
+	return typeof value === 'string' && (BANGUMI_IMAGE_SIZES as readonly string[]).includes(value);
+}
+
+/** 跳转上限：多一次足够覆盖 CDN 的常规重定向，再多就是异常链路 */
+const MAX_REDIRECTS = 3;
+
+/** 嗅探结果到扩展名的唯一映射：写入的文件名只能来自这里 */
+const EXTENSION_BY_TYPE = { jpg: '.jpg', png: '.png', webp: '.webp', gif: '.gif' } as const;
+type ImageType = keyof typeof EXTENSION_BY_TYPE;
+
+/**
+ * 域名白名单。
+ *
+ * 必须是 https，且主机名等于 `bgm.tv` 或是它的子域（`lain.bgm.tv`、`api.bgm.tv`）。
+ * 重定向的每一跳都要过这一关：首跳合法不代表终点合法。
+ */
+export function isAllowedImageUrl(value: string) {
+	let url: URL;
+	try {
+		url = new URL(value);
+	} catch {
+		return false;
+	}
+	if (url.protocol !== 'https:') {
+		return false;
+	}
+	const host = url.hostname.toLowerCase();
+	return host === 'bgm.tv' || host.endsWith('.bgm.tv');
+}
+
+/**
+ * magic bytes 嗅探。
+ *
+ * 不信任 `Content-Type`：上游把 HTML 错误页标成 `image/jpeg` 的情况真实存在，
+ * 而扩展名一旦写错，前端 `<img>` 只会静默裂图。
+ */
+export function sniffImageType(buffer: Buffer): ImageType | null {
+	if (buffer.length < 12) {
+		return null;
+	}
+	if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+		return 'jpg';
+	}
+	if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+		return 'png';
+	}
+	if (buffer.subarray(0, 4).toString('latin1') === 'RIFF' && buffer.subarray(8, 12).toString('latin1') === 'WEBP') {
+		return 'webp';
+	}
+	const head = buffer.subarray(0, 6).toString('latin1');
+	if (head === 'GIF87a' || head === 'GIF89a') {
+		return 'gif';
+	}
+	return null;
+}
+
+/**
+ * 校验一张图片，返回扩展名与尺寸。
+ *
+ * 一次读两件事：`Content-Type` 给出的类型必须与 magic bytes 一致，
+ * 图片头给出的宽高必须在像素上限内（防解压炸弹）。
+ * `contentType` 传空串表示只做本地校验（复用已存在的文件时用）。
+ */
+export function inspectImage(buffer: Buffer, contentType: string) {
+	const type = sniffImageType(buffer);
+	if (!type) {
+		throw new Error('返回内容不是可识别的图片');
+	}
+	const declared = contentType.split(';')[0]!.trim().toLowerCase();
+	const expected = `image/${type === 'jpg' ? 'jpeg' : type}`;
+	if (declared && declared !== expected) {
+		throw new Error(`类型不一致（声明 ${declared}，实际 ${expected}）`);
+	}
+	let width = 0;
+	let height = 0;
+	try {
+		({ width, height } = imageSize(buffer));
+	} catch {
+		throw new Error('无法解析图片尺寸');
+	}
+	if (!width || !height) {
+		throw new Error('无法解析图片尺寸');
+	}
+	if (width * height > SERVER.imageMaxPixels) {
+		throw new Error(`图片像素过多（${width}×${height}）`);
+	}
+	return { extension: EXTENSION_BY_TYPE[type], width, height };
+}
+
+/** 下载一张图片，跟随重定向且每跳复检域名 */
+async function fetchImage(url: string, options: { userAgent: string; proxy: string; timeout: number }) {
+	let current = url;
+	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+		if (!isAllowedImageUrl(current)) {
+			throw new Error('图片地址不在 Bangumi 域名内');
+		}
+		const response = await requestBinary(current, {
+			timeout: options.timeout,
+			proxy: options.proxy,
+			maxBytes: SERVER.imageMaxDownloadBytes,
+			headers: { 'User-Agent': options.userAgent },
+		});
+		if (response.status >= 300 && response.status < 400) {
+			const location = response.headers.location;
+			if (!location) {
+				throw new Error(`重定向缺少目标（HTTP ${response.status}）`);
+			}
+			// 相对地址按当前 URL 解析；下一跳统一在循环开头复检
+			current = new URL(location, current).toString();
+			continue;
+		}
+		if (response.status !== 200) {
+			throw new Error(`下载失败（HTTP ${response.status}）`);
+		}
+		return { buffer: response.body, contentType: String(response.headers['content-type'] ?? '') };
+	}
+	throw new Error('重定向次数过多');
+}
+
+/** 已存在的同名文件是否可复用：能读出内容且通过类型与尺寸校验 */
+async function isReusable(series: Series, reference: string) {
+	const data = await series.readImageFile(reference);
+	if (!data) {
+		return false;
+	}
+	try {
+		inspectImage(data, '');
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** 在 `.img/` 里找同一「条目 + 尺寸」的已有文件（扩展名可能不同，逐个比对前缀） */
+async function findExisting(series: Series, subjectId: number, size: BangumiImageSize) {
+	const files = await series.getImageLibrary();
+	const prefix = `.img/bgm-${subjectId}-${size}.`;
+	return files.find((file) => file.name.startsWith(prefix))?.name ?? null;
+}
+
+export interface ImageDownloadFailure {
+	subjectId: number;
+	size: BangumiImageSize;
+	message: string;
+}
+
+export interface ImageDownloadResult {
+	created: string[];
+	skipped: string[];
+	failed: ImageDownloadFailure[];
+}
+
+/**
+ * 批量下载条目封面并入库。
+ *
+ * 串行执行：一次同步最多几十张，并发只会打满用户带宽，失败顺序也会变得不可复现。
+ * 单张失败不影响其余，结果按 `created / skipped / failed` 分组。
+ */
+export async function downloadSubjectImages(
+	series: Series,
+	subjectIds: number[],
+	sizes: BangumiImageSize[],
+): Promise<ImageDownloadResult> {
+	const settings = await readSettings();
+	const config = resolveBangumiConfig(settings.bangumi);
+	const result: ImageDownloadResult = { created: [], skipped: [], failed: [] };
+	const subjects = new Map<number, Awaited<ReturnType<typeof getSubject>>>();
+
+	for (const subjectId of subjectIds) {
+		let detail = subjects.get(subjectId);
+		if (!detail) {
+			detail = await getSubject(subjectId);
+			if (!detail) {
+				for (const size of sizes) {
+					result.failed.push({ subjectId, size, message: `Bangumi 条目 ${subjectId} 不存在` });
+				}
+				continue;
+			}
+			subjects.set(subjectId, detail);
+		}
+		for (const size of sizes) {
+			const url = detail.images?.[size];
+			if (!url) {
+				result.failed.push({ subjectId, size, message: '该条目没有这一尺寸的图片' });
+				continue;
+			}
+			try {
+				// 文件名固定：已经入库的同名文件没必要再下一次
+				const existing = await findExisting(series, subjectId, size);
+				if (existing && (await isReusable(series, existing))) {
+					result.skipped.push(existing);
+					continue;
+				}
+				const { buffer, contentType } = await fetchImage(url, {
+					userAgent: config.userAgent,
+					proxy: config.proxy,
+					timeout: config.timeout,
+				});
+				const { extension } = inspectImage(buffer, contentType);
+				result.created.push(await series.writeImageFile(`bgm-${subjectId}-${size}${extension}`, buffer));
+			} catch (error) {
+				result.failed.push({
+					subjectId,
+					size,
+					message: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
+	}
+	return result;
+}
+
+/**
+ * 下载接口的入参归一化。
+ *
+ * 上限直接取自设计：条目 ≤ 10（一个合并组最多也就这么多季 × split cour），
+ * 尺寸 ≤ 4（`grid` 不在可下载集合里）。
+ */
+export function normalizeDownloadInput(subjectIds: number[], sizes: string[]) {
+	const uniqueIds = [...new Set(subjectIds)];
+	if (!uniqueIds.length || uniqueIds.length > 10) {
+		throw new ApiError(Status.Failed, '条目数量必须在 1 到 10 之间');
+	}
+	const uniqueSizes = [...new Set(sizes)].filter(isBangumiImageSize);
+	if (!uniqueSizes.length) {
+		throw new ApiError(Status.Failed, '请选择至少一个图片尺寸');
+	}
+	return { subjectIds: uniqueIds, sizes: uniqueSizes };
+}

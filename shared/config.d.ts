@@ -75,6 +75,18 @@ export interface AppConfig {
 		 * 反向代理对外暴露的主机名（不含端口）。只在 `trustProxy=true` 时参与 `Host` 校验。
 		 */
 		allowedProxyHosts: string[];
+		/**
+		 * 同步时单张图片的下载上限（字节）。
+		 *
+		 * 只约束从 Bangumi 拉取的封面：超过即中止，不把整个响应读进内存再判断。
+		 */
+		imageMaxDownloadBytes: number;
+		/**
+		 * 同步时单张图片的像素上限（宽 × 高）。
+		 *
+		 * 用图片头解析出的真实尺寸判断，避免小体积的「解压炸弹」图在高倍缩放时吃掉内存。
+		 */
+		imageMaxPixels: number;
 	};
 
 	/**

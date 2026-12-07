@@ -31,6 +31,21 @@ export interface JsonResponse<T> {
 	data: T | undefined;
 }
 
+export interface BinaryRequestOptions {
+	headers?: Record<string, string>;
+	timeout?: number;
+	/** http://host:port 形式的代理地址；空串表示直连 */
+	proxy?: string;
+	/** 体积上限；超过直接中止并抛错，避免把大文件读进内存 */
+	maxBytes: number;
+}
+
+export interface BinaryResponse {
+	status: number;
+	headers: http.IncomingHttpHeaders;
+	body: Buffer;
+}
+
 /**
  * 复用的连接池。
  *
@@ -154,6 +169,74 @@ export async function requestJson<T>(url: string, options: JsonRequestOptions = 
 		if (payload) {
 			request.write(payload);
 		}
+		request.end();
+	});
+}
+
+/**
+ * 发起一次二进制请求（图片等）。
+ *
+ * 与 JSON 版本共用隧道与连接池，但**不跟随重定向**：图片只允许来自白名单域名，
+ * 每一跳都要复检，所以跳转判断留给调用方（见 `bangumi/images.ts`）。
+ * 体积上限在收流过程中就生效：超过即销毁请求，不把整个文件读进内存再判断。
+ */
+export async function requestBinary(url: string, options: BinaryRequestOptions): Promise<BinaryResponse> {
+	const target = new URL(url);
+	assertNetworkAllowed(target);
+	const isHttps = target.protocol === 'https:';
+	const headers: Record<string, string> = {
+		Host: target.host,
+		Accept: 'image/*,*/*',
+		...options.headers,
+	};
+	const timeout = options.timeout ?? 15000;
+	const socket = options.proxy && isHttps ? await openTunnel(options.proxy, target) : void 0;
+
+	return await new Promise<BinaryResponse>((resolve, reject) => {
+		const transport = isHttps ? https : http;
+		const request = transport.request(
+			{
+				host: target.hostname,
+				port: target.port || (isHttps ? 443 : 80),
+				path: `${target.pathname}${target.search}`,
+				method: 'GET',
+				headers,
+				timeout,
+				agent: socket ? false : isHttps ? httpsAgent : httpAgent,
+				...(socket ? { socket, servername: target.hostname } : {}),
+			},
+			(response) => {
+				const status = response.statusCode ?? 0;
+				// 跳转与错误页没有正文意义，读完头就要把连接收掉
+				if (status < 200 || status >= 300) {
+					response.resume();
+					resolve({ status, headers: response.headers, body: Buffer.alloc(0) });
+					return;
+				}
+				const declared = Number(response.headers['content-length']);
+				if (Number.isFinite(declared) && declared > options.maxBytes) {
+					request.destroy(new Error(`文件超过 ${options.maxBytes} 字节上限`));
+					return;
+				}
+				const chunks: Buffer[] = [];
+				let received = 0;
+				response.on('data', (chunk: Buffer) => {
+					received += chunk.length;
+					if (received > options.maxBytes) {
+						request.destroy(new Error(`文件超过 ${options.maxBytes} 字节上限`));
+						return;
+					}
+					chunks.push(chunk);
+				});
+				response.on('end', () => {
+					resolve({ status, headers: response.headers, body: Buffer.concat(chunks) });
+				});
+			},
+		);
+		request.on('timeout', () => {
+			request.destroy(new Error(`请求超时（${timeout}ms）`));
+		});
+		request.on('error', reject);
 		request.end();
 	});
 }

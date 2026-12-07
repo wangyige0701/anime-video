@@ -122,6 +122,27 @@ export interface PreviewSeason {
 	warnings: string[];
 	/** 该季绑定条目的资料，确认页第 2 步据此展示「当前 → 改为」 */
 	profile: PreviewSeasonProfile;
+	/**
+	 * 该季绑定的条目（有序，首个为主条目）。
+	 *
+	 * 确认页的图片选择器要按节点列出「这一季的条目封面」，光有季 id 无法从
+	 * `subjects[]` 反查——split cour 的一季对应多个条目，对应关系只在映射里。
+	 */
+	subjectIds: number[];
+}
+
+/**
+ * 预览里可下载封面的条目。
+ *
+ * 只保留尺寸与名字：确认页选中后只记录 `subjectId + size`，真正的下载在
+ * 用户点「开始同步」时由 `/images/download` 完成，预览阶段不产生任何写操作。
+ */
+export interface PreviewSubject {
+	subjectId: number;
+	name: string;
+	nameCn: string;
+	/** 各尺寸的图片地址；上游缺失某一档时该字段为空 */
+	images: Partial<Record<'large' | 'common' | 'medium' | 'small', string>>;
 }
 
 export interface PreviewSeries {
@@ -138,6 +159,8 @@ export interface PreviewResult {
 	seriesId: string;
 	series: PreviewSeries;
 	seasons: PreviewSeason[];
+	/** 本次涉及的全部条目，按首次出现的顺序 */
+	subjects: PreviewSubject[];
 	warnings: string[];
 }
 
@@ -149,6 +172,8 @@ export interface ApplyInput {
 		date?: { year: number; month: number } | null;
 		status?: number;
 		types?: number[];
+		/** 主节点图集（有序，`.img/x.jpg`）；提供即覆盖，空数组表示清空 */
+		images?: string[];
 	};
 	seasons?: Array<{
 		seasonId: string;
@@ -164,6 +189,8 @@ export interface ApplyInput {
 		asEntry?: boolean;
 		/** 仅在 `asEntry === false` 时有效；`asEntry === true` 时由数据层清空 */
 		hostSeasonId?: string;
+		/** 该季图集（有序）；提供即覆盖，空数组表示解绑 */
+		images?: string[];
 		order?: string[];
 		episodes?: Array<{ episodeId: string; title: string; kind?: EpisodeKind }>;
 	}>;
@@ -178,6 +205,8 @@ export interface ApplyResult {
 		episodes: number;
 		/** 本次写入的季资料字段（`title` / `description` / `date` / `status` / `types` / `subjectIds`） */
 		profile: string[];
+		/** 覆盖后的季图集张数；未提交 `images` 时为 `0` */
+		images: number;
 		/** 本次是否改写了条目归属 */
 		entry: boolean;
 	}>;
@@ -192,6 +221,8 @@ export interface ApplyResult {
 export interface SeasonPreviewResult {
 	seasonId: string;
 	season: PreviewSeason;
+	/** 这一季绑定条目的封面；季级图片选择器只列这些 */
+	subjects: PreviewSubject[];
 	warnings: string[];
 }
 
@@ -201,7 +232,14 @@ export function pickSeasonPreview(result: PreviewResult, seasonId: string): Seas
 	if (!season) {
 		throw new ApiError(Status.Failed, `预览结果里没有季 ${seasonId}`);
 	}
-	return { seasonId, season, warnings: result.warnings };
+	// 只返回这一季的条目：季级同步的图片选择器不该看到同系列其它季的封面
+	const own = new Set(season.subjectIds);
+	return {
+		seasonId,
+		season,
+		subjects: result.subjects.filter((subject) => own.has(subject.subjectId)),
+		warnings: result.warnings,
+	};
 }
 
 /**
@@ -335,7 +373,7 @@ export function buildSeasonPreview(
 	aiAlign?: Map<string, OfficialEpisode | null>,
 	aiMerged?: Map<string, OfficialEpisode[]>,
 	aiTitles?: Map<string, string>,
-): Omit<PreviewSeason, 'profile'> {
+): Omit<PreviewSeason, 'profile' | 'subjectIds'> {
 	const byFileName = new Map(season.episodes.map((episode) => [episode.fileName, episode.id]));
 	const files = season.episodes.map((episode) => episode.fileName);
 	const ordered = orderLocalFiles(files);
@@ -741,6 +779,22 @@ export async function resolveTypes(metaTags: string[]) {
  * 带 `hint` 时每一季都强制走模型：用户填补充说明说明他不认可当前结果，
  * 而规则「能确证」只代表集号对得上，不代表归属符合他的判断。代价是季数 × 一次请求。
  */
+/**
+ * 取出可下载的图片地址。
+ *
+ * `grid` 故意丢掉：它只是列表缩略图，下载下来放进季图集会是一张糊图。
+ */
+function pickImageSizes(images: BangumiSubjectSummary['images']) {
+	const picked: PreviewSubject['images'] = {};
+	for (const size of ['large', 'common', 'medium', 'small'] as const) {
+		const url = images?.[size];
+		if (url) {
+			picked[size] = url;
+		}
+	}
+	return picked;
+}
+
 export async function runPreview(
 	mapping: SeasonMappingInput[],
 	seasons: LocalSeasonInput[],
@@ -856,6 +910,7 @@ export async function runPreview(
 		const seasonTypes = await resolveSeasonTypes(orderedIds[0]!, season.path, seasonWarnings);
 		const withProfile: PreviewSeason = {
 			...preview,
+			subjectIds: orderedIds,
 			profile: {
 				title: preview.title,
 				description: stripSummary(seasonDetail.summary),
@@ -879,6 +934,16 @@ export async function runPreview(
 
 	return {
 		seriesId: '',
+		// 图片选择器按这个顺序列条目：与季列表一致，用户看到的第一个条目就是主条目
+		subjects: allSubjectIds.map((id) => {
+			const detail = details.get(id);
+			return {
+				subjectId: id,
+				name: detail?.name ?? '',
+				nameCn: detail?.name_cn ?? '',
+				images: pickImageSizes(detail?.images),
+			};
+		}),
 		series: {
 			title: (firstDetail.name_cn || firstDetail.name || '').trim(),
 			description: stripSummary(firstDetail.summary),
@@ -996,6 +1061,16 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 				}
 			}
 		}
+		if (item.images) {
+			// 只做「是否都在本系列 .img 内」的校验，真正写入在下面按组顺序进行。
+			// 季可能来自成员系列，引用相对各自系列目录，因此必须问这一季自己的系列。
+			const owner = season.getSeries();
+			const unique = [...new Set(item.images)];
+			const valid = await owner.filterImageRefs(unique);
+			if (valid.length !== unique.length) {
+				throw new ApiError(Status.Failed, `季 ${item.seasonId} 有图片引用不存在或不在该系列的 .img 内`);
+			}
+		}
 		if (!isUndefined(item.status) && item.status !== 0 && !isWritableSeriesStatus(item.status)) {
 			throw new ApiError(Status.Failed, `季 ${item.seasonId} 的状态无效`);
 		}
@@ -1034,6 +1109,14 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		}
 	}
 
+	if (input.series?.images) {
+		const unique = [...new Set(input.series.images)];
+		const valid = await main.filterImageRefs(unique);
+		if (valid.length !== unique.length) {
+			throw new ApiError(Status.Failed, '系列图集存在不存在的图片引用');
+		}
+	}
+
 	const applied = input.series ?? {};
 	if (!isUndefined(applied.title)) {
 		await main.updateTitle(applied.title);
@@ -1054,6 +1137,10 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 	if (applied.types) {
 		await main.updateTypes(applied.types);
 		result.series.push('types');
+	}
+	if (applied.images) {
+		await main.replaceImages(applied.images);
+		result.series.push('images');
 	}
 
 	for (const item of input.seasons ?? []) {
@@ -1090,6 +1177,9 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		if (!isUndefined(item.asEntry)) {
 			await season.updateEntry(item.asEntry, item.hostSeasonId ?? '');
 		}
+		if (item.images) {
+			await season.updateImages(item.images);
+		}
 		if (item.episodes?.length) {
 			const episodeById = new Map<string, Episode>();
 			for (const episode of await season.episodes) {
@@ -1113,6 +1203,7 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 			order: item.order?.length ?? 0,
 			episodes: item.episodes?.length ?? 0,
 			profile,
+			images: item.images?.length ?? 0,
 			entry: !isUndefined(item.asEntry),
 		});
 	}

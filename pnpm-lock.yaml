@@ -60,6 +60,9 @@ importers:
       commander:
         specifier: ^15.0.0
         version: 15.0.0
+      image-size:
+        specifier: ^2.3.0
+        version: 2.3.0
       koa:
         specifier: ^3.2.1
         version: 3.2.1
@@ -1723,6 +1726,11 @@ packages:
   iconv-lite@0.4.23:
     resolution: {integrity: sha512-neyTUVFtahjf0mB3dZT77u+8O0QB89jFdnBkd5P1JgYPbPaia3gXXOVL2fq8VyU2gMMD7SaN7QukTB/pmXYvDA==}
     engines: {node: '>=0.10.0'}
+
+  image-size@2.3.0:
+    resolution: {integrity: sha512-OirTT5/ya5cES3zMK1MHMIZMI+ibRSbLLoggn6dKJxdGI257GjXjmTz2+a5DzCSXrItGJuJb9H4pWYVMtUQ5JQ==}
+    engines: {node: '>=22'}
+    hasBin: true
 
   immutable@5.1.9:
     resolution: {integrity: sha512-m8nVez3rwrgmWxtLMt1ZYXB2Lv7OKYn/disyxAlSDYAlKSlFoPPfIAmAM/M5xqL4m4C/wAPw7S2/CNaUii1Hxg==}
@@ -4041,6 +4049,8 @@ snapshots:
   iconv-lite@0.4.23:
     dependencies:
       safer-buffer: 2.1.2
+
+  image-size@2.3.0: {}
 
   immutable@5.1.9: {}
 

@@ -52,6 +52,12 @@ server:
     allowedProxyHosts:
         value: []
         comment: 代理对外暴露的主机名（不含端口），例如 ["anime.example.lan"]；trustProxy 关闭时不生效
+    imageMaxDownloadBytes:
+        value: 8388608
+        comment: 同步时单张图片的下载上限（字节），超限直接拒绝
+    imageMaxPixels:
+        value: 36000000
+        comment: 同步时单张图片的像素上限（宽 × 高），防止解压炸弹
 
 # 发布运行时配置
 runtime:

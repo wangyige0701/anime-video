@@ -5,6 +5,15 @@
  * 字段语义以真实响应为准，不要凭文档猜。
  */
 
+/** 条目封面：同一张图由 Bangumi 切成多档尺寸，`grid` 仅供列表缩略图使用 */
+export interface BangumiSubjectImages {
+	large: string;
+	common: string;
+	medium: string;
+	small: string;
+	grid: string;
+}
+
 /** 条目摘要，搜索结果与条目详情共用一套结构 */
 export interface BangumiSubjectSummary {
 	id: number;
@@ -23,6 +32,8 @@ export interface BangumiSubjectSummary {
 	/** 标签，类型整合的输入 */
 	meta_tags?: string[];
 	summary?: string;
+	/** 封面各尺寸；条目详情接口返回，搜索结果不一定有 */
+	images?: BangumiSubjectImages;
 }
 
 /**

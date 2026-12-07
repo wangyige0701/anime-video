@@ -19,3 +19,18 @@ export const imageRefsSchema = z.object({
 export const imageOrderSchema = z.object({
 	images: z.array(z.string().trim().min(1, '图片路径不能为空')),
 });
+
+/**
+ * 批量下载 Bangumi 封面。
+ *
+ * 只接受条目 id 与尺寸名：图片地址由服务端按条目详情解析，前端传 URL 等于把
+ * 「只允许 bgm.tv」这条白名单交给了调用方。上限与服务端实现一致（条目 ≤ 10、尺寸 ≤ 4），
+ * 具体归一化（去重、丢弃未知尺寸）在编排层完成。
+ */
+export const bangumiImageDownloadSchema = z.object({
+	subjectIds: z.array(z.number().int().positive()).min(1).max(10),
+	sizes: z
+		.array(z.enum(['large', 'common', 'medium', 'small']))
+		.min(1)
+		.max(4),
+});

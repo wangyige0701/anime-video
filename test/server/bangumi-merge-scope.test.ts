@@ -106,7 +106,7 @@ describe('applyChangeSet 的合并范围', () => {
 		expect(memberSeason.updateTitle).toHaveBeenCalledWith('第 2 季');
 		expect(memberSeason.episodes[0]!.updateTitle).toHaveBeenCalledWith('第一话');
 		expect(result.seasons).toEqual([
-			{ seasonId: 'member-1', title: true, order: 0, episodes: 1, profile: ['title'], entry: false },
+			{ seasonId: 'member-1', title: true, order: 0, episodes: 1, profile: ['title'], images: 0, entry: false },
 		]);
 		// 成员的季被写过，保存不能只等主系列
 		expect(member.waitDataSave).toHaveBeenCalled();
@@ -172,6 +172,7 @@ describe('applyChangeSet 的合并范围', () => {
 			order: 0,
 			episodes: 0,
 			profile: ['title', 'description', 'date', 'types', 'status', 'subjectIds'],
+			images: 0,
 			entry: true,
 		});
 	});

@@ -36,14 +36,18 @@ function fakeSeason(id: string, name: string, episodeIds: string[]) {
 		updateTitle: vi.fn(async () => {}),
 		updateProfile: vi.fn(async () => {}),
 		updateEntry: vi.fn(async () => {}),
+		updateImages: vi.fn(async () => {}),
 		rewriteEpisodeOrder: vi.fn(async () => {}),
 	};
 }
 
-function fakeSeries(title: string, seasons: ReturnType<typeof fakeSeason>[]) {
+function fakeSeries(title: string, seasons: ReturnType<typeof fakeSeason>[], knownRefs: string[] = []) {
 	const series = {
 		title: Promise.resolve(title),
 		seasons,
+		// 只有列在 knownRefs 里的引用才「存在于 .img」：校验与写入都走这一个口子
+		filterImageRefs: vi.fn(async (refs: string[]) => refs.filter((ref) => knownRefs.includes(ref))),
+		replaceImages: vi.fn(async () => {}),
 		updateTitle: vi.fn(async () => {}),
 		updateDescription: vi.fn(async () => {}),
 		updateDate: vi.fn(async () => {}),
@@ -98,6 +102,7 @@ describe('季级预览的返回形状', () => {
 		missing: [],
 		notes: [],
 		warnings: [],
+		subjectIds: [12345],
 		profile: {
 			title: '第二季',
 			description: '',
@@ -120,6 +125,15 @@ describe('季级预览的返回形状', () => {
 			typesUnmatched: [],
 		},
 		seasons: [season],
+		subjects: [
+			{
+				subjectId: 12345,
+				name: '某动画 2',
+				nameCn: '某动画 第二季',
+				images: { large: 'https://lain.bgm.tv/a.jpg' },
+			},
+			{ subjectId: 999, name: '别的季', nameCn: '', images: {} },
+		],
 		warnings: ['顶层告警'],
 	};
 
@@ -130,6 +144,8 @@ describe('季级预览的返回形状', () => {
 		expect(picked.warnings).toEqual(['顶层告警']);
 		// 季级同步不写系列字段，返回里也不该出现 `series`
 		expect('series' in picked).toBe(false);
+		// 图片选择器只该看到这一季的条目，不能把同系列的其它条目带进来
+		expect(picked.subjects.map((subject) => subject.subjectId)).toEqual([12345]);
 	});
 
 	it('季不在预览结果里时明确报错', () => {
@@ -219,5 +235,67 @@ describe('季级同步的参数模式', () => {
 		expect(seasonBangumiPreviewSchema.safeParse({ subjectIds: [1, 2, 3, 4] }).success).toBe(false);
 		expect(seasonBangumiPreviewSchema.safeParse({ subjectIds: [0] }).success).toBe(false);
 		expect(seasonBangumiPreviewSchema.safeParse({}).success).toBe(false);
+	});
+});
+
+describe('同步写入图集', () => {
+	it('季图集按提交顺序写入，结果是覆盖后的张数', async () => {
+		const own = fakeSeason('season-2', '第 2 季', ['e1']);
+		const series = fakeSeries('某动画', [own], ['.img/a.jpg', '.img/b.jpg']);
+
+		const applied = await applyChangeSet([asSeries(series)], {
+			seasons: [{ seasonId: 'season-2', images: ['.img/b.jpg', '.img/a.jpg'] }],
+		});
+
+		// 顺序即最终展示顺序，服务端不做「按名字排序」这类自作主张
+		expect(own.updateImages).toHaveBeenCalledWith(['.img/b.jpg', '.img/a.jpg']);
+		expect(applied.seasons[0]!.images).toBe(2);
+	});
+
+	it('空数组表示解绑，是合法提交', async () => {
+		const own = fakeSeason('season-2', '第 2 季', ['e1']);
+		const series = fakeSeries('某动画', [own]);
+
+		await applyChangeSet([asSeries(series)], { seasons: [{ seasonId: 'season-2', images: [] }] });
+
+		expect(own.updateImages).toHaveBeenCalledWith([]);
+	});
+
+	it('图片引用不存在时整次拒绝，连资料都不写', async () => {
+		const own = fakeSeason('season-2', '第 2 季', ['e1']);
+		const series = fakeSeries('某动画', [own], ['.img/a.jpg']);
+
+		await expect(
+			applyChangeSet([asSeries(series)], {
+				seasons: [{ seasonId: 'season-2', title: '第二季', images: ['.img/a.jpg', '.img/missing.jpg'] }],
+			}),
+		).rejects.toMatchObject({ body: expect.stringContaining('图片引用不存在') });
+		// 校验在任何写入之前完成：否则会留下「资料改了、图集没改」的半套状态
+		expect(own.updateTitle).not.toHaveBeenCalled();
+		expect(own.updateImages).not.toHaveBeenCalled();
+	});
+
+	it('系列主节点图集单独覆盖，与季图集互不影响', async () => {
+		const own = fakeSeason('season-2', '第 2 季', ['e1']);
+		const series = fakeSeries('某动画', [own], ['.img/a.jpg']);
+
+		const applied = await applyChangeSet([asSeries(series)], {
+			series: { images: ['.img/a.jpg'] },
+			seasons: [{ seasonId: 'season-2', images: ['.img/a.jpg'] }],
+		});
+
+		expect(series.replaceImages).toHaveBeenCalledWith(['.img/a.jpg']);
+		expect(own.updateImages).toHaveBeenCalledWith(['.img/a.jpg']);
+		expect(applied.series).toContain('images');
+	});
+
+	it('主节点图集引用不存在时同样整次拒绝', async () => {
+		const own = fakeSeason('season-2', '第 2 季', ['e1']);
+		const series = fakeSeries('某动画', [own], []);
+
+		await expect(
+			applyChangeSet([asSeries(series)], { series: { images: ['.img/missing.jpg'] } }),
+		).rejects.toMatchObject({ body: expect.stringContaining('系列图集存在不存在的图片引用') });
+		expect(series.replaceImages).not.toHaveBeenCalled();
 	});
 });

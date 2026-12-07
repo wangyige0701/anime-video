@@ -1260,7 +1260,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		const config = configs.find((config) => config.id === id)!;
 
 		// 图片只做失效清理与排序，**不枚举 `.img` 新增引用**：绑定必须是显式的。
-		// 自动登记会让「未绑定」这个状态永远不存在，清理脚本也就永远删不掉东西。
+		// 自动登记会让「未绑定」这个状态永远不存在，选择器就分不出「已有图片」与「系列图集」。
 		config.images = await this.resolveImageRefs(config.images);
 
 		config.id = id;

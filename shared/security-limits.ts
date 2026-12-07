@@ -32,8 +32,6 @@ export const RATE_LIMITS = {
 	bangumiSearch: 40,
 	/** 创建下载任务（蜜柑 → 下载器） */
 	downloadTask: 20,
-	/** 清理脚本的 HTTP 触发入口 */
-	prune: 1,
 } as const;
 
 export type RateAction = keyof typeof RATE_LIMITS;
@@ -46,5 +44,4 @@ export const RATE_ACTION_LABELS: Record<RateAction, string> = {
 	imageDownload: '下载封面',
 	bangumiSearch: '检索条目',
 	downloadTask: '创建下载任务',
-	prune: '清理文件',
 };

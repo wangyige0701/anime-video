@@ -377,7 +377,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 
 权限回答「能不能做」，这两层回答「现在做合不合适」：
 
-- **限流**：`src/security/rate-limit.ts` 的 `rateLimiter`（进程内滑动窗口，10 分钟窗口）。上限表在 `shared/security-limits.ts` 的 `RATE_LIMITS` 里按动作登记（新建系列/季 10 次、上传会话 20 次、图片下载 30 次、下载任务 20 次、清理 1 次）。**新增写接口必须先在表里登记动作并调用 `consume(action, key?)`**，否则默认不限流；超限抛 `429`，文案由 `RATE_ACTION_LABELS` 拼，带剩余秒数。按动作、按 `key`（如系列 id）分子计数，不要用一个全局计数——「建两个系列」和「下三十张封面」的合理频率完全不同。
+- **限流**：`src/security/rate-limit.ts` 的 `rateLimiter`（进程内滑动窗口，10 分钟窗口）。上限表在 `shared/security-limits.ts` 的 `RATE_LIMITS` 里按动作登记（新建系列/季 10 次、上传会话 20 次、图片下载 30 次、下载任务 20 次）。**新增写接口必须先在表里登记动作并调用 `consume(action, key?)`**，否则默认不限流；超限抛 `429`，文案由 `RATE_ACTION_LABELS` 拼，带剩余秒数。按动作、按 `key`（如系列 id）分子计数，不要用一个全局计数——「建两个系列」和「下三十张封面」的合理频率完全不同。
 - **磁盘阈值**：`src/utils/disk.ts` 的 `assertDiskSpace(target)` 用 `fs.statfs` 的 `bavail × bsize`（不含 root 保留块）比对 `server.diskFreeMinBytes`（默认 2GiB），不足抛 `507`。写入类操作在**开始之前**调用：目录、图片、分片都不要「做到一半才发现没空间」。`statfs` 的 `ENOENT` 不吞——路径错了和空间不足是两回事。
 - 两层都必须在**发请求/建文件之前**执行：失败时不消耗上游流量、不留下半个文件。
 - **不再新开状态码**：429 与 507 已加进 `shared/http-status.ts` 的 `Status`；前端统一错误提示已经能显示 `message`，不需要额外分支。

@@ -607,7 +607,7 @@ describe('Video Data Config', () => {
 			// 系列根目录下的图片直接忽略
 			expect(await series.images).toEqual([]);
 
-			// `.img` 里的文件不会自动变成引用：未绑定状态必须存在，清理脚本才不会删不掉东西
+			// `.img` 里的文件不会自动变成引用：未绑定状态必须存在，选择器才能区分已绑定与未绑定
 			await fs.writeFile(imagePath, '');
 			await Series.updateSeries(await series.id);
 			expect(await series.images).toEqual([]);

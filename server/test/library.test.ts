@@ -4,6 +4,7 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { LibraryRoot, LIBRARY_FILE_NAME, LIBRARY_VERSION } from '~server/data/library';
+import { decodeLibrary } from '~server/data/library/file';
 import { makeEntityId, normalizeRelativePath } from '~server/data/library/ids';
 
 const createdRoots: string[] = [];
@@ -44,6 +45,58 @@ afterAll(async () => {
 });
 
 describe('库文件 v2 与实体 id', () => {
+	it('重复 id 的库文件直接拒绝，不在运行时静默覆盖缓存', () => {
+		const base = { version: 2, idPrefix: 'a'.repeat(12) };
+		const season = (overrides: Record<string, unknown> = {}) => ({
+			id: 'b'.repeat(32),
+			path: '正片',
+			title: '正片',
+			images: [],
+			description: '',
+			date: [],
+			types: [],
+			status: 0,
+			subjectIds: [],
+			asEntry: false,
+			hostSeasonId: '',
+			episodes: [],
+			...overrides,
+		});
+
+		expect(() => decodeLibrary({ ...base, series: [seriesStore(), seriesStore()] })).toThrow('重复的系列 id');
+		expect(() =>
+			decodeLibrary({
+				...base,
+				series: [
+					seriesStore({ seasons: [season()] }),
+					seriesStore({ id: 'c'.repeat(32), seasons: [season()] }),
+				],
+			}),
+		).toThrow('重复的季 id');
+		expect(() =>
+			decodeLibrary({
+				...base,
+				series: [
+					seriesStore({ seasons: [season({ episodes: [{ id: 'd'.repeat(32) }, { id: 'd'.repeat(32) }] })] }),
+				],
+			}),
+		).toThrow('重复的集 id');
+	});
+
+	it('flushAll 等待防抖窗口内的修改落盘', async () => {
+		const root = await makeRoot('flush');
+		const library = await LibraryRoot.load(root);
+		const payload = await library.read();
+		payload.push(seriesStore({ id: 'f'.repeat(32), name: '某动画' }));
+
+		// 还没到 500ms 防抖窗口就退出：不 flush 的话这次修改会留在定时器里丢掉
+		await LibraryRoot.flushAll();
+
+		const file = JSON.parse(await fs.readFile(library.filePath, 'utf-8'));
+		expect(file.series).toHaveLength(1);
+		expect(file.series[0].name).toBe('某动画');
+	});
+
 	it('新库首次加载生成前缀、写入 .data/library.json 与初始化标记', async () => {
 		const root = await makeRoot('new');
 		const library = await LibraryRoot.load(root);

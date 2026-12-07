@@ -71,6 +71,9 @@ export function decodeLibrary(raw: unknown): LibraryFile {
 		throw new LibraryFileError('库文件 series 字段不是数组');
 	}
 	// 逐项校验最小形状：缺 id 的系列说明文件已损坏，不能进入业务层再逐个报错。
+	// 同时检查 id 唯一性：重复 id 会让 `Series.cache` 互相覆盖，运行时表现为「某个系列
+	// 突然变成另一个系列」，且不会报错——启动时直接拒绝，比静默错乱安全得多。
+	const seen = new Set<string>();
 	for (const item of record.series) {
 		if (!item || typeof item !== 'object' || Array.isArray(item)) {
 			throw new LibraryFileError('库文件中存在非对象的系列记录');
@@ -79,8 +82,41 @@ export function decodeLibrary(raw: unknown): LibraryFile {
 		if (typeof series.id !== 'string' || !series.id) {
 			throw new LibraryFileError('库文件中存在缺少 id 的系列记录');
 		}
+		if (seen.has(series.id)) {
+			throw new LibraryFileError(`库文件中存在重复的系列 id ${series.id}`);
+		}
+		seen.add(series.id);
 		if (!Array.isArray(series.seasons)) {
 			throw new LibraryFileError(`系列 ${series.id} 的 seasons 字段不是数组`);
+		}
+		for (const seasonItem of series.seasons) {
+			if (!seasonItem || typeof seasonItem !== 'object' || Array.isArray(seasonItem)) {
+				throw new LibraryFileError(`系列 ${series.id} 中存在非对象的季记录`);
+			}
+			const season = seasonItem as Record<string, unknown>;
+			if (typeof season.id !== 'string' || !season.id) {
+				throw new LibraryFileError(`系列 ${series.id} 中存在缺少 id 的季记录`);
+			}
+			if (seen.has(season.id)) {
+				throw new LibraryFileError(`库文件中存在重复的季 id ${season.id}`);
+			}
+			seen.add(season.id);
+			if (!Array.isArray(season.episodes)) {
+				throw new LibraryFileError(`季 ${season.id} 的 episodes 字段不是数组`);
+			}
+			for (const episodeItem of season.episodes) {
+				if (!episodeItem || typeof episodeItem !== 'object' || Array.isArray(episodeItem)) {
+					throw new LibraryFileError(`季 ${season.id} 中存在非对象的集记录`);
+				}
+				const episode = episodeItem as Record<string, unknown>;
+				if (typeof episode.id !== 'string' || !episode.id) {
+					throw new LibraryFileError(`季 ${season.id} 中存在缺少 id 的集记录`);
+				}
+				if (seen.has(episode.id)) {
+					throw new LibraryFileError(`库文件中存在重复的集 id ${episode.id}`);
+				}
+				seen.add(episode.id);
+			}
 		}
 	}
 	return {

@@ -434,6 +434,18 @@ export class LibraryRoot {
 		return LibraryRoot.roots.has(path.resolve(root));
 	}
 
+	/**
+	 * 等待全部已加载库的挂起写入落盘。
+	 *
+	 * 进程退出前必须调用：`Data` 的落盘是 500ms 防抖，扫描/规范化这类后台写不经过
+	 * 请求里的 `waitDataSave()`，直接 `process.exit()` 会把最后一次修改留在定时器里丢掉。
+	 * 同一个物理库可能被多个根目录共用，按实例集合去重，避免并发写同一条队列。
+	 */
+	static async flushAll(): Promise<void> {
+		const libraries = new Set(LibraryRoot.roots.values());
+		await Promise.all([...libraries].map((library) => library.save()));
+	}
+
 	/** 丢弃门面缓存（扫描刷新与目录变更后由调用方触发） */
 	static invalidate(root?: string) {
 		if (root) {

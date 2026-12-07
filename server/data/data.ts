@@ -203,6 +203,9 @@ export class Data<T extends object> {
 			didSave = true;
 			this.settleSaveWaiters(revision);
 		} catch (error) {
+			// 等待者会被 reject；扫描 / 规范化这类后台写没有等待者，错误必须有落点，
+			// 否则磁盘满或权限变化会表现为「保存成功」——用户下次打开才发现改动没落盘。
+			process.stderr.write(`Failed to save ${this.configPath}: ${String(error)}\n`);
 			// 仅拒绝本次快照已经覆盖的版本；写入期间的新修改仍可在后续任务中保存。
 			this.settleSaveWaiters(revision, error);
 		} finally {

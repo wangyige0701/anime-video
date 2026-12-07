@@ -77,6 +77,15 @@ export default function getInstance() {
 		},
 		onAfter: async () => {
 			try {
+				// 先落盘再关日志：数据写失败要能在日志关闭前记下来，
+				// 也让「改完立刻关服务」不会丢掉防抖窗口内的最后一次修改。
+				const { LibraryRoot } = await import('~server/data/library');
+				await LibraryRoot.flushAll();
+			} catch (error) {
+				process.stderr.write(`Failed to flush libraries: ${String(error)}\n`);
+				process.exitCode = 1;
+			}
+			try {
 				await closeLogger();
 			} catch (error) {
 				process.stderr.write(`Failed to close logs: ${String(error)}\n`);

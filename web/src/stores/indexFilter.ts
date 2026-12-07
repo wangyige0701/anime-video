@@ -1,5 +1,6 @@
 import { INDEX_FILTER_STORAGE_KEY } from '@/config/constants';
 import { VideoInfoStorage } from '@/utils/videoInfoStorage';
+import { normalizeDisplayMode, type IndexDisplayMode } from '@/utils/entries';
 import {
 	createDefaultSeriesQuery,
 	normalizeDateRange,
@@ -19,6 +20,8 @@ const SORT_MODES: SeriesSortMode[] = ['date', 'name'];
 interface StoredIndexFilter {
 	mode: SeriesFilterMode;
 	sortMode: SeriesSortMode;
+	/** 展示方式：按系列或按季；旧版本存的对象没有这个字段，读取时按 `series` 处理 */
+	displayMode?: IndexDisplayMode;
 	types: number[];
 	statuses: number[];
 	dateRange: SeriesDateRange | null;
@@ -45,6 +48,13 @@ function toNumberArray(value: unknown): number[] {
 export const useIndexFilterStore = defineStore('indexFilter', () => {
 	const mode = ref<SeriesFilterMode>('types');
 	const sortMode = ref<SeriesSortMode>('date');
+	/**
+	 * 展示方式：按系列（现状）或按季（每季独立成卡）。
+	 *
+	 * 与 `mode`（筛选方式）、`sortMode`（排序方式）三个维度互不联动：切到按季不会
+	 * 改动当前是标签还是时间轴，也不影响排序。只有首页读它，搜索 / 收藏 / 历史仍按系列。
+	 */
+	const displayMode = ref<IndexDisplayMode>('series');
 	const types = ref<number[]>([]);
 	const statuses = ref<number[]>([]);
 	const dateRange = ref<SeriesDateRange | null>(null);
@@ -80,6 +90,7 @@ export const useIndexFilterStore = defineStore('indexFilter', () => {
 				if (stored && typeof stored === 'object') {
 					mode.value = FILTER_MODES.includes(stored.mode) ? stored.mode : 'types';
 					sortMode.value = SORT_MODES.includes(stored.sortMode) ? stored.sortMode : 'date';
+					displayMode.value = normalizeDisplayMode(stored.displayMode);
 					types.value = toNumberArray(stored.types);
 					statuses.value = toNumberArray(stored.statuses);
 					dateRange.value = normalizeDateRange(stored.dateRange);
@@ -94,7 +105,7 @@ export const useIndexFilterStore = defineStore('indexFilter', () => {
 	/**
 	 * 重置为默认状态：清空过滤条件并按上线时间排序。
 	 *
-	 * 过滤方式本身属于用户习惯，重置时保留。
+	 * 过滤方式与展示方式本身属于用户习惯，重置时保留。
 	 */
 	function reset() {
 		const defaults = createDefaultSeriesQuery();
@@ -112,6 +123,10 @@ export const useIndexFilterStore = defineStore('indexFilter', () => {
 		sortMode.value = value;
 	}
 
+	function setDisplayMode(value: IndexDisplayMode) {
+		displayMode.value = normalizeDisplayMode(value);
+	}
+
 	function setTypes(value: number[]) {
 		types.value = [...value];
 	}
@@ -126,7 +141,7 @@ export const useIndexFilterStore = defineStore('indexFilter', () => {
 
 	// 状态变化即写入本地存储；初始化期间 ready 仍为 false，不会把恢复出来的值立即回写
 	watch(
-		[mode, sortMode, types, statuses, dateRange],
+		[mode, sortMode, displayMode, types, statuses, dateRange],
 		() => {
 			if (!ready.value) {
 				return;
@@ -134,6 +149,7 @@ export const useIndexFilterStore = defineStore('indexFilter', () => {
 			const snapshot: StoredIndexFilter = {
 				mode: mode.value,
 				sortMode: sortMode.value,
+				displayMode: displayMode.value,
 				types: types.value,
 				statuses: statuses.value,
 				dateRange: dateRange.value,
@@ -146,6 +162,7 @@ export const useIndexFilterStore = defineStore('indexFilter', () => {
 	return {
 		mode,
 		sortMode,
+		displayMode,
 		types,
 		statuses,
 		dateRange,
@@ -157,6 +174,7 @@ export const useIndexFilterStore = defineStore('indexFilter', () => {
 		reset,
 		setMode,
 		setSortMode,
+		setDisplayMode,
 		setTypes,
 		setStatuses,
 		setDateRange,

@@ -1,34 +1,92 @@
 <template>
 	<div ref="root" class="filter-bar" :class="{ 'is-collapsed': contentCollapsed }">
-		<!-- 标签文案说明该分段选择器筛选的是什么，避免只看到「标签/状态/时间」不知含义 -->
-		<div class="group mode-group">
-			<span class="group-label">筛选方式</span>
-			<el-segmented
-				class="switcher mode"
-				size="small"
-				:model-value="filter.mode"
-				:options="modeOptions"
-				@change="onModeChange"
-			/>
+		<!--
+			上排是控制条：展示方式 / 筛选方式 / 排序方式，各带一个小标签；
+			下排是当前筛选方式的选项（标签组或时间轴），整行铺开。
+			两段式让标签组能拿到整行宽度——挤在控件同一行时只能裁掉大半，
+			还给列表留出高度：条高由两排内容决定，不写死。
+		-->
+		<div v-if="!compact" class="bar-top">
+			<div class="group display-group">
+				<span class="group-label">展示</span>
+				<el-segmented
+					class="switcher display"
+					size="small"
+					:model-value="filter.displayMode"
+					:options="displayOptions"
+					@change="onDisplayChange"
+				/>
+			</div>
+
+			<span class="separator" aria-hidden="true"></span>
+
+			<!-- 组标签说明这个分段选择器在筛什么，避免只看到「标签/状态/时间」不知含义 -->
+			<div class="group mode-group">
+				<span class="group-label">筛选</span>
+				<el-segmented
+					class="switcher mode"
+					size="small"
+					:model-value="filter.mode"
+					:options="modeOptions"
+					@change="onModeChange"
+				/>
+			</div>
+
+			<!-- 左侧是「看哪些单位 / 筛什么」，排序属于「怎么排」，靠右放 -->
+			<span class="spacer" aria-hidden="true"></span>
+
+			<div class="group sort-group">
+				<span class="group-label">排序</span>
+				<el-segmented
+					class="switcher sort"
+					size="small"
+					:model-value="filter.sortMode"
+					:options="sortOptions"
+					@change="onSortChange"
+				/>
+			</div>
 		</div>
 
-		<!-- 默认收起，展开与收起都由这个按钮控制：手机上一整块筛选常驻会吃掉小半屏 -->
-		<button
-			v-if="compact"
-			type="button"
-			class="collapse-toggle"
-			:aria-expanded="!contentCollapsed"
-			:aria-label="contentCollapsed ? '展开筛选面板' : '收起筛选面板'"
-			:title="contentCollapsed ? '展开筛选面板' : '收起筛选面板'"
-			@click="collapsed = !collapsed"
-		>
-			<el-icon :size="14">
-				<ArrowUp v-if="contentCollapsed" />
-				<ArrowDown v-else />
-			</el-icon>
-			<!-- 只在收起态提示「还剩几条筛选在生效」：展开时标签本身就看得到，数字反而挡着箭头 -->
-			<span v-if="contentCollapsed && activeCount > 0" class="collapse-badge">{{ activeCount }}</span>
-		</button>
+		<!--
+			紧凑版面：三个开关压成一行「分段条」，选项**全部直接可见**、点一下即选中。
+			下拉菜单与「点一下切下一个」都试过：前者每次多一步而且遮住列表，
+			后者看不到还有哪些可选。三组之间用竖线分隔，避免被读成同一组选项。
+		-->
+		<div v-else class="bar-compact">
+			<div v-for="group in compactGroups" :key="group.key" class="seg-group">
+				<button
+					v-for="item in group.options"
+					:key="item.value"
+					type="button"
+					class="seg-item"
+					:class="{ 'is-active': item.value === group.current }"
+					:aria-pressed="item.value === group.current"
+					:title="`${group.label}：${item.title ?? item.label}`"
+					@click="group.apply(item.value)"
+				>
+					{{ item.label }}
+				</button>
+			</div>
+
+			<span class="compact-spacer" aria-hidden="true"></span>
+
+			<!-- 展开与收起都由这个按钮控制：标签与时间轴整块铺开会吃掉小半屏 -->
+			<button
+				type="button"
+				class="collapse-toggle"
+				:aria-expanded="!contentCollapsed"
+				:aria-label="contentCollapsed ? '展开筛选面板' : '收起筛选面板'"
+				:title="contentCollapsed ? '展开筛选面板' : '收起筛选面板'"
+				@click="collapsed = !collapsed"
+			>
+				<el-icon :size="14">
+					<ArrowUp v-if="contentCollapsed" />
+					<ArrowDown v-else />
+				</el-icon>
+				<!-- 只在收起态提示「还剩几条筛选在生效」：展开时标签本身就看得到，数字反而挡着箭头 -->
+				<span v-if="contentCollapsed && activeCount > 0" class="collapse-badge">{{ activeCount }}</span>
+			</button>
+		</div>
 
 		<div v-show="!contentCollapsed" class="content">
 			<IndexFilterOptions
@@ -45,23 +103,13 @@
 			/>
 			<IndexFilterDate v-else />
 		</div>
-
-		<div class="group sort-group">
-			<span class="group-label">排序方式</span>
-			<el-segmented
-				class="switcher sort"
-				size="small"
-				:model-value="filter.sortMode"
-				:options="sortOptions"
-				@change="onSortChange"
-			/>
-		</div>
 	</div>
 </template>
 
 <script setup lang="ts">
 import { ArrowDown, ArrowUp } from '@element-plus/icons-vue';
 import type { SeriesFilterMode, SeriesSortMode } from '@/utils/seriesQuery';
+import type { IndexDisplayMode } from '@/utils/entries';
 import { useIndexFilterStore } from '@/stores/indexFilter';
 import { useCompactLayout } from '@/utils/device';
 import { writableSeriesStatus } from '~shared/series-status';
@@ -71,13 +119,14 @@ import { seriesTypes } from '~shared/series-types';
  * 首页底部过滤栏。
  *
  * 两种版面是两套形态，不是同一套缩放：
- * - 桌面：一条单行栏，标签只露一行，鼠标悬浮时在栏**上方**浮出完整标签；
- * - 紧凑版面（窄屏 / 触屏）：整条栏自身向上撑开，分段控件一行、标签或时间轴一行，
- *   标签全部铺开（超出的部分在栏内滚动），没有任何浮层。手机屏幕本来就窄，
- *   再叠一层浮在列表和过滤栏之间的面板，层级和触控都会打架。
+ * - 桌面：三列。左列「筛选方式」，中间是标签 / 状态 / 时间轴，右列「展示方式」与「排序方式」
+ *   上下两行——前两者决定「看哪些单位」，后者决定「怎么排」，同属列表呈现，放一列更连贯。
+ * - 紧凑版面（窄屏 / 触屏）：整条栏自身向上撑开。第一行是「展示方式 + 排序方式 + 展开按钮」，
+ *   第二行是「筛选方式 + 标签或时间轴」。展示方式留在第一行是刻意的：收起态只剩第一行，
+ *   而切换按系列 / 按季是用户最可能反复动的开关，不该被收进面板里。
  *
- * 紧凑版面默认收起，只留第一行的分段控件与展开按钮：一整块筛选常驻会吃掉小半屏，
- * 手机上一进首页就该先看内容。点右侧箭头展开，展开态再点收回。
+ * 紧凑版面默认收起，只留第一行：一整块筛选常驻会吃掉小半屏，手机上一进首页就该先看内容。
+ * 点右侧箭头展开，展开态再点收回。
  */
 
 const filter = useIndexFilterStore();
@@ -107,6 +156,8 @@ const root = useTemplateRef('root');
  * 窄屏下这条栏随标签数量整体撑开（标签多就高、状态少就矮），而「回到顶部」按钮
  * 是 `position: fixed` 的全局浮件，不在这一栏的 DOM 里，拿不到它的尺寸；
  * 在样式里写死一个数字必然随标签数量与视口漂移，所以这里量出来交给 `--filter-sheet-h`。
+ *
+ * 桌面两行版式后这条栏不再是固定 62px，同样是量出来更稳。
  */
 let sheetObserver: ResizeObserver | undefined;
 
@@ -138,6 +189,12 @@ const sortOptions: Array<{ label: string; value: SeriesSortMode }> = [
 	{ label: '名称', value: 'name' },
 ];
 
+/** 展示方式：按系列一条卡，或每季一条卡 */
+const displayOptions: Array<{ label: string; value: IndexDisplayMode }> = [
+	{ label: '按系列', value: 'series' },
+	{ label: '按季', value: 'season' },
+];
+
 /** 标签过滤的可选项来自共享类型枚举 */
 const typeOptions = seriesTypes;
 
@@ -151,6 +208,55 @@ function onModeChange(value: string | number | boolean) {
 function onSortChange(value: string | number | boolean) {
 	filter.setSortMode(value as SeriesSortMode);
 }
+
+function onDisplayChange(value: string | number | boolean) {
+	filter.setDisplayMode(value as IndexDisplayMode);
+}
+
+/**
+ * 紧凑版面的三组开关。
+ *
+ * 每组是一个小分段控件，选项**全部直接可见**、点一下即选中：
+ * 下拉菜单每次多一步且会遮住列表，逐次循环切换则看不出还有哪些可选，两种都试过。
+ * 窄屏放不下完整文案，所以每个选项收成两个字（系列 / 按季、标签 / 状态 / 时间、上线 / 名称），
+ * 完整说明放在 `title` 里；三段之间用竖线分隔，避免被读成同一组选项。
+ */
+const compactGroups = computed(() => {
+	const displayShort: Array<{ label: string; value: string; title?: string }> = [
+		{ label: '系列', value: 'series', title: '按系列' },
+		{ label: '按季', value: 'season' },
+	];
+	const sortShort: Array<{ label: string; value: string; title?: string }> = [
+		{ label: '上线', value: 'date', title: '按上线时间' },
+		{ label: '名称', value: 'name', title: '按名称' },
+	];
+	return [
+		{
+			key: 'display',
+			label: '展示',
+			current: filter.displayMode as string,
+			options: displayShort,
+			apply: (value: string) => filter.setDisplayMode(value as IndexDisplayMode),
+		},
+		{
+			key: 'mode',
+			label: '筛选',
+			current: filter.mode as string,
+			options: modeOptions.map((item) => ({
+				label: item.label,
+				value: item.value as string,
+			})) as Array<{ label: string; value: string; title?: string }>,
+			apply: (value: string) => filter.setMode(value as SeriesFilterMode),
+		},
+		{
+			key: 'sort',
+			label: '排序',
+			current: filter.sortMode as string,
+			options: sortShort,
+			apply: (value: string) => filter.setSortMode(value as SeriesSortMode),
+		},
+	];
+});
 </script>
 
 <style scoped lang="scss">
@@ -158,51 +264,100 @@ function onSortChange(value: string | number | boolean) {
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
+/**
+ * 桌面：两段式工具条。
+ *
+ * - 上排：展示 / 筛选 / 排序三组「小标签 + 分段控件」，排序靠右；
+ * - 下排：当前筛选方式的选项（标签组或时间轴），整行铺开。
+ *
+ * 这样排的原因：三组控件 + 一长排标签挤在同一行时，标签组只能露出十二三个然后被裁掉，
+ * 而裁切处的渐隐在浅紫底上并不明显，看起来像「断了半截」；分层后标签组拿到整行宽度，
+ * 17 个类型一次排得下，控件之间也不必再互相让位。
+ *
+ * 宽度由 `views/index.vue` 的 `.filter` 向两侧铺开（比列表宽一截），
+ * 这里只管内部间距，不写死高度——展开时间轴或标签换行时条高自然变大。
+ */
 .filter-bar {
-	height: 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	// 悬浮工具条：四周留白由 `views/index.vue` 的定位给出，这里只管内部节奏
+	padding: 8px 18px 9px;
+	background-color: map.get(token.$theme, 'sidebar-bg');
+	border-radius: 12px;
+	// 四边一圈细描边 + 向下的柔投影：卡片会从下面滚过，需要明确「这是一块浮起来的控制面板」
+	box-shadow:
+		0 0 0 1px map.get(token.$theme, 'd-4'),
+		0 12px 30px rgba(#000, 0.32);
+	// 过滤栏浮在列表之上，模糊底下的内容避免文字与卡片互相干扰
+	backdrop-filter: blur(5px);
+}
+
+.bar-top {
 	display: flex;
 	flex-direction: row;
 	flex-wrap: nowrap;
 	align-items: center;
 	gap: 12px;
-	padding: 6px 12px;
-	background-color: map.get(token.$theme, 'sidebar-bg');
-	border-radius: 10px;
-	box-shadow: 0 0 0 1px map.get(token.$theme, 'd-3');
-	// 过滤栏浮在列表之上，模糊底下的内容避免文字与卡片互相干扰
-	backdrop-filter: blur(5px);
+	min-height: 26px;
 }
 
 .group {
 	flex: 0 0 auto;
 	display: flex;
-	flex-direction: column;
-	gap: 3px;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
 }
 
 .group-label {
-	font-size: 0.6875rem;
+	font-size: 0.75rem;
 	line-height: 1;
-	padding-left: 2px;
-	color: map.get(token.$theme, 'l-6');
+	white-space: nowrap;
+	// 分组标签是「说明」而不是「内容」：取次要文字色，亮于纯背景又明显低于控件文字，
+	// 五套主题下都不用单独调（`l-6` 在浅紫底上几乎看不见）
+	color: token.$text-color-secondary;
+}
+
+// 分组分隔线：只做结构提示，不参与视觉竞争
+.separator {
+	flex: 0 0 auto;
+	width: 1px;
+	height: 16px;
+	background-color: map.get(token.$theme, 'd-5');
+}
+
+// 把排序推到右端：左边是「看什么 / 筛什么」，右边是「怎么排」
+.spacer {
+	flex: 1 1 auto;
+	min-width: 12px;
 }
 
 .content {
-	flex: 1;
+	width: 100%;
 	min-width: 0;
-	height: 100%;
 	display: flex;
 	flex-direction: row;
-	align-items: flex-end;
-	// 与两侧分段控件底边对齐，避免标签行比分段按钮低一截
-	padding-bottom: 4px;
+	align-items: center;
+}
+
+/**
+ * 控制带与内容带之间的分隔线。
+ *
+ * 两段只差 7px 间距时，标签组看起来像控制带的延伸；一条 1px 细线 + 再加一点间距，
+ * 才读得出「上面是开关，下面是这个开关的选项」。内容收起时不画，避免悬空的线。
+ */
+.filter-bar:not(.is-collapsed) .bar-top,
+.filter-bar:not(.is-collapsed) .bar-compact {
+	padding-bottom: 8px;
+	border-bottom: 1px solid rgba(#fff, 0.16);
 }
 
 .switcher {
 	flex: 0 0 auto;
 }
 
-// 收起 / 展开：只在紧凑版面出现，用方向明确的小按钮，不占用第二行的空间
+// 收起 / 展开：只在紧凑版面出现
 .collapse-toggle {
 	position: relative;
 	flex: 0 0 auto;
@@ -243,88 +398,134 @@ function onSortChange(value: string | number | boolean) {
 }
 
 /**
- * 紧凑版面：整条栏向上撑开成一块「筛选面板」。
+ * 紧凑版面：窄屏放不下三组控件，上排改成两行小网格。
  *
- * 375 屏里两侧分段控件 + 中间的标签行放不下一行，结果是三段互相挤压：
- * 分段控件被压成小方块、标签只剩头两个。改成两行后，第一行放两个分段控件，
- * 第二行整行留给标签或时间轴，两边都不再抢宽度。
- *
- * 第二行不由栏高决定，而是由内容撑开（标签多就高、状态少就矮），
- * 只有超出 `--filter-content-max` 时才在栏内滚动——所以栏是「整体向上展开」的，
- * 列表让出高度，而不是被一层浮窗盖住。
- *
- * 这里的尺寸变量是过滤栏的唯一真源，标签与时间轴都按它们排。
+ * - 第一行「展示 + 排序」、第二行「筛选 + 展开按钮」：**三个开关在收起态也都能直接点**。
+ *   曾经把筛选折进面板，结果是手机上要先展开才能换筛选维度，而换维度本身是高频操作；
+ *   两行三组控件约 77px，比「一行控件 + 一整块标签面板」省得多。
+ * - 筛选与内容**不并排**：375 屏并排只剩 187px，时间轴会被挤到看不清刻度。
+ *   展开箭头挨着筛选，语义上就是「展开这一维度的选项」。
+ * - 内容作为第三段整行铺开，收起时整段隐藏，条高由内容决定。
  */
 @include device.mobile {
 	.filter-bar {
-		--filter-pad-x: 10px;
-		--filter-pad-y: 8px;
-		// 两行等高：标签要够手指点
-		--filter-row-h: 32px;
+		--filter-row-h: 30px;
 		--filter-gap: 6px;
-		// 标签铺开的极限高度，超过后栏内滚动（26vh 在 812 屏上约五行）
-		--filter-content-max: 26vh;
+		--filter-pad-x: 10px;
+		--filter-pad-y: 6px;
+		// 内容铺开的极限高度，超过后在栏内滚动（24vh 在 812 屏上约五行）
+		--filter-content-max: 24vh;
 
-		display: grid;
-		grid-template-rows: var(--filter-row-h) auto;
-		// 两侧按内容宽度、中间一列吃掉余量：分段控件不会被拉伸变形
-		grid-template-columns: auto 1fr auto auto;
-		gap: var(--filter-gap) var(--filter-pad-x);
+		gap: var(--filter-gap);
 		padding: var(--filter-pad-y) var(--filter-pad-x);
+		// 窄屏是贴在标签栏上方的一条栏，圆角收一档，避免 375 屏上显得过圆
+		border-radius: 10px;
+	}
 
-		// 收起后第二行整块消失，行距也要跟着去掉，否则会留一条空缝
-		&.is-collapsed {
-			grid-template-rows: var(--filter-row-h);
-			row-gap: 0;
-			// 宽度收到内容为止并居中：收起态只剩三个控件，
-			// 撑满整行会变成一条空白横幅，贴左又会显得整条栏歪了
-			width: fit-content;
-			max-width: 100%;
-			margin-inline: auto;
-			padding-block: 4px;
+	/**
+	 * 紧凑版面的开关行：三组小分段控件，选项全部直接可见。
+	 *
+	 * 行高 26px、整条收起态约 40px：三组都要显示选项，客单价只能靠「两个字 + 紧凑分段」
+	 * 压出来——375 屏可用宽度 315px，三个完整分段控件（约 400px）放不下一行，
+	 * 分两行又要 86px，会把列表压掉一行半（这版之前就踩过）。
+	 */
+	.bar-compact {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: 5px;
+		width: 100%;
+	}
+
+	.compact-spacer {
+		flex: 1 1 auto;
+		min-width: 4px;
+	}
+
+	.seg-group {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: 1px;
+		flex: 0 0 auto;
+		padding: 2px;
+		border-radius: 8px;
+		// 内凹的深色轨道 + 内侧亮描边：让「这一组是一个控件」立得住。
+		// 只用 `rgba(#fff, .08)` 时轨道几乎透明，未选中项看起来就是浮在栏上的几粒文字
+		background-color: rgba(#000, 0.34);
+		box-shadow: inset 0 0 0 1px rgba(#fff, 0.14);
+	}
+
+	// 组间竖线：三组选项并排时，没有分隔很容易被读成同一组
+	.seg-group + .seg-group {
+		position: relative;
+		margin-left: 4px;
+
+		&::before {
+			content: '';
+			position: absolute;
+			left: -5px;
+			top: 50%;
+			width: 1px;
+			height: 14px;
+			transform: translateY(-50%);
+			background-color: map.get(token.$theme, 'd-4');
 		}
 	}
 
-	// 必须显式定位：中间的 `.content` 要跨四列，自动放置会把「排序方式」挤到第三行
-	.mode-group {
-		grid-area: 1 / 1;
-	}
-
-	.sort-group {
-		grid-area: 1 / 3;
-		justify-self: end;
-	}
-
-	.collapse-toggle {
-		grid-area: 1 / 4;
-	}
-
-	.group {
-		flex-direction: row;
+	.seg-item {
+		height: 24px;
+		padding: 0 6px;
+		border: 0;
+		border-radius: 6px;
+		// 显式 flex 居中：按钮默认对齐方式在各浏览器略有差异，这里钉死水平和垂直
+		display: inline-flex;
 		align-items: center;
-		gap: 6px;
-	}
+		justify-content: center;
+		font-family: inherit;
+		font-size: 0.6875rem;
+		// 1.2 倍行高：`line-height: 1` 时行盒比字形矮，flex 居中后文字仍会偏上 0.5px
+		line-height: 1.2;
+		white-space: nowrap;
+		// 未选中项用最亮的正文色：深色轨道上再压一档就发灰，看不清有哪几个选项
+		color: map.get(token.$theme, 'l-9');
+		background-color: transparent;
+		cursor: pointer;
+		transition:
+			background-color 0.15s ease,
+			color 0.15s ease;
 
-	// 窄屏没有余量放标签文案，分段项本身已经说明了筛选维度
-	.group-label {
-		display: none;
+		// 选中态用主题色实底 + 白字 + 一点外投影，和轨道里的未选中项拉开层次，
+		// 五套主题下都由 `--theme` 派生，不写死具体色值
+		&.is-active {
+			color: #fff;
+			background-color: var(--theme);
+			font-weight: 600;
+			box-shadow:
+				inset 0 0 0 1px rgba(#fff, 0.3),
+				0 1px 3px rgba(#000, 0.32);
+		}
+
+		&:active {
+			background-color: rgba(#000, 0.18);
+		}
 	}
 
 	.content {
-		grid-area: 2 / 1 / 3 / 5;
 		height: auto;
 		max-height: var(--filter-content-max);
 		align-items: flex-start;
-		padding-bottom: 0;
-		// 标签铺不下时在这里滚，分段控件始终留在原位
+		// 内容铺不下时在这里滚，开关行始终留在原位
 		overflow-y: auto;
 		overscroll-behavior: contain;
+		// 底沿压一条暗边：最后一行被裁掉一半时能看出「下面还有」，而不是像排版出错
+		box-shadow: inset 0 -14px 14px -14px rgba(#000, 0.5);
 	}
 
-	// 分段控件在窄屏只降字号：内部 padding 由 Element Plus 自己按 small 尺寸算，
-	// 覆写它的私有变量既没有官方保证，也会让两侧控件宽度对不上
-	.switcher {
-		font-size: 0.75rem;
+	// 分组标签、分隔线与弹性空白都只在桌面版式里存在
+	.group-label,
+	.separator {
+		display: none;
 	}
 }
 </style>

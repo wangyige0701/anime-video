@@ -26,8 +26,11 @@ export function normalizeDisplayMode(value: unknown): IndexDisplayMode {
  *
  * `time` 字段集合（title/description/date/types/status）已经过回落，筛选、排序、
  * 时间轴分组与关键词匹配都直接读它们，不再区分「系列字段」与「季字段」。
+ *
+ * 泛型参数保留原始系列类型：首页传的是数据层的 `Series` 领域对象（卡片要用它的方法），
+ * 纯逻辑测试传的是普通对象。不写成 `SeriesIndexItem` 会在渲染时丢掉领域方法。
  */
-export interface IndexEntry extends SeriesQueryItem {
+export interface IndexEntry<T extends SeriesIndexItem = SeriesIndexItem> extends SeriesQueryItem {
 	/** 与 `key` 相同：查询层的 `SeriesQueryItem` 约定用 `id`，这里保留两者以免调用方各自取名 */
 	id: string;
 	kind: 'series' | 'season';
@@ -44,7 +47,7 @@ export interface IndexEntry extends SeriesQueryItem {
 	/** 季条目所属系列标题（成员季显示主系列标题，用于角标） */
 	hostTitle?: string;
 	/** 原始系列摘要：卡片跳转、合并叠层仍需要它 */
-	series: SeriesIndexItem;
+	series: T;
 	/** 季摘要：只有季条目有 */
 	season?: SeasonIndexItem;
 }
@@ -81,12 +84,12 @@ function coverOfSeries(series: SeriesIndexItem): string {
  * 空串、空数组、`0`、空日期都回落到系列主节点：没有单独资料的季仍然能从属于主节点，
  * 不会因为字段为空被筛选排除或落到「未设置上线时间」。回落只影响展示，不写回季数据。
  */
-function entryOfSeason(
+function entryOfSeason<T extends SeriesIndexItem>(
 	season: SeasonIndexItem,
-	series: SeriesIndexItem,
+	series: T,
 	mainSeriesId: string,
 	mainTitle: string,
-): IndexEntry {
+): IndexEntry<T> {
 	return {
 		kind: 'season',
 		id: season.id,
@@ -107,7 +110,7 @@ function entryOfSeason(
 }
 
 /** 系列条目：字段直接取主节点，封面按「系列首图 → 第一个有图的季」回落 */
-function entryOfSeries(series: SeriesIndexItem): IndexEntry {
+function entryOfSeries<T extends SeriesIndexItem>(series: T): IndexEntry<T> {
 	return {
 		kind: 'series',
 		id: series.id,
@@ -132,14 +135,14 @@ function entryOfSeries(series: SeriesIndexItem): IndexEntry {
  *   避免同一部作品两张卡。成员系列永远不出系列条目，但它的独立季照常成卡。
  *   挂靠季（`hostSeasonId` 指向独立季）不单独成卡，随被挂靠的季展示。
  */
-export function buildEntries(list: SeriesIndexItem[], mode: IndexDisplayMode): IndexEntry[] {
+export function buildEntries<T extends SeriesIndexItem>(list: T[], mode: IndexDisplayMode): IndexEntry<T>[] {
 	const memberToMain = buildMemberToMain(list);
 	const byId = new Map(list.map((series) => [series.id, series]));
 	if (mode === 'series') {
 		return list.filter((series) => !memberToMain.has(series.id)).map(entryOfSeries);
 	}
 
-	const entries: IndexEntry[] = [];
+	const entries: IndexEntry<T>[] = [];
 	for (const series of list) {
 		const mainId = memberToMain.get(series.id) ?? series.id;
 		const main = byId.get(mainId) ?? series;
@@ -173,8 +176,8 @@ export function buildEntries(list: SeriesIndexItem[], mode: IndexDisplayMode): I
  * 与 `buildIndexPage()` 的差别只有「先展开条目」：筛选、排序、截断复用同一套规则，
  * 搜索页仍走系列维度（设计 5.1 明确只有首页跟随展示方式）。
  */
-export function buildEntryPage(
-	all: SeriesIndexItem[],
+export function buildEntryPage<T extends SeriesIndexItem>(
+	all: T[],
 	mode: IndexDisplayMode,
 	keyword: string,
 	query:

@@ -5,22 +5,35 @@
 			<div v-if="segment.type === 'divider'" class="divider">
 				<span class="label">{{ segment.label }}</span>
 				<span class="line"></span>
-				<span class="count">{{ segment.count }} 部</span>
+				<span class="count">{{ segment.countText }}</span>
 			</div>
+			<!-- 季条目：同一部作品的每个独立季各占一张卡 -->
+			<SeasonCard
+				v-else-if="segment.entry.kind === 'season'"
+				class="item"
+				:entry="segment.entry"
+				:target="targetOf(segment.entry)"
+				:replace="props.replace"
+				:last-viewed="isLastViewed(segment.entry)"
+				collectible
+				:collected="library.isCollected(segment.entry.mainSeriesId)"
+				@toggle-collect="handleToggleCollect"
+			/>
 			<!-- 卡片抽成 SeriesCard，首页与搜索页共用同一套模板与样式 -->
 			<SeriesCard
 				v-else
 				class="item"
-				:series="segment.series"
+				:series="segment.entry.series"
+				:data-entry-id="segment.entry.key"
 				:replace="props.replace"
-				:members="membersOf(segment.series)"
-				:dragging="dragState.sourceId === segment.series.id"
-				:drop-target="dragTargetId === segment.series.id"
-				:last-viewed="segment.series.id === lastViewedId"
+				:members="membersOf(segment.entry.series)"
+				:dragging="dragState.sourceId === segment.entry.series.id"
+				:drop-target="dragTargetId === segment.entry.series.id"
+				:last-viewed="isLastViewed(segment.entry)"
 				collectible
-				:collected="library.isCollected(segment.series.id)"
+				:collected="library.isCollected(segment.entry.mainSeriesId)"
 				@toggle-collect="handleToggleCollect"
-				@detach="handleDetach(segment.series, $event)"
+				@detach="handleDetach(segment.entry.series, $event)"
 			/>
 		</template>
 	</div>
@@ -54,17 +67,20 @@ import { endReachedEmitter } from '@/events/end-reached';
 import { refreshEmitter } from '@/events/refresh';
 import { useIndexFilterStore } from '@/stores/indexFilter';
 import { useLibraryStore } from '@/stores/library';
-import { useVideoStore } from '@/stores/video';
-import { buildIndexPage, groupSeriesByMonth } from '@/utils/seriesQuery';
+import { buildEntryPage, type IndexEntry } from '@/utils/entries';
+import { groupSeriesByMonth } from '@/utils/seriesQuery';
 import { buildMergeOwnerIndex, getGroupMembers, getMergeCovers } from '@/utils/seriesMerge';
 import { getSeriesCoverUrl } from '@/utils/series';
 import { useCanManage } from '@/utils/permission';
+import type { RouteLocationRaw } from 'vue-router';
+import { WebRoute } from '~shared/web-route-config';
+import SeasonCard from './SeasonCard.vue';
 import { useSeriesDrag } from './useSeriesDrag';
 
-/** 列表渲染片段：分割线或单个系列卡片 */
+/** 列表渲染片段：分割线或单个条目卡片 */
 type ListSegment =
-	| { type: 'item'; key: string; series: Series }
-	| { type: 'divider'; key: string; label: string; count: number };
+	| { type: 'item'; key: string; entry: IndexEntry<Series> }
+	| { type: 'divider'; key: string; label: string; countText: string };
 
 const props = withDefaults(
 	defineProps<{
@@ -75,12 +91,20 @@ const props = withDefaults(
 		replace?: boolean;
 		/** 是否给最近一次浏览的作品打标注；只有首页开启，搜索结果是临时列表 */
 		markLastViewed?: boolean;
+		/**
+		 * 是否跟随首页的「展示方式」。
+		 *
+		 * 只有首页开启：搜索结果是按系列查出来的，混入季条目会出现「同一部作品两次」，
+		 * 收藏页与历史页的数据源同样是系列维度。它们即使本地存了 `season` 也按系列渲染。
+		 */
+		followDisplayMode?: boolean;
 	}>(),
 	{
 		pageSize: 20,
 		keyword: '',
 		replace: false,
 		markLastViewed: false,
+		followDisplayMode: false,
 	},
 );
 
@@ -96,7 +120,13 @@ const canManage = useCanManage();
  */
 const library = useLibraryStore();
 const lastViewedId = computed(() => (props.markLastViewed ? library.lastViewedId : ''));
-const datas = shallowReactive<Series[]>([]);
+/**
+ * 当前渲染的条目。
+ *
+ * 系列模式下每条对应一个主系列，按季模式下每条对应一个季（字段已由 `entries.ts` 回落到系列），
+ * 组件不再区分两种数据形状——筛选、排序、分组、分页都读同一套字段。
+ */
+const datas = shallowReactive<IndexEntry<Series>[]>([]);
 const page = ref(1);
 /** 已生效的关键词，随 props 变化重新加载 */
 const keyword = ref(props.keyword);
@@ -112,6 +142,17 @@ let pendingLoad: Promise<void> | null = null;
 /** 是否已经历过首次激活；keep-alive 下首次挂载也会触发 activated */
 let activatedOnce = false;
 
+/** 当前生效的展示方式：搜索页等不跟随首页设置，恒按系列 */
+const displayMode = computed(() => (props.followDisplayMode ? filter.displayMode : 'series'));
+
+/** 该条目是否属于最近浏览的系列；历史表是系列维度，季条目按主系列匹配 */
+function isLastViewed(entry: IndexEntry<Series>) {
+	return !!lastViewedId.value && entry.mainSeriesId === lastViewedId.value;
+}
+
+/** 分割线计数文案：按系列时数「部」，按季时数「个条目」 */
+const countUnit = computed(() => (displayMode.value === 'season' ? '个条目' : '部'));
+
 /**
  * 渲染片段。
  *
@@ -121,16 +162,16 @@ let activatedOnce = false;
 const segments = computed<ListSegment[]>(() => {
 	const list = [...datas];
 	if (filter.sortMode !== 'date') {
-		return list.map((series) => ({ type: 'item', key: series.id, series }));
+		return list.map((entry) => ({ type: 'item', key: entry.key, entry }));
 	}
 	return groupSeriesByMonth(list).flatMap((group) => {
 		const divider: ListSegment = {
 			type: 'divider',
 			key: `divider-${group.key || 'empty'}`,
 			label: group.label,
-			count: group.items.length,
+			countText: `${group.items.length} ${countUnit.value}`,
 		};
-		return [divider, ...group.items.map((series): ListSegment => ({ type: 'item', key: series.id, series }))];
+		return [divider, ...group.items.map((entry): ListSegment => ({ type: 'item', key: entry.key, entry }))];
 	});
 });
 
@@ -206,6 +247,19 @@ function membersOf(series: Series) {
 }
 
 /**
+ * 季卡片的跳转目标。
+ *
+ * 设计里季条目的 href 是 `/season/<seasonId>`，但季详情页还没落地（P3），
+ * 现在指向所属**主系列**的详情页：至少能一眼看到这一季在整部作品里的位置。
+ * 季详情页上线后，这里改成 `{ name: WebRoute.SEASON, params: { seasonId: entry.key } }`，
+ * 页面其余部分都不用动。
+ */
+function targetOf(entry: IndexEntry<Series>): RouteLocationRaw {
+	const main = seriesById.value.get(entry.mainSeriesId) ?? entry.series;
+	return { name: WebRoute.DETAIL, params: { seriesId: main.id, name: main.name } };
+}
+
+/**
  * 卡片实际显示的封面图。
  *
  * 合并组取整组最终顺序的第一张（可能属于成员系列），拖拽浮层必须用同一张，
@@ -228,6 +282,7 @@ function onPointerDown(event: PointerEvent) {
 		return;
 	}
 	const target = event.target as HTMLElement | null;
+	// 季卡片整体标了 `data-no-drag`：季不是合并单位，在它上面按下不该起拖拽
 	if (!target || target.closest('[data-no-drag]')) {
 		return;
 	}
@@ -236,7 +291,7 @@ function onPointerDown(event: PointerEvent) {
 	if (!card || !id) {
 		return;
 	}
-	const series = seriesById.value.get(id) ?? datas.find((item) => item.id === id);
+	const series = seriesById.value.get(id) ?? datas.find((entry) => entry.series.id === id)?.series;
 	if (!series) {
 		return;
 	}
@@ -308,6 +363,12 @@ watch(
 	},
 );
 
+// 切换展示方式同样从第一页重新加载：条目集合整份变了，旧页码没有意义。
+// 搜索页不跟随展示方式，条件变化时也不需要重载
+watch(displayMode, () => {
+	void reload();
+});
+
 /**
  * 触底后翻下一页。
  *
@@ -327,6 +388,16 @@ function onEndReached(event: { direction: string }) {
 }
 
 /**
+ * 按当前条件算出「已加载页数内」的条目。
+ *
+ * 展示方式也在条件里：切到按季时条目集合整份换掉，不能只换渲染方式，
+ * 否则分页会停在按系列时的位置。
+ */
+function computePage(all: Series[]) {
+	return buildEntryPage(all, displayMode.value, keyword.value, filter.query, page.value, props.pageSize);
+}
+
+/**
  * 全量刷新后重新计算已加载页数内的数据。
  *
  * 刷新事件给出的是完整未过滤列表，必须按当前条件重新过滤排序后再截取，
@@ -335,8 +406,8 @@ function onEndReached(event: { direction: string }) {
 function onSeriesRefreshed(series: SeriesModel[]) {
 	// 全量数据是叠层与成员面板的唯一来源，先更新它再重算列表
 	allSeries.value = series;
-	// 被合并的系列在这里同样要剔除，否则刚合并完的成员会立即被刷新事件重新塞回列表。
-	const { items, total } = buildIndexPage(series, keyword.value, filter.query, page.value, props.pageSize);
+	// 被合并的系列在这里同样要剔除（按系列模式），否则刚合并完的成员会立即被刷新事件重新塞回列表
+	const { items, total } = computePage(series);
 	datas.splice(0, datas.length, ...items);
 	// 刷新后可能出现新的可加载数据，解除「已加载完」标记
 	if (items.length < total) {
@@ -393,20 +464,26 @@ async function load(reset: boolean) {
 		status.onLoading();
 		try {
 			await filter.initialize();
-			const data = await useVideoStore().pagination(page.value, props.pageSize, keyword.value, filter.query);
+			// 条目要全量数据才能算：被合并的成员在按季视图里还要出独立季，不能先让接口剔掉
+			const all = await SeriesModel.getAllSeries();
 			if (version !== requestVersion) {
 				return;
 			}
+			const { items, total } = computePage(all);
 			if (reset) {
 				datas.length = 0;
 			}
-			if (!data.length) {
-				status.onOver();
+			if (items.length) {
+				// 已加载页数变了，整份替换而不是追加：`buildEntryPage` 返回的是前 N 页的集合
+				datas.splice(0, datas.length, ...items);
+			}
+			if (items.length < total) {
+				status.offOver();
 			} else {
-				datas.push(...data);
+				status.onOver();
 			}
 			// 列表只含当前页，合并成员的标题与首图要从全量缓存里取
-			allSeries.value = await SeriesModel.getAllSeries();
+			allSeries.value = all;
 		} catch (error) {}
 		if (version === requestVersion) {
 			status.offLoading();
@@ -433,11 +510,15 @@ async function locateSeries(seriesId: string): Promise<boolean> {
 	if (pendingLoad) {
 		await pendingLoad;
 	}
+	// 按季视图里同一部作品可能有多张季卡（主系列与成员季都在），定位到第一张即可；
+	// 三种匹配条件覆盖「系列条目本身」「成员季」与「主系列的季卡」
+	const matches = (entry: IndexEntry<Series>) =>
+		entry.key === seriesId || entry.seriesId === seriesId || entry.mainSeriesId === seriesId;
 	const watcher = watchScrollTakeover();
 	try {
 		// 一页 40 条，30 页足够覆盖任何本地媒体库；上限只是防呆，避免接口异常时死循环
 		let guard = 0;
-		while (!status.over && !datas.some((item) => item.id === seriesId) && guard < 30) {
+		while (!status.over && !datas.some(matches) && guard < 30) {
 			if (watcher.takenOver) {
 				return true;
 			}
@@ -449,7 +530,12 @@ async function locateSeries(seriesId: string): Promise<boolean> {
 			return true;
 		}
 		await nextTick();
-		const card = document.querySelector<HTMLElement>(`[data-series-id="${seriesId}"]`);
+		const target = datas.find(matches);
+		if (!target) {
+			return false;
+		}
+		// 两种卡片都带 `data-entry-id`，按它找 DOM，不用区分类型
+		const card = document.querySelector<HTMLElement>(`[data-entry-id="${target.key}"]`);
 		if (!card) {
 			return false;
 		}

@@ -41,10 +41,12 @@ const emit = defineEmits<{
 	position: fixed;
 	right: 28px;
 	/**
-	 * 首页底部有一条高 62px、距底 5px 的过滤操作栏（`views/index.vue` 的 `--filter-bar-height`），
-	 * 这里从 88px 起，留出 21px 间距，任何宽度下都不会压到它。
+	 * 首页底部有一条贴底 5px 的过滤操作栏，高度由 `IndexFilterBar` 实测后发布到
+	 * `--filter-sheet-h`：桌面两行版式约 88px，窄屏展开态还会更高。这里取
+	 * `max(88px, 实测高度 + 5px + 16px)`，任何宽度下都不会压到它；
+	 * 别的页面没有这条栏（变量为空），回落到原来的 88px。
 	 */
-	bottom: 88px;
+	bottom: max(88px, calc(5px + var(--filter-sheet-h, 0px) + 16px));
 	z-index: 900;
 	display: flex;
 	align-items: center;

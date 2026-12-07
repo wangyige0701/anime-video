@@ -98,7 +98,8 @@
 - `query` 携带 `sortMode`、`types`、`statuses`、`dateRange`，全部在前端本地生效，服务端只提供全量数据。
 - 默认 `sortMode` 为 `date`：月份倒序、同月按名称升序、无上线时间的条目排在最后；`name` 模式下整体按拼音名称排序。
 - `Series.querySeries()` 返回过滤排序后的完整列表，`Series.getAllSeries()` 返回未过滤的全量列表（供时间轴构建刻度），二者同样先完成初始化。
-- `IndexList.vue` 负责递增页码、追加结果，并在空页时标记结束；关键词（`keyword` prop）或过滤条件变化时清空现有列表并从第 1 页重新读取，且用请求版本号丢弃过期响应。
+- `IndexList.vue` 的列表数据由 `utils/entries.ts` 的 `buildEntryPage()` 现算：**先取全量系列 → 展开条目 → 过滤排序 → 截取到已加载页数**，每次翻页整份替换而不是追加。关键词（`keyword` prop）、过滤条件或展示方式变化时页码归 1 重算，用请求版本号丢弃过期响应。`followDisplayMode` 只由首页开启，搜索页恒按系列（否则同一部作品会出现两张卡）。
+- 首页按季展示时卡片是 `components/index/SeasonCard.vue`（复用 `series-grid` / `image` 混入，不画合并叠层、不参与拖拽），右上角角标显示所属系列；季卡片的 `mainSeriesId` 是合并组主系列，收藏与「上次看到」都按它落库。季详情页尚未落地，季卡暂时指向主系列详情页（`IndexList.targetOf()` 一处可改）。
 - 搜索是独立路由 `/search/:keyword`（`views/search/[keyword].vue`），关键词走路径参数，刷新与分享都能还原结果；输入框的跳转方式由 `utils/search.ts` 的 `planSearchNavigation()` 决定（搜索页内 `replace`、其它页面 `push`、清空后回首页），搜索页卡片以 `replace` 打开详情，返回不会回到搜索页。
 - 卡片是 `components/index/SeriesCard.vue`，首页与搜索页共用，`replace` 属性控制 `router-link` 是否替换历史记录。
 
@@ -137,7 +138,7 @@
 
 首页的过滤与排序全部在前端本地完成，状态集中在 `stores/indexFilter.ts`，判定规则集中在 `utils/seriesQuery.ts` 与 `utils/timeAxis.ts`（纯函数，均有单元测试）：
 
-- `IndexFilterBar.vue` 是底部固定高度的容器：左侧切换过滤方式（标签 / 状态 / 时间），中间是当前方式对应的过滤组件，右侧切换排序方式（上线时间 / 名称）。两个分段选择器上方各有 `group-label` 说明筛选/排序的是什么。
+- `IndexFilterBar.vue` 是底部工具条，**桌面两段式**：上段三组「小标签 + 分段控件」（展示 = 按系列 / 按季、筛选 = 标签 / 状态 / 时间、排序 = 上线时间 / 名称，排序靠右），下段是当前筛选方式的选项（标签组或时间轴）整行铺开。标签放控件**左侧**而不是上方：压在控件上方的写法要额外留一行高度，条高被迫到 88px，右侧两组还会被挤成上下两截。
 - 标签与状态共用 `IndexFilterOptions.vue`（多选标签组），选项直接来自 `~shared/series-types`、`~shared/series-status`；标签超过一行时默认只显示一行，悬浮才向上浮出完整标签。
 - 时间过滤由 `IndexFilterDate.vue`（内联刻度条 + 固定宽度操作位 + 文字「清除」按钮）与 `IndexTimeAxis.vue`（连续月份刻度、收起态波形概览、悬浮展开完整面板、拖动划选、滚轮缩放）组成，划选逻辑在 `useTimeAxisSelection.ts`。
 - 时间轴维护**可见窗口** `AxisWindow { start, count }` 并只渲染窗口内月份：不要改回原生横向滚动，也不要硬编码刻度宽度（宽度 = `可视区宽度 / count`）。缩放用 `zoomAxisWindow()`（锚点为鼠标位置）、平移用 `panAxisWindow()`，两者都必须收敛在数据范围内。
@@ -147,7 +148,7 @@
 - `IndexList.vue` 的月分割线是深色背景上的提示层：细线与文字都必须亮于背景（当前 `l-5` 线条与数量、`l-6` 月份标题），不要用 `d-*` 深色梯度。
 - 收起态柱体只能用白色半透明（选中月份纯白、空档月份更淡），不要用 `d-*` 深色：过滤栏底衬是浅紫半透明，深色柱体会被看成一道脏黑条纹。收起态也不需要深色轨道，靠一条 `rgba(#fff, 0.2)` 基线定位即可。
 - `IndexList.vue` 按 `sortMode` 决定渲染片段：按上线时间时用 `groupSeriesByMonth()` 展开成「通栏分割线 + 该月卡片」，按名称时是平铺列表，此时不渲染分割线。
-- 过滤栏使用 `position: sticky` 贴在滚动容器底部，时间轴与标签展开时向上溢出并盖住列表，都不改变列表区域的高度；新增过滤组件时同样不能把布局撑开。
+- 桌面过滤栏是 `position: fixed` 的**悬浮条**：以整个屏幕为基准，但四周留白——横向用 `$main-padding`（左对齐侧边栏/顶栏、右对齐内容列右沿，1380px @1440），离底 `--filter-float-gap`（20px），四角 12px 圆角 + 描边 + 柔投影，看起来是一块浮起来的控制面板而不是贴着屏幕边的横条。**不要让它贴满屏幕**（用户否过）。也不能改用负 margin 去铺：`.el-scrollbar__wrap` 有 `padding-left` 且 `overflow: auto`，超出部分会被裁掉（实测左侧一截控件被切在半路），只有脱离文档流的 `fixed` 能跨出这一层。固定定位不占文档流，因此 `.list` 用 `padding-bottom: calc(var(--filter-sheet-h, 76px) + var(--filter-float-gap, 20px) + 16px)` 补位。窄屏回到文档流的 `sticky`（`bottom` 让开标签栏）、圆角收一档、贴边内缩。
 - 过滤栏的 `z-index` 必须高于卡片内部的所有层级（`.link` 10、`.drop-target::after` 30、`.merge-badge` 40，当前 100）：`.series-card` 没有自己的层叠上下文，这些子元素的层级会直接与外层比较，过滤栏给太小就会被滚到底部的卡片盖住。同时不能高过拖拽浮层（2600）与 `el-popover`，否则浮层和成员面板会被压到下面。
 
 状态写入 `localStorage`（键见 `config/constants.ts` 的 `INDEX_FILTER_STORAGE_KEY`），刷新页面后保持上次选择；读取时对过滤方式、排序方式、数组与时间范围逐项校验，脏数据回退到默认值。规则细节、状态流与已知限制见 `docs/modules/web/index-filter.md`。
@@ -534,7 +535,7 @@ tooltip 使用实现 `Measurable` 的 `virtualTrigger`，位置来源于鼠标�
 - 恢复要 `await nextTick()` 之后再做；内容还没渲染够高时 `scrollTop` 会被截断，`restore()` 会逐帧重试（上限 20 帧）。
 - 同一序号换了地址（replace，如搜索页跳详情）不算回退：删掉该序号的记录并回到顶部。
 - **`afterEach` 必须先判 `failure`**：vue-router 对重复导航（已在首页再点侧边栏「首页」）、被守卫取消的导航也会调 `triggerAfterEach`，这时历史记录没变，跟着恢复位置等于把用户刚滚到的位置拉回去。这类导航应当什么都不做。
-- 回到顶部按钮是 `components/common/BackToTop.vue`，固定在右下角 `bottom: 88px`——首页底部有高 62px、距底 5px 的过滤栏，留 21px 间距才不会压到它。显示阈值 400px 在 `App.vue` 的 `BACK_TO_TOP_THRESHOLD`，滚动量由 `el-scrollbar` 的 `scroll` 事件提供。
+- 回到顶部按钮是 `components/common/BackToTop.vue`，固定在右下角 `bottom: max(88px, calc(5px + var(--filter-sheet-h, 0px) + 16px))`——首页底部那条整屏工具条的高度是量出来的（桌面约 76px、窄屏展开态更高），写死数字必然被它压住；别的页面没有这条栏，回落到 88px。显示阈值 400px 在 `App.vue` 的 `BACK_TO_TOP_THRESHOLD`，滚动量由 `el-scrollbar` 的 `scroll` 事件提供。
 - 容器由 `App.vue` 挂载后经 `setScrollTarget()` 注入，直接写原生 `wrap.scrollTop`：同步生效并照常派发 `scroll` 事件；实例的 `setScrollTop` 是异步的，逐帧重试会读不到刚设进去的值。
 - **首页必须被缓存**：`<keep-alive :include="[WebRoute.INDEX]">` 按组件名严格比较，而 `<script setup>` 默认用文件名推断出 `index`，因此 `views/index.vue` 显式 `defineOptions({ name: WebRoute.INDEX })`。不匹配时后退会重建列表、分页回到第一页，翻到第 N 页的位置就再也恢复不了。
 
@@ -648,9 +649,9 @@ node scripts/check-vue-tags.mjs
 - **视口**：`index.html` 已带 `viewport-fit=cover`（`env(safe-area-inset-*)` 才有值）与 `interactive-widget=resizes-content`（软键盘压缩内容区而不是顶飞页面）。新增固定定位元素时要考虑 `safe-area-inset-top/left/right`。
 - **只在电脑上提供的功能用 `usePcOnly()`**（`utils/device.ts`）：配对码（设置・客户端）、AI 接口与 Bangumi 配置、详情页的 Bangumi 同步。判据是设备形态（UA + 原生桥），不是视口宽度——电脑缩窄窗口不该丢功能，手机横屏也不该多出来。隐藏入口的同时要跳过对应的数据请求，服务端这些接口只接受本机来源，手机上调用会拿 403（`server/middlewares/local-only.ts`）。
 - **`views/setting.vue` 窄屏是纵向堆叠**：`.setting-body` 必须 `align-items: stretch`，否则默认的 `flex-start` 会让面板按内容宽度收缩，右侧空出一条。
-- **筛选栏窄屏是两行网格**：第一行两个分段控件、第二行整行给标签或时间轴（`IndexFilterBar.vue` 的 `.mode-group` / `.sort-group` / `.content` 用显式 `grid-area`，自动放置会把「排序方式」挤到第三行）。高度由 `views/index.vue` 的 `--filter-bar-height`（窄屏 72px）配合。
+- **筛选栏窄屏是一条紧凑分段条 + 可收起的内容段**：`.bar-compact` 里三组小分段控件用竖线分隔（展示：系列/按季、筛选：标签/状态/时间、排序：上线/名称），选项**全部直接可见**、点一下即选中；`.content` 在它下面整行铺开（标签 5 列、时间轴满宽），收起时整段隐藏。收起态整条只有 38px。**这三点都是用户明确要求，改之前先读 `docs/modules/web/index-filter.md` 的取舍记录**：三个开关收起态必须可用；不能只显示「当前值 + 菜单」（多一步且遮住列表）；也不能点一下循环切换（看不到还有哪些可选）。文案收成两个字是为了在 315px 内放下三组，完整说明放在 `title`。条高不写死。
 - **物理返回交给页面判断**：安卓壳按下返回键先执行 `window.__APP_HANDLE_BACK__()`（`web/src/native/back.ts`），页面内 `history.state.back` 有值才 `router.back()` 并返回 `true`；停在底部标签页时返回 `false`，由壳提示「再按一次退出」。底部标签用 `router-link replace`，标签之间不留历史——否则返回键会在标签之间来回退，最后才退出。
-- **触屏靠点击展开，不靠悬停**：`IndexFilterOptions` 收起态渲染「更多」、展开态在标签首位渲染「收起」，点面板外也收起；`IndexTimeAxis` 收起态第一下只展开、不划选，展开后有「清除 / 收起」。两处的面板底边都用 `bottom: calc(100% + 38px)` 对齐过滤栏上沿（38 = 内边距 8 + 分段行 24 + 间距 6），避免压住第一行的分段控件。改这三处数值时要一起改。
+- **触屏靠点击展开，不靠悬停**：`IndexFilterOptions` 在紧凑版面不裁切也不浮出，标签全部铺开、由过滤栏内容段自己滚动；`IndexTimeAxis` 收起态第一下只展开、不划选，展开后回到文档流（`.axis-wrap` / `.time-axis.expanded` 都是 `position: static`），把过滤栏向上撑高而不是盖住上面的控件。桌面才用浮层（`bottom: calc(100% + 2px)` 等），两套形态不要混用。
 - **时间轴在触屏要支持双指缩放**：滚轮缩放没法用在手机上，`IndexTimeAxis` 用 `touchstart/move/end` 实现捏合，饼图上双指落下时先 `cancel()` 掉单指划选，`.time-axis` 的 `touch-action` 必须是 `pan-y`（不能用 `none`，否则纵向滚页面失效）。
 - **列表左右留白与列间距同值**：窄屏两列各约 151px，屏幕边到卡片、两列之间都是 24px（页面 `$mobile-padding` + `.index` 的 `padding-inline`）。只想收窄封面就调 `IndexList` 的 `column-gap`，不要改卡片宽度。
 

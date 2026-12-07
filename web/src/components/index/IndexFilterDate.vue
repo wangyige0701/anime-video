@@ -23,6 +23,7 @@ import { refreshEmitter } from '@/events/refresh';
 import type { SeriesDateRange } from '@/utils/seriesQuery';
 import type { AxisMonth } from '@/utils/timeAxis';
 import { buildMonthAxis } from '@/utils/timeAxis';
+import { buildEntries } from '@/utils/entries';
 
 /**
  * 上线时间过滤入口。
@@ -42,20 +43,27 @@ const axis = ref<AxisMonth[]>([]);
 /**
  * 重建时间轴刻度。
  *
- * 刻度覆盖全部系列（不受其它过滤条件影响），否则选中某个标签后
+ * 刻度覆盖全部条目（不受其它过滤条件影响），否则选中某个标签后
  * 时间轴会缺少年份，用户无法在完整时间范围内切换。
+ *
+ * **按条目而不是按系列**：按季视图里每个季用自己的上线时间成卡，
+ * 若仍按系列算，刻度上的月份与列表里的卡片就对不上（点某月却筛出别的月份）。
+ * 季资料为空时 `buildEntries()` 已经回落到系列字段，这里不再判断。
  */
 async function loadAxis() {
 	try {
-		axis.value = buildMonthAxis(await videoStore.all());
+		const all = await videoStore.all();
+		axis.value = buildMonthAxis(buildEntries(all, filter.displayMode));
 	} catch (error) {
 		axis.value = [];
 	}
 }
 
 onMounted(loadAxis);
-// 全量刷新后系列的上线时间可能变化，刻度需要同步重建
+// 全量刷新后条目的上线时间可能变化，刻度需要同步重建
 refreshEmitter.on('series', loadAxis);
+// 展示方式切换后条目集合变了，刻度范围也要跟着变
+watch(() => filter.displayMode, loadAxis);
 onBeforeUnmount(() => {
 	refreshEmitter.off('series', loadAxis);
 });

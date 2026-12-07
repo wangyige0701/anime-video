@@ -10,40 +10,45 @@
 
 ## 2. 分层与文件
 
-| 层次     | 文件                                                                 | 职责                                                                                                |
-| -------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| 纯规则   | `utils/seriesQuery.ts`                                               | 关键词匹配、标签/状态/时间过滤、排序、分页、按年月分组                                              |
-| 纯计算   | `utils/timeAxis.ts`                                                  | 连续月份刻度、年份归并、可见窗口缩放/平移、坐标换算、范围色块、文案格式化与气泡对齐                 |
-| 状态     | `stores/indexFilter.ts`                                              | 过滤方式、选中标签、选中状态、时间范围、排序方式，并持久化                                          |
-| 数据入口 | `data/series.ts`                                                     | `querySeries()` / `getAllSeries()` / `getSeriesByPage()`                                            |
-| 容器     | `components/index/IndexFilterBar.vue`                                | 底部过滤栏：方式切换 + 内容区 + 排序切换                                                            |
-| 子组件   | `IndexFilterOptions.vue`、`IndexFilterDate.vue`、`IndexTimeAxis.vue` | 多选标签组（单行 + 悬浮展开）、时间过滤容器（内联刻度条 + 固定操作位 + 文字清除按钮）、可缩放刻度轴 |
-| 交互     | `components/index/useTimeAxisSelection.ts`                           | 时间轴指针划选、指针捕获、边缘自动平移与全局监听清理                                                |
-| 列表     | `components/index/IndexList.vue`                                     | 渲染片段（卡片 / 月分割线）、分页加载、刷新同步                                                     |
+| 层次     | 文件                                                                 | 职责                                                                                                    |
+| -------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 纯规则   | `utils/seriesQuery.ts`                                               | 关键词匹配、标签/状态/时间过滤、排序、分页、按年月分组                                                  |
+| 纯计算   | `utils/timeAxis.ts`                                                  | 连续月份刻度、年份归并、可见窗口缩放/平移、坐标换算、范围色块、文案格式化与气泡对齐                     |
+| 状态     | `stores/indexFilter.ts`                                              | 过滤方式、选中标签、选中状态、时间范围、排序方式，并持久化                                              |
+| 数据入口 | `data/series.ts`                                                     | `querySeries()` / `getAllSeries()` / `getSeriesByPage()`                                                |
+| 容器     | `components/index/IndexFilterBar.vue`                                | 底部工具条：桌面「控制带 + 内容带」两段悬浮条 / 窄屏「三段紧凑分段条 + 可收起内容」（含 `displayMode`） |
+| 子组件   | `IndexFilterOptions.vue`、`IndexFilterDate.vue`、`IndexTimeAxis.vue` | 多选标签组（单行 + 悬浮展开）、时间过滤容器（内联刻度条 + 固定操作位 + 文字清除按钮）、可缩放刻度轴     |
+| 交互     | `components/index/useTimeAxisSelection.ts`                           | 时间轴指针划选、指针捕获、边缘自动平移与全局监听清理                                                    |
+| 列表     | `components/index/IndexList.vue`                                     | 渲染片段（系列卡 / 季卡 / 月分割线）、按条目分页加载、刷新同步                                          |
+| 条目     | `utils/entries.ts`、`components/index/SeasonCard.vue`                | 把系列列表展开成卡片集合（按系列 / 按季），季卡只负责展示与收藏                                         |
 
 ## 3. 状态与数据流
 
 ```text
 用户点击
-  → stores/indexFilter 更新（mode / types / statuses / dateRange / sortMode）
-  → watch 写入 localStorage（VIDEO_INFO 存储封装，persist=true）
-  → query.signature 变化
-  → IndexList.reload()：页码归 1、请求版本 +1、清空列表
-  → data/series.querySeries()：applySeriesQuery(全量) → paginateSeries(第一页)
-  → 版本号匹配才写入 datas，segments 重新计算并渲染分割线
+  → stores/indexFilter 更新（displayMode / mode / types / statuses / dateRange / sortMode）
+  → watch 写入 settings 表（VideoInfoStorage，persistent）
+  → query.signature（或 displayMode）变化
+  → IndexList.reload()：页码归 1、请求版本 +1
+  → Series.getAllSeries() → buildEntryPage(全量, displayMode, 关键词, 条件, 页码, 页大小)
+       展开条目 → 过滤排序 → 截取到已加载页数
+  → 版本号匹配才整份替换 datas，segments 重新计算并渲染分割线
 ```
 
 要点：
 
-- **签名驱动**：`IndexList` 只监听 `filter.signature`（查询条件的 JSON 字符串），不逐个监听字段，避免同一轮里多次刷新。
+- **签名驱动**：`IndexList` 只监听 `filter.signature`（查询条件的 JSON 字符串）与 `displayMode`，不逐个监听字段，避免同一轮里多次刷新。
+- **整份替换而不是追加**：`buildEntryPage()` 返回的是「前 N 页」的集合，翻页时整份替换 `datas`；这也让「切展示方式 / 改筛选」不需要额外的清空分支。
+- **搜索页恒按系列**：`IndexList` 的 `followDisplayMode` 只有首页开启，搜索页读到的永远是 `series`，否则同一部作品会出现两张卡。
 - **版本号丢弃过期响应**：搜索词与过滤条件都可能连续变化，`requestVersion` 保证只有最后一次请求能落表。
 - **刷新事件重算**：全量刷新给出的列表未经过滤，`IndexList` 用 `applySeriesQuery()` 按当前条件重算后再截取已加载页数。
-- **时间轴独立取数**：`IndexFilterDate` 用 `Series.getAllSeries()` 构建刻度，刻度覆盖全部系列，不受标签/状态过滤影响；否则选中标签后时间轴会缺少年份。
+- **时间轴独立取数**：`IndexFilterDate` 用 `Series.getAllSeries()` 展开成条目后构建刻度，刻度覆盖全部条目（按季模式下每个季用自己的上线时间），不受标签/状态过滤影响；否则选中标签后时间轴会缺少年份。`displayMode` 变化时重建刻度。
 
 ## 4. 关键约束
 
 - 网格列表中的分割线必须 `grid-column: 1 / -1`，否则会被压进单列。
-- 过滤栏高度固定（`--filter-bar-height: 62px`，为两个分段控件上方的标签文案留出空间）且 `position: sticky; bottom` 贴住滚动容器底部；时间轴与标签的展开态都向上浮动并盖住列表，不能让列表区域发生位移。
+- **桌面工具条是固定定位的悬浮条**：`position: fixed` + 四周留白（横向 `$main-padding`、离底 20px），四角圆角、描边与柔投影；条高不写死，由「控制带 + 内容带」撑开（约 76px），实测值经 `--filter-sheet-h` 给 `BackToTop` 与 `.list` 的底部留白用。不能贴满屏幕，也不能用负 margin 去铺（滚动容器的 `padding-left` + `overflow` 会把左侧切掉）。
+- **窄屏工具条是一条紧凑分段条**：三组小分段控件（展示 / 筛选 / 排序）用竖线分隔，选项全部直接可见、点一下即选中；下面可展开内容段（标签 5 列、时间轴满宽）。收起态整条 38px，展开态由内容撑开并在栏内滚动。
 - 时间轴内联在过滤栏内容区：收起态是 26px 高的白色波形概览，展开态是 112px 的完整面板。宿主 `.axis-wrap` 高度固定为 26px，展开的面板是它的子元素并向上溢出；指针悬浮在溢出部分仍算作宿主子树内部，因此不会出现「展开→指针离开→收起」的抖动。面板与标签悬浮层都使用不透明深色底（`d-8`），避免透出封面影响刻度判读。
 - 收起态配色跟随过滤栏（`sidebar-bg` 是浅紫半透明），柱体一律用白色半透明、选中月份纯白，轴底只留一条 `rgba(#fff, 0.2)` 基线；不要用 `d-*` 深色柱体或深色选区蒙层，深色在浅紫上会被看成脏黑条纹。柱高收起态 2 - 18px、展开态 3 - 40px，空档月份只保留 2px 短刻度维持节奏。
 - 时间轴不使用原生横向滚动，而是维护一个**可见窗口** `AxisWindow { start, count }`：只渲染窗口内的月份并用 flex 等比铺满可视区。窗口越小单月刻度越宽（放大），窗口越大刻度越窄（缩小总范围）；刻度宽度由 `可视区宽度 / count` 现算，不再依赖 `--tick-width` 常量。
@@ -62,7 +67,8 @@
 
 - 新增过滤维度：在 `SeriesFilterMode` 增加枚举、在 `SeriesQuery` 增加字段、在 `applySeriesQuery()` 加一条判定，再在 `IndexFilterBar` 挂一个新组件；不要在组件里直接过滤 `datas`。
 - 新增排序方式：扩展 `SeriesSortMode` 并在 `sortSeriesList()` 加分支；`IndexList` 的 `segments` 只在 `date` 模式下插分割线。
-- 已知限制：列表按 `title` 排序但卡片显示目录名 `name`，两者不一致时顺序与文字观感可能不同（沿用改造前的既有行为）；时间轴刻度按月份连续补齐，跨度过大时通过缩放查看，不再依赖横向滚动。
+- 已知限制：列表按 `title` 排序但系列卡显示目录名 `name`，两者不一致时顺序与文字观感可能不同（沿用改造前的既有行为）；季详情页尚未落地，季卡暂时指向主系列详情页（`IndexList.targetOf()`）。
+- 取舍记录（窄屏切换交互）：三个开关必须能在收起态直接选；「当前值 + 下拉菜单」每次多一步且遮住列表，被否；「点一下循环切换」看不到还有哪些可选，也被否。最终是「选项全可见的紧凑分段条」，代价是选项文案只能两个字（完整文案在 `title` 里）。
 
 ## 6. 验证方式
 

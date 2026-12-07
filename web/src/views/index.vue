@@ -1,7 +1,7 @@
 <template>
 	<div class="index">
 		<div class="list">
-			<IndexList ref="listRef" :page-size="40" mark-last-viewed />
+			<IndexList ref="listRef" :page-size="40" mark-last-viewed follow-display-mode />
 		</div>
 		<div class="filter">
 			<IndexFilterBar />
@@ -180,8 +180,8 @@ async function locate(seriesId: string) {
 @use '@/scss/token.scss' as token;
 
 .index {
-	// 过滤栏需要容纳两个分段选择器上方的标签文案，高度比只放控件时更高
-	--filter-bar-height: 62px;
+	// 过滤栏的高度不再在这里写死：桌面两行版式（展示方式 + 排序方式）与窄屏展开态的
+	// 高度都由 `IndexFilterBar` 自己撑开，实测后经 `--filter-sheet-h` 发布给浮件避让。
 	--filter-bar-gap: 5px;
 	width: 100%;
 	flex: 1;
@@ -192,14 +192,24 @@ async function locate(seriesId: string) {
 // 过滤栏贴在滚动容器底部，列表再长也不需要滚到末尾才能操作过滤
 .list {
 	flex: 1;
-	padding-bottom: 10px;
+	// 桌面工具栏是 fixed 的悬浮条，不占文档流：留出它的高度 + 离底间距，
+	// 否则最后一行卡片会被压在栏下面。高度由 `IndexFilterBar` 实测后发布到 `--filter-sheet-h`
+	padding-bottom: calc(var(--filter-sheet-h, 76px) + var(--filter-float-gap, 20px) + 16px);
 }
 
 .filter {
-	position: sticky;
-	bottom: var(--filter-bar-gap);
-	width: 100%;
-	height: var(--filter-bar-height);
+	// 桌面工具栏以**整个屏幕**为基准，但要留出四周间隙：
+	// 横向用与页面外框一致的 `$main-padding`（左侧对齐侧边栏/顶栏，右侧对齐内容列右沿），
+	// 离底另留 `--filter-float-gap`。不能改用负 margin 铺出滚动容器——
+	// `el-scrollbar__wrap` 有 padding-left 且 `overflow: auto`，超出部分会被裁掉
+	// （实测左侧一截控件被切在半路），脱离文档流的 fixed 才能真正跨出这一层。
+	--filter-float-gap: 20px;
+	position: fixed;
+	left: #{token.$main-padding};
+	right: #{token.$main-padding};
+	bottom: var(--filter-float-gap);
+	width: auto;
+	// 高度由内容决定（下排可能换行或展开时间轴），sticky 定位与占位都不依赖固定值
 	// 必须高于卡片内部的所有层级（`.link` 10、`.drop-target::after` 30、`.merge-badge` 40）：
 	// 这些 z-index 挂在 `.series-card`（未建立层叠上下文）的子元素上，会与外层直接比较，
 	// 过滤栏只给 2 时会被滚到底部的卡片整块盖住。低于拖拽浮层（2600）与弹层。
@@ -226,8 +236,19 @@ async function locate(seriesId: string) {
 
 	// 高度交给内容：栏自己向上撑开（标签多就高），列表让出空间，不是浮在列表上
 	.filter {
-		height: auto;
+		// 窄屏没有「整屏悬浮」这回事：底部被标签栏占着，工具栏回到文档流里的 sticky，
+		// 贴边内缩并浮在标签栏之上（sticky 会占位，列表不用再补 padding）
+		--filter-float-gap: 0px;
+		position: sticky;
+		left: auto;
+		right: auto;
+		bottom: var(--filter-bar-gap);
 		padding-inline: var(--filter-bar-inset);
+	}
+
+	// sticky 已经占位，不需要为 fixed 那条预留底部空白
+	.list {
+		padding-bottom: 10px;
 	}
 }
 </style>

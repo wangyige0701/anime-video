@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BANGUMI_SEARCH_PAGES_MAX } from '~shared/bangumi-search';
+import { BANGUMI_SEARCH_OFFSET_MAX, BANGUMI_SEARCH_PAGES_MAX } from '~shared/bangumi-search';
 
 /**
  * 独立检索与条目详情的入参。
@@ -22,6 +22,8 @@ export const bangumiDiscoverSearchSchema = z
 		airDate: z.object({ from: dateField, to: dateField }).optional(),
 		sort: z.enum(['match', 'heat', 'rank', 'score']).optional(),
 		searchPages: z.number().int().min(1).max(BANGUMI_SEARCH_PAGES_MAX).optional(),
+		// 「加载更多」的起点：必须是已返回条数，不是页号——去重会让页号与条数不再一一对应
+		offset: z.number().int().min(0).max(BANGUMI_SEARCH_OFFSET_MAX).optional(),
 	})
 	.refine((value) => !!value.keyword || !!value.airDate, { message: '关键词与季度至少填一个' })
 	// `YYYY-MM-DD` 可以直接按字符串比大小；反序会让上游返回空列表，看起来像「这个季度没有新番」

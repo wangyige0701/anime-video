@@ -45,20 +45,57 @@ describe('候选检索', () => {
 			.mockResolvedValueOnce({ data: [subject(1), subject(2)], total: 30 })
 			.mockResolvedValueOnce({ data: [subject(2), subject(3)], total: 30 });
 		const result = await searchCandidates({ keyword: '某动画', searchPages: 2 });
-		expect(result.map((item) => item.id)).toEqual([1, 2, 3]);
+		expect(result.candidates.map((item) => item.id)).toEqual([1, 2, 3]);
 		expect(searchSubjectPage).toHaveBeenCalledTimes(2);
 	});
 
 	it('按 total 判断末页，不白翻一页', async () => {
 		searchSubjectPage.mockResolvedValue({ data: [subject(1)], total: 1 });
-		await searchCandidates({ keyword: 'x', searchPages: 5 });
+		const result = await searchCandidates({ keyword: 'x', searchPages: 5 });
 		expect(searchSubjectPage).toHaveBeenCalledTimes(1);
+		expect(result.hasMore).toBe(false);
 	});
 
 	it('上游不给 total 时，不足一页即末页', async () => {
 		searchSubjectPage.mockResolvedValueOnce({ data: [subject(1)], total: 0 });
-		await searchCandidates({ keyword: 'x', searchPages: 3 });
+		const result = await searchCandidates({ keyword: 'x', searchPages: 3 });
 		expect(searchSubjectPage).toHaveBeenCalledTimes(1);
+		expect(result.hasMore).toBe(false);
+	});
+
+	it('满页且没到 total 时 hasMore，nextOffset 按实际条数推进', async () => {
+		const page0 = Array.from({ length: 10 }, (_, index) => subject(index + 1));
+		searchSubjectPage.mockResolvedValueOnce({ data: page0, total: 40 });
+		const result = await searchCandidates({ keyword: 'x', searchPages: 1 });
+		expect(result.hasMore).toBe(true);
+		expect(result.nextOffset).toBe(10);
+	});
+
+	it('加载更多从 offset 接着翻，不回到第一页', async () => {
+		searchSubjectPage.mockResolvedValue({ data: [subject(11)], total: 40 });
+		const result = await searchCandidates({ keyword: 'x', searchPages: 1, offset: 10 });
+		expect(searchSubjectPage).toHaveBeenCalledWith({ keyword: 'x' }, 10);
+		expect(result.candidates.map((item) => item.id)).toEqual([11]);
+	});
+
+	it('去重后条数变少时，nextOffset 仍按实际读到的条数推进', async () => {
+		// 两页各 10 条，其中 2 条重复：结果 18 条，但上游读到 20 条
+		const page0 = Array.from({ length: 10 }, (_, index) => subject(index + 1));
+		const page1 = Array.from({ length: 10 }, (_, index) => subject(index + 9));
+		searchSubjectPage.mockResolvedValueOnce({ data: page0, total: 100 }).mockResolvedValueOnce({
+			data: page1,
+			total: 100,
+		});
+		const result = await searchCandidates({ keyword: 'x', searchPages: 2 });
+		expect(result.candidates).toHaveLength(18);
+		expect(result.nextOffset).toBe(20);
+		expect(result.hasMore).toBe(true);
+	});
+
+	it('offset 超过上限时被夹到上限，不拼出天文数字请求', async () => {
+		searchSubjectPage.mockResolvedValue({ data: [subject(1)], total: 0 });
+		await searchCandidates({ keyword: 'x', searchPages: 1, offset: 999999 });
+		expect(searchSubjectPage).toHaveBeenCalledWith({ keyword: 'x' }, 500);
 	});
 
 	it('关键词与季度都没有时拒绝，不会去搜全站', async () => {
@@ -71,6 +108,15 @@ describe('候选检索', () => {
 		await searchCandidates({ airDate: { from: '2026-10-01', to: '2027-01-01' }, sort: 'heat' });
 		expect(searchSubjectPage).toHaveBeenCalledWith(
 			{ airDate: { from: '2026-10-01', to: '2027-01-01' }, sort: 'heat' },
+			0,
+		);
+	});
+
+	it('按年份筛选就是给一整年区间：1 月 1 日到次年 1 月 1 日', async () => {
+		searchSubjectPage.mockResolvedValue({ data: [subject(1)], total: 1 });
+		await searchCandidates({ airDate: { from: '2024-01-01', to: '2025-01-01' }, sort: 'heat' });
+		expect(searchSubjectPage).toHaveBeenCalledWith(
+			{ airDate: { from: '2024-01-01', to: '2025-01-01' }, sort: 'heat' },
 			0,
 		);
 	});

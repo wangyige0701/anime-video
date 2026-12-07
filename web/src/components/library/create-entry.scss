@@ -51,6 +51,28 @@ $bg-panel: map.get(token.$theme, 'd-5');
 	}
 }
 
+/**
+ * 细胶囊的公共底：星期跳转（`.week-chip`）与检索范围（`.range-chip`）共用。
+ * 两者只在尺寸与禁用/选中态上不同，其余统一从这里取，避免两处各写一遍颜色与过渡。
+ */
+@mixin chip {
+	padding: 4px 10px;
+	border: 1px solid $line;
+	border-radius: 999px;
+	background: none;
+	color: $text-7;
+	cursor: pointer;
+	transition:
+		color 0.15s ease,
+		border-color 0.15s ease,
+		background-color 0.15s ease;
+
+	&:hover:not(:disabled) {
+		color: $text-9;
+		border-color: $primary;
+	}
+}
+
 /** 选中角标：右上角的小圆点，`Check` 图标由模板给 */
 @mixin corner-check {
 	position: absolute;
@@ -80,6 +102,18 @@ $bg-panel: map.get(token.$theme, 'd-5');
 .content {
 	flex: 1;
 	min-height: 0;
+
+	/**
+	 * 让出滚动条的宽度。
+	 *
+	 * `el-scrollbar` 的竖条是**覆盖层**（`absolute` + `right: 2px` + 宽 6px），
+	 * 不参与布局；而本抽屉右侧有「共 N 条」「N 部」这类贴右文字，不避让就会
+	 * 被条子啃掉最后几个像素（看起来像被裁了，也像搜索区自己多了个滚动条）。
+	 * 8px = 6px 条宽 + 2px 偏移，刚好留出空隙。
+	 */
+	:deep(.el-scrollbar__view) {
+		padding-right: 8px;
+	}
 }
 
 .footer {
@@ -87,7 +121,8 @@ $bg-panel: map.get(token.$theme, 'd-5');
 	flex-shrink: 0;
 	justify-content: flex-end;
 	gap: 10px;
-	padding-top: 12px;
+	/* 与滚动区内容的右边界对齐：滚动区已经让出 8px 给条子 */
+	padding: 12px 8px 0 0;
 	border-top: 1px solid $line;
 }
 
@@ -157,13 +192,50 @@ $bg-panel: map.get(token.$theme, 'd-5');
 
 .search-meta {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
+	gap: 8px 12px;
 	margin: 10px 0;
 }
 
 .search-hint {
+	@include hint(0.75rem);
+
+	/* 胶囊多的时候宁可换行，也别把「共 N 条」挤成竖排 */
+	flex-shrink: 0;
+	margin-left: auto;
+}
+
+/** 检索范围：本季 + 最近五年。就 6 个选项，胶囊比下拉少一次展开 */
+.range-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.range-chip {
+	@include chip;
+
+	@include text.text(0.75rem, 1.2);
+
+	&.active {
+		border-color: $primary;
+		/* 实底而不是浅底：这行紧挨着搜索框，选中项必须一眼看出来，
+		   浅底在深色主题下与抽屉底色几乎同色 */
+		background-color: $primary;
+		color: #fff;
+		font-weight: 500;
+	}
+}
+
+/** 翻页：放在分组末尾，与列表同一条竖轴居中 */
+.more {
+	display: flex;
+	justify-content: center;
+	padding: 14px 0 4px;
+}
+
+.more-end {
 	@include hint(0.75rem);
 }
 
@@ -366,24 +438,12 @@ $bg-panel: map.get(token.$theme, 'd-5');
 }
 
 .week-chip {
+	@include chip;
+
 	min-width: 30px;
 	height: 26px;
 	padding: 0 10px;
-	border: 1px solid $line;
-	border-radius: 999px;
-	background-color: transparent;
-	color: $text-7;
-	cursor: pointer;
-	transition:
-		color 0.15s ease,
-		border-color 0.15s ease,
-		background-color 0.15s ease;
 	@include text.text(0.75rem, 1);
-
-	&:hover:not(:disabled) {
-		color: $text-9;
-		border-color: $primary;
-	}
 
 	&:disabled {
 		opacity: 0.4;
@@ -426,9 +486,14 @@ $bg-panel: map.get(token.$theme, 'd-5');
 	display: flex;
 	gap: 8px;
 	overflow-x: auto;
-	/* 图片多时横向滚，细滚动条：别在图片下面再压一条粗黑条 */
-	scrollbar-width: thin;
 	padding: 2px 2px 8px;
+	/* 图片多时横向滚，但**不露系统灰条**（项目统一不出现原生滚动条）：
+	   图片自身露出半张就是「还能往右」的提示，够用 */
+	scrollbar-width: none;
+
+	&::-webkit-scrollbar {
+		display: none;
+	}
 }
 
 .pick-chip {

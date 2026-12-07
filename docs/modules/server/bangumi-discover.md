@@ -2,10 +2,10 @@
 
 创建系列 / 新建季的抽屉数据源。与同步三段接口的区别是**没有作用域**：新建时还没有系列，新建季时目录还没被扫描到，套不进 `match / preview / apply`。两个端点都只读——不建目录、不写库、不触发扫描，因此抽屉可以反复查询。
 
-| 方法 | 路径                     | 入参                                                        | 返回                     |
-| ---- | ------------------------ | ----------------------------------------------------------- | ------------------------ |
-| POST | `/data/bangumi/search`   | `{ keyword?, airDate?: { from, to }, sort?, searchPages? }` | `BangumiCandidateView[]` |
-| POST | `/data/bangumi/subjects` | `{ subjectIds }`（≤20）                                     | `BangumiSubjectDetail[]` |
+| 方法 | 路径                     | 入参                                                                  | 返回                                                                   |
+| ---- | ------------------------ | --------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| POST | `/data/bangumi/search`   | `{ keyword?, airDate?: { from, to }, sort?, searchPages?, offset? }` | `{ candidates: BangumiCandidateView[], hasMore, nextOffset }`           |
+| POST | `/data/bangumi/subjects` | `{ subjectIds }`（≤20）                                               | `BangumiSubjectDetail[]`                                              |
 
 代码：
 
@@ -19,7 +19,9 @@
 ## 检索
 
 - **关键词与季度至少给一个**：两者都空等于「搜全站」，不是任何入口该做的事，直接 400。
-- **翻页**：单页固定 10 条（`BANGUMI_SEARCH_PAGE_SIZE`），页数由 `searchPages` 给（1–5），串行翻页；末页判定优先用上游 `total`，拿不到时按「不足一页」处理。跨页按 id 去重保序（同一个条目可能同时命中中文名与日文名）。
+- **翻页**：单页固定 10 条（`BANGUMI_SEARCH_PAGE_SIZE`），页数由 `searchPages` 给（1–5），起点由 `offset` 给（默认 0，上限 `BANGUMI_SEARCH_OFFSET_MAX`=500），串行翻页；末页判定优先用上游 `total`，拿不到时按「不足一页」处理。跨页按 id 去重保序（同一个条目可能同时命中中文名与日文名）。
+- **「加载更多」的契约**：`offset` 是**条数**不是页号；`nextOffset` 由「起点 + 本页实际读到的条数」推进，不是「页数 × 页大小」——去重会让两者脱钩，照页大小推进会跳过条目（表现为翻页后莫名少几部）。`hasMore` 只在「本页满页且没到 `total`」时为真。
+- **末页判定只信 `total`**：`total` 存在时按它算，不存在才看「不足一页」。不要额外加「不足一页就停」——上游偶尔给不满页，那样会在还有余量时提前收尾。
 - **季度新番**：只给 `airDate` + `sort: 'heat'`，不接 legacy `/calendar`。季度区间由前端算，上界用开区间（`< 下季度第一天`），避免与下季度首日重复。
 - **`air_date` 的写法是字符串数组**，不是对象：
 

@@ -6,7 +6,11 @@
  * 按关键词或季度列出候选、按 id 批量取条目详情；都是只读的，不写库、不建目录、不扫描。
  */
 import { Status } from '~shared/http-status';
-import { BANGUMI_SEARCH_PAGE_SIZE, normalizeBangumiSearchPages } from '~shared/bangumi-search';
+import {
+	BANGUMI_SEARCH_PAGE_SIZE,
+	normalizeBangumiSearchOffset,
+	normalizeBangumiSearchPages,
+} from '~shared/bangumi-search';
 import { ApiError } from '~server/src/error';
 import { mapWithConcurrency } from '~server/src/utils/concurrency';
 import { getSubject, searchSubjectPage } from './client';
@@ -51,6 +55,8 @@ export interface BangumiSearchInput {
 	airDate?: { from: string; to: string };
 	sort?: BangumiSearchSort;
 	searchPages?: number;
+	/** 起点条数（不是页号）：「加载更多」从上次返回的 `nextOffset` 接着翻 */
+	offset?: number;
 }
 
 /**
@@ -89,16 +95,28 @@ export function toCandidateView(subject: BangumiSubjectSummary): BangumiCandidat
 	};
 }
 
+/** 一次检索的返回：候选 + 还能不能接着翻 */
+export interface BangumiSearchResult {
+	candidates: BangumiCandidateView[];
+	/** `false` 表示已经到末页，前端不再显示「加载更多」 */
+	hasMore: boolean;
+	/** 下次请求的 `offset`：用「本页实际读到多少条」算，不是页号 × 页大小 */
+	nextOffset: number;
+}
+
 /**
  * 按页列出候选。
  *
- * 单页固定 10 条，页数由调用方给（1–5）。串行翻页：`offset` 依赖页号，并行没有意义；
- * 末页判定优先用上游 `total`，拿不到时按「不足一页」处理——与同步流程同一套规则，
- * 否则某一页给得偏少就会静默少取候选。
+ * 单页固定 10 条，页数由调用方给（1–5），起点由 `offset` 给。串行翻页：下一跳依赖上一跳，
+ * 并行没有意义；末页判定优先用上游 `total`，拿不到时按「不足一页」处理——与同步流程
+ * 同一套规则，否则某一页给得偏少就会静默少取候选。
  *
  * 跨页按 id 去重并保序：同一个条目可能同时命中中文名与日文名的检索结果。
+ *
+ * `nextOffset` 必须由「起点 + 本页实际条数」推进，不能用「页数 × 页大小」：去重会让
+ * 条数与页号脱钩，照页大小推进会跳过条目（翻页时表现为莫名少几部）。
  */
-export async function searchCandidates(input: BangumiSearchInput): Promise<BangumiCandidateView[]> {
+export async function searchCandidates(input: BangumiSearchInput): Promise<BangumiSearchResult> {
 	const keyword = input.keyword?.trim();
 	if (!keyword && !input.airDate) {
 		throw new ApiError(Status.Failed, '请填写关键词或选择季度', '请填写关键词或选择季度');
@@ -109,25 +127,36 @@ export async function searchCandidates(input: BangumiSearchInput): Promise<Bangu
 		...(input.sort ? { sort: input.sort } : {}),
 	};
 	const pages = normalizeBangumiSearchPages(input.searchPages);
+	const startOffset = normalizeBangumiSearchOffset(input.offset);
 	const seen = new Map<number, BangumiSubjectSummary>();
+	let hasMore = false;
+	let nextOffset = startOffset;
 
 	for (let page = 0; page < pages; page++) {
-		const result = await searchSubjectPage(query, page * BANGUMI_SEARCH_PAGE_SIZE);
+		const pageOffset = startOffset + page * BANGUMI_SEARCH_PAGE_SIZE;
+		const result = await searchSubjectPage(query, pageOffset);
 		for (const subject of result.data) {
 			if (!seen.has(subject.id)) {
 				seen.set(subject.id, subject);
 			}
 		}
-		// 上游给了总数就按总数停，否则「不足一页」即为末页
+		nextOffset = pageOffset + result.data.length;
+		// 上游给了总数就按总数停（**只信 total**），拿不到时「不足一页」即为末页：
+		// 与同步流程同一套规则。不要在这里追加「不足一页就停」——上游偶尔给不满页，
+		// 那样会在 total 明明还有余量时提前收尾，表现为候选莫名少几部
 		const reachEnd = result.total
-			? (page + 1) * BANGUMI_SEARCH_PAGE_SIZE >= result.total
+			? pageOffset + BANGUMI_SEARCH_PAGE_SIZE >= result.total
 			: result.data.length < BANGUMI_SEARCH_PAGE_SIZE;
 		if (!result.data.length || reachEnd) {
+			hasMore = false;
 			break;
 		}
+		// 只在「这一页是满页且没到总数」时才认为后面还有
+		hasMore = true;
 	}
 
-	return [...seen.values()].slice(0, MAX_CANDIDATES).map(toCandidateView);
+	const candidates = [...seen.values()].slice(0, MAX_CANDIDATES).map(toCandidateView);
+	return { candidates, hasMore, nextOffset };
 }
 
 /** 条目详情：确认页要展示的简介、封面与标签都在这里 */

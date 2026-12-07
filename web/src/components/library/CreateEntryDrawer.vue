@@ -61,7 +61,19 @@
 					<el-button :loading="searching" @click="runKeywordSearch">搜索</el-button>
 				</div>
 				<div class="search-meta">
-					<el-checkbox v-model="onlySeason" @change="runSeasonSearch"> 只看{{ seasonLabel }} </el-checkbox>
+					<!-- 时间范围：本季 + 最近五年。点一下就换范围，不再走「复选框 + 隐藏状态」 -->
+					<div class="range-chips" role="group" aria-label="检索范围">
+						<button
+							v-for="range in RANGE_CHOICES"
+							:key="range.key"
+							class="range-chip"
+							:class="{ active: range.key === selectedRange }"
+							type="button"
+							@click="pickRange(range.key)"
+						>
+							{{ range.label }}
+						</button>
+					</div>
 					<span class="search-hint">{{ searchHint }}</span>
 				</div>
 
@@ -116,9 +128,14 @@
 								</button>
 							</div>
 						</div>
+						<!-- 翻页放在分组末尾：新到的条目会并进已有的星期分组，不需要另一块列表 -->
+						<div class="more">
+							<el-button v-if="hasMore" :loading="loadingMore" @click="loadMore">加载更多</el-button>
+							<span v-else class="more-end">已到末尾</span>
+						</div>
 					</template>
 					<p v-else-if="!searching" class="empty">
-						{{ searched ? '没有找到条目，换个关键词试试' : '勾选「只看当季」或输入关键词开始检索' }}
+						{{ searched ? '没有找到条目，换个关键词或年份试试' : '选一个年份，或输入关键词开始检索' }}
 					</p>
 				</div>
 			</div>
@@ -304,7 +321,11 @@
 </template>
 
 <script setup lang="ts">
-import type { BangumiDiscoverCandidate, BangumiDiscoverSubject } from '@/@types/bangumi-discover';
+import type {
+	BangumiDiscoverCandidate,
+	BangumiDiscoverSearchInput,
+	BangumiDiscoverSubject,
+} from '@/@types/bangumi-discover';
 import type { CreateEntryResult, LibraryRootOption } from '@/@types/library-create';
 import type { BangumiImageSize } from '@/@types/bangumi-sync';
 import type { DialogManager } from '@/utils/dialog';
@@ -317,6 +338,7 @@ import { getImageUrl } from '~shared/server-route-config';
 import { getSeriesPath } from '@/utils/series';
 import { getBangumiSubjects, searchBangumi } from '@/api/bangumi';
 import { defaultSeasonName, ellipsisPath, joinPathPreview, sanitizeEntryName } from '@/utils/entryName';
+import { rangeChoices } from '@/utils/bangumiRange';
 import StepBar from '@/components/common/StepBar.vue';
 import { VueDraggable } from 'vue-draggable-plus';
 
@@ -360,7 +382,6 @@ const seasonName = ref(defaultSeasonName(isSeries.value ? 0 : (props.seasonCount
 
 /** 检索 */
 const keyword = ref('');
-const onlySeason = ref(true);
 const searching = ref(false);
 const searched = ref(false);
 const candidates = ref<BangumiDiscoverCandidate[]>([]);
@@ -368,7 +389,28 @@ const candidates = ref<BangumiDiscoverCandidate[]>([]);
 const groupedCandidates = computed(() => groupByWeekday(candidates.value));
 /** 分组标题的 DOM 引用，快速跳转靠它 scrollIntoView（滚动容器是 el-scrollbar 的 wrap） */
 const weekRefs = new Map<number, HTMLElement>();
-const searchHint = ref('');
+/** 首屏取 3 页（30 条）：当季常见量，正好铺满一屏多一点 */
+const SEARCH_PAGES_FIRST = 3;
+/** 加载更多一次 2 页（20 条）：比首屏小，点一下不至于滚太久 */
+const SEARCH_PAGES_MORE = 2;
+/**
+ * 当前这次检索：`input` 供「加载更多」原样复现，`caption` 只用于结果区说明。
+ *
+ * 翻页必须复用同一份条件：每页重新拼一遍，某次改动后就可能第二页按另一套条件查
+ * （表现为候选跳变、明明没到底却「没有更多」）。
+ */
+const activeQuery = ref<{ input: BangumiDiscoverSearchInput; caption: string } | null>(null);
+const nextOffset = ref(0);
+const hasMore = ref(false);
+const loadingMore = ref(false);
+/** 结果区说明：范围或关键词 + 条数，翻页时一起变 */
+const searchHint = computed(() => {
+	if (!searched.value || !candidates.value.length) {
+		return '';
+	}
+	const total = `共 ${candidates.value.length} 条`;
+	return activeQuery.value ? `${activeQuery.value.caption} · ${total}` : total;
+});
 
 /** 选中条目 */
 const pickedId = ref<number | null>(null);
@@ -459,19 +501,23 @@ const seriesPreview = computed(() => {
 });
 const seasonPreview = computed(() => joinPathPreview(seriesPreview.value, seasonName.value));
 
-/** 当季：当前自然季度，由前端算区间（服务端只认 `YYYY-MM-DD`） */
-const quarter = computed(() => {
-	const now = new Date();
-	const startMonth = Math.floor(now.getMonth() / 3) * 3;
-	const from = new Date(now.getFullYear(), startMonth, 1);
-	const to = new Date(now.getFullYear(), startMonth + 3, 1);
-	return {
-		from: toDateString(from),
-		to: toDateString(to),
-		label: `${now.getFullYear()} 年 ${startMonth + 1} 月新番`,
-	};
-});
-const seasonLabel = computed(() => quarter.value.label);
+/**
+ * 时间范围胶囊：本季 + 最近五年。
+ *
+ * 每次打开抽屉重算（`rangeChoices()` 默认取 `new Date()`），跨年后不会停在上一年；
+ * 区间计算与文案都在 `utils/bangumiRange.ts`，那里有单测守着季度边界。
+ */
+const RANGE_CHOICES = rangeChoices();
+/**
+ * 当前范围：`season`（本季）、某一年，或 `null`。
+ *
+ * `null` 表示「这次结果与范围无关」（按关键词搜的）：胶囊全部熄掉，
+ * 否则会摆着一个高亮的「2024 年」而结果里全是别的年份。
+ */
+const selectedRange = ref<'season' | number | null>('season');
+const activeRange = computed(
+	() => RANGE_CHOICES.find((range) => range.key === selectedRange.value) ?? RANGE_CHOICES[0],
+);
 
 /**
  * 步骤 1 允许**系列目录名先留空**：默认值来自选中的条目（步骤 2 自动填充），
@@ -493,12 +539,6 @@ const canSubmit = computed(() => {
 	}
 	return entryMode.value === 'independent' || !!hostSeasonId.value;
 });
-
-function toDateString(date: Date) {
-	const month = String(date.getMonth() + 1).padStart(2, '0');
-	const day = String(date.getDate()).padStart(2, '0');
-	return `${date.getFullYear()}-${month}-${day}`;
-}
 
 function rootName(root: string) {
 	const normalized = root.replace(/[\\/]+$/, '');
@@ -574,38 +614,87 @@ async function loadRoots() {
 	}
 }
 
-async function runSearch(input: Parameters<typeof searchBangumi>[0]) {
-	searching.value = true;
+/**
+ * 检索。
+ *
+ * `append` 就是「加载更多」：不清空已有候选，也不用整块 loading（那会让分组闪一下再回来），
+ * 只把新到的按 id 追加到末尾。
+ */
+async function runSearch(query: { input: BangumiDiscoverSearchInput; caption: string }, append = false) {
+	if (append) {
+		loadingMore.value = true;
+	} else {
+		searching.value = true;
+	}
 	try {
-		candidates.value = await searchBangumi(input);
+		const result = await searchBangumi({
+			...query.input,
+			searchPages: append ? SEARCH_PAGES_MORE : SEARCH_PAGES_FIRST,
+			...(append ? { offset: nextOffset.value } : {}),
+		});
+		if (append) {
+			// 两次请求之间可能重叠（上游某页给不满、nextOffset 随之回退），按 id 挡掉已有的
+			const seen = new Set(candidates.value.map((item) => item.id));
+			candidates.value = [...candidates.value, ...result.candidates.filter((item) => !seen.has(item.id))];
+		} else {
+			candidates.value = result.candidates;
+		}
+		hasMore.value = result.hasMore;
+		nextOffset.value = result.nextOffset;
+		activeQuery.value = query;
 		searched.value = true;
-		searchHint.value = candidates.value.length ? `共 ${candidates.value.length} 条候选` : '';
 	} catch {
-		// 失败提示由 API 层统一给出；保留上一次结果，用户可原地重试
+		// 失败提示由 API 层统一给出；保留上一次结果与 activeQuery，用户可原地重试
 	} finally {
 		searching.value = false;
+		loadingMore.value = false;
 	}
 }
 
-/** 当季新番：空关键词 + 季度区间 + 按热度排；固定取 3 页（30 条） */
-function runSeasonSearch() {
-	if (!onlySeason.value) {
-		candidates.value = [];
-		searched.value = false;
-		searchHint.value = '';
+/** 按当前范围检索：顺手清空关键词，否则输入框里的字会让人以为还在按关键词搜 */
+function runRangeSearch() {
+	keyword.value = '';
+	pickedId.value = null;
+	// 从「关键词态」（没有范围）回来时落到本季，而不是保留一个空高亮
+	selectedRange.value ??= 'season';
+	void runSearch({
+		input: { airDate: activeRange.value.airDate, sort: 'heat' },
+		caption: activeRange.value.caption,
+	});
+}
+
+/** 换范围：立刻重查，不要求用户再点一次「搜索」；重复点当前范围不重复请求 */
+function pickRange(key: 'season' | number) {
+	if (key === selectedRange.value && searched.value) {
 		return;
 	}
-	void runSearch({ airDate: { from: quarter.value.from, to: quarter.value.to }, sort: 'heat', searchPages: 3 });
+	selectedRange.value = key;
+	runRangeSearch();
 }
 
 function runKeywordSearch() {
 	const text = keyword.value.trim();
 	if (!text) {
-		runSeasonSearch();
+		runRangeSearch();
 		return;
 	}
-	onlySeason.value = false;
-	void runSearch({ keyword: text, searchPages: 1 });
+	pickedId.value = null;
+	// 关键词检索不传 sort：上游默认按 match（相关性）排，比 heat 更贴近「我记得这个名字」
+	selectedRange.value = null;
+	void runSearch({ input: { keyword: text }, caption: `关键词「${text}」` });
+}
+
+/**
+ * 加载更多。
+ *
+ * 直接复用 `activeQuery`：只把 `offset` 换成服务端给的 `nextOffset`。
+ * 按钮只在 `hasMore` 时渲染，这里再判一次是为了挡住「连点」。
+ */
+function loadMore() {
+	if (!activeQuery.value || loadingMore.value || !hasMore.value) {
+		return;
+	}
+	void runSearch(activeQuery.value, true);
 }
 
 async function pick(candidate: BangumiDiscoverCandidate) {
@@ -701,7 +790,7 @@ function goNext() {
 	if (step.value === 0) {
 		step.value = 1;
 		if (!searched.value) {
-			runSeasonSearch();
+			runRangeSearch();
 		}
 		return;
 	}

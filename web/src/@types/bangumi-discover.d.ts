@@ -40,11 +40,23 @@ export interface BangumiDiscoverSubject {
 	airWeekday?: number;
 }
 
-/** 检索入参：关键词与季度至少给一个（服务端 schema 的 refine 约束） */
+/** 检索入参：关键词与时间区间至少给一个（服务端 schema 的 refine 约束） */
 export interface BangumiDiscoverSearchInput {
 	keyword?: string;
+	/** 时间区间：当季是自然季度区间，年份筛选是整年区间 */
 	airDate?: { from: string; to: string };
 	sort?: 'match' | 'heat' | 'rank' | 'score';
 	/** 一次最多 5 页，缺省 1 */
 	searchPages?: number;
+	/** 起点条数：不是页号，「加载更多」原样带回上一次的 `nextOffset` */
+	offset?: number;
+}
+
+/** 检索返回：候选 + 还能不能接着翻 */
+export interface BangumiDiscoverSearchResult {
+	candidates: BangumiDiscoverCandidate[];
+	/** `false` 表示已到末页 */
+	hasMore: boolean;
+	/** 下次请求的 `offset`：由「起点 + 本页实际条数」推进，不是页号乘页大小 */
+	nextOffset: number;
 }

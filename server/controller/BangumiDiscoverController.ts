@@ -23,7 +23,7 @@ export class BangumiDiscoverController {
 	/**
 	 * 候选检索：关键词、季度新番，或两者叠加。
 	 *
-	 * 一次最多翻 5 页（50 条）。失败语义词与同步一致：上游不可达 502/504、
+	 * 一次最多翻 5 页（50 条），起点由 `offset` 给（「加载更多」）。失败语义词与同步一致：上游不可达 502/504、
 	 * 未配置 503，由 `client.ts` 统一抛，不在这里另写文案。
 	 */
 	@HttpMethod.Post('/bangumi/search')
@@ -34,12 +34,14 @@ export class BangumiDiscoverController {
 			airDate?: { from: string; to: string };
 			sort?: BangumiSearchSort;
 			searchPages?: number;
+			offset?: number;
 		};
 		// 检索是外部请求、单次可能翻 5 页：单独计数（抽屉首屏就会发一次，翻页还要再发），
 		// 上限比创建动作宽，但脚本反复刷仍然会停。
 		rateLimiter.consume('bangumiSearch');
-		const candidates = await searchCandidates(body);
-		return ctx.Success(candidates);
+		// 返回 `{ candidates, hasMore, nextOffset }`：抽屉靠 `hasMore` 决定要不要显示「加载更多」，
+		// 靠 `nextOffset` 接着翻——不用「页号 × 页大小」，去重会让两者脱钩
+		return ctx.Success(await searchCandidates(body));
 	}
 
 	/** 条目详情：确认页要展示的简介、封面各尺寸与标签 */

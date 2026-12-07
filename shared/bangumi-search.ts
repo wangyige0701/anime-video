@@ -46,3 +46,28 @@ export function normalizeBangumiSearchPages(value: unknown) {
 	}
 	return pages;
 }
+
+/**
+ * 检索偏移的上限（条数）。
+ *
+ * 「加载更多」按 offset 接着翻页，理论上限由上游给；这里兜一个 50 页，
+ * 既是防止脚本拿 offset 无限打上游，也够覆盖任何一次人工挑选。
+ */
+export const BANGUMI_SEARCH_OFFSET_MAX = BANGUMI_SEARCH_PAGE_SIZE * 50;
+
+/**
+ * 归一化偏移。
+ *
+ * 与页数同样的理由：schema 已经把关，这里只服务「直接调用编排层」的场景，
+ * 非法值回退 0 而不是抛错。
+ */
+export function normalizeBangumiSearchOffset(value: unknown) {
+	if (typeof value !== 'number' || !Number.isFinite(value)) {
+		return 0;
+	}
+	const offset = Math.floor(value);
+	if (offset < 0) {
+		return 0;
+	}
+	return Math.min(offset, BANGUMI_SEARCH_OFFSET_MAX);
+}

@@ -221,6 +221,7 @@
 - `router.afterEach` 同时调 `closeAllDialogs()` 与 `closeAllDrawers()`。
 - 什么时候用抽屉：内容需要滚动、步骤之间来回改、与页面内容并排看（「添加动画 / 添加季」，见 [docs/modules/web/create-entry.md](../docs/modules/web/create-entry.md)）。单纯的短确认仍用对话框。
 - 入口统一走 `components/common/FloatingTools.vue`：页面用 `utils/createEntry.ts` 的 `useCreateEntryAction()` 注册文案与动作，工具组只读注册结果；不要再在顶栏或标题行加平行按钮。
+- **图片顺序用排序条，不要在网格上拖**：`VueDraggable`（`vue-draggable-plus`）只绑「已选」数组，拖动直接改数组即改提交顺序；网格点选负责加入/取消，已加入的打勾。排序条上的移除钮靠 `filter=".remove"` 排除，否则按下 × 会先启动拖动。有多个图可选时（`imageSizes` / `imageRefs`）都按这套结构，不要为单个场景另造一套拖拽。
 
 ## 详情页 Bangumi 同步
 

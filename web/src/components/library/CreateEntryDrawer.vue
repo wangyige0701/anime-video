@@ -176,15 +176,52 @@
 				</el-form>
 
 				<div class="sizes">
-					<p class="sizes-label">下载哪些封面（顺序即图集顺序，最多四张）</p>
-					<div class="sizes-list">
+					<p class="sizes-label">图集顺序 · 第一张是封面</p>
+					<!-- 已选排一行：拖动即改顺序，序号就是最终图集位置 -->
+					<VueDraggable
+						v-if="sizes.length"
+						v-model="sizes"
+						class="pick-bar"
+						:animation="160"
+						ghost-class="pick-ghost"
+						filter=".remove"
+						:prevent-on-filter="false"
+					>
+						<div
+							v-for="size in sizes"
+							:key="size"
+							class="pick-chip"
+							:title="`${sizeLabel(size)}（拖动排序）`"
+						>
+							<img
+								v-if="detail?.images[size]"
+								:src="detail.images[size]"
+								:alt="sizeLabel(size)"
+								loading="lazy"
+							/>
+							<span v-else class="pick-chip-fallback">{{ sizeLabel(size).slice(0, 1) }}</span>
+							<span class="pick-order">{{ sizes.indexOf(size) + 1 }}</span>
+							<button
+								class="remove"
+								type="button"
+								:aria-label="`移除${sizeLabel(size)}`"
+								@click.stop="toggleSize(size)"
+							>
+								<el-icon><Close /></el-icon>
+							</button>
+						</div>
+					</VueDraggable>
+					<p v-else class="sizes-hint">还没选封面，点下面的档位添加。</p>
+
+					<!-- 未选的档位仍保留原卡片：点一次就加入已选尾部 -->
+					<div v-if="availableSizes.length" class="sizes-list">
 						<button
-							v-for="size in SIZE_OPTIONS"
+							v-for="size in availableSizes"
 							:key="size.value"
 							class="size"
-							:class="{ picked: sizes.includes(size.value), missing: !detail?.images[size.value] }"
+							:class="{ missing: !detail?.images[size.value] }"
 							:disabled="!detail?.images[size.value]"
-							:title="detail?.images[size.value] ? size.label : '条目没有这一档图片'"
+							:title="detail?.images[size.value] ? `加入${size.label}` : '条目没有这一档图片'"
 							@click="toggleSize(size.value)"
 						>
 							<img
@@ -194,34 +231,60 @@
 								loading="lazy"
 							/>
 							<span class="size-label">{{ size.label }}</span>
-							<el-icon v-if="sizes.includes(size.value)" class="size-check"><Check /></el-icon>
 						</button>
 					</div>
-					<p class="sizes-hint">默认只下载大图。不勾选就不下载，之后也可以在条目资料里补。</p>
+					<p class="sizes-hint">默认只下载大图，不勾选就不下载，之后也能在条目资料里补。</p>
 				</div>
 
 				<!-- 新建季才有「已有图片」：新系列还没有 .img 文件可复用 -->
 				<div v-if="!isSeries && props.seriesId" class="reuse">
 					<p class="sizes-label">复用这个系列已有的图片</p>
 					<p v-if="loadingImages" class="sizes-hint">正在读取 .img…</p>
-					<div v-else-if="localFiles.length" class="reuse-grid">
-						<button
-							v-for="file in localFiles"
-							:key="file.name"
-							class="reuse-cell"
-							:class="{ picked: pickedRefs.includes(file.name) }"
-							:title="file.name"
-							@click="toggleReuse(file.name)"
+					<template v-else-if="localFiles.length">
+						<VueDraggable
+							v-if="pickedRefs.length"
+							v-model="pickedRefs"
+							class="pick-bar"
+							:animation="160"
+							ghost-class="pick-ghost"
+							filter=".remove"
+							:prevent-on-filter="false"
 						>
-							<img :src="reuseUrl(file.name)" :alt="file.name" loading="lazy" />
-							<span class="reuse-name">{{ reuseName(file.name) }}</span>
-							<span v-if="pickedRefs.includes(file.name)" class="reuse-order">
-								{{ pickedRefs.indexOf(file.name) + 1 }}
-							</span>
-						</button>
-					</div>
+							<div
+								v-for="reference in pickedRefs"
+								:key="reference"
+								class="pick-chip"
+								:title="`${reuseName(reference)}（拖动排序）`"
+							>
+								<img :src="reuseUrl(reference)" :alt="reuseName(reference)" loading="lazy" />
+								<span class="pick-order">{{ pickedRefs.indexOf(reference) + 1 }}</span>
+								<button
+									class="remove"
+									type="button"
+									:aria-label="`移除${reuseName(reference)}`"
+									@click.stop="toggleReuse(reference)"
+								>
+									<el-icon><Close /></el-icon>
+								</button>
+							</div>
+						</VueDraggable>
+
+						<div class="reuse-grid">
+							<button
+								v-for="file in localFiles"
+								:key="file.name"
+								class="reuse-cell"
+								:class="{ picked: pickedRefs.includes(file.name) }"
+								:title="file.name"
+								@click="toggleReuse(file.name)"
+							>
+								<img :src="reuseUrl(file.name)" :alt="file.name" loading="lazy" />
+								<el-icon v-if="pickedRefs.includes(file.name)" class="reuse-check"><Check /></el-icon>
+							</button>
+						</div>
+					</template>
 					<p v-else class="sizes-hint">这个系列的 .img 里还没有图片</p>
-					<p class="sizes-hint">下载的条目封面排在前面（首图即封面），复用的图片按点选顺序追加。</p>
+					<p class="sizes-hint">下载的条目封面排在前面（首图即封面），复用的图片按上面排序条的顺序追加。</p>
 				</div>
 
 				<p v-if="error" class="error">{{ error }}</p>
@@ -245,7 +308,7 @@ import type { BangumiDiscoverCandidate, BangumiDiscoverSubject } from '@/@types/
 import type { CreateEntryResult, LibraryRootOption } from '@/@types/library-create';
 import type { BangumiImageSize } from '@/@types/bangumi-sync';
 import type { DialogManager } from '@/utils/dialog';
-import { Check, Right } from '@element-plus/icons-vue';
+import { Check, Close, Right } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import type { SeriesImageFile } from '~types/videos';
 import { createLibrarySeason, createLibrarySeries, getLibraryRoots } from '@/api/library';
@@ -255,6 +318,7 @@ import { getSeriesPath } from '@/utils/series';
 import { getBangumiSubjects, searchBangumi } from '@/api/bangumi';
 import { defaultSeasonName, ellipsisPath, joinPathPreview, sanitizeEntryName } from '@/utils/entryName';
 import StepBar from '@/components/common/StepBar.vue';
+import { VueDraggable } from 'vue-draggable-plus';
 
 /**
  * 选择动画 / 添加季：两步选择（目录、条目）+ 一步确认。
@@ -329,6 +393,14 @@ const SIZE_OPTIONS: Array<{ value: BangumiImageSize; label: string }> = [
 	{ value: 'medium', label: '小图' },
 	{ value: 'small', label: '缩略' },
 ];
+
+/** 还没加入图集的档位：固定按大→小排列，不跟着已选顺序走 */
+const availableSizes = computed(() => SIZE_OPTIONS.filter((option) => !sizes.value.includes(option.value)));
+
+/** 档位的中文名，用于排序条的提示与移除按钮的 aria-label */
+function sizeLabel(value: BangumiImageSize) {
+	return SIZE_OPTIONS.find((option) => option.value === value)?.label ?? value;
+}
 
 /** 周一…周日；未定档单独一组，不猜成周一 */
 const WEEK_LABELS = [

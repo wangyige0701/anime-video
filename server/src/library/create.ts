@@ -14,7 +14,7 @@ import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
 import { Common } from '~server/data/common';
 import { LibraryRoot } from '~server/data/library';
-import { Series } from '~server/data/series';
+import { isImageReference, Series } from '~server/data/series';
 import { Season } from '~server/data/season';
 import { assertUserWritablePath, resolveCreateTarget } from './paths';
 import { assertDiskSpace } from '~server/src/utils/disk';
@@ -46,6 +46,8 @@ export interface SeasonCreateInput {
 	entry?: SeasonCreateEntry;
 	/** 顺序即季图集顺序；空数组表示不下载 */
 	imageSizes?: BangumiImageSize[];
+	/** 复用该系列 .img 里的已有图片（新建季时用）；顺序即追加顺序 */
+	imageRefs?: string[];
 }
 
 export interface SeriesCreateInput {
@@ -163,34 +165,76 @@ async function applyProfile(season: Season, profile: SeasonCreateProfile | undef
 }
 
 /**
- * 下载封面并按请求顺序写入季图集。
+ * 校验复用的已有图片引用。
+ *
+ * 引用必须形如 `.img/x.jpg`（不是文件名，也不是绝对路径），且文件真实存在。
+ * **整批 400，不静默丢项**：用户在图集里排好顺序，少一张却创建成功，比直接报错更难发现。
+ * 校验在建目录之前调用，failure 不会留下半成品目录。
+ */
+async function resolveImageRefs(series: Series, refs: string[] | undefined) {
+	const list = refs ?? [];
+	if (!list.length) {
+		return [];
+	}
+	const invalid = list.find((reference) => !isImageReference(reference));
+	if (invalid) {
+		throw new ApiError(Status.Failed, `图片引用无效：${invalid}`, `图片引用无效：${invalid}`);
+	}
+	const existing = new Set(await series.filterImageRefs(list));
+	const missing = list.find((reference) => !existing.has(reference));
+	if (missing) {
+		throw new ApiError(Status.Failed, `图片不存在：${missing}`, `图片不存在：${missing}`);
+	}
+	return list;
+}
+
+/**
+ * 下载封面并按请求顺序写入季图集，再把用户复用的已有图片追加在后面。
  *
  * 单张失败只记 warning：封面缺失不该让「目录已经建好、资料也写对了」的创建整体失败。
  * 图集写入用严格版 `updateImages()`，因此只提交真正下载成功的那些。
+ *
+ * 顺序约定：**下载的条目封面在前**（首图就是季封面），复用的已有图片追加在后。
+ * 反过来会让「新建季但选了一张旧图」直接顶掉条目封面，用户多半没这个预期。
  */
-async function applyImages(series: Series, season: Season, input: SeasonCreateInput, warnings: string[]) {
+async function applyImages(
+	series: Series,
+	season: Season,
+	input: SeasonCreateInput,
+	warnings: string[],
+	reusedRefs: string[] = [],
+) {
 	const sizes = input.imageSizes ?? [];
 	const subjectId = input.subjectIds[0];
-	if (!sizes.length || !subjectId) {
+	const download = sizes.length > 0 && !!subjectId;
+	if (!download && !reusedRefs.length) {
 		return;
 	}
-	let result: Awaited<ReturnType<typeof downloadSubjectImages>>;
-	try {
-		result = await downloadSubjectImages(series, [subjectId], sizes);
-	} catch (error) {
-		// Bangumi 未配置、代理不可用都只影响封面：目录与资料已经写好了，不该因为图而下架这次创建
-		warnings.push(`封面未下载：${error instanceof Error ? error.message : String(error)}`);
-		return;
-	}
-	for (const failure of result.failed) {
-		warnings.push(`封面 ${failure.size} 未下载：${failure.message}`);
-	}
-	const available = [...result.created, ...result.skipped];
+
 	const refs: string[] = [];
-	for (const size of sizes) {
-		const matched = available.find((reference) => reference.startsWith(`.img/bgm-${subjectId}-${size}.`));
-		if (matched && !refs.includes(matched)) {
-			refs.push(matched);
+	if (download && subjectId) {
+		try {
+			const result = await downloadSubjectImages(series, [subjectId], sizes);
+			for (const failure of result.failed) {
+				warnings.push(`封面 ${failure.size} 未下载：${failure.message}`);
+			}
+			const available = [...result.created, ...result.skipped];
+			for (const size of sizes) {
+				const matched = available.find((reference) => reference.startsWith(`.img/bgm-${subjectId}-${size}.`));
+				if (matched && !refs.includes(matched)) {
+					refs.push(matched);
+				}
+			}
+		} catch (error) {
+			// Bangumi 未配置、代理不可用都只影响封面：复用的已有图片仍然要写，
+			// 更不能因为一张下载失败就把「目录已经建好、资料也写对了」的创建整体否掉
+			warnings.push(`封面未下载：${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+
+	for (const reference of reusedRefs) {
+		if (!refs.includes(reference)) {
+			refs.push(reference);
 		}
 	}
 	if (refs.length) {
@@ -300,6 +344,8 @@ export async function createSeason(
 	const warnings: string[] = [];
 	const series = await Series.getSeriesById(seriesId);
 	await assertDiskSpace(series.getDirectory());
+	// 复用图片先校验再建目录：引用不合法时不该留下一个空季目录
+	const reusedRefs = await resolveImageRefs(series, input.imageRefs);
 
 	const seriesTarget = series.getDirectory();
 	const created: { season?: string; series: string } = { series: '' };
@@ -320,7 +366,7 @@ export async function createSeason(
 		// 没有绑定条目时不存在「独立展示」这回事：默认并入（不独立）而不是留一个空壳卡片
 		const entry = input.entry ?? { asEntry: input.subjectIds.length > 0, hostSeasonId: '' };
 		await target.updateEntry(entry.asEntry, entry.hostSeasonId ?? '');
-		await applyImages(await Series.getSeriesById(seriesId), target, input, warnings);
+		await applyImages(await Series.getSeriesById(seriesId), target, input, warnings, reusedRefs);
 		await target.waitDataSave();
 
 		return { season: await target.getValue(), series: await series.getValue(), warnings };

@@ -51,6 +51,9 @@ const imageSizesField = z
 	.max(4)
 	.optional();
 
+/** 复用该系列 `.img` 里的已有图片：引用形如 `.img/x.jpg`，顺序即图集顺序 */
+const imageRefsField = z.array(z.string().trim().min(1).max(200)).max(20).optional();
+
 const seasonInputField = z.object({
 	directoryName: directoryNameField,
 	// 一个季最多由三个条目拼成（split cour），与同步预览的上限一致
@@ -58,6 +61,7 @@ const seasonInputField = z.object({
 	profile: profileField,
 	entry: entryField,
 	imageSizes: imageSizesField,
+	imageRefs: imageRefsField,
 });
 
 export const libraryCreateSeriesSchema = z.object({

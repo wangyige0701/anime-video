@@ -425,3 +425,99 @@ $bg-panel: map.get(token.$theme, 'd-5');
 .week-count {
 	@include text.text(0.6875rem, 1.3, $text-6);
 }
+
+/* ---------- 复用已有图片 ---------- */
+
+.reuse {
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid $line;
+}
+
+.reuse-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.reuse-cell {
+	@include pickable;
+
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 4px;
+	text-align: left;
+
+	img {
+		width: 100%;
+		aspect-ratio: 3 / 4;
+		object-fit: cover;
+		border-radius: 6px;
+		background-color: $bg-strong;
+	}
+}
+
+.reuse-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	@include text.text(0.6875rem, 1.3, $text-6);
+}
+
+/** 选中角标改成序号：顺序即图集追加顺序，用户能看出「第几张」 */
+.reuse-order {
+	@include corner-check;
+
+	font-size: 0.625rem;
+	font-weight: 600;
+}
+
+/* ---------- 复用已有图片 ---------- */
+
+.reuse {
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 1px solid $line;
+}
+
+.reuse-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.reuse-cell {
+	@include pickable;
+
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 4px;
+	text-align: left;
+
+	img {
+		width: 100%;
+		aspect-ratio: 3 / 4;
+		object-fit: cover;
+		border-radius: 6px;
+		background-color: $bg-strong;
+	}
+}
+
+.reuse-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	@include text.text(0.6875rem, 1.3, $text-6);
+}
+
+/** 选中角标改成序号：顺序即图集追加顺序，用户能看出「第几张」 */
+.reuse-order {
+	@include corner-check;
+
+	font-size: 0.625rem;
+	font-weight: 600;
+}

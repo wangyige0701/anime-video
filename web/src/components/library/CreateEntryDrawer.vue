@@ -200,6 +200,30 @@
 					<p class="sizes-hint">默认只下载大图。不勾选就不下载，之后也可以在条目资料里补。</p>
 				</div>
 
+				<!-- 新建季才有「已有图片」：新系列还没有 .img 文件可复用 -->
+				<div v-if="!isSeries && props.seriesId" class="reuse">
+					<p class="sizes-label">复用这个系列已有的图片</p>
+					<p v-if="loadingImages" class="sizes-hint">正在读取 .img…</p>
+					<div v-else-if="localFiles.length" class="reuse-grid">
+						<button
+							v-for="file in localFiles"
+							:key="file.name"
+							class="reuse-cell"
+							:class="{ picked: pickedRefs.includes(file.name) }"
+							:title="file.name"
+							@click="toggleReuse(file.name)"
+						>
+							<img :src="reuseUrl(file.name)" :alt="file.name" loading="lazy" />
+							<span class="reuse-name">{{ reuseName(file.name) }}</span>
+							<span v-if="pickedRefs.includes(file.name)" class="reuse-order">
+								{{ pickedRefs.indexOf(file.name) + 1 }}
+							</span>
+						</button>
+					</div>
+					<p v-else class="sizes-hint">这个系列的 .img 里还没有图片</p>
+					<p class="sizes-hint">下载的条目封面排在前面（首图即封面），复用的图片按点选顺序追加。</p>
+				</div>
+
 				<p v-if="error" class="error">{{ error }}</p>
 			</div>
 		</el-scrollbar>
@@ -223,7 +247,11 @@ import type { BangumiImageSize } from '@/@types/bangumi-sync';
 import type { DialogManager } from '@/utils/dialog';
 import { Check, Right } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
+import type { SeriesImageFile } from '~types/videos';
 import { createLibrarySeason, createLibrarySeries, getLibraryRoots } from '@/api/library';
+import { getSeriesImages } from '@/api/series';
+import { getImageUrl } from '~shared/server-route-config';
+import { getSeriesPath } from '@/utils/series';
 import { getBangumiSubjects, searchBangumi } from '@/api/bangumi';
 import { defaultSeasonName, ellipsisPath, joinPathPreview, sanitizeEntryName } from '@/utils/entryName';
 import StepBar from '@/components/common/StepBar.vue';
@@ -289,6 +317,11 @@ const hostSeasonId = ref('');
 const seasonTitle = ref('');
 const seriesTitle = ref('');
 const sizes = ref<BangumiImageSize[]>(['large']);
+/** 该系列 .img 里的已有图片（新建季时可复用） */
+const localFiles = ref<SeriesImageFile[]>([]);
+const loadingImages = ref(false);
+/** 已选复用图片的引用（`.img/x.jpg`），数组顺序即追加顺序 */
+const pickedRefs = ref<string[]>([]);
 
 const SIZE_OPTIONS: Array<{ value: BangumiImageSize; label: string }> = [
 	{ value: 'large', label: '大图' },
@@ -419,6 +452,44 @@ function fillName(target: Ref<string>, candidate: BangumiDiscoverCandidate) {
 	}
 }
 
+/** 读取该系列 .img 的图片清单；失败只留空列表，不影响创建 */
+async function loadLocalImages() {
+	if (!props.seriesId) {
+		return;
+	}
+	loadingImages.value = true;
+	try {
+		localFiles.value = await getSeriesImages(props.seriesId);
+	} catch {
+		// 读取失败不该阻断创建：用户可以只下载条目封面
+	} finally {
+		loadingImages.value = false;
+	}
+}
+
+/**
+ * `SeriesImageFile.name` 本身就是完整引用（`.img/x.jpg`），不是文件名。
+ *
+ * 这里不再拼前缀：拼了会变成 `.img/.img/x.jpg`，缩略图与提交的引用一起错。
+ */
+function reuseName(reference: string) {
+	return reference.replace(/^\.img\//, '');
+}
+
+/** 缩略图地址：引用是 / 分隔的，先拆段再交给路径工具 */
+function reuseUrl(reference: string) {
+	return getImageUrl(getSeriesPath(props.seriesPath ?? '', ...reference.split('/')));
+}
+
+function toggleReuse(reference: string) {
+	const index = pickedRefs.value.indexOf(reference);
+	if (index >= 0) {
+		pickedRefs.value.splice(index, 1);
+		return;
+	}
+	pickedRefs.value.push(reference);
+}
+
 async function loadRoots() {
 	if (!isSeries.value) {
 		return;
@@ -527,6 +598,7 @@ async function submit() {
 				hostSeasonId: entryMode.value === 'merge' ? hostSeasonId.value : '',
 			},
 			imageSizes: [...sizes.value],
+			imageRefs: [...pickedRefs.value],
 		};
 		const result = isSeries.value
 			? await createLibrarySeries({
@@ -569,6 +641,7 @@ const canLeave = computed(() => (step.value === 0 ? canLeaveStep0.value : canLea
 
 onMounted(() => {
 	void loadRoots();
+	void loadLocalImages();
 });
 </script>
 

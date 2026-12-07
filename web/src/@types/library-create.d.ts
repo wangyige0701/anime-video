@@ -36,6 +36,8 @@ export interface SeasonCreateInput {
 	entry?: CreateEntryInput;
 	/** 顺序即季图集顺序；空数组表示不下载 */
 	imageSizes?: BangumiImageSize[];
+	/** 复用该系列 .img 里的已有图片（新建季时用）；顺序即追加顺序 */
+	imageRefs?: string[];
 }
 
 export interface SeriesCreateInput {

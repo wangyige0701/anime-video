@@ -226,3 +226,71 @@ describe('根目录选项', () => {
 		expect(listLibraryRoots([])).toEqual([]);
 	});
 });
+
+describe('复用已有图片', () => {
+	/** 在系列 `.img` 下放一张图；扩展名必须在白名单里 */
+	async function seedImage(root: string, seriesName: string, name: string) {
+		const dir = path.join(root, seriesName, '.img');
+		await fs.mkdir(dir, { recursive: true });
+		await fs.writeFile(path.join(dir, name), Buffer.from('fake-image'));
+	}
+
+	it('新建季时把 .img 里的已有图片按顺序写进季图集', async () => {
+		const root = await makeRoot('reuse-image');
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+		await seedImage(root, '某动画', 'cover.jpg');
+		await seedImage(root, '某动画', 'bg.jpg');
+
+		const result = await createSeason(
+			created.series.id,
+			{
+				directoryName: '第 2 季',
+				subjectIds: [],
+				imageRefs: ['.img/bg.jpg', '.img/cover.jpg'],
+			},
+			noopLog,
+		);
+
+		expect(result.season.images.map((image) => image.split(/[\\/]/).pop())).toEqual(['bg.jpg', 'cover.jpg']);
+	});
+
+	it('引用不存在时 400，且不建季目录', async () => {
+		const root = await makeRoot('reuse-image-missing');
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+
+		await expect(
+			createSeason(
+				created.series.id,
+				{ directoryName: '第 2 季', subjectIds: [], imageRefs: ['.img/missing.jpg'] },
+				noopLog,
+			),
+		).rejects.toMatchObject({ code: 400 });
+		await expect(fs.stat(path.join(root, '某动画', '第 2 季'))).rejects.toThrow();
+	});
+
+	it('绝对路径或文件名不算引用：整批 400 而不是静默丢弃', async () => {
+		const root = await makeRoot('reuse-image-invalid');
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+		await seedImage(root, '某动画', 'cover.jpg');
+
+		await expect(
+			createSeason(
+				created.series.id,
+				{ directoryName: '第 2 季', subjectIds: [], imageRefs: ['cover.jpg'] },
+				noopLog,
+			),
+		).rejects.toMatchObject({ code: 400 });
+	});
+});

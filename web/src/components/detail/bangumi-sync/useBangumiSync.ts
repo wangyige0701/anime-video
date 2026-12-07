@@ -11,14 +11,22 @@ import type {
 	BangumiSelection,
 	BangumiSeriesSelection,
 } from '@/utils/bangumiSync';
+import type { ImagePick } from '@/utils/bangumiImagePick';
 import { computed, ref } from 'vue';
 import { useVueStatusRef } from 'status-ref/vue';
 import { DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
 import { getSeriesStatusName } from '~shared/series-status';
 import { getSeriesTypeName } from '~shared/series-types';
 import { EVENT_NAMES } from '~shared/events';
-import type { BangumiApplyInput } from '@/@types/bangumi-sync';
+import type { BangumiApplyInput, BangumiImageDownloadResult, BangumiImageSize } from '@/@types/bangumi-sync';
 import { subscribe } from '@/event/bus';
+import {
+	applyImagePicks,
+	collectDownloadInput,
+	countImagePicks,
+	mapDownloadResults,
+	SERIES_IMAGE_NODE,
+} from '@/utils/bangumiImagePick';
 import {
 	buildApplyInput,
 	buildSeasonMapping,
@@ -50,9 +58,17 @@ export interface BangumiSyncScope {
 	key: string;
 	/** 打开对话框时的本地快照，勾选与差异比较都基于它 */
 	snapshot: BangumiCurrentSnapshot;
+	/**
+	 * 图片所属的系列。
+	 *
+	 * 季级同步也要用它：封面全部落在系列目录的 `.img`，季本身没有独立目录。
+	 */
+	seriesId: string;
 	match(options: { hint?: string; searchPages?: number; memberKeywords?: string[] }): Promise<BangumiMatchResult>;
 	preview(mapping: Array<{ seasonId: string; subjectIds: number[] }>, hint?: string): Promise<BangumiPreviewResult>;
 	apply(input: BangumiApplyInput): Promise<unknown>;
+	/** 批量下载封面：只落文件，引用由随后的 `apply` 一起写入 */
+	downloadImages(subjectIds: number[], sizes: BangumiImageSize[]): Promise<BangumiImageDownloadResult>;
 }
 
 /** 对话框传进来的入参：范围对象 */
@@ -90,6 +106,8 @@ export interface BangumiSeasonProfileRow {
 	/** 已经独立展示：开关禁用，不需要再写 */
 	entrySame: boolean;
 	entryChecked: boolean;
+	/** 这个节点已选图片的缩略图地址（顺序即最终顺序） */
+	imageUrls: string[];
 	warnings: string[];
 }
 
@@ -160,6 +178,15 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	/** 进度订阅；每次匹配开始时重新订阅，结束退订，不跨请求存活 */
 	let unsubscribeProgress: (() => void) | undefined;
 	const selection = ref<BangumiSelection>(emptySelection());
+	/**
+	 * 每个节点的图片选择，键为 `series` 或季 id；数组顺序即最终图集顺序。
+	 *
+	 * 只保存「用户选了什么」，远程图尚未下载——下载发生在点「开始同步」之后，
+	 * 这样用户可以在面板里反复调整而不产生任何请求。
+	 */
+	const imagePicks = ref<Record<string, ImagePick[]>>({});
+	/** 上次提交里没能下载下来的图片说明；非空时留在对话框提示重试 */
+	const imageFailures = ref<string[]>([]);
 
 	/** 任何一步请求进行中都算忙碌：此时关闭对话框会让请求结果无处落地 */
 	const busy = computed(() => status.matching || status.previewing || status.applying);
@@ -168,7 +195,11 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	/** 进度文案：字符串拼装在纯函数里，组件只负责渲染 */
 	const progressText = computed(() => describeSearchProgress(progress.value));
 	const applyInput = computed(() => (preview.value ? buildApplyInput(preview.value, selection.value) : {}));
-	const summary = computed(() => summarizeSelection(applyInput.value));
+	const summary = computed(() => {
+		const base = summarizeSelection(applyInput.value);
+		const images = countImagePicks(imagePicks.value);
+		return images ? { ...base, images, total: base.total + images } : base;
+	});
 	const summaryText = computed(() => describeSelectionSummary(summary.value));
 	const footer = computed(() =>
 		describeSyncFooter({
@@ -249,6 +280,9 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		];
 	});
 
+	/** 主节点已选图片的缩略图地址（顺序即最终顺序） */
+	const seriesImageUrls = computed(() => (imagePicks.value[SERIES_IMAGE_NODE] ?? []).map((pick) => pick.url));
+
 	/** 系列字段里有几项会被覆盖：分组标题用它说明「其余保持当前值」 */
 	const seriesChangedCount = computed(() => seriesFields.value.filter((field) => !field.same).length);
 
@@ -317,6 +351,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 				fields,
 				entrySame: !!same?.entry,
 				entryChecked: !!picked?.entry,
+				imageUrls: (imagePicks.value[season.seasonId] ?? []).map((pick) => pick.url),
 				warnings: season.warnings,
 			};
 		});
@@ -444,13 +479,37 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * @returns 写入项数；没有勾选任何内容或请求失败时为 `null`
 	 */
 	async function submit(): Promise<number | null> {
-		const input = applyInput.value;
-		const total = summarizeSelection(input).total;
-		if (!total) {
+		const current = preview.value;
+		if (!current) {
 			return null;
 		}
+		imageFailures.value = [];
 		status.onApplying();
 		try {
+			// 先下载再写入：`apply` 只认已入库的引用，服务端对不存在的引用整次拒绝。
+			// 下载失败时提前返回，保持对话框打开——写一半图集比「什么都没写」更难收拾。
+			const requests = collectDownloadInput(Object.values(imagePicks.value));
+			let downloaded = new Map<string, string>();
+			if (requests.subjectIds.length) {
+				downloaded = mapDownloadResults(await props.scope.downloadImages(requests.subjectIds, requests.sizes));
+			}
+			const { input, unresolved } = applyImagePicks({
+				input: { ...applyInput.value },
+				preview: current,
+				picks: imagePicks.value,
+				current: props.scope.snapshot,
+				downloaded,
+			});
+			if (unresolved.length) {
+				imageFailures.value = unresolved.map(
+					(pick) => `条目 ${pick.subjectId ?? '?'} 的 ${pick.size ?? '?'} 尺寸下载失败`,
+				);
+				return null;
+			}
+			const total = summarizeSelection(input).total;
+			if (!total) {
+				return null;
+			}
 			await props.scope.apply(input);
 			return total;
 		} catch {
@@ -476,6 +535,27 @@ export function useBangumiSync(props: BangumiSyncInput) {
 			return;
 		}
 		picked.profile[key] = value;
+	}
+
+	/**
+	 * 某个节点可选的 Bangumi 图。
+	 *
+	 * 系列主节点看全部条目；季节点只看这一季绑定的条目——同系列其它季的封面
+	 * 放进这一季的选择器里，只会让人误选。
+	 */
+	function imageSubjectsOf(nodeKey: string) {
+		const subjects = preview.value?.subjects ?? [];
+		if (nodeKey === SERIES_IMAGE_NODE) {
+			return subjects;
+		}
+		const season = preview.value?.seasons.find((item) => item.seasonId === nodeKey);
+		const ids = new Set(season?.subjectIds ?? []);
+		return subjects.filter((subject) => ids.has(subject.subjectId));
+	}
+
+	/** 保存某个节点的图片选择（顺序即最终顺序） */
+	function setImagePicks(nodeKey: string, picks: ImagePick[]) {
+		imagePicks.value = { ...imagePicks.value, [nodeKey]: picks };
 	}
 
 	/** 独立展示开关：勾选提交 `asEntry: true`，取消表示保持原归属 */
@@ -545,9 +625,14 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		selection,
 		seriesFields,
 		seriesChangedCount,
+		seriesImageUrls,
 		profileRows,
 		summary,
 		summaryText,
+		imagePicks,
+		imageFailures,
+		imageSubjectsOf,
+		setImagePicks,
 		mappedCount,
 		footer,
 		start,

@@ -84,9 +84,12 @@
 					:series-changed="seriesChangedCount"
 					:rows="profileRows"
 					:summary-text="summaryText"
+					:series-image-urls="seriesImageUrls"
+					:image-failures="imageFailures"
 					@update-series="setSeriesField"
 					@update-field="setSeasonProfileField"
 					@update-entry="setSeasonEntry"
+					@pick-images="pickImages"
 				/>
 				<PreviewStep
 					v-else-if="preview && diff"
@@ -110,6 +113,10 @@
 import type { DialogManager } from '@/utils/dialog';
 import type { BangumiFooterKey } from '@/utils/bangumiSync';
 import type { BangumiSyncScope } from './useBangumiSync';
+import type { ImagePick } from '@/utils/bangumiImagePick';
+import { openDialog } from '@/utils/dialog';
+import { SERIES_IMAGE_NODE } from '@/utils/bangumiImagePick';
+import ImagePicker from './ImagePicker.vue';
 import { Check, Right } from '@element-plus/icons-vue';
 import MatchStep from './MatchStep.vue';
 import ProfileStep from './ProfileStep.vue';
@@ -135,6 +142,8 @@ const props = withDefaults(
 		dialog: DialogManager<number>;
 		/** 被合并系列的标题，说明页用它讲清检索范围；季级不传 */
 		mergedTitles?: string[];
+		/** 系列目录绝对路径：图片面板用它拼 `.img/x.jpg` 的展示地址 */
+		seriesPath: string;
 	}>(),
 	{
 		title: '',
@@ -165,6 +174,11 @@ const {
 	seriesChangedCount,
 	profileRows,
 	summaryText,
+	seriesImageUrls,
+	imagePicks,
+	imageFailures,
+	imageSubjectsOf,
+	setImagePicks,
 	start,
 	loadMatch,
 	setSubjectIds,
@@ -194,6 +208,33 @@ const actions: Record<BangumiFooterKey, () => void> = {
 	preview: () => void loadPreview(),
 	apply: () => void apply(),
 };
+
+/**
+ * 打开某个节点的图片选择面板。
+ *
+ * 面板是独立的应用（与对话框同一套 `openDialog`），只能拿到纯数据：
+ * 可选条目、已选序列、系列目录。取消时返回 null，不改动现有选择。
+ */
+async function pickImages(nodeKey: string) {
+	const nodeTitle =
+		nodeKey === SERIES_IMAGE_NODE
+			? props.title || '系列主节点'
+			: (preview.value?.seasons.find((season) => season.seasonId === nodeKey)?.path ?? '这一季');
+	const picked = await openDialog<ImagePick[]>({
+		component: ImagePicker,
+		title: `选择图片 · ${nodeTitle}`,
+		dialogProps: { width: '760px', top: '6vh', closeOnClickModal: false },
+		componentProps: {
+			subjects: imageSubjectsOf(nodeKey),
+			picks: imagePicks.value[nodeKey] ?? [],
+			seriesId: props.scope.seriesId,
+			seriesPath: props.seriesPath,
+		},
+	}).catch(() => null);
+	if (picked) {
+		setImagePicks(nodeKey, picked);
+	}
+}
 
 async function apply() {
 	const total = await submit();

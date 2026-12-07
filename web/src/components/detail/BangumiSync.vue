@@ -65,6 +65,7 @@ async function loadMembers(series: Series) {
 		seasons: list.flatMap((member) =>
 			[...member.seasons].map((season) => ({
 				id: season.id,
+				images: [...season.images],
 				episodes: [...season.episodes].map((episode) => ({
 					id: episode.id,
 					title: episode.title,
@@ -90,6 +91,7 @@ async function open() {
 				scope: createSeriesScope(props.seriesId, buildCurrentSnapshot(series.value, members.seasons)),
 				title: series.value.title,
 				mergedTitles: members.titles,
+				seriesPath: series.value.path,
 			},
 		});
 		ElMessage.success(`已写入 Bangumi 数据 ${total} 项`);

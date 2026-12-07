@@ -37,6 +37,7 @@ export function toSeriesPreviewResult(result: BangumiSeasonPreviewResult): Bangu
 		seriesId: result.seriesId,
 		series: { ...EMPTY_SERIES },
 		seasons: [result.season],
+		subjects: result.subjects,
 		warnings: result.warnings,
 	};
 }
@@ -56,6 +57,7 @@ export function buildSeasonSnapshot(season: {
 	types: number[];
 	asEntry: boolean;
 	subjectIds: number[];
+	images?: string[];
 	episodes: Array<{ id: string; title: string; kind: 'main' | 'special' }>;
 }): BangumiCurrentSnapshot {
 	const source: BangumiSnapshotSource = {

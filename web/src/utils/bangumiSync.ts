@@ -68,6 +68,8 @@ export interface BangumiCurrentSnapshot {
 		date?: Array<number | undefined> | null;
 		status: number;
 		types: number[];
+		/** 当前主节点图集（有序引用），图片面板据此判断「顺序是否真的变了」 */
+		images: string[];
 	};
 	seasons: Array<{
 		seasonId: string;
@@ -86,6 +88,8 @@ export interface BangumiCurrentSnapshot {
 		episodeTitles: Record<string, string>;
 		/** episodeId → 当前集类型；同步会把类型一起写入，比对时必须带上 */
 		episodeKinds: Record<string, EpisodeKind>;
+		/** 当前季图集（有序引用） */
+		images: string[];
 	}>;
 }
 
@@ -123,6 +127,8 @@ export interface BangumiSnapshotSource {
 	date?: Array<number | undefined> | null;
 	status: number;
 	types: number[];
+	/** 主节点图集（`.img/x.jpg` 引用）；旧调用方不传按空处理 */
+	images?: string[];
 	seasons: Array<{
 		id: string;
 		/** 季资料；旧调用方只传 id 与集时按空值处理 */
@@ -133,6 +139,8 @@ export interface BangumiSnapshotSource {
 		types?: number[];
 		asEntry?: boolean;
 		subjectIds?: number[];
+		/** 季图集（`.img/x.jpg` 引用）；旧调用方不传按空处理 */
+		images?: string[];
 		episodes: Array<{ id: string; title: string; kind: EpisodeKind }>;
 	}>;
 }
@@ -158,6 +166,7 @@ export function buildCurrentSnapshot(
 			date: series.date,
 			status: series.status,
 			types: [...series.types],
+			images: [...(series.images ?? [])],
 		},
 		seasons: seasons.map((season) => ({
 			seasonId: season.id,
@@ -171,6 +180,7 @@ export function buildCurrentSnapshot(
 			episodeIds: season.episodes.map((episode) => episode.id),
 			episodeTitles: Object.fromEntries(season.episodes.map((episode) => [episode.id, episode.title])),
 			episodeKinds: Object.fromEntries(season.episodes.map((episode) => [episode.id, episode.kind])),
+			images: [...(season.images ?? [])],
 		})),
 	};
 }
@@ -191,6 +201,8 @@ export interface BangumiSelectionSummary {
 	profiles: number;
 	/** 本次设为独立展示的季数 */
 	entries: number;
+	/** 本次写入的图片张数（系列主节点 + 各季） */
+	images: number;
 	total: number;
 }
 
@@ -451,7 +463,12 @@ export function buildApplyInput(preview: BangumiPreviewResult, selection: Bangum
 /** 统计本次提交的写入数量，`total` 为 0 时不应发起请求 */
 export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSummary {
 	const seasons = input.seasons ?? [];
-	const series = input.series ? Object.keys(input.series).length : 0;
+	// 图集单独统计张数：`Object.keys()` 会把 `images` 也算成一个字段，
+	// 那样「换 3 张封面」只会被记成 1 项，页脚的写入数与实际不符
+	const series = input.series ? Object.keys(input.series).filter((key) => key !== 'images').length : 0;
+	const images =
+		(input.series?.images?.length ?? 0) +
+		seasons.reduce((total, season) => total + (season.images?.length ?? 0), 0);
 	const seasonTitles = seasons.filter((season) => season.title).length;
 	const orders = seasons.filter((season) => season.order).length;
 	const episodes = seasons.reduce((total, season) => total + (season.episodes?.length ?? 0), 0);
@@ -474,7 +491,8 @@ export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSu
 		episodes,
 		profiles,
 		entries,
-		total: titles + orders + episodes + profiles + entries,
+		images,
+		total: titles + orders + episodes + profiles + entries + images,
 	};
 }
 
@@ -494,6 +512,7 @@ export function describeSelectionSummary(summary: BangumiSelectionSummary) {
 		summary.entries ? `独立展示 ${summary.entries} 季` : '',
 		summary.episodes ? `集标题 ${summary.episodes}` : '',
 		summary.orders ? `重排 ${summary.orders} 季` : '',
+		summary.images ? `图片 ${summary.images} 张` : '',
 	].filter(Boolean);
 	return parts.length ? `将写入 ${summary.total} 项：${parts.join(' · ')}` : '未勾选任何变更';
 }

@@ -332,6 +332,7 @@ describe('summarizeSelection', () => {
 			entries: 2,
 			orders: 1,
 			episodes: 3,
+			images: 0,
 			total: 13,
 		});
 	});
@@ -345,6 +346,7 @@ describe('summarizeSelection', () => {
 			episodes: 0,
 			profiles: 0,
 			entries: 0,
+			images: 0,
 			total: 0,
 		});
 	});
@@ -514,7 +516,14 @@ describe('buildCurrentSnapshot', () => {
 		});
 
 		expect(result).toEqual({
-			series: { title: '白圣女与黑牧师', description: '简介', date: [2023, 7], status: 2, types: [100, 1] },
+			series: {
+				title: '白圣女与黑牧师',
+				description: '简介',
+				date: [2023, 7],
+				status: 2,
+				types: [100, 1],
+				images: [],
+			},
 			seasons: [
 				{
 					seasonId: 's1',
@@ -528,6 +537,7 @@ describe('buildCurrentSnapshot', () => {
 					subjectIds: [],
 					episodeIds: ['e2', 'e1'],
 					episodeTitles: { e2: '第二话', e1: '第一话' },
+					images: [],
 					episodeKinds: { e2: 'main', e1: 'special' },
 				},
 			],
@@ -604,7 +614,17 @@ describe('buildCurrentSnapshot', () => {
 });
 
 describe('describeSelectionSummary', () => {
-	const empty = { series: 0, seasons: 0, titles: 0, orders: 0, episodes: 0, profiles: 0, entries: 0, total: 0 };
+	const empty = {
+		series: 0,
+		seasons: 0,
+		titles: 0,
+		orders: 0,
+		episodes: 0,
+		profiles: 0,
+		entries: 0,
+		images: 0,
+		total: 0,
+	};
 
 	it('没有勾选时明确说明，而不是显示 0 项', () => {
 		expect(describeSelectionSummary(empty)).toBe('未勾选任何变更');

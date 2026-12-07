@@ -2,6 +2,11 @@
 	<section class="profile-step">
 		<p class="summary">{{ props.summaryText }}</p>
 
+		<!-- 下载失败时提交会被拦下：这里把原因摆出来，用户可重新打开图片面板移除或重试 -->
+		<ul v-if="props.imageFailures?.length" class="failures">
+			<li v-for="(failure, index) in props.imageFailures" :key="index">{{ failure }}</li>
+		</ul>
+
 		<div v-if="showSeriesGroup" class="group">
 			<header class="group-head">
 				<span class="group-title">系列信息</span>
@@ -10,6 +15,29 @@
 				</span>
 				<span v-else class="group-stat">全部与当前一致，无需更新</span>
 			</header>
+
+			<!-- 封面图片：缩略图直接铺在行内，添加/修改都从这里进弹窗 -->
+			<div class="row image-row">
+				<span class="row-check"></span>
+				<span class="row-label">封面图片</span>
+				<div class="row-body thumbs">
+					<button
+						v-for="(url, index) in props.seriesImageUrls ?? []"
+						:key="`${url}-${index}`"
+						class="thumb"
+						:title="index === 0 ? '首图（封面）' : '点击修改'"
+						@click="emit('pick-images', SERIES_IMAGE_NODE)"
+					>
+						<img :src="url" alt="" />
+						<span v-if="index === 0" class="thumb-tag">封面</span>
+					</button>
+					<button class="thumb thumb-add" @click="emit('pick-images', SERIES_IMAGE_NODE)">
+						<el-icon><Plus /></el-icon>
+						<span>{{ props.seriesImageUrls?.length ? '修改' : '添加' }}</span>
+					</button>
+				</div>
+				<span class="image-state">{{ imageStat(props.seriesImageUrls?.length ?? 0) }}</span>
+			</div>
 
 			<div v-for="field in props.fields" :key="field.key" class="row" :class="{ changed: !field.same }">
 				<el-checkbox
@@ -57,6 +85,28 @@
 				<span class="chip chip--muted">{{ row.alignment }}</span>
 				<span class="group-stat">{{ statText(row) }}</span>
 			</header>
+
+			<div class="row image-row">
+				<span class="row-check"></span>
+				<span class="row-label">封面图片</span>
+				<div class="row-body thumbs">
+					<button
+						v-for="(url, index) in row.imageUrls"
+						:key="`${url}-${index}`"
+						class="thumb"
+						:title="index === 0 ? '首图（封面）' : '点击修改'"
+						@click="emit('pick-images', row.seasonId)"
+					>
+						<img :src="url" alt="" />
+						<span v-if="index === 0" class="thumb-tag">封面</span>
+					</button>
+					<button class="thumb thumb-add" @click="emit('pick-images', row.seasonId)">
+						<el-icon><Plus /></el-icon>
+						<span>{{ row.imageUrls.length ? '修改' : '添加' }}</span>
+					</button>
+				</div>
+				<span class="image-state">{{ imageStat(row.imageUrls.length) }}</span>
+			</div>
 
 			<!-- 归属先于字段：先确认「这一季要不要独立成卡」，再核对写进卡片的资料 -->
 			<div class="row" :class="{ changed: !row.entrySame }">
@@ -126,7 +176,8 @@
 import type { BangumiProfileFieldKey, BangumiSeasonProfileRow, BangumiSeriesField } from './useBangumiSync';
 import type { BangumiSeriesSelection } from '@/utils/bangumiSync';
 import type { CheckboxValueType } from 'element-plus';
-import { Right } from '@element-plus/icons-vue';
+import { Plus, Right } from '@element-plus/icons-vue';
+import { SERIES_IMAGE_NODE } from '@/utils/bangumiImagePick';
 
 /**
  * 同步的第二步：确认系列主节点字段、逐季资料与「是否独立成卡」。
@@ -151,18 +202,28 @@ const props = defineProps<{
 	seriesChanged: number;
 	rows: BangumiSeasonProfileRow[];
 	summaryText: string;
+	/** 主节点已选图片的缩略图地址（顺序即最终顺序） */
+	seriesImageUrls?: string[];
+	/** 上次提交时下载失败的图片；非空说明提交被拦下 */
+	imageFailures?: string[];
 }>();
 
 const emit = defineEmits<{
 	(e: 'update-series', key: BangumiSeriesField['key'], value: boolean): void;
 	(e: 'update-field', index: number, key: BangumiProfileFieldKey, value: boolean): void;
 	(e: 'update-entry', index: number, value: boolean): void;
+	(e: 'pick-images', nodeKey: string): void;
 }>();
 
 /** 是否渲染系列信息分组；未显式传入时按「是系列级」处理，保持既有行为 */
 const showSeriesGroup = computed(() => props.showSeries !== false);
 
 /** 这一季有多少处会变化：资料字段 + 归属 */
+/** 图片行的右栏文案：只说「选了几张」，它与「将替换」不是一类状态 */
+function imageStat(count: number) {
+	return count ? `已选 ${count} 张` : '未选择';
+}
+
 function statText(row: BangumiSeasonProfileRow) {
 	const count = row.fields.filter((field) => !field.same).length + (row.entrySame ? 0 : 1);
 	return count ? `将更新 ${count} 处` : '与当前一致';
@@ -374,6 +435,95 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 
 .new-text {
 	color: map.get(token.$theme, 'l-9');
+}
+
+/**
+ * 图片行：与资料行同一套网格，勾选列留空。
+ *
+ * 缩略图 32×42（与季卡比例一致）：它只用来确认「选了哪几张、第一张是什么」，
+ * 挑选与排序在弹窗里做。`添加 / 修改` 是虚线格子，永远是最后一个。
+ */
+.image-row {
+	align-items: center;
+	// 与下面第一行资料留一点缝：图片行的内容更高，贴太紧会让人觉得「标题」是它的附属
+	margin-bottom: 4px;
+}
+
+.row-check {
+	width: 16px;
+}
+
+.thumbs {
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.thumb {
+	position: relative;
+	flex: none;
+	width: 48px;
+	height: 64px;
+	overflow: hidden;
+	padding: 0;
+	border: 1px solid map.get(token.$theme, 'd-1');
+	border-radius: 4px;
+	background-color: map.get(token.$theme, 'd-5');
+	cursor: pointer;
+	transition: border-color 0.15s ease;
+
+	img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
+	&:hover {
+		border-color: map.get(token.$theme, 'primary');
+	}
+}
+
+.thumb-tag {
+	position: absolute;
+	left: 0;
+	bottom: 0;
+	width: 100%;
+	text-align: center;
+	background-color: rgb(0 0 0 / 55%);
+	@include text.text(0.5625rem, 1.6, #fff);
+}
+
+.thumb-add {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	width: auto;
+	min-width: 84px;
+	padding: 0 12px;
+	border-style: dashed;
+	color: map.get(token.$theme, 'l-6');
+	@include text.text(0.75rem, 1.4);
+
+	&:hover {
+		color: map.get(token.$theme, 'primary');
+		border-color: map.get(token.$theme, 'primary');
+	}
+}
+
+.image-state {
+	flex-shrink: 0;
+	@include text.text(0.75rem, 1.6, map.get(token.$theme, 'l-6'));
+}
+
+/** 下载失败的提示：红底但只占一行，不抢资料行的注意力 */
+.failures {
+	margin: 0 0 10px;
+	padding: 8px 12px 8px 26px;
+	border-radius: 8px;
+	background-color: rgb(255 143 143 / 12%);
+	@include text.text(0.75rem, 1.6, #ff8f8f);
 }
 
 .notes {

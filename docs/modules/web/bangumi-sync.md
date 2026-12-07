@@ -4,17 +4,19 @@
 
 ## 1. 职责边界
 
-| 层                                                          | 负责                                              | 不负责             |
-| ----------------------------------------------------------- | ------------------------------------------------- | ------------------ |
-| `server/src/integrations/bangumi/`                          | 搜索条目、规则+AI 对齐剧集、生成预览结构          | 勾选状态、提交范围 |
-| `web/src/utils/bangumiSync.ts`                              | 默认勾选、预览 → 提交入参、**差异对比**、数量统计 | 请求、DOM          |
-| `web/src/components/detail/BangumiSync.vue`                 | 系列入口：按钮、打开对话框、写入后刷新            | 面板结构、对齐规则 |
-| `web/src/components/detail/SeasonBangumiSync.vue`           | 季入口：同上，范围只一季                          | 面板结构、对齐规则 |
-| `…/bangumi-sync/scopes.ts`                                  | 两种范围的接口接线（series / season）             | 勾选规则、DOM      |
-| `web/src/components/detail/bangumi-sync/SyncDialog.vue`     | 步骤条、页脚按钮、关闭守卫                        | 差异规则、字段校验 |
-| `…/MatchStep.vue`、`…/ProfileStep.vue`、`…/PreviewStep.vue` | 三步各自的展示与勾选回调                          | 请求、提交结构     |
-| `…/SyncHint.vue`                                            | 三步共用的补充说明输入框                          | 发送请求、决定重算 |
-| `…/useBangumiSync.ts`                                       | 三段请求、勾选状态、派生状态                      | DOM、样式          |
+| 层                                                          | 负责                                               | 不负责             |
+| ----------------------------------------------------------- | -------------------------------------------------- | ------------------ |
+| `server/src/integrations/bangumi/`                          | 搜索条目、规则+AI 对齐剧集、生成预览结构           | 勾选状态、提交范围 |
+| `web/src/utils/bangumiSync.ts`                              | 默认勾选、预览 → 提交入参、**差异对比**、数量统计  | 请求、DOM          |
+| `web/src/components/detail/BangumiSync.vue`                 | 系列入口：按钮、打开对话框、写入后刷新             | 面板结构、对齐规则 |
+| `web/src/components/detail/SeasonBangumiSync.vue`           | 季入口：同上，范围只一季                           | 面板结构、对齐规则 |
+| `…/bangumi-sync/scopes.ts`                                  | 两种范围的接口接线（series / season）              | 勾选规则、DOM      |
+| `web/src/components/detail/bangumi-sync/SyncDialog.vue`     | 步骤条、页脚按钮、关闭守卫                         | 差异规则、字段校验 |
+| `…/MatchStep.vue`、`…/ProfileStep.vue`、`…/PreviewStep.vue` | 三步各自的展示与勾选回调                           | 请求、提交结构     |
+| `…/SyncHint.vue`                                            | 三步共用的补充说明输入框                           | 发送请求、决定重算 |
+| `…/ImagePicker.vue`                                         | 图片选择面板（Bangumi / 已有 + 已选区排序）        | 下载、写库         |
+| `web/src/utils/bangumiImagePick.ts`                         | 可选项摊平、下载入参去重、结果回填、合并进 `apply` | 请求、DOM          |
+| `…/useBangumiSync.ts`                                       | 三段请求、勾选状态、派生状态                       | DOM、样式          |
 
 面板通过 `utils/dialog` 的 `openDialog()` 打开（见 `docs/modules/web/dialog.md`）：入口 `await` 它拿写入数量，取消时 Promise reject，入口不需要维护任何「是否打开」的状态。对话框内容跑在独立应用里，所以系列数据在打开时由 `buildCurrentSnapshot()` 压成快照传入。
 
@@ -60,11 +62,11 @@ BangumiSyncScope { kind: 'series' | 'season', key, snapshot, match, preview, app
 
 ## 2. 三步流程
 
-| 步骤 | 面板内容                                 | 主要接口                           |
-| ---- | ---------------------------------------- | ---------------------------------- |
-| 0    | 每个本地季一行候选条目多选               | `POST /series/:id/bangumi/match`   |
-| 1    | 系列主节点字段 + 逐季资料 / 独立展示确认 | `POST /series/:id/bangumi/preview` |
-| 2    | 逐集标题 / 类型 / 重排确认               | `POST /series/:id/bangumi/apply`   |
+| 步骤 | 面板内容                                    | 主要接口                           |
+| ---- | ------------------------------------------- | ---------------------------------- |
+| 0    | 每个本地季一行候选条目多选                  | `POST /series/:id/bangumi/match`   |
+| 1    | 系列主节点字段 + 逐季资料 / 独立展示 / 图片 | `POST /series/:id/bangumi/preview` |
+| 2    | 逐集标题 / 类型 / 重排确认                  | `POST /series/:id/bangumi/apply`   |
 
 `match` 与 `preview` 都可能跑十几秒（上游 Bangumi 串行请求 + 模型对齐）。第 2、3 步的勾选只存在于前端，`apply` 一次提交全部选中项。
 
@@ -82,6 +84,27 @@ AI 只读一次输入、没有上下文，结果不对时能改的只有「把�
 - **限制**：说明最长 500 字，同一系列 10 分钟内最多 5 次（`shared/bangumi-hint.ts`）。超限时服务端返回可直读的中文提示（`normalizeHint()` 判定空串与未填写同义，不带说明的请求不计数）。
 - **显示结果**：对齐完成后每一季的 `warnings` 会多一条「已按补充说明重新对齐」；模型失败时改为「按补充说明重新对齐失败（原因），已保留规则能确证的部分」——不能让它静默退回规则，否则用户会以为说明生效了。
 - **默认收起**：收起态只有一行文字链接「补充说明（可选）」，高度 20px；写完点「收起」回到一行（标题变「已填写」，说明照样随请求发出）。说明是可选动作，展开着会一直挤压「季与条目」「逐集标题」这些真正要看的结果，也不能做成弹窗——用户需要边看结果边写。展开后输入框用 `.el-input--panel` 深色变体（近黑半透明底 + 1px 描边），空态一行高，最多自动撑到 4 行。
+
+## 2.1 图片（第 2 步）
+
+每个节点（系列主节点、每一季）的资料分组里，**第一行就是「封面图片」行**：行内直接铺 48×64 的小图（首图标「封面」），最后是一个虚线「添加 / 修改」格子，点它打开 `ImagePicker.vue`。右栏只写「已选 N 张 / 未选择」，不参与「将替换」那套红绿状态——图片不是 diff 出来的值。
+
+入口不做成分组头右侧的按钮：图片是这一组的内容（跟标题、简介同级），挂在标题栏里既不显眼，也分不清改的是哪个节点。
+
+`ImagePicker.vue` 的内容：
+
+| 区域     | 内容                                                                                                                     |
+| -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 来源分段 | 「Bangumi」= 该节点条目的 `large / common / medium / small`（`grid` 不提供）；「已有」= `.img/` 里的文件（含未被引用的） |
+| 已选区   | 可拖动排序的缩略图（`vue-draggable-plus`），**顺序即最终 `images` 顺序**，首张是封面                                     |
+
+- **远程图只记 `subjectId + size`**：选中时只保存键与预览地址，点「开始同步」才调 `POST /series/:id/images/download`。否则用户在面板里翻来覆去地挑，每点一次就是一轮下载与写盘。
+- **季节点只看自己绑定的条目**：`imageSubjectsOf(nodeKey)` 用季的 `subjectIds` 过滤 `preview.subjects`。同系列其它季的封面列在这里，只会让人误选。
+- **下载入参跨节点去重**：`collectDownloadInput()` 把多个节点选中的条目与尺寸各去重一次；同一条目的同一档再多节点共用也只下一次。
+- **引用按前缀回填**：服务端文件名固定 `bgm-<subjectId>-<size>.<ext>`，扩展名由嗅探决定，所以 `mapDownloadResults()` 用正则按前缀匹配，`created` 与 `skipped` 都算成功。
+- **只有顺序真的变了才提交**：`applyImagePicks()` 与快照里的 `images` 逐位比较；「只换了封面、其它字段都没动」时它会补出这一季的写入项（`buildApplyInput()` 会跳过空项）。
+- **下载失败先不写库**：`submit()` 在 `apply` 之前跑下载，有未解析项时把原因写进 `imageFailures` 并返回 `null`——对话框保持打开，用户可以重新打开图片面板移除或重试。理由：`apply` 对不存在的引用整次拒绝，而「先写一半」比「什么都没写」更难收拾。
+- **上传图片暂不提供**：它依赖分片上传会话（路线图 P8），面板里不放入口，避免点了没反应。
 
 ## 3. 差异对比（`diffPreview`）
 

@@ -28,6 +28,9 @@ import { createSeasonScope } from './bangumi-sync/scopes';
  */
 const props = defineProps<{
 	season: Season;
+	/** 这一季所属的系列：封面落在系列目录的 `.img`，接口与展示地址都按它定位 */
+	seriesId: string;
+	seriesPath: string;
 }>();
 
 const emit = defineEmits<{
@@ -53,6 +56,7 @@ async function open() {
 			types: season.types,
 			asEntry: season.asEntry,
 			subjectIds: season.subjectIds,
+			images: season.images,
 			episodes: season.episodes.map((episode) => ({
 				id: episode.id,
 				title: episode.title,
@@ -64,8 +68,9 @@ async function open() {
 			title: '同步 Bangumi',
 			dialogProps: { class: 'bangumi-dialog', width: '860px', top: '7vh', closeOnClickModal: false },
 			componentProps: {
-				scope: createSeasonScope(season.id, snapshot),
+				scope: createSeasonScope(season.id, props.seriesId, snapshot),
 				title: season.title,
+				seriesPath: props.seriesPath,
 			},
 		});
 		ElMessage.success(`已写入 Bangumi 数据 ${total} 项`);

@@ -21,7 +21,13 @@
 						@blur="updateSeasonTitle"
 					/>
 					<!-- 未配置 AI 或 Bangumi 时不展示入口：点开必然失败，不如引导去设置页 -->
-					<SeasonBangumiSync v-if="showBangumiSync" :season="season.value" @applied="handleApplied" />
+					<SeasonBangumiSync
+						v-if="showBangumiSync"
+						:season="season.value"
+						:series-id="seriesId"
+						:series-path="hostSeries?.path ?? ''"
+						@applied="handleApplied"
+					/>
 					<span v-if="hostTitle" class="host" :title="`属于「${hostTitle}」`">{{ hostTitle }}</span>
 				</div>
 				<!-- 类型 / 状态 / 上线时间：与系列详情页同一套控件，写入目标换成季资料接口 -->

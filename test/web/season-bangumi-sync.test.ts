@@ -113,7 +113,7 @@ describe('buildSeasonSnapshot', () => {
 			],
 		});
 
-		expect(snapshot.series).toEqual({ title: '', description: '', date: [], status: 0, types: [] });
+		expect(snapshot.series).toEqual({ title: '', description: '', date: [], status: 0, types: [], images: [] });
 		expect(snapshot.seasons).toHaveLength(1);
 		expect(snapshot.seasons[0]).toMatchObject({
 			seasonId: 'season-2',

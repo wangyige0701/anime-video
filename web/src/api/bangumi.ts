@@ -1,6 +1,8 @@
 import type {
 	BangumiApplyInput,
 	BangumiApplyResult,
+	BangumiImageDownloadResult,
+	BangumiImageSize,
 	BangumiMatchResult,
 	BangumiPreviewResult,
 	BangumiSeasonApplyResult,
@@ -105,4 +107,21 @@ export function applySeasonBangumi(seasonId: string, item: NonNullable<BangumiAp
 			},
 		},
 	);
+}
+
+/**
+ * 批量下载条目封面并入库。
+ *
+ * 只传条目 id 与尺寸：图片地址由服务端按条目详情解析，前端不持有也不传 URL。
+ * 接口只落文件、不改图集，引用由随后的 `apply` 一起写入——用户取消同步时
+ * 最多留下几个未被引用的文件。
+ *
+ * 串行下载、单张失败不阻断其余，因此这里不做 `PREV` 单请求策略：
+ * 用户在等一张张图，重新点会重复下载。
+ */
+export function downloadSeriesImages(seriesId: string, subjectIds: number[], sizes: BangumiImageSize[]) {
+	return API.post<any, BangumiImageDownloadResult>(`${ServerRoot.DATA}/series/${seriesId}/images/download`, {
+		subjectIds,
+		sizes,
+	});
 }

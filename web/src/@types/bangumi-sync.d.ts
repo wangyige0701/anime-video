@@ -92,6 +92,18 @@ export interface BangumiPreviewSeasonProfile {
 	typesUnmatched: string[];
 }
 
+/** 可下载的封面尺寸：`grid` 只用于列表缩略图，不入库 */
+export type BangumiImageSize = 'large' | 'common' | 'medium' | 'small';
+
+/** 预览里的一个条目及其封面（图片选择器的「Bangumi 图片」栏） */
+export interface BangumiPreviewSubject {
+	subjectId: number;
+	name: string;
+	nameCn: string;
+	/** 上游缺失某一档时该字段为空 */
+	images: Partial<Record<BangumiImageSize, string>>;
+}
+
 export interface BangumiPreviewSeason {
 	seasonId: string;
 	path: string;
@@ -104,6 +116,8 @@ export interface BangumiPreviewSeason {
 	warnings: string[];
 	/** 该季绑定条目的资料；确认页「资料」步骤据此展示「当前 → 改为」 */
 	profile: BangumiPreviewSeasonProfile;
+	/** 该季有序绑定的条目（首个为主条目）；图片面板据此只列本季条目 */
+	subjectIds: number[];
 }
 
 export interface BangumiPreviewSeries {
@@ -120,6 +134,8 @@ export interface BangumiPreviewResult {
 	seriesId: string;
 	series: BangumiPreviewSeries;
 	seasons: BangumiPreviewSeason[];
+	/** 本次涉及的全部条目，按首次出现顺序 */
+	subjects: BangumiPreviewSubject[];
 	warnings: string[];
 }
 
@@ -131,6 +147,8 @@ export interface BangumiApplyInput {
 		date?: { year: number; month: number } | null;
 		status?: number;
 		types?: number[];
+		/** 主节点图集（有序，`.img/x.jpg`）；提供即覆盖，空数组表示清空 */
+		images?: string[];
 	};
 	seasons?: Array<{
 		seasonId: string;
@@ -147,6 +165,8 @@ export interface BangumiApplyInput {
 		asEntry?: boolean;
 		/** 仅 `asEntry === false` 时有效 */
 		hostSeasonId?: string;
+		/** 该季图集（有序）；提供即覆盖，空数组表示解绑 */
+		images?: string[];
 		order?: string[];
 		episodes?: Array<{
 			episodeId: string;
@@ -165,6 +185,8 @@ export interface BangumiApplyResult {
 		order: number;
 		episodes: number;
 		profile: string[];
+		/** 覆盖后的季图集张数；未提交 `images` 时为 0 */
+		images: number;
 		entry: boolean;
 	}>;
 }
@@ -174,6 +196,8 @@ export interface BangumiSeasonPreviewResult {
 	seasonId: string;
 	seriesId: string;
 	season: BangumiPreviewSeason;
+	/** 这一季绑定条目的封面；季级面板只列这些 */
+	subjects: BangumiPreviewSubject[];
 	warnings: string[];
 }
 
@@ -184,5 +208,13 @@ export interface BangumiSeasonApplyResult {
 	order: number;
 	episodes: number;
 	profile: string[];
+	images: number;
 	entry: boolean;
+}
+
+/** 批量下载封面的结果；文件名由服务端决定，前端按前缀回填引用 */
+export interface BangumiImageDownloadResult {
+	created: string[];
+	skipped: string[];
+	failed: Array<{ subjectId: number; size: BangumiImageSize; message: string }>;
 }

@@ -1,0 +1,317 @@
+/**
+ * 新建系列 / 新建季的编排。
+ *
+ * 创建这件事的核心是**先建目录、再让扫描把它们变成实体**：系列与季都来自目录扫描，
+ * 直接手搓 `Series` / `Season` 实例会绕开库文件、id 派生与合并关系规范化。
+ * 因此这里只做「目录 → 扫描 → 写资料」三步，任何一步失败都按「先季后系列、只删空目录」回滚。
+ *
+ * 目录名永远只是一个**名字**：真正的路径由 `resolveCreateTarget()` 用「已授权的父目录 + 规范化名」
+ * 拼出来，调用方给不出绝对路径，也就没有路径穿越的入口。
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { Status } from '~shared/http-status';
+import { ApiError } from '~server/src/error';
+import { Common } from '~server/data/common';
+import { LibraryRoot } from '~server/data/library';
+import { Series } from '~server/data/series';
+import { Season } from '~server/data/season';
+import { assertUserWritablePath, resolveCreateTarget } from './paths';
+import { assertDiskSpace } from '~server/src/utils/disk';
+import { getSubject } from '~server/src/integrations/bangumi/client';
+import { downloadSubjectImages, type BangumiImageSize } from '~server/src/integrations/bangumi/images';
+import { parseDate, stripSummary } from '~server/src/integrations/bangumi/sync';
+import type { SeasonProfilePatch } from '~server/data/season';
+
+/** 创建时能写的季资料字段：与 `PUT /season/:seasonId/profile` 同一套语义，只是可缺省 */
+export interface SeasonCreateProfile {
+	title?: string;
+	description?: string;
+	date?: { year: number; month: number } | null;
+	types?: number[];
+	status?: number;
+}
+
+/** 归属：缺省表示独立展示（新建系列的首季一定是独立的） */
+export interface SeasonCreateEntry {
+	asEntry: boolean;
+	hostSeasonId?: string;
+}
+
+export interface SeasonCreateInput {
+	directoryName: string;
+	/** 绑定的条目；新建季允许为空（有些 OVA 在 Bangumi 没有条目） */
+	subjectIds: number[];
+	profile?: SeasonCreateProfile;
+	entry?: SeasonCreateEntry;
+	/** 顺序即季图集顺序；空数组表示不下载 */
+	imageSizes?: BangumiImageSize[];
+}
+
+export interface SeriesCreateInput {
+	/** 允许根目录在 `getDirectories()` 里的下标 */
+	rootIndex: number;
+	directoryName: string;
+	season: SeasonCreateInput;
+	/** 系列主节点资料；缺省复制首季资料 */
+	seriesProfile?: SeasonCreateProfile;
+}
+
+export interface CreateResult {
+	series: Awaited<ReturnType<Series['getValue']>>;
+	season: Awaited<ReturnType<Season['getValue']>>;
+	warnings: string[];
+}
+
+/**
+ * 解析允许根目录。
+ *
+ * 下标越界、根目录已从配置里移除、盘符离线都要在**建目录之前**拦下：
+ * 后面每一步都假设这个根是活的。
+ */
+async function resolveRoot(rootIndex: number) {
+	const roots = await Common.getDirectories();
+	if (!Number.isInteger(rootIndex) || rootIndex < 0 || rootIndex >= roots.length) {
+		throw new ApiError(Status.Failed, '根目录下标无效', '根目录下标无效');
+	}
+	const root = path.resolve(roots[rootIndex]!);
+	// 已加载的直接返回；未加载的新根在这里现场建 v2 库文件。异常（旧格式、损坏、前缀冲突）
+	// 统一转成 409：这不是「参数错了」，而是需要用户处理库状态。
+	try {
+		await LibraryRoot.load(root);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		throw new ApiError(Status.Conflict, message, message);
+	}
+	return root;
+}
+
+/** 从条目详情与用户填写推导季资料：用户填了就用用户的，没填才回落上游 */
+async function resolveProfile(profile: SeasonCreateProfile | undefined, subjectIds: number[]) {
+	if (profile?.title) {
+		return profile;
+	}
+	const subjectId = subjectIds[0];
+	if (!subjectId) {
+		return profile;
+	}
+	const detail = await getSubject(subjectId).catch(() => null);
+	if (!detail) {
+		return profile;
+	}
+	return {
+		title: profile?.title ?? (detail.name_cn || detail.name || ''),
+		description: profile?.description ?? stripSummary(detail.summary),
+		// `parseDate()` 返回 `[年, 月]`，`updateProfile()` 要 `{ year, month }`
+		date: profile?.date ?? datePatchOf(detail.date),
+		types: profile?.types,
+		status: profile?.status,
+	} satisfies SeasonCreateProfile;
+}
+
+/** `YYYY-MM-DD` → `{ year, month }`；解析不出来就不写（新建时不猜年份） */
+function datePatchOf(value?: string) {
+	const parsed = parseDate(value);
+	return parsed ? { year: parsed[0], month: parsed[1] } : undefined;
+}
+
+/**
+ * 把资料写进季。
+ *
+ * 空字段不写：新建时「没填」与「要清空」是同一件事（都是默认值），
+ * 全部塞成 `''` 只会让季标题从目录名变成空串再回落一次，白写两遍。
+ */
+async function applyProfile(season: Season, profile: SeasonCreateProfile | undefined, subjectIds: number[]) {
+	const patch: SeasonProfilePatch = {};
+	if (profile?.title) {
+		patch.title = profile.title;
+	}
+	if (profile?.description !== undefined) {
+		patch.description = profile.description;
+	}
+	if (profile?.date !== undefined) {
+		patch.date = profile.date;
+	}
+	if (profile?.types?.length) {
+		patch.types = profile.types;
+	}
+	if (profile?.status) {
+		patch.status = profile.status;
+	}
+	if (subjectIds.length) {
+		patch.subjectIds = subjectIds;
+	}
+	if (Object.keys(patch).length) {
+		await season.updateProfile(patch);
+	}
+}
+
+/**
+ * 下载封面并按请求顺序写入季图集。
+ *
+ * 单张失败只记 warning：封面缺失不该让「目录已经建好、资料也写对了」的创建整体失败。
+ * 图集写入用严格版 `updateImages()`，因此只提交真正下载成功的那些。
+ */
+async function applyImages(series: Series, season: Season, input: SeasonCreateInput, warnings: string[]) {
+	const sizes = input.imageSizes ?? [];
+	const subjectId = input.subjectIds[0];
+	if (!sizes.length || !subjectId) {
+		return;
+	}
+	let result: Awaited<ReturnType<typeof downloadSubjectImages>>;
+	try {
+		result = await downloadSubjectImages(series, [subjectId], sizes);
+	} catch (error) {
+		// Bangumi 未配置、代理不可用都只影响封面：目录与资料已经写好了，不该因为图而下架这次创建
+		warnings.push(`封面未下载：${error instanceof Error ? error.message : String(error)}`);
+		return;
+	}
+	for (const failure of result.failed) {
+		warnings.push(`封面 ${failure.size} 未下载：${failure.message}`);
+	}
+	const available = [...result.created, ...result.skipped];
+	const refs: string[] = [];
+	for (const size of sizes) {
+		const matched = available.find((reference) => reference.startsWith(`.img/bgm-${subjectId}-${size}.`));
+		if (matched && !refs.includes(matched)) {
+			refs.push(matched);
+		}
+	}
+	if (refs.length) {
+		await season.updateImages(refs);
+	}
+}
+
+/**
+ * 回滚：先季、后 `.img`、最后系列，全部 `rmdir`（只能删空目录）。
+ *
+ * 不用 `rm -rf`：万一用户在建目录与失败之间往里面放了文件，这里必须停下来而不是连文件一起删。
+ * 删不掉的残留交给用户处理，日志里会留下路径。
+ */
+async function rollback(targets: { season?: string; series: string; img?: string }, log: (message: string) => void) {
+	for (const target of [targets.season, targets.img, targets.series]) {
+		if (!target) {
+			continue;
+		}
+		await fs.rmdir(target).catch((error: NodeJS.ErrnoException) => {
+			log(`回滚时未能删除 ${target}：${error.code ?? error.message}`);
+		});
+	}
+}
+
+/** 扫描后按「目录名 + 父目录」找实体：扫描是唯一可信来源，不要自己 new 实例 */
+function findSeries(all: Series[], root: string, name: string) {
+	return all.find((series) => series.getSeriesName() === name && path.dirname(series.getDirectory()) === root);
+}
+
+/**
+ * 新建系列（连带首季）。
+ *
+ * 为什么必须同时建首季：季来自系列目录下的子目录扫描，直接放在系列根目录的视频不会被认成集。
+ * 只建系列会得到一个「详情页空白、也绑不了资料」的空壳。
+ */
+export async function createSeries(input: SeriesCreateInput, log: (message: string) => void): Promise<CreateResult> {
+	const warnings: string[] = [];
+	const root = await resolveRoot(input.rootIndex);
+	await assertDiskSpace(root);
+
+	// `resolveCreateTarget()` 负责名称策略、父目录授权、逃逸检查、`.data` 保护、已存在检查（含悬空链接）。
+	// 之后一律用**它返回的路径**取目录名：归一化会改掉首尾空白与全角字符，拿原始输入比对会找不到实体
+	const seriesTarget = await resolveCreateTarget(root, input.directoryName);
+	const seriesName = path.basename(seriesTarget);
+	const created: { season?: string; series: string; img?: string } = { series: seriesTarget };
+	try {
+		const seasonTarget = await resolveCreateTarget(seriesTarget, input.season.directoryName);
+		created.season = seasonTarget;
+		const imgTarget = path.join(seriesTarget, '.img');
+		assertUserWritablePath(imgTarget);
+		await fs.mkdir(imgTarget);
+
+		// 扫描是唯一把目录变成实体的路径；`true` 表示强制重扫（新目录不在缓存里）
+		const series = findSeries(await Series.getAllSeries(true), root, seriesName);
+		if (!series) {
+			throw new ApiError(Status.InternalServerError, '新建目录后未能扫描到系列', '新建目录后未能扫描到系列');
+		}
+		const seasonName = path.basename(seasonTarget);
+		const season = (await Season.getAllSeasons(series)).find((item) => item.getSeasonName() === seasonName);
+		if (!season) {
+			throw new ApiError(Status.InternalServerError, '新建目录后未能扫描到季', '新建目录后未能扫描到季');
+		}
+
+		await applyProfile(
+			season,
+			await resolveProfile(input.season.profile, input.season.subjectIds),
+			input.season.subjectIds,
+		);
+		const entry = input.season.entry ?? { asEntry: true, hostSeasonId: '' };
+		await season.updateEntry(entry.asEntry, entry.hostSeasonId ?? '');
+		await applyImages(series, season, input.season, warnings);
+
+		// 系列主节点缺省复制首季资料：新建流程里用户看到的「系列标题」就是季标题
+		const seriesProfile = input.seriesProfile ?? input.season.profile;
+		if (seriesProfile?.title) {
+			await series.updateTitle(seriesProfile.title);
+		}
+		if (seriesProfile?.description !== undefined) {
+			await series.updateDescription(seriesProfile.description);
+		}
+		if (seriesProfile?.date) {
+			await series.updateDate(seriesProfile.date.year, seriesProfile.date.month);
+		}
+		if (seriesProfile?.types?.length) {
+			await series.updateTypes(seriesProfile.types);
+		}
+		if (seriesProfile?.status) {
+			await series.updateStatus(seriesProfile.status);
+		}
+		await series.waitDataSave();
+
+		return { series: await series.getValue(), season: await season.getValue(), warnings };
+	} catch (error) {
+		await rollback(created, log);
+		// 目录删了但缓存里还留着实体：下一次扫描会自然丢，但当前请求不该再返回它
+		await Series.updateSeries().catch(() => {});
+		throw error;
+	}
+}
+
+/** 新建季：目录固定在所属系列下，其余与新建系列的首季一致 */
+export async function createSeason(
+	seriesId: string,
+	input: SeasonCreateInput,
+	log: (message: string) => void,
+): Promise<CreateResult> {
+	const warnings: string[] = [];
+	const series = await Series.getSeriesById(seriesId);
+	await assertDiskSpace(series.getDirectory());
+
+	const seriesTarget = series.getDirectory();
+	const created: { season?: string; series: string } = { series: '' };
+	try {
+		const seasonTarget = await resolveCreateTarget(seriesTarget, input.directoryName);
+		created.season = seasonTarget;
+
+		await Series.updateSeries(seriesId);
+		const seasonName = path.basename(seasonTarget);
+		const target = (await Season.getAllSeasons(await Series.getSeriesById(seriesId))).find(
+			(item) => item.getSeasonName() === seasonName,
+		);
+		if (!target) {
+			throw new ApiError(Status.InternalServerError, '新建目录后未能扫描到季', '新建目录后未能扫描到季');
+		}
+
+		await applyProfile(target, await resolveProfile(input.profile, input.subjectIds), input.subjectIds);
+		// 没有绑定条目时不存在「独立展示」这回事：默认并入（不独立）而不是留一个空壳卡片
+		const entry = input.entry ?? { asEntry: input.subjectIds.length > 0, hostSeasonId: '' };
+		await target.updateEntry(entry.asEntry, entry.hostSeasonId ?? '');
+		await applyImages(await Series.getSeriesById(seriesId), target, input, warnings);
+		await target.waitDataSave();
+
+		return { season: await target.getValue(), series: await series.getValue(), warnings };
+	} catch (error) {
+		// 只回滚这一季的目录：系列目录本身是既有的，`rmdir` 会删掉一个空的既有目录
+		await rollback({ season: created.season, series: '' }, log);
+		await Series.updateSeries(seriesId).catch(() => {});
+		throw error;
+	}
+}

@@ -91,7 +91,8 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `decorators/`：项目自定义装饰器，当前 `Validate` 使用 Zod 校验并替换解析后的 request body。**替换意味着未在 schema 里声明的字段会被静默丢弃**（Zod 默认 strip）：新增请求字段必须同时改 `src/schema/`，否则表现是「前端传了、写入结果里没有」，而且不报错。改 schema 后至少留一条 `safeParse` 往返用例把字段钉住。校验失败的响应 `message` 由 `formatValidationMessage()` 组装成「字段路径：中文原因」一行，只取第一条问题——`ZodError.message` 是整段 issues 的 JSON，直接回传会让前端弹出一大段 JSON；因此参数模式里每个约束都要带中文提示，不要依赖 Zod 的默认英文文案。
 - `middlewares/`：请求日志、统一异常映射和 JSON 响应辅助。
 - `data/`：扫描允许的视频目录，构建 Series/Season/Episode 数据树，维护实例缓存、排序与库文件（`<库根>/.data/library.json`）持久化；`data/library/` 是库文件门面（前缀、id、图序编解码），`data/entity.ts` 提供字段派生、写入与失效的公共基类。
-- `src/library/paths.ts`：库内数据目录 `.data` 的常量、路径段判定（`isDataDirPath`）、读写拒绝与 Windows 隐藏属性。
+- `src/library/paths.ts`：库内数据目录 `.data` 的常量、路径段判定（`isDataDirPath`）、读写拒绝与 Windows 隐藏属性；`resolveCreateTarget()` 是「父目录 + 目录名 → 新目录」的唯一实现（名称策略、父目录授权、逃逸检查、`.data` 保护、已存在检查、建后复核）。
+- `src/library/create.ts`：新建系列 / 新建季的编排。顺序固定为「限流 → 磁盘余量 → 建系列目录 → 建季目录 → 建 `.img` → 扫描 → 写资料/归属/图集 → 落盘」；失败按「先季、再 `.img`、后系列」`rmdir` 回滚（只删空目录）。目录名只当名字用，路径一律由 `resolveCreateTarget()` 拼，**任何创建入口都不接受绝对路径**。
 - `src/hls.ts`：原生 HLS 实例、分片预加载、TS/图片缓存和生命周期管理。
 - `src/security/csrf.ts`：CSRF 来源规则与令牌校验中间件；令牌签发在 `shared/csrf-secret.ts`。
 - `src/security/local-host.ts`：本机主机名白名单（回环、网卡地址、计算机名、模拟器别名）与 `Host` 头解析，供 `middlewares/host-guard.ts` 判断请求是否指向本机，防 DNS rebinding。

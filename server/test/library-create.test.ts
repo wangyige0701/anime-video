@@ -1,0 +1,210 @@
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Series } from '~server/data/series';
+import { LibraryRoot } from '~server/data/library';
+import { createSeason, createSeries } from '~server/src/library/create';
+import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/src/schema/library-create';
+
+/**
+ * 新建系列 / 季的编排。
+ *
+ * 真建目录、真扫描、真写库（库根是临时目录），不做任何 Mock——
+ * 这条流程的价值就在「目录 → 扫描 → 资料」的顺序上，Mock 掉任何一步都测不到回滚。
+ * 全程不出网：用例不给条目 id，也不申请图片。
+ */
+
+const roots: string[] = [];
+
+async function makeRoot(name: string) {
+	const root = path.join(os.tmpdir(), `anime-video-create-${process.pid}-${name}`);
+	await fs.rm(root, { recursive: true, force: true });
+	await fs.mkdir(root, { recursive: true });
+	roots.push(root);
+	return root;
+}
+
+/** 切换白名单并加载库：生产上「加载」发生在启动与 `dir` 命令里，扫描只读已加载实例 */
+async function useRoot(root: string) {
+	await Series.setDirectories(root);
+	await LibraryRoot.loadAll([root]);
+	await Series.clearCache();
+}
+
+const noopLog = () => {};
+
+beforeEach(async () => {
+	await LibraryRoot.reset();
+});
+
+afterEach(async () => {
+	await LibraryRoot.reset();
+	await Series.clearCache();
+});
+
+afterAll(async () => {
+	await Promise.all(roots.map((root) => fs.rm(root, { recursive: true, force: true })));
+});
+
+describe('新建系列', () => {
+	it('连带首季一起建：目录、.img、扫描与资料都到位', async () => {
+		const root = await makeRoot('series');
+		await useRoot(root);
+
+		const result = await createSeries(
+			{
+				rootIndex: 0,
+				directoryName: ' 某动画 ',
+				season: {
+					directoryName: '第 1 季',
+					subjectIds: [],
+					profile: { title: '某动画', description: '简介', date: { year: 2026, month: 10 }, status: 2 },
+				},
+			},
+			noopLog,
+		);
+
+		// 名称归一化后落到磁盘：调用方传的首尾空白不会变成目录名的一部分
+		expect(result.series.title).toBe('某动画');
+		expect(result.season.title).toBe('某动画');
+		expect(result.season.description).toBe('简介');
+		expect(result.season.date).toEqual([2026, 10]);
+		// 首季一定是独立的：不独立就没有卡片，等于建了个空壳
+		expect(result.season.asEntry).toBe(true);
+		expect(await fs.stat(path.join(root, '某动画')).then((stats) => stats.isDirectory())).toBe(true);
+		expect(await fs.stat(path.join(root, '某动画', '第 1 季')).then((stats) => stats.isDirectory())).toBe(true);
+		expect(await fs.stat(path.join(root, '某动画', '.img')).then((stats) => stats.isDirectory())).toBe(true);
+		// 季来自子目录扫描，系列根目录下的视频不算集
+		expect(result.season.episodes).toEqual([]);
+	});
+
+	it('同名目录已存在时冲突，不覆盖已有内容', async () => {
+		const root = await makeRoot('conflict');
+		await useRoot(root);
+		await fs.mkdir(path.join(root, '某动画'));
+		await fs.writeFile(path.join(root, '某动画', 'note.txt'), 'mine');
+
+		await expect(
+			createSeries(
+				{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+				noopLog,
+			),
+		).rejects.toMatchObject({ code: 409 });
+		expect(await fs.readFile(path.join(root, '某动画', 'note.txt'), 'utf-8')).toBe('mine');
+	});
+
+	it('首季目录名非法时回滚系列目录，不留半个壳', async () => {
+		const root = await makeRoot('rollback');
+		await useRoot(root);
+
+		await expect(
+			createSeries(
+				{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '../逃逸', subjectIds: [] } },
+				noopLog,
+			),
+		).rejects.toMatchObject({ code: 400 });
+		// 系列目录是这次建出来的，必须删掉；只删空目录，所以 `.img` 也要能被删掉
+		await expect(fs.stat(path.join(root, '某动画'))).rejects.toMatchObject({ code: 'ENOENT' });
+	});
+
+	it('根目录下标越界时直接拒绝', async () => {
+		const root = await makeRoot('index');
+		await useRoot(root);
+		await expect(
+			createSeries(
+				{ rootIndex: 3, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+				noopLog,
+			),
+		).rejects.toMatchObject({ code: 400 });
+	});
+
+	it('系列主节点资料缺省时复制首季资料', async () => {
+		const root = await makeRoot('copy');
+		await useRoot(root);
+		const result = await createSeries(
+			{
+				rootIndex: 0,
+				directoryName: '某动画',
+				season: { directoryName: '第 1 季', subjectIds: [], profile: { title: '某动画', status: 1 } },
+			},
+			noopLog,
+		);
+		expect(result.series.title).toBe('某动画');
+		expect(result.series.status).toBe(1);
+	});
+});
+
+describe('新建季', () => {
+	it('建在所属系列下，空条目时默认不独立', async () => {
+		const root = await makeRoot('season');
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+
+		const result = await createSeason(
+			created.series.id,
+			{ directoryName: '第 2 季', subjectIds: [], profile: { title: '第二季' } },
+			noopLog,
+		);
+
+		expect(result.season.title).toBe('第二季');
+		// 没有绑定条目就不存在「独立卡片」：默认并入，避免出现一张点不进内容的卡
+		expect(result.season.asEntry).toBe(false);
+		expect(await fs.stat(path.join(root, '某动画', '第 2 季')).then((stats) => stats.isDirectory())).toBe(true);
+		// 传回的系列里能看到新季
+		expect(result.series.seasons.map((season) => season.title)).toContain('第二季');
+	});
+
+	it('重名时冲突，且不动系列里的其它内容', async () => {
+		const root = await makeRoot('season-conflict');
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+		await expect(
+			createSeason(created.series.id, { directoryName: '第 1 季', subjectIds: [] }, noopLog),
+		).rejects.toMatchObject({ code: 409 });
+		expect(await fs.stat(path.join(root, '某动画', '第 1 季')).then((stats) => stats.isDirectory())).toBe(true);
+	});
+});
+
+describe('参数模式', () => {
+	it('首季必填：只给系列名等于建一个绑不了资料的壳', () => {
+		expect(libraryCreateSeriesSchema.safeParse({ rootIndex: 0, directoryName: '某动画' }).success).toBe(false);
+		expect(
+			libraryCreateSeriesSchema.safeParse({
+				rootIndex: 0,
+				directoryName: '某动画',
+				season: { directoryName: '第 1 季', subjectIds: [] },
+			}).success,
+		).toBe(true);
+	});
+
+	it('一个季最多三个条目，图集尺寸最多四档', () => {
+		const season = (extra: Record<string, unknown>) => ({
+			seriesId: 'x',
+			directoryName: '第 1 季',
+			subjectIds: [],
+			...extra,
+		});
+		expect(libraryCreateSeasonSchema.safeParse(season({ subjectIds: [1, 2, 3] })).success).toBe(true);
+		expect(libraryCreateSeasonSchema.safeParse(season({ subjectIds: [1, 2, 3, 4] })).success).toBe(false);
+		expect(libraryCreateSeasonSchema.safeParse(season({ imageSizes: ['large'] })).success).toBe(true);
+		// `grid` 与下载接口一致：只是列表缩略图，不入库
+		expect(libraryCreateSeasonSchema.safeParse(season({ imageSizes: ['grid'] })).success).toBe(false);
+	});
+
+	it('根目录下标不能是负数', () => {
+		expect(
+			libraryCreateSeriesSchema.safeParse({
+				rootIndex: -1,
+				directoryName: '某动画',
+				season: { directoryName: '第 1 季', subjectIds: [] },
+			}).success,
+		).toBe(false);
+	});
+});

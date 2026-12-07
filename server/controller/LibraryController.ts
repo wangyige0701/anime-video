@@ -4,13 +4,20 @@ import { ServerRoot } from '~shared/server-route-config';
 import { Common } from '~server/data/common';
 import { NotFoundError } from '~server/src/error/notFound';
 import { readIdMap } from '~server/src/library/id-map';
+import { Validate } from '~server/decorators/validate';
+import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/src/schema/library-create';
+import { createSeason, createSeries, type SeasonCreateInput, type SeriesCreateInput } from '~server/src/library/create';
+import { rateLimiter } from '~server/src/security/rate-limit';
 
 /**
- * 库迁移产物的只读出口。
+ * 库级接口。
  *
  * `.data` 对 HTTP 一律不可读写，唯一例外是 id 映射：它是哈希表，不含路径与文件名，
  * 泄漏无风险，而前端要用它把旧历史/收藏/进度接到新 id 上。**不要**在这里加"读库文件"
  * 或"写备份"之类的接口——那类能力只能落在 CLI。
+ *
+ * 新建系列 / 季是这条规则的**唯一正当写入**：它建的是用户自己的媒体目录（不是 `.data`），
+ * 并且目录名必须经过 `resolveCreateTarget()` 的名称策略与父目录授权，调用方给不出绝对路径。
  */
 @Singleton()
 @Controller(ServerRoot.DATA)
@@ -22,5 +29,55 @@ export class LibraryController {
 			throw new NotFoundError('No Id Map', '尚未生成 id 映射：旧库由一次性迁移脚本产出 idmap.json', 'text/plain');
 		}
 		return ctx.Success(map);
+	}
+
+	/**
+	 * 新建系列（连带首季）。
+	 *
+	 * 限流在建目录之前：上限是 10 分钟 10 次，正常用户连建两季不会被拦，
+	 * 脚本反复建才会 429——而每个系列都会留下目录与库记录，重复点击没有幂等可言。
+	 */
+	@HttpMethod.Post('/library/series')
+	@Validate(() => libraryCreateSeriesSchema)
+	public async createSeries(@Context() ctx: Koa.Context) {
+		const input = ctx.request.body as unknown as SeriesCreateInput;
+		rateLimiter.consume('createSeries');
+		const result = await createSeries(input, (message) =>
+			ctx.log.warn({ event: 'library.create.rollback' }, message),
+		);
+		ctx.log.info(
+			{
+				event: 'library.series.created',
+				seriesId: result.series.id,
+				seasonId: result.season.id,
+				rootIndex: input.rootIndex,
+				subjectIds: input.season.subjectIds,
+				warnings: result.warnings.length,
+			},
+			'Library series created',
+		);
+		return ctx.Success(result);
+	}
+
+	/** 新建季：目录固定在所属系列下，`seriesId` 来自详情页 */
+	@HttpMethod.Post('/library/season')
+	@Validate(() => libraryCreateSeasonSchema)
+	public async createSeason(@Context() ctx: Koa.Context) {
+		const { seriesId, ...season } = ctx.request.body as unknown as SeasonCreateInput & { seriesId: string };
+		rateLimiter.consume('createSeason');
+		const result = await createSeason(seriesId, season, (message) =>
+			ctx.log.warn({ event: 'library.create.rollback' }, message),
+		);
+		ctx.log.info(
+			{
+				event: 'library.season.created',
+				seriesId,
+				seasonId: result.season.id,
+				subjectIds: season.subjectIds,
+				warnings: result.warnings.length,
+			},
+			'Library season created',
+		);
+		return ctx.Success(result);
 	}
 }

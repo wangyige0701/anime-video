@@ -184,6 +184,27 @@ export interface ApplyResult {
 }
 
 /**
+ * 季级预览的返回形状。
+ *
+ * `PreviewResult.series` 对季级同步没有意义（这一季的条目资料不会被写进系列），
+ * 留在响应里只会让调用方以为「顺手也能写系列」。所以季级接口只返回这一季。
+ */
+export interface SeasonPreviewResult {
+	seasonId: string;
+	season: PreviewSeason;
+	warnings: string[];
+}
+
+/** 从整份预览里取出季级接口要的那一季；缺失说明请求的季不在本次映射里。 */
+export function pickSeasonPreview(result: PreviewResult, seasonId: string): SeasonPreviewResult {
+	const season = result.seasons.find((item) => item.seasonId === seasonId);
+	if (!season) {
+		throw new ApiError(Status.Failed, `预览结果里没有季 ${seasonId}`);
+	}
+	return { seasonId, season, warnings: result.warnings };
+}
+
+/**
  * 读取合并组（主系列 + 被合并系列）的季与集。
  *
  * 只提供 id 与文件名：顺序、分类都在整合层按文件名推导，
@@ -198,19 +219,31 @@ export async function readLocalSeasons(group: Series[]): Promise<LocalSeasonInpu
 		// 数据层的字段 getter 都是 Promise，漏 await 会拼出 `[object Promise]`
 		const prefix = index === 0 ? '' : await series.title;
 		for (const season of await series.seasons) {
-			const episodes = await season.episodes;
-			const seasonName = season.getSeasonName();
-			result.push({
-				seasonId: await season.id,
-				path: prefix ? `${prefix} / ${seasonName}` : seasonName,
-				title: await season.title,
-				episodes: await Promise.all(
-					episodes.map(async (episode) => ({ id: await episode.id, fileName: episode.getEpisodeName() })),
-				),
-			});
+			const input = await readSeasonInput(season);
+			result.push({ ...input, path: prefix ? `${prefix} / ${input.path}` : input.path });
 		}
 	}
 	return result;
+}
+
+/**
+ * 只读一个季的输入（季级同步用）。
+ *
+ * `path` 只取季目录名、不带系列前缀：季级同步的范围就是这一季，不存在「两个系列都有
+ * 一个叫正片的季」这种歧义，加前缀反而会让界面与提示词里出现一条无用的来源信息。
+ */
+export async function readSeasonInput(season: Season): Promise<LocalSeasonInput> {
+	return {
+		seasonId: await season.id,
+		path: season.getSeasonName(),
+		title: await season.title,
+		episodes: await Promise.all(
+			(await season.episodes).map(async (episode) => ({
+				id: await episode.id,
+				fileName: episode.getEpisodeName(),
+			})),
+		),
+	};
 }
 
 /** Bangumi 的 summary 里带 BBCode 风格的引用块，去掉后才是可读描述 */

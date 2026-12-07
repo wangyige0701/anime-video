@@ -33,6 +33,53 @@ const searchPagesField = z
 	.max(BANGUMI_SEARCH_PAGES_MAX, `搜索页数不能大于 ${BANGUMI_SEARCH_PAGES_MAX}`)
 	.optional();
 
+/**
+ * 一个季的同步写入参数。
+ *
+ * 季级与系列级共用这一份形状：系列级的 `seasons[]` 每一项、季级 `apply` 的整个请求体
+ * 都是它。共用是为了避免两处字段范围分叉——只加一个字段却漏改另一处，会出现
+ * 「确认页能提交、季详情页提交 400」。
+ */
+const seasonApplyShape = {
+	seasonId: z.string().min(1),
+	title: z.string().trim().min(1).max(200).optional(),
+	// 空串表示清空季简介；缺省表示不修改
+	description: z.string().trim().max(5000).optional(),
+	date: z
+		.union([
+			z.object({
+				year: z.number().int().min(1900).max(9999),
+				month: z.number().int().min(1).max(12),
+			}),
+			z.null(),
+		])
+		.optional(),
+	// 与季资料端点一致：0 = 清除状态，其余只接受可写状态
+	status: z
+		.number()
+		.int()
+		.refine((id) => id === 0 || isWritableSeriesStatus(id), '季状态无效')
+		.optional(),
+	types: z.array(z.number().int().min(minSeriesType).max(maxSeriesType)).optional(),
+	// 有序，首个为主条目；空数组 = 解绑。上限与 preview 的每季条目数一致
+	subjectIds: z.array(z.number().int().positive()).max(3).optional(),
+	// 归属：缺省表示不修改；`asEntry=true` 时服务端忽略并清空 hostSeasonId
+	asEntry: z.boolean().optional(),
+	hostSeasonId: z.string().trim().optional(),
+	// 排序数组必须是该季全部集的 id 排列，长度与归属在编排层校验
+	order: z.array(z.string().min(1)).optional(),
+	episodes: z
+		.array(
+			z.object({
+				episodeId: z.string().min(1),
+				title: z.string().trim().min(1).max(300),
+				// 缺省表示不改集类型；只有正片与特别篇两种
+				kind: z.enum(['main', 'special']).optional(),
+			}),
+		)
+		.optional(),
+};
+
 /** `match` 允许不带体：前端首次检索只需要默认页数，`null` 与 `{}` 都算合法 */
 export const bangumiMatchSchema = z
 	.object({
@@ -41,6 +88,19 @@ export const bangumiMatchSchema = z
 		// 条数上限只是挡住异常大的数组——真实成员数远小于它，设得太紧会让「合并了很多季」
 		// 的正常系列在勾选后直接 400
 		memberKeywords: z.array(z.string().trim().min(1).max(HINT_MAX_LENGTH)).max(50).optional(),
+		searchPages: searchPagesField,
+	})
+	.nullish();
+
+/**
+ * 季级 `match`：不需要成员关键词。
+ *
+ * 季级同步的范围就是这一个季，合并成员的标题参与搜索没有意义（会把别的作品的候选项
+ * 拉进这一个季的池子）。页数与补充说明与系列级一致。
+ */
+export const seasonBangumiMatchSchema = z
+	.object({
+		hint: hintField,
 		searchPages: searchPagesField,
 	})
 	.nullish();
@@ -55,6 +115,13 @@ export const bangumiPreviewSchema = z.object({
 			}),
 		)
 		.min(1),
+	hint: hintField,
+});
+
+/** 季级 `preview`：季 id 在路径上，体里只有这一季的条目列表与补充说明 */
+export const seasonBangumiPreviewSchema = z.object({
+	// 一个季最多由三个条目拼成（split cour），与提示词的上限一致
+	subjectIds: z.array(z.number().int().positive()).max(3),
 	hint: hintField,
 });
 
@@ -76,47 +143,13 @@ export const bangumiApplySchema = z.object({
 			types: z.array(z.number().int().min(minSeriesType).max(maxSeriesType)).optional(),
 		})
 		.optional(),
-	seasons: z
-		.array(
-			z.object({
-				seasonId: z.string().min(1),
-				title: z.string().trim().min(1).max(200).optional(),
-				// 空串表示清空季简介；缺省表示不修改
-				description: z.string().trim().max(5000).optional(),
-				date: z
-					.union([
-						z.object({
-							year: z.number().int().min(1900).max(9999),
-							month: z.number().int().min(1).max(12),
-						}),
-						z.null(),
-					])
-					.optional(),
-				// 与季资料端点一致：0 = 清除状态，其余只接受可写状态
-				status: z
-					.number()
-					.int()
-					.refine((id) => id === 0 || isWritableSeriesStatus(id), '季状态无效')
-					.optional(),
-				types: z.array(z.number().int().min(minSeriesType).max(maxSeriesType)).optional(),
-				// 有序，首个为主条目；空数组 = 解绑。上限与 preview 的每季条目数一致
-				subjectIds: z.array(z.number().int().positive()).max(3).optional(),
-				// 归属：缺省表示不修改；`asEntry=true` 时服务端忽略并清空 hostSeasonId
-				asEntry: z.boolean().optional(),
-				hostSeasonId: z.string().trim().optional(),
-				// 排序数组必须是该季全部集的 id 排列，长度与归属在编排层校验
-				order: z.array(z.string().min(1)).optional(),
-				episodes: z
-					.array(
-						z.object({
-							episodeId: z.string().min(1),
-							title: z.string().trim().min(1).max(300),
-							// 缺省表示不改集类型；只有正片与特别篇两种
-							kind: z.enum(['main', 'special']).optional(),
-						}),
-					)
-					.optional(),
-			}),
-		)
-		.optional(),
+	seasons: z.array(z.object(seasonApplyShape)).optional(),
 });
+
+/**
+ * 季级 `apply`：整份请求体就是一个季，没有 `seasons[]` 包装。
+ *
+ * 与系列级的差别只有形状：季级写入的归属校验（这一季确实存在、并入目标同系列且已独立）
+ * 完全复用 `applyChangeSet()`，不另起一套。
+ */
+export const seasonBangumiApplySchema = z.object(seasonApplyShape);

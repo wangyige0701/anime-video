@@ -284,6 +284,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 `src/integrations/` 把 Bangumi 元数据与本地目录整合，代码分层与规则细节见 [docs/modules/server/bangumi-sync.md](../docs/modules/server/bangumi-sync.md)。
 
 - **三段接口**：`POST /data/series/:seriesId/bangumi/{match,preview,apply}`，前两段只读、最后一段才写库。`BangumiController` 只做「取实体 → 调编排 → 记日志」，参数模式在 `src/schema/bangumi-sync.ts`，归属校验在编排层。
+- **季级三段接口**：`POST /data/season/:seasonId/bangumi/{match,preview,apply}`，供季详情页只处理一个季。**不复制编排逻辑**：`readSeasonInput()` 取单季输入，`match` 复用 `runMatch()`（关键词 = 系列标题 + 系列目录名 + 季标题 + 季目录名）、`preview` 复用 `runPreview()` 后由 `pickSeasonPreview()` 只返回这一季（不带 `series` 段，季级不写系列字段）、`apply` 复用 `applyChangeSet([series], ...)`。季级 `apply` 的请求体就是平铺的一个季（`seasonBangumiApplySchema`，与系列级 `seasons[]` 的每一项共用同一份字段定义），路径与体里的 `seasonId` 不一致直接拒绝——写下去就是改错季。
 - **apply 写季资料与归属**：`seasons[]` 支持 `title / description / date / status / types / subjectIds / asEntry / hostSeasonId`。顺序固定：`updateProfile()` → `updateEntry()`，且**归属校验在任何写入之前完成**（`updateEntry()` 自己也会校验，但那时资料已落盘，会留下半套状态）。`asEntry` 只写 `true`（独立，清空挂靠）或 `false`（并入指定季）；缺省不动归属。
 - **preview 每季返回 `profile`**：标题/简介/日期/状态/类型都取自该季首个条目，类型标签按条目缓存、失败只把该季类型留空并附告警。没有绑定条目的季不进入预览——前端只给它「并入」选择器（设计 `02` 5.1）。
 - **模块边界**：`bangumi/` 与 `ai/` 互不引用，只共用 `http.ts`。新增外部服务时按同样方式拆目录，不要把第三个服务塞进现有模块。

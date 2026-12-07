@@ -1,13 +1,24 @@
 import type Koa from 'koa';
 import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
+import { Status } from '~shared/http-status';
 import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
-import { bangumiApplySchema, bangumiMatchSchema, bangumiPreviewSchema } from '~server/src/schema/bangumi-sync';
+import { ApiError } from '~server/src/error';
+import {
+	bangumiApplySchema,
+	bangumiMatchSchema,
+	bangumiPreviewSchema,
+	seasonBangumiApplySchema,
+	seasonBangumiMatchSchema,
+	seasonBangumiPreviewSchema,
+} from '~server/src/schema/bangumi-sync';
 import {
 	applyChangeSet,
 	normalizeHint,
+	pickSeasonPreview,
 	readLocalSeasons,
+	readSeasonInput,
 	runMatch,
 	runPreview,
 } from '~server/src/integrations/bangumi/sync';
@@ -128,6 +139,119 @@ export class BangumiController {
 			'Bangumi data applied',
 		);
 		return ctx.Success(applied);
+	}
+
+	/**
+	 * 季级匹配：只搜这一季。
+	 *
+	 * 复用系列级流程，范围收窄到一个季；关键词在「系列标题 + 系列目录名」之外再补上
+	 * **季标题与季目录名**——季标题常是「第一季」，单搜没有意义，但和系列名一起用
+	 * 能命中「第二季」「OVA」这类独立条目。季级不接收成员关键词：范围只有这一季，
+	 * 把别的作品的候选拉进来只会让模型挑错。
+	 */
+	@HttpMethod.Post('/season/:seasonId/bangumi/match')
+	@Validate(() => seasonBangumiMatchSchema)
+	public async seasonMatch(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
+		const { hint, searchPages } = (ctx.request.body ?? {}) as { hint?: string; searchPages?: number };
+		const instruction = normalizeHint(hint);
+		const pages = normalizeBangumiSearchPages(searchPages);
+		// 额度按季计：季级与系列级是两条独立入口，串行计数会互相抢额度
+		if (instruction) {
+			hintLimiter.consume(seasonId);
+		}
+		const season = await Series.getSeasonById(seasonId);
+		const series = season.getSeries();
+		const [seriesName, seriesTitle, local] = await Promise.all([
+			series.getSeriesName(),
+			series.title,
+			readSeasonInput(season),
+		]);
+		const result = await this.runWithProgress(seasonId, () =>
+			runMatch(seriesName, seriesTitle, [local], [local.title, local.path], {
+				hint: instruction,
+				pages,
+				memberKeywords: [local.title, local.path],
+				onProgress: (event) => recordSearchProgress(seasonId, event),
+			}),
+		);
+		ctx.log.info(
+			{
+				event: 'season.bangumi.matched',
+				seasonId,
+				seriesId: series.getSeriesId(),
+				files: local.episodes.length,
+				candidates: result.candidates.length,
+				searchPages: pages,
+				hinted: Boolean(instruction),
+			},
+			'Bangumi season match finished',
+		);
+		return ctx.Success({ ...result, seriesId: series.getSeriesId(), seasonId });
+	}
+
+	/**
+	 * 季级预览：只按这一季的映射生成 changeSet。
+	 *
+	 * 返回 `season` 而不是 `series`：季级同步不会写系列字段，把系列段带回去只会让调用方
+	 * 误以为「顺手也能提交系列」。对齐、类型解析、集标题逻辑完全复用 `runPreview()`。
+	 */
+	@HttpMethod.Post('/season/:seasonId/bangumi/preview')
+	@Validate(() => seasonBangumiPreviewSchema)
+	public async seasonPreview(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
+		const { subjectIds, hint } = ctx.request.body as unknown as { subjectIds: number[]; hint?: string };
+		const instruction = normalizeHint(hint);
+		if (instruction) {
+			hintLimiter.consume(seasonId);
+		}
+		const season = await Series.getSeasonById(seasonId);
+		const local = await readSeasonInput(season);
+		const result = await runPreview([{ seasonId, subjectIds }], [local], instruction);
+		const picked = pickSeasonPreview(result, seasonId);
+		ctx.log.info(
+			{
+				event: 'season.bangumi.previewed',
+				seasonId,
+				seriesId: season.getSeries().getSeriesId(),
+				subjects: subjectIds.length,
+				episodes: picked.season.episodes.length,
+				hinted: Boolean(instruction),
+			},
+			'Bangumi season preview generated',
+		);
+		return ctx.Success({ ...picked, seriesId: season.getSeries().getSeriesId() });
+	}
+
+	/**
+	 * 季级写入：只写这一季的资料、归属、集标题与顺序。
+	 *
+	 * 校验与写入完全走 `applyChangeSet()`（传「只含这一季所属系列」的组）：系列字段
+	 * 因为请求体里没有 `series` 段而不会被写；并入目标要求同系列，因此组里只需要
+	 * 这一个系列，不用展开合并组。
+	 */
+	@HttpMethod.Post('/season/:seasonId/bangumi/apply')
+	@Validate(() => seasonBangumiApplySchema)
+	public async seasonApply(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
+		const { seasonId: bodySeasonId, ...patch } = ctx.request.body as { seasonId: string } & Record<string, unknown>;
+		if (bodySeasonId !== seasonId) {
+			// 路径与体里的季不一致，说明前端把两个季的资料串了，写下去就是改错季
+			throw new ApiError(Status.Failed, `请求体里的季 ${bodySeasonId} 与路径 ${seasonId} 不一致`);
+		}
+		const season = await Series.getSeasonById(seasonId);
+		const series = season.getSeries();
+		const applied = await applyChangeSet([series], { seasons: [{ seasonId, ...patch }] });
+		const item = applied.seasons[0];
+		ctx.log.info(
+			{
+				event: 'season.bangumi.applied',
+				seasonId,
+				seriesId: series.getSeriesId(),
+				fields: item?.profile ?? [],
+				entry: item?.entry ?? false,
+				episodes: item?.episodes ?? 0,
+			},
+			'Bangumi season data applied',
+		);
+		return ctx.Success({ ...item, seasonId });
 	}
 
 	/**

@@ -1,0 +1,223 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Series } from '~server/data/series';
+import type { PreviewResult } from '~server/src/integrations/bangumi/sync';
+import { applyChangeSet, pickSeasonPreview, readSeasonInput } from '~server/src/integrations/bangumi/sync';
+import {
+	seasonBangumiApplySchema,
+	seasonBangumiMatchSchema,
+	seasonBangumiPreviewSchema,
+} from '~server/src/schema/bangumi-sync';
+
+/**
+ * 季级同步的编排范围。
+ *
+ * 季详情页只处理一个季：本地输入只有一个季、预览只返回这一季、写入只写这一季。
+ * 这里用鸭子类型的假对象，不碰真实媒体目录，也不出网。
+ */
+
+function fakeEpisode(id: string) {
+	return {
+		id,
+		title: '',
+		getEpisodeName: () => `${id}.mp4`,
+		updateTitle: vi.fn(async () => {}),
+		updateKind: vi.fn(async () => {}),
+	};
+}
+
+function fakeSeason(id: string, name: string, episodeIds: string[]) {
+	return {
+		id,
+		title: Promise.resolve(''),
+		asEntry: Promise.resolve(true),
+		episodes: episodeIds.map((episodeId) => fakeEpisode(episodeId)),
+		getSeasonName: () => name,
+		getSeries: () => null as unknown,
+		updateTitle: vi.fn(async () => {}),
+		updateProfile: vi.fn(async () => {}),
+		updateEntry: vi.fn(async () => {}),
+		rewriteEpisodeOrder: vi.fn(async () => {}),
+	};
+}
+
+function fakeSeries(title: string, seasons: ReturnType<typeof fakeSeason>[]) {
+	const series = {
+		title: Promise.resolve(title),
+		seasons,
+		updateTitle: vi.fn(async () => {}),
+		updateDescription: vi.fn(async () => {}),
+		updateDate: vi.fn(async () => {}),
+		updateStatus: vi.fn(async () => {}),
+		updateTypes: vi.fn(async () => {}),
+		waitDataSave: vi.fn(async () => {}),
+	};
+	for (const season of seasons) {
+		season.getSeries = () => series;
+	}
+	return series;
+}
+
+function asSeries(series: ReturnType<typeof fakeSeries>) {
+	return series as unknown as Series;
+}
+
+function asSeason(season: ReturnType<typeof fakeSeason>) {
+	return season as unknown as Parameters<typeof readSeasonInput>[0];
+}
+
+describe('季级同步的本地输入', () => {
+	it('只读一个季，且路径不带系列前缀', async () => {
+		const own = fakeSeason('season-2', '第 2 季', ['e1', 'e2']);
+		const series = fakeSeries('某动画', [own, fakeSeason('season-3', 'OVA', ['o1'])]);
+
+		const input = await readSeasonInput(asSeason(own));
+
+		expect(input).toEqual({
+			seasonId: 'season-2',
+			path: '第 2 季',
+			title: '',
+			episodes: [
+				{ id: 'e1', fileName: 'e1.mp4' },
+				{ id: 'e2', fileName: 'e2.mp4' },
+			],
+		});
+		// 季级同步不该把同系列的其它季带进来
+		expect(input.seasonId).not.toBe('season-3');
+		expect(series.seasons).toHaveLength(2);
+	});
+});
+
+describe('季级预览的返回形状', () => {
+	const season = {
+		seasonId: 'season-2',
+		path: '第 2 季',
+		fromTitle: '',
+		title: '第二季',
+		alignment: 'rule' as const,
+		episodes: [],
+		missing: [],
+		notes: [],
+		warnings: [],
+		profile: {
+			title: '第二季',
+			description: '',
+			date: null,
+			status: 0,
+			types: [],
+			typesMatched: [],
+			typesUnmatched: [],
+		},
+	};
+	const result: PreviewResult = {
+		seriesId: 'series-1',
+		series: {
+			title: '不该被季级接口返回',
+			description: '',
+			date: null,
+			status: 0,
+			types: [],
+			typesMatched: [],
+			typesUnmatched: [],
+		},
+		seasons: [season],
+		warnings: ['顶层告警'],
+	};
+
+	it('只取这一季，不返回系列段', () => {
+		const picked = pickSeasonPreview(result, 'season-2');
+		expect(picked.seasonId).toBe('season-2');
+		expect(picked.season.title).toBe('第二季');
+		expect(picked.warnings).toEqual(['顶层告警']);
+		// 季级同步不写系列字段，返回里也不该出现 `series`
+		expect('series' in picked).toBe(false);
+	});
+
+	it('季不在预览结果里时明确报错', () => {
+		// 文案在 `body` 上（与编排层其它 ApiError 一致），由响应中间件转成前端提示
+		expect(() => pickSeasonPreview(result, 'season-x')).toThrowError(
+			expect.objectContaining({ body: expect.stringContaining('预览结果里没有季') }),
+		);
+	});
+});
+
+describe('季级写入的范围', () => {
+	it('写季资料、归属与排序，不碰系列字段', async () => {
+		const own = fakeSeason('season-2', '第 2 季', ['e1', 'e2']);
+		const series = fakeSeries('某动画', [own]);
+
+		const applied = await applyChangeSet([asSeries(series)], {
+			seasons: [
+				{
+					seasonId: 'season-2',
+					title: '第二季',
+					description: '简介',
+					date: { year: 2025, month: 10 },
+					types: [1],
+					status: 3,
+					subjectIds: [12345],
+					asEntry: true,
+					order: ['e2', 'e1'],
+					episodes: [{ episodeId: 'e1', title: '第一集' }],
+				},
+			],
+		});
+
+		expect(own.updateTitle).toHaveBeenCalledWith('第二季');
+		expect(own.updateProfile).toHaveBeenCalledWith({
+			description: '简介',
+			date: { year: 2025, month: 10 },
+			types: [1],
+			status: 3,
+			subjectIds: [12345],
+		});
+		expect(own.updateEntry).toHaveBeenCalledWith(true, '');
+		expect(own.rewriteEpisodeOrder).toHaveBeenCalledWith(['e2', 'e1']);
+		expect(own.episodes[0]!.updateTitle).toHaveBeenCalledWith('第一集');
+		// 季级写入的请求体里没有 `series` 段，系列字段一律不动
+		expect(series.updateTitle).not.toHaveBeenCalled();
+		expect(series.updateStatus).not.toHaveBeenCalled();
+		expect(series.updateTypes).not.toHaveBeenCalled();
+		expect(series.waitDataSave).toHaveBeenCalled();
+		// 标题也走 `profile`：季标题的空值语义与其它资料字段不同（空串回落目录名），
+		// 因此它单独调 `updateTitle()`，记录在同一个字段列表里
+		expect(applied.seasons[0]!.profile).toEqual(['title', 'description', 'date', 'types', 'status', 'subjectIds']);
+	});
+
+	it('集不属于该季时整次拒绝，一个字段都不写', async () => {
+		const own = fakeSeason('season-2', '第 2 季', ['e1']);
+		const series = fakeSeries('某动画', [own]);
+
+		await expect(
+			applyChangeSet([asSeries(series)], {
+				seasons: [{ seasonId: 'season-2', title: '第二季', order: ['e1', 'e9'] }],
+			}),
+		).rejects.toMatchObject({ body: expect.stringContaining('排序数组必须包含该季全部') });
+		expect(own.updateTitle).not.toHaveBeenCalled();
+	});
+});
+
+describe('季级同步的参数模式', () => {
+	it('apply 的请求体是平铺的一个季', () => {
+		expect(seasonBangumiApplySchema.safeParse({ seasonId: 'a', title: ' 第二季 ' }).data).toEqual({
+			seasonId: 'a',
+			title: '第二季',
+		});
+		// 系列级的包装形状不该被接受：混淆会把「季」当成「系列」静默放过
+		expect(seasonBangumiApplySchema.safeParse({ seasons: [{ seasonId: 'a' }] }).success).toBe(false);
+		expect(seasonBangumiApplySchema.safeParse({ seasonId: 'a', status: 1 }).success).toBe(false);
+	});
+
+	it('match 允许空体，内容只有提示与页数', () => {
+		expect(seasonBangumiMatchSchema.safeParse(null).success).toBe(true);
+		expect(seasonBangumiMatchSchema.safeParse({ searchPages: 2 }).success).toBe(true);
+		// 多余的字段（系列级的成员关键词）被丢弃：季级没有「成员」这个概念
+		expect(seasonBangumiMatchSchema.safeParse({ memberKeywords: ['x'] }).data).toEqual({});
+	});
+
+	it('preview 每季最多三个条目', () => {
+		expect(seasonBangumiPreviewSchema.safeParse({ subjectIds: [1, 2, 3] }).success).toBe(true);
+		expect(seasonBangumiPreviewSchema.safeParse({ subjectIds: [1, 2, 3, 4] }).success).toBe(false);
+		expect(seasonBangumiPreviewSchema.safeParse({ subjectIds: [0] }).success).toBe(false);
+		expect(seasonBangumiPreviewSchema.safeParse({}).success).toBe(false);
+	});
+});

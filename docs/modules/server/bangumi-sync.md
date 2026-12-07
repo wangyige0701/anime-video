@@ -60,6 +60,19 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 | POST | `/data/series/:seriesId/bangumi/match`   | 搜索 + 模型季映射，返回候选与建议              | 否   |
 | POST | `/data/series/:seriesId/bangumi/preview` | 按确认的映射拉详情与剧集，生成 changeSet       | 否   |
 | POST | `/data/series/:seriesId/bangumi/apply`   | 校验后写入系列字段、季资料与归属、集标题与顺序 | 是   |
+| POST | `/data/season/:seasonId/bangumi/match`   | 只搜这一季，返回候选与该季的建议               | 否   |
+| POST | `/data/season/:seasonId/bangumi/preview` | 只生成这一季的资料与集标题 diff                | 否   |
+| POST | `/data/season/:seasonId/bangumi/apply`   | 只写这一季的资料、归属、集标题与顺序           | 是   |
+
+季级三段接口供季详情页使用，**范围收窄而不是另写一套**：
+
+| 环节    | 季级做法                                                                                                          |
+| ------- | ----------------------------------------------------------------------------------------------------------------- |
+| 输入    | `readSeasonInput()` 只读一个季，`path` 不带系列前缀（范围只有这一季，不存在同名季歧义）                           |
+| match   | 复用 `runMatch()`；关键词 = 系列标题 + 系列目录名 + 季标题 + 季目录名，不接收成员关键词（那是合并组的概念）       |
+| preview | 复用 `runPreview()`，再由 `pickSeasonPreview()` 取出这一季；返回 `season` 而不是 `series`——季级不写系列字段       |
+| apply   | 复用 `applyChangeSet([series], { seasons: [...] })`；请求体是平铺的一个季，路径与体里的 `seasonId` 不一致直接拒绝 |
+| 进度    | 检索进度按 `seasonId` 记，与系列级按 `seriesId` 记互不影响（同一张进程内状态表，键不同）                          |
 
 `BangumiController` 只做「取实体 → 调编排 → 记日志」，参数模式在 `src/schema/bangumi-sync.ts`（`preview` 每季最多三个条目、`apply` 的季资料字段范围与排序数组形状），归属校验在编排层（需要读数据层）。
 

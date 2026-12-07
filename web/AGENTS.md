@@ -219,7 +219,8 @@
 - **抽屉没有 footer 插槽**：页脚按钮由内容组件自己渲染（新建系列用 `.footer` 固定在底部），因此 `openDrawer()` 不接收 `buttons`，内容组件也不要调 `setButtons`（接口保留但为空实现）。
 - 宽度传「理想值」（`size: '720px'`），上限与窄屏由 `assets/elements/drawer.scss` 收口：`max-width: 82vw`，手机铺满。不要在每个调用点算视口。
 - `router.afterEach` 同时调 `closeAllDialogs()` 与 `closeAllDrawers()`。
-- 什么时候用抽屉：内容需要滚动、步骤之间来回改、与页面内容并排看（新建系列 / 新建季，见 [docs/modules/web/create-entry.md](../docs/modules/web/create-entry.md)）。单纯的短确认仍用对话框。
+- 什么时候用抽屉：内容需要滚动、步骤之间来回改、与页面内容并排看（「添加动画 / 添加季」，见 [docs/modules/web/create-entry.md](../docs/modules/web/create-entry.md)）。单纯的短确认仍用对话框。
+- 入口统一走 `components/common/FloatingTools.vue`：页面用 `utils/createEntry.ts` 的 `useCreateEntryAction()` 注册文案与动作，工具组只读注册结果；不要再在顶栏或标题行加平行按钮。
 
 ## 详情页 Bangumi 同步
 

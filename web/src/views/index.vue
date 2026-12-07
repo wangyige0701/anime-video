@@ -14,6 +14,8 @@ import { WebRoute } from '~shared/web-route-config';
 import { useLibraryStore } from '@/stores/library';
 import { useVideoStore } from '@/stores/video';
 import { onBeforeRouteLeave } from 'vue-router';
+import { useEditable } from '@/utils/permission';
+import { openCreateEntry, useCreateEntryAction } from '@/utils/createEntry';
 
 /**
  * 组件名必须与 `App.vue` 里 `<keep-alive :include="[WebRoute.INDEX]">` 一致。
@@ -32,6 +34,15 @@ definePage({
 });
 
 const library = useLibraryStore();
+
+/**
+ * 悬浮工具里的「添加动画」。
+ *
+ * 文案刻意不叫「新建系列」：抽屉里是一排来自 Bangumi 的作品，用户是在**挑**哪一部，
+ * 而不是先建一个空目录。详情页的同一动作叫「添加季」，因为那里已有系列、只是加一个季节点。
+ */
+const editable = useEditable();
+useCreateEntryAction(() => (editable.value ? { label: '添加动画', run: () => openCreateEntry('series') } : null));
 const listRef = useTemplateRef<{ locateSeries: (seriesId: string) => Promise<boolean> }>('listRef');
 
 /**

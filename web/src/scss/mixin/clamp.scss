@@ -1,17 +1,19 @@
 /**
  * 多行截断。
  *
- * 源码只写标准 `line-clamp`：构建走 Lightning CSS，`user-select` / `backdrop-filter`
- * 这类属性会按目标浏览器自动补 `-webkit-` 前缀，不需要手写。
+ * 源码默认只写标准 `line-clamp`：构建链（Vite 8 + Lightning CSS）会自动为
+ * `user-select` / `backdrop-filter` 这类属性补前缀，不需要手写。
  *
  * 但 `line-clamp` 是例外——实测 Lightning CSS 1.33 不会为它生成
  * `display: -webkit-box` / `-webkit-box-orient` / `-webkit-line-clamp`，
- * 而旧 WebView 与 Safari 17 之前只认那套写法。于是这里补一个 `max-height`：
- * 不支持标准属性的环境退化成「按行高硬截断」（没有省略号，但不会把卡片撑开），
- * 支持的环境照常显示省略号。
+ * 而当前主流 WebView 与 Safari 17 之前只认那套写法（`CSS.supports('line-clamp','2')`
+ * 在本机 Edge 上为 false）。所以这里包一层 `@supports` 降级：
+ * 只在不支持标准属性的环境里启用前缀写法，标准属性可用的环境走干净路径。
  *
- * `$line-height` 必须是**无单位数字**（与 `text.text()` 传的值一致），
- * `em` 才能在换算时对上字号。
+ * `max-height` 是第二层兜底：万一两个分支都没生效（例如未来语法再变），
+ * 按行高硬截断，至少不会把卡片撑开。
+ *
+ * `$line-height` 必须是**无单位数字**（与 `text.text()` 传的值一致）。
  *
  * @example
  *   .title { @include clamp.lines(2, 1.4); }
@@ -20,4 +22,11 @@
 	overflow: hidden;
 	line-clamp: $count;
 	max-height: #{$count * $line-height}em;
+
+	@supports (-webkit-line-clamp: #{$count}) and (not (line-clamp: #{$count})) {
+		display: -webkit-box;
+		max-height: none;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: $count;
+	}
 }

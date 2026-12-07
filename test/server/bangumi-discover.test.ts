@@ -15,7 +15,7 @@ vi.mock('~server/src/integrations/bangumi/config', () => ({
 	getBangumiConfig: async () => ({ concurrency: 2 }),
 }));
 
-const { readSubjectDetails, searchCandidates, toCandidateView } =
+const { readSubjectDetails, searchCandidates, toCandidateView, weekdayOfDate } =
 	await import('~server/src/integrations/bangumi/discover');
 
 beforeEach(() => {
@@ -149,5 +149,25 @@ describe('参数模式', () => {
 			bangumiDiscoverSubjectsSchema.safeParse({ subjectIds: Array.from({ length: 21 }, (_, i) => i + 1) })
 				.success,
 		).toBe(false);
+	});
+});
+
+describe('放送星期', () => {
+	it('按首播日期推算：周日归 7，其余 1-6', () => {
+		expect(weekdayOfDate('2026-10-05')).toBe(1); // 周一
+		expect(weekdayOfDate('2026-10-11')).toBe(7); // 周日
+	});
+
+	it('未定档或格式不合法时缺失，不猜成周一', () => {
+		expect(weekdayOfDate(undefined)).toBeUndefined();
+		expect(weekdayOfDate('')).toBeUndefined();
+		expect(weekdayOfDate('2026-13-01')).toBeUndefined();
+		expect(weekdayOfDate('2026-1-5')).toBeUndefined();
+	});
+
+	it('候选带着星期，未定档的候选没有该字段', () => {
+		expect(toCandidateView({ id: 11, name: 'x', name_cn: '' } as never).airWeekday).toBeUndefined();
+		const dated = toCandidateView({ id: 12, name: 'x', name_cn: '', date: '2026-10-05' } as never);
+		expect(dated.airWeekday).toBe(1);
 	});
 });

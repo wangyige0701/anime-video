@@ -16,14 +16,6 @@
 					<DetailCollect :series-id="series.value.id || ''" />
 					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
 					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
-					<CreateEntryAction
-						mode="season"
-						:series-id="seriesId"
-						:series-path="series.value.path"
-						:season-count="seasons.length"
-						:seasons="seasonOptions"
-						@created="handleSeasonCreated"
-					/>
 				</div>
 				<DetailMetadata />
 				<!-- 桌面：简介留在信息列里，紧跟在标题与元数据下面 -->
@@ -94,7 +86,7 @@ import { onBeforeRouteLeave } from 'vue-router';
 import VideoBox from '@/components/detail/VideoBox.vue';
 import DetailCollect from '@/components/detail/DetailCollect.vue';
 import BangumiSync from '@/components/detail/BangumiSync.vue';
-import CreateEntryAction from '@/components/library/CreateEntryAction.vue';
+import { openCreateEntry, useCreateEntryAction } from '@/utils/createEntry';
 import DetailImageManage from '@/components/detail/DetailImageManage.vue';
 import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
 import { createPlaylist } from '@/player/playlist';
@@ -152,8 +144,28 @@ const seasons = shallowRef<Season[]>([]);
  * 只给 id / 名称 / 标题：抽屉只需要下拉选项，不需要 Season 实例（拿实例会把它
  * 和面板的生命周期绑在一起，面板卸载后还要清理引用）。
  */
-const seasonOptions = computed(() =>
-	seasons.value.map((season) => ({ id: season.id, title: season.title })),
+const seasonOptions = computed(() => seasons.value.map((season) => ({ id: season.id, title: season.title })));
+
+/**
+ * 悬浮工具里的「添加季」。
+ *
+ * 与首页「添加动画」是同一个抽屉的两种模式：这里目录固定在当前系列下，
+ * 确认页多一项「独立展示 / 并入现有季」，创建后由本页重取系列。
+ */
+useCreateEntryAction(() =>
+	editable.value
+		? {
+				label: '添加季',
+				run: () =>
+					openCreateEntry('season', {
+						seriesId,
+						seriesPath: series.value.path,
+						seasonCount: seasons.value.length,
+						seasons: seasonOptions.value,
+						onCreated: handleSeasonCreated,
+					}),
+			}
+		: null,
 );
 /** 拖拽前的顺序快照，仅在提交失败时用于恢复 */
 let seasonSnapshot: Season[] = [];

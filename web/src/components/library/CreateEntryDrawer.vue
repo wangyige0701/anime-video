@@ -66,31 +66,57 @@
 				</div>
 
 				<div v-loading="searching" class="grid-wrap">
-					<div v-if="candidates.length" class="grid">
+					<!-- 快速抵达：按星期跳转；没有作品的星期置灰，点了也没东西可看 -->
+					<div v-if="groupedCandidates.length > 1" class="week-jump">
 						<button
-							v-for="item in candidates"
-							:key="item.id"
-							class="cell"
-							:class="{ picked: item.id === pickedId }"
-							:title="item.name"
-							@click="pick(item)"
+							v-for="day in WEEK_LABELS"
+							:key="day.key"
+							class="week-chip"
+							type="button"
+							:disabled="!hasWeek(day.key)"
+							@click="scrollToWeek(day.key)"
 						>
-							<el-image v-if="item.cover" class="cell-cover" :src="item.cover" fit="cover">
-								<template #error>
-									<span class="cell-placeholder">{{ (item.nameCn || item.name).slice(0, 1) }}</span>
-								</template>
-							</el-image>
-							<span v-else class="cell-cover cell-placeholder">
-								{{ (item.nameCn || item.name).slice(0, 1) }}
-							</span>
-							<span class="cell-name">{{ item.nameCn || item.name }}</span>
-							<span v-if="item.nameCn && item.name !== item.nameCn" class="cell-origin">
-								{{ item.name }}
-							</span>
-							<span class="cell-sub">{{ sublineOf(item) }}</span>
-							<el-icon v-if="item.id === pickedId" class="cell-check"><Check /></el-icon>
+							{{ day.short }}
 						</button>
+						<button v-if="hasWeek(0)" class="week-chip" type="button" @click="scrollToWeek(0)">未定</button>
 					</div>
+
+					<template v-if="groupedCandidates.length">
+						<div v-for="group in groupedCandidates" :key="group.key" class="week-group">
+							<div :ref="(el) => setWeekRef(group.key, el)" class="week-head">
+								<span class="week-title">{{ group.label }}</span>
+								<span class="week-line" />
+								<span class="week-count">{{ group.items.length }} 部</span>
+							</div>
+							<div class="grid">
+								<button
+									v-for="item in group.items"
+									:key="item.id"
+									class="cell"
+									:class="{ picked: item.id === pickedId }"
+									:title="item.name"
+									@click="pick(item)"
+								>
+									<el-image v-if="item.cover" class="cell-cover" :src="item.cover" fit="cover">
+										<template #error>
+											<span class="cell-placeholder">{{
+												(item.nameCn || item.name).slice(0, 1)
+											}}</span>
+										</template>
+									</el-image>
+									<span v-else class="cell-cover cell-placeholder">
+										{{ (item.nameCn || item.name).slice(0, 1) }}
+									</span>
+									<span class="cell-name">{{ item.nameCn || item.name }}</span>
+									<span v-if="item.nameCn && item.name !== item.nameCn" class="cell-origin">
+										{{ item.name }}
+									</span>
+									<span class="cell-sub">{{ sublineOf(item) }}</span>
+									<el-icon v-if="item.id === pickedId" class="cell-check"><Check /></el-icon>
+								</button>
+							</div>
+						</div>
+					</template>
 					<p v-else-if="!searching" class="empty">
 						{{ searched ? '没有找到条目，换个关键词试试' : '勾选「只看当季」或输入关键词开始检索' }}
 					</p>
@@ -203,7 +229,7 @@ import { defaultSeasonName, ellipsisPath, joinPathPreview, sanitizeEntryName } f
 import StepBar from '@/components/common/StepBar.vue';
 
 /**
- * 新建系列 / 新建季。
+ * 选择动画 / 添加季：两步选择（目录、条目）+ 一步确认。
  *
  * 三步固定：选目录 → 选条目 → 确认。目录名与条目都是显式输入，
  * **不猜**（不自动加 `(1)`、不按关键词默认选中第一条），避免用户回头找不到自己刚建的东西。
@@ -246,6 +272,10 @@ const onlySeason = ref(true);
 const searching = ref(false);
 const searched = ref(false);
 const candidates = ref<BangumiDiscoverCandidate[]>([]);
+/** 分组后的候选；周一…周日，最后是「未定档」 */
+const groupedCandidates = computed(() => groupByWeekday(candidates.value));
+/** 分组标题的 DOM 引用，快速跳转靠它 scrollIntoView（滚动容器是 el-scrollbar 的 wrap） */
+const weekRefs = new Map<number, HTMLElement>();
 const searchHint = ref('');
 
 /** 选中条目 */
@@ -266,6 +296,54 @@ const SIZE_OPTIONS: Array<{ value: BangumiImageSize; label: string }> = [
 	{ value: 'medium', label: '小图' },
 	{ value: 'small', label: '缩略' },
 ];
+
+/** 周一…周日；未定档单独一组，不猜成周一 */
+const WEEK_LABELS = [
+	{ key: 1, short: '一', label: '周一' },
+	{ key: 2, short: '二', label: '周二' },
+	{ key: 3, short: '三', label: '周三' },
+	{ key: 4, short: '四', label: '周四' },
+	{ key: 5, short: '五', label: '周五' },
+	{ key: 6, short: '六', label: '周六' },
+	{ key: 7, short: '日', label: '周日' },
+];
+
+function groupByWeekday(items: BangumiDiscoverCandidate[]) {
+	const buckets = new Map<number, BangumiDiscoverCandidate[]>();
+	for (const item of items) {
+		// 没有放送星期的归 0：未定档的作品不该被塞进周一
+		const key = item.airWeekday ?? 0;
+		const bucket = buckets.get(key) ?? [];
+		bucket.push(item);
+		buckets.set(key, bucket);
+	}
+	const groups = WEEK_LABELS.map((day) => ({
+		key: day.key,
+		label: day.label,
+		items: buckets.get(day.key) ?? [],
+	})).filter((group) => group.items.length);
+	if (buckets.get(0)?.length) {
+		groups.push({ key: 0, label: '未定档', items: buckets.get(0)! });
+	}
+	return groups;
+}
+
+function setWeekRef(key: number, el: unknown) {
+	if (el instanceof HTMLElement) {
+		weekRefs.set(key, el);
+		return;
+	}
+	weekRefs.delete(key);
+}
+
+function hasWeek(key: number) {
+	return groupedCandidates.value.some((group) => group.key === key);
+}
+
+/** 跳转只滚内置滚动区，不动整页：抽屉是独立的应用，window 滚不了 */
+function scrollToWeek(key: number) {
+	weekRefs.get(key)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 const rootPath = computed(() => roots.value.find((root) => root.index === rootIndex.value)?.path ?? '');
 const seriesPreview = computed(() => {

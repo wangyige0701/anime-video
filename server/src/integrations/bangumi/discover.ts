@@ -42,6 +42,8 @@ export interface BangumiCandidateView {
 	rating: number | null;
 	/** 收藏人数，用来在同名作品里大致判断热度 */
 	collection: number | null;
+	/** 放送星期：1=周一 … 7=周日，未定档时缺失（抽屉按它分组） */
+	airWeekday?: number;
 }
 
 export interface BangumiSearchInput {
@@ -49,6 +51,25 @@ export interface BangumiSearchInput {
 	airDate?: { from: string; to: string };
 	sort?: BangumiSearchSort;
 	searchPages?: number;
+}
+
+/**
+ * 首播日期 → 放送星期（1=周一 … 7=周日）。
+ *
+ * Bangumi 的搜索与详情都不保证返回放送星期字段，而首播日期就是第一集的播出日，
+ * 对当季新番来说两者一致。未定档（空日期或格式不对）时返回 undefined，
+ * 由抽屉归入「未定档」组——不要猜成周一。
+ */
+export function weekdayOfDate(value?: string) {
+	if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+		return undefined;
+	}
+	const date = new Date(value + 'T00:00:00Z');
+	if (Number.isNaN(date.getTime())) {
+		return undefined;
+	}
+	const day = date.getUTCDay();
+	return day === 0 ? 7 : day;
 }
 
 export function toCandidateView(subject: BangumiSubjectSummary): BangumiCandidateView {
@@ -64,6 +85,7 @@ export function toCandidateView(subject: BangumiSubjectSummary): BangumiCandidat
 		tags: (subject.tags ?? []).slice(0, 8).map((tag) => tag.name),
 		rating: subject.rating?.score ?? null,
 		collection: subject.collection?.collect ?? null,
+		...(weekdayOfDate(subject.date) ? { airWeekday: weekdayOfDate(subject.date) } : {}),
 	};
 }
 
@@ -119,6 +141,8 @@ export interface BangumiSubjectDetail {
 	summary?: string;
 	images: Partial<BangumiSubjectImages>;
 	tags: string[];
+	/** 放送星期：1=周一 … 7=周日，未定档时缺失 */
+	airWeekday?: number;
 }
 
 /**
@@ -153,6 +177,7 @@ export async function readSubjectDetails(subjectIds: number[]): Promise<BangumiS
 			...(detail.summary ? { summary: detail.summary } : {}),
 			images: detail.images ?? {},
 			tags: (detail.tags ?? []).slice(0, 20).map((tag) => tag.name),
+			...(weekdayOfDate(detail.date) ? { airWeekday: weekdayOfDate(detail.date) } : {}),
 		});
 	}
 	return result;

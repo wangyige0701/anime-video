@@ -27,7 +27,12 @@
 				</el-scrollbar>
 
 				<Sidebar />
-				<BackToTop :visible="scrolled > BACK_TO_TOP_THRESHOLD" @click="backToTop" />
+				<FloatingTools
+					:top-visible="scrolled > BACK_TO_TOP_THRESHOLD"
+					:add-label="createEntryAction?.label"
+					@top="backToTop"
+					@add="runCreateEntry"
+				/>
 			</el-main>
 		</el-container>
 
@@ -43,6 +48,7 @@ import { useRoute } from 'vue-router';
 import { WebRoute } from '~shared/web-route-config';
 import { useVideoStore } from './stores/video';
 import { useDeviceStore } from './stores/device';
+import { createEntryAction, runCreateEntry } from './utils/createEntry';
 import { endReachedEmitter } from './events/end-reached';
 import { useThemeStore } from './stores/theme';
 import { useSystemStore } from './stores/system';
@@ -50,7 +56,7 @@ import { routeLoading } from './router/loading';
 import { setScrollTarget } from './router/scroll';
 import { scrollHeightGap } from './utils/scroll';
 import { ensurePermission, usePairingGate } from './utils/permission';
-import BackToTop from './components/common/BackToTop.vue';
+import FloatingTools from './components/common/FloatingTools.vue';
 import PairingGate from './components/common/PairingGate.vue';
 
 useThemeStore().initialize();

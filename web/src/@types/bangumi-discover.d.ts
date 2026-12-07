@@ -21,6 +21,8 @@ export interface BangumiDiscoverCandidate {
 	tags: string[];
 	rating: number | null;
 	collection: number | null;
+	/** 放送星期：1=周一 … 7=周日，未定档时缺失 */
+	airWeekday?: number;
 }
 
 /** 条目详情：确认页展示简介、封面各尺寸 */
@@ -34,6 +36,8 @@ export interface BangumiDiscoverSubject {
 	summary?: string;
 	images: Partial<Record<'large' | 'common' | 'medium' | 'small' | 'grid', string>>;
 	tags: string[];
+	/** 放送星期：1=周一 … 7=周日，未定档时缺失 */
+	airWeekday?: number;
 }
 
 /** 检索入参：关键词与季度至少给一个（服务端 schema 的 refine 约束） */

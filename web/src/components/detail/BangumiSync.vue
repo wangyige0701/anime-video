@@ -19,6 +19,7 @@ import { useVideoStore } from '@/stores/video';
 import { buildCurrentSnapshot } from '@/utils/bangumiSync';
 import { openDialog } from '@/utils/dialog';
 import SyncDialog from './bangumi-sync/SyncDialog.vue';
+import { createSeriesScope } from './bangumi-sync/scopes';
 
 /**
  * 详情页标题行右侧的同步入口。
@@ -86,8 +87,8 @@ async function open() {
 			title: '同步 Bangumi',
 			dialogProps: { class: 'bangumi-dialog', width: '860px', top: '7vh', closeOnClickModal: false },
 			componentProps: {
-				seriesId: props.seriesId,
-				snapshot: buildCurrentSnapshot(series.value, members.seasons),
+				scope: createSeriesScope(props.seriesId, buildCurrentSnapshot(series.value, members.seasons)),
+				title: series.value.title,
 				mergedTitles: members.titles,
 			},
 		});

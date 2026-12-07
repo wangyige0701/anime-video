@@ -3,6 +3,8 @@ import type {
 	BangumiApplyResult,
 	BangumiMatchResult,
 	BangumiPreviewResult,
+	BangumiSeasonApplyResult,
+	BangumiSeasonPreviewResult,
 } from '@/@types/bangumi-sync';
 import { AxiosRequest } from 'axios-useful';
 import { ServerRoot } from '~shared/server-route-config';
@@ -64,4 +66,43 @@ export function applyBangumi(seriesId: string, input: BangumiApplyInput) {
 			type: AxiosRequest.Single.PREV,
 		},
 	});
+}
+
+/**
+ * 季级三段接口：范围收窄到一个季，供季详情页使用。
+ *
+ * 与系列级共用同一个编排层（服务端 `pickSeasonPreview()` 只返回这一季），
+ * 因此请求体的差别只有形状：`preview` 传「这一季的条目数组」，`apply` 传平铺的一个季。
+ */
+export function matchSeasonBangumi(seasonId: string, options: Pick<BangumiMatchOptions, 'hint' | 'searchPages'> = {}) {
+	const body = {
+		...(options.hint ? { hint: options.hint } : {}),
+		...(options.searchPages ? { searchPages: options.searchPages } : {}),
+	};
+	return API.post<any, BangumiMatchResult>(
+		`${ServerRoot.DATA}/season/${seasonId}/bangumi/match`,
+		Object.keys(body).length ? body : null,
+		{},
+	);
+}
+
+/** 只生成这一季的资料与集标题 diff；返回里没有系列段 */
+export function previewSeasonBangumi(seasonId: string, subjectIds: number[], hint?: string) {
+	return API.post<any, BangumiSeasonPreviewResult>(`${ServerRoot.DATA}/season/${seasonId}/bangumi/preview`, {
+		subjectIds,
+		...(hint ? { hint } : {}),
+	});
+}
+
+/** 只写这一季：入参是 `BangumiApplyInput['seasons']` 的单项（含 `seasonId`） */
+export function applySeasonBangumi(seasonId: string, item: NonNullable<BangumiApplyInput['seasons']>[number]) {
+	return API.post<any, BangumiSeasonApplyResult>(
+		`${ServerRoot.DATA}/season/${seasonId}/bangumi/apply`,
+		{ ...item, seasonId },
+		{
+			single: {
+				type: AxiosRequest.Single.PREV,
+			},
+		},
+	);
 }

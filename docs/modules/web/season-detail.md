@@ -14,6 +14,7 @@
 | 标题     | 季标题，可编辑（空标题 = 恢复季目录名，用服务端返回值纠正本地值）                                                                               |
 | 资料区   | `DetailMetadata` + `DetailDescription`，写入走季资料聚合端点                                                                                    |
 | 集列表   | 复用 `DetailSeason`（`sortable=false` 去掉季拖拽手柄），整页一个季、进入即展开；**折叠标题保留**（季名 + 集数），它同时是集列表的标题行与吸顶行 |
+| 同步     | `SeasonBangumiSync.vue`（`useEditable()` + `syncAvailable` 才显示，**只面向电脑端**），走季级三段接口                                           |
 | 播放     | `VideoBox.openAndPlay()`；`PLAYER_PLAYLIST` **只含本季**，跨季连播属于系列详情页的语义                                                          |
 | 找不到季 | `router.replace` 回首页，不落到系列详情页（那里没有这个季）                                                                                     |
 

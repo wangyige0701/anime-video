@@ -288,6 +288,16 @@ export class Season extends Common implements SeasonValue {
 	}
 	// endregion
 
+	/**
+	 * 用服务端返回的完整季 DTO 刷新本地字段。
+	 *
+	 * 供季详情页在同步写入后重新取一次详情：`Season` 是按 id 缓存的，`new Season(dto)`
+	 * 会直接返回旧实例，必须显式把新值写进去，否则界面上还是同步前的标题与排序。
+	 */
+	public syncFromDto(season: ISeason) {
+		this.applyDto(season);
+	}
+
 	/** 服务端返回完整季 DTO，用它整体覆盖本地字段（episodes 由 `setEpisodes` 单独维护） */
 	private applyDto(season: ISeason) {
 		for (const key of Object.keys(this.values) as Array<keyof SeasonValue>) {

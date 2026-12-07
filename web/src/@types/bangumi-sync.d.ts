@@ -168,3 +168,21 @@ export interface BangumiApplyResult {
 		entry: boolean;
 	}>;
 }
+
+/** 季级预览：`season` 就是系列级 `seasons[]` 的那一项，不返回系列段（季级不写系列字段） */
+export interface BangumiSeasonPreviewResult {
+	seasonId: string;
+	seriesId: string;
+	season: BangumiPreviewSeason;
+	warnings: string[];
+}
+
+/** 季级写入结果：即系列级 `ApplyResult.seasons[]` 的一项 */
+export interface BangumiSeasonApplyResult {
+	seasonId: string;
+	title: boolean;
+	order: number;
+	episodes: number;
+	profile: string[];
+	entry: boolean;
+}

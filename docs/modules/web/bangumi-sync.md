@@ -8,7 +8,9 @@
 | ----------------------------------------------------------- | ------------------------------------------------- | ------------------ |
 | `server/src/integrations/bangumi/`                          | 搜索条目、规则+AI 对齐剧集、生成预览结构          | 勾选状态、提交范围 |
 | `web/src/utils/bangumiSync.ts`                              | 默认勾选、预览 → 提交入参、**差异对比**、数量统计 | 请求、DOM          |
-| `web/src/components/detail/BangumiSync.vue`                 | 入口按钮、打开对话框、写入后刷新                  | 面板结构、对齐规则 |
+| `web/src/components/detail/BangumiSync.vue`                 | 系列入口：按钮、打开对话框、写入后刷新            | 面板结构、对齐规则 |
+| `web/src/components/detail/SeasonBangumiSync.vue`           | 季入口：同上，范围只一季                          | 面板结构、对齐规则 |
+| `…/bangumi-sync/scopes.ts`                                  | 两种范围的接口接线（series / season）             | 勾选规则、DOM      |
 | `web/src/components/detail/bangumi-sync/SyncDialog.vue`     | 步骤条、页脚按钮、关闭守卫                        | 差异规则、字段校验 |
 | `…/MatchStep.vue`、`…/ProfileStep.vue`、`…/PreviewStep.vue` | 三步各自的展示与勾选回调                          | 请求、提交结构     |
 | `…/SyncHint.vue`                                            | 三步共用的补充说明输入框                          | 发送请求、决定重算 |
@@ -31,7 +33,30 @@
 - **关闭方式**：点击浮层外部、再点触发按钮、或按 Esc（触发器与浮层内都绑了 `@keydown.esc`）。
 - **成员关键词也在浮层里逐个勾选**：浮层列出该系列每个合并成员的标题，各自一个原生 checkbox，默认全不选（只用主系列的名字）；`member-titles` 为空（没有合并成员）时整块不渲染。不是「全加/全不加」的开关——成员之间差别很大，有的只是同名前缀、勾了纯浪费，有的确实是另一部作品、不勾就搜不到。原生控件是为了 `accent-color` 直接取主题色，同时避免与浮层里的 Element 变量冲突。
 - **不进全局设置**：候选规模取决于这个名字有多少同名作品，逐次选择比记住一个全局值合理。
-- 同步入口本身只在电脑端提供（`usePcOnly()`），这里不做移动端布局。
+- **同步只面向电脑端**：入口用 `useEditable()`（电脑形态 **且** 管理权限）判定，手机上连按钮都不渲染；面板自身也**不做窄屏适配**（不写移动端样式、不考虑触屏抽屉），不要为它在 375px 下调布局。季详情页的入口（`SeasonBangumiSync.vue`）用同一条判定。
+- 季级与系列级共用同一套面板：`useBangumiSync()` 接一个 `BangumiSyncScope`（见「范围」一节），季级只是把接口与快照换掉，文案与「系列信息」分组按 `scope.kind` 收敛。
+
+## 1.1 范围：系列 / 季
+
+同一个面板服务两个入口，流程只写一份：
+
+```text
+BangumiSyncScope { kind: 'series' | 'season', key, snapshot, match, preview, apply }
+```
+
+| 范围 | `key`（进度过滤 + 额度） | `match`                          | `preview`                          | `apply`                          |
+| ---- | ------------------------ | -------------------------------- | ---------------------------------- | -------------------------------- |
+| 系列 | 系列 id                  | `/data/series/:id/bangumi/match` | `/data/series/:id/bangumi/preview` | `/data/series/:id/bangumi/apply` |
+| 季   | 季 id                    | `/data/season/:id/bangumi/match` | `/data/season/:id/bangumi/preview` | `/data/season/:id/bangumi/apply` |
+
+- 接线在 `scopes.ts`（`createSeriesScope()` / `createSeasonScope()`），面板不认识接口；
+- 季级预览只有一季，`utils/seasonBangumiSync.ts` 的 `toSeriesPreviewResult()` 把它包成「系列 + 1 季」，
+  让 `diffPreview()` / `createSelection()` / `buildApplyInput()` 原样复用——**不要为季级再写一套勾选**；
+  包装时系列段填空值，与空快照比较后恒为「相同」，因此季级提交里不会出现 `series` 段；
+- 提交前用 `flattenSeasonApply()` 把 `seasons[0]` 拆出来（季级请求体就是平铺的一个季），
+  只剩 `seasonId` 时返回 `null`，不发空请求；
+- 面板按 `scope.kind` 收敛三处：步骤条第 1 步文案（匹配条目 / 匹配季与条目）、说明页文案与
+  「搜索范围 + 成员关键词」（季级不出现）、`ProfileStep` 的「系列信息」分组（季级不渲染）。
 
 ## 2. 三步流程
 

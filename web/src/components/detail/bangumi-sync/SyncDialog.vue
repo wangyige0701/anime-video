@@ -6,7 +6,7 @@
 					<el-icon v-if="step > 0"><Check /></el-icon>
 					<template v-else>1</template>
 				</span>
-				匹配季与条目
+				{{ isSeries ? '匹配季与条目' : '匹配条目' }}
 			</span>
 			<el-icon class="step-arrow"><Right /></el-icon>
 			<span class="step" :class="{ active: started && step === 1, done: step > 1 }">
@@ -23,7 +23,7 @@
 			</span>
 		</div>
 
-		<div v-if="step === 0 && !started" class="scope-row">
+		<div v-if="isSeries && step === 0 && !started" class="scope-row">
 			<SearchScope
 				v-model="searchPages"
 				v-model:member-keywords="memberKeywords"
@@ -35,15 +35,31 @@
 			<el-scrollbar max-height="calc(80vh - 150px)">
 				<div v-if="!started" class="intro">
 					<p class="intro-title">
-						将检索 Bangumi 上与「{{ props.snapshot.series.title || '当前系列' }}」对应的条目
+						<template v-if="isSeries">
+							将检索 Bangumi 上与「{{ props.title || '当前系列' }}」对应的条目
+						</template>
+						<template v-else> 将检索 Bangumi 上与「{{ props.title || '这一季' }}」对应的条目 </template>
 					</p>
 					<ul class="intro-list">
-						<li>
-							本地共 {{ props.snapshot.seasons.length }} 个季<template v-if="props.mergedTitles.length">
+						<li v-if="isSeries">
+							本地共 {{ props.scope.snapshot.seasons.length }} 个季<template
+								v-if="props.mergedTitles.length"
+							>
 								，含合并系列 {{ props.mergedTitles.join('、') }}
 							</template>
 						</li>
-						<li>先搜索候选条目并按季给出建议，你可以逐个调整</li>
+						<!-- 季级只处理这一季：说明里不出现「系列 / 合并」这些它不会碰的范围 -->
+						<li v-else>
+							只处理这一季的
+							{{ props.scope.snapshot.seasons[0]?.episodeIds.length ?? 0 }} 个文件，其它季不受影响
+						</li>
+						<li>
+							{{
+								isSeries
+									? '先搜索候选条目并按季给出建议，你可以逐个调整'
+									: '先确认这一季对应的条目，你可以随时改'
+							}}
+						</li>
 						<li>检索与预览都不会改动数据，只有点「应用」才会写入</li>
 					</ul>
 				</div>
@@ -52,7 +68,7 @@
 					v-model:hint="matchHint"
 					v-model:pages="searchPages"
 					v-model:member-keywords="memberKeywords"
-					:member-titles="props.mergedTitles"
+					:member-titles="isSeries ? props.mergedTitles : []"
 					:seasons="seasons"
 					:candidates="candidates"
 					:notes="matchNotes"
@@ -62,6 +78,7 @@
 				/>
 				<ProfileStep
 					v-else-if="step === 1 && preview && diff"
+					:show-series="isSeries"
 					:fields="seriesFields"
 					:series-selection="selection.series"
 					:series-changed="seriesChangedCount"
@@ -76,7 +93,7 @@
 					v-model:hint="alignHint"
 					:preview="preview"
 					:diff="diff"
-					:snapshot="props.snapshot"
+					:snapshot="props.scope.snapshot"
 					:selection="selection"
 					:summary-text="summaryText"
 					:previewing="status.previewing"
@@ -90,9 +107,9 @@
 </template>
 
 <script setup lang="ts">
-import type { BangumiCurrentSnapshot } from '@/utils/bangumiSync';
 import type { DialogManager } from '@/utils/dialog';
 import type { BangumiFooterKey } from '@/utils/bangumiSync';
+import type { BangumiSyncScope } from './useBangumiSync';
 import { Check, Right } from '@element-plus/icons-vue';
 import MatchStep from './MatchStep.vue';
 import ProfileStep from './ProfileStep.vue';
@@ -106,20 +123,27 @@ import { useBangumiSync } from './useBangumiSync';
  * 页面不写在这里——匹配与预览各是一个组件，流程与派生状态在 `useBangumiSync`。
  * 这里只做三件事：把状态接到子组件、按步骤改写页脚按钮、请求进行中禁止关闭。
  *
- * `seriesId` 与 `snapshot` 由调用方传入：对话框挂在独立的应用里，拿不到详情页的 provide。
+ * `scope` 由调用方传入：对话框挂在独立的应用里，拿不到详情页的 provide，
+ * 因此「要同步哪里、调哪组接口、拿什么快照」都随这个对象进来。
  */
 const props = withDefaults(
 	defineProps<{
-		seriesId: string;
-		snapshot: BangumiCurrentSnapshot;
+		/** 同步范围：系列（合并组）或单个季 */
+		scope: BangumiSyncScope;
+		/** 说明页展示的名字：系列标题或季标题 */
+		title?: string;
 		dialog: DialogManager<number>;
-		/** 被合并系列的标题，说明页用它讲清检索范围 */
+		/** 被合并系列的标题，说明页用它讲清检索范围；季级不传 */
 		mergedTitles?: string[];
 	}>(),
 	{
+		title: '',
 		mergedTitles: () => [],
 	},
 );
+
+/** 季级与系列级共用流程，只有说明文案与「系列信息」分组需要区分 */
+const isSeries = computed(() => props.scope.kind === 'series');
 
 const {
 	status,

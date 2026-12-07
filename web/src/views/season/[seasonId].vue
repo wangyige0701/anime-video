@@ -20,6 +20,8 @@
 						:show-edit-icon="editable"
 						@blur="updateSeasonTitle"
 					/>
+					<!-- 未配置 AI 或 Bangumi 时不展示入口：点开必然失败，不如引导去设置页 -->
+					<SeasonBangumiSync v-if="showBangumiSync" :season="season.value" @applied="handleApplied" />
 					<span v-if="hostTitle" class="host" :title="`属于「${hostTitle}」`">{{ hostTitle }}</span>
 				</div>
 				<!-- 类型 / 状态 / 上线时间：与系列详情页同一套控件，写入目标换成季资料接口 -->
@@ -53,7 +55,7 @@
 import { ArrowLeft } from '@element-plus/icons-vue';
 import type { Episode } from '@/data/episode';
 import { Season } from '@/data/season';
-import type { Series } from '@/data/series';
+import { Series } from '@/data/series';
 import { getSeasonById } from '@/api/season';
 import { useVideoStore } from '@/stores/video';
 import { WebRoute } from '~shared/web-route-config';
@@ -64,11 +66,14 @@ import DetailMetadata from '@/components/detail/DetailMetadata.vue';
 import DetailDescription from '@/components/detail/DetailDescription.vue';
 import DetailSeason from '@/components/detail/DetailSeason.vue';
 import DetailImageManage from '@/components/detail/DetailImageManage.vue';
+import SeasonBangumiSync from '@/components/detail/SeasonBangumiSync.vue';
 import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
 import { createPlaylist } from '@/player/playlist';
 import { useEditable } from '@/utils/permission';
 import { useDeviceStore } from '@/stores/device';
 import { usePlayerStore } from '@/stores/player';
+import { useSettingsStore } from '@/stores/settings';
+import { refreshEmitter } from '@/events/refresh';
 import { openDialog } from '@/utils/dialog';
 import { createSeasonProfile, emptyProfile, profileFallbackOf } from '@/utils/seasonProfile';
 
@@ -88,8 +93,11 @@ const seasonId = route.params.seasonId;
 
 const { isMobile } = storeToRefs(useDeviceStore());
 const playerStore = usePlayerStore();
+const settingsStore = useSettingsStore();
 /** 季资料与集标题都是写操作：手机与只读设备上只读 */
 const editable = useEditable();
+/** Bangumi 同步要读写服务端片库的季集标题，手机与只读设备上连入口都不给 */
+const showBangumiSync = computed(() => editable.value && settingsStore.syncAvailable);
 const status = useVueStatusRef('waiting').onWaiting();
 const videoBoxRef = useTemplateRef('videoBoxRef');
 
@@ -205,6 +213,19 @@ async function openImageManage() {
 	}
 }
 
+/**
+ * 同步写入后刷新这一季。
+ *
+ * 季级 `apply` 只返回「写了哪些字段」，页面需要的是完整 DTO：重取一次后写回本地
+ * （同一个缓存实例，页面里的集列表也会跟着更新）。同时广播一次全量列表——
+ * 首页按季视图的卡片标题、日期与封面都取自季资料，不广播就会停在同步前。
+ */
+async function handleApplied() {
+	const dto = await getSeasonById(season.value.id);
+	season.value.syncFromDto(dto);
+	refreshEmitter.emit('series', await Series.getAllSeries());
+}
+
 function play(episode: Episode) {
 	if (!episode.id || !videoBoxRef.value) {
 		return;
@@ -223,6 +244,11 @@ function play(episode: Episode) {
 }
 
 onMounted(async () => {
+	// 与详情请求并行：同步入口只依赖设置状态，不必等它返回再加载页面
+	// 手机与只读设备不开放同步，也就不必拉设置：该接口只接受本机来源，拉了只会弹一次 403
+	if (editable.value) {
+		void settingsStore.ensure();
+	}
 	try {
 		const info = await getSeasonById(seasonId);
 		season.value = new Season(info);

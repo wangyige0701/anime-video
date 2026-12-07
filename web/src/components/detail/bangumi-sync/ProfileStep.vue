@@ -2,7 +2,7 @@
 	<section class="profile-step">
 		<p class="summary">{{ props.summaryText }}</p>
 
-		<div class="group">
+		<div v-if="showSeriesGroup" class="group">
 			<header class="group-head">
 				<span class="group-title">系列信息</span>
 				<span v-if="props.seriesChanged" class="group-stat">
@@ -138,6 +138,13 @@ import { Right } from '@element-plus/icons-vue';
  * 组件只回传勾选变化，不拼提交结构——`buildApplyInput()` 统一负责。
  */
 const props = defineProps<{
+	/**
+	 * 是否渲染「系列信息」分组。
+	 *
+	 * 季级同步不写系列字段（服务端季级 apply 也没有 series 段），
+	 * 分组留着只会给出一排永远「保持当前值」的空行。
+	 */
+	showSeries?: boolean;
 	fields: BangumiSeriesField[];
 	seriesSelection: BangumiSeriesSelection;
 	/** 系列字段里有几项会被覆盖 */
@@ -151,6 +158,9 @@ const emit = defineEmits<{
 	(e: 'update-field', index: number, key: BangumiProfileFieldKey, value: boolean): void;
 	(e: 'update-entry', index: number, value: boolean): void;
 }>();
+
+/** 是否渲染系列信息分组；未显式传入时按「是系列级」处理，保持既有行为 */
+const showSeriesGroup = computed(() => props.showSeries !== false);
 
 /** 这一季有多少处会变化：资料字段 + 归属 */
 function statText(row: BangumiSeasonProfileRow) {

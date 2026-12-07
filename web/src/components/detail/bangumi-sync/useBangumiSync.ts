@@ -17,7 +17,7 @@ import { DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
 import { getSeriesStatusName } from '~shared/series-status';
 import { getSeriesTypeName } from '~shared/series-types';
 import { EVENT_NAMES } from '~shared/events';
-import { applyBangumi, matchBangumi, previewBangumi } from '@/api/bangumi';
+import type { BangumiApplyInput } from '@/@types/bangumi-sync';
 import { subscribe } from '@/event/bus';
 import {
 	buildApplyInput,
@@ -31,10 +31,33 @@ import {
 	summarizeSelection,
 } from '@/utils/bangumiSync';
 
-/** 对话框传进来的入参：系列 id 与打开时的本地快照 */
-export interface BangumiSyncInput {
-	seriesId: string;
+/**
+ * 同步范围：系列（合并组）或单个季。
+ *
+ * 流程本身（匹配 → 预览 → 勾选 → 写入）与范围无关，差别只在三件事：
+ * 调哪组接口、检索进度的过滤键、以及「要不要处理系列字段与合并成员」。
+ * 把这些收进一个对象而不是在流程里写 `if (kind === ...)`，是为了避免两条分支
+ * 各自演化出不同的勾选规则。
+ */
+export interface BangumiSyncScope {
+	kind: 'series' | 'season';
+	/**
+	 * 检索进度与补充说明额度的键。
+	 *
+	 * 服务端按请求路径上的 id 记进度（系列级是系列 id，季级是季 id），
+	 * 事件载荷的字段名历史原因仍叫 `seriesId`，这里只当「键」用。
+	 */
+	key: string;
+	/** 打开对话框时的本地快照，勾选与差异比较都基于它 */
 	snapshot: BangumiCurrentSnapshot;
+	match(options: { hint?: string; searchPages?: number; memberKeywords?: string[] }): Promise<BangumiMatchResult>;
+	preview(mapping: Array<{ seasonId: string; subjectIds: number[] }>, hint?: string): Promise<BangumiPreviewResult>;
+	apply(input: BangumiApplyInput): Promise<unknown>;
+}
+
+/** 对话框传进来的入参：范围对象 */
+export interface BangumiSyncInput {
+	scope: BangumiSyncScope;
 }
 
 /** 系列字段一行：当前值、预览值以及两者是否一致 */
@@ -185,7 +208,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		if (!data) {
 			return [];
 		}
-		const current = props.snapshot.series;
+		const current = props.scope.snapshot.series;
 		const same = diff.value?.series;
 		return [
 			{
@@ -240,7 +263,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		if (!data) {
 			return [];
 		}
-		const current = props.snapshot;
+		const current = props.scope.snapshot;
 		return data.seasons.map((season, index) => {
 			const same = diff.value?.seasons[index];
 			const picked = selection.value.seasons[index];
@@ -349,7 +372,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		unsubscribeProgress?.();
 		progress.value = null;
 		unsubscribeProgress = subscribe<BangumiSearchProgressEvent>(EVENT_NAMES.bangumiMatchProgress, (payload) => {
-			if (payload?.seriesId !== props.seriesId) {
+			if (payload?.seriesId !== props.scope.key) {
 				return;
 			}
 			progress.value = payload.progress;
@@ -365,7 +388,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		status.onMatching();
 		watchProgress();
 		try {
-			const result = await matchBangumi(props.seriesId, {
+			const result = await props.scope.match({
 				hint: compactHint(matchHint.value),
 				searchPages: searchPages.value,
 				memberKeywords: memberKeywords.value,
@@ -402,8 +425,8 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		status.onPreviewing();
 		try {
 			// 说明随请求发出：服务端在有说明时会跳过规则、让模型按说明重新对齐
-			const result = await previewBangumi(props.seriesId, mapping, compactHint(alignHint.value));
-			const next = diffPreview(result, props.snapshot);
+			const result = await props.scope.preview(mapping, compactHint(alignHint.value));
+			const next = diffPreview(result, props.scope.snapshot);
 			diff.value = next;
 			preview.value = result;
 			selection.value = createSelection(result, next);
@@ -428,7 +451,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		}
 		status.onApplying();
 		try {
-			await applyBangumi(props.seriesId, input);
+			await props.scope.apply(input);
 			return total;
 		} catch {
 			// 失败保留勾选状态，便于用户调整后重试

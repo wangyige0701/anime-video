@@ -50,6 +50,16 @@ function previewSeason(
 		missing: [],
 		notes: [],
 		warnings: [],
+		// 季资料默认与本地一致（空值）：资料字段单独有用例覆盖，不让每个用例都被它们干扰
+		profile: {
+			title: '新标题',
+			description: '',
+			date: null,
+			status: 0,
+			types: [],
+			typesMatched: [],
+			typesUnmatched: [],
+		},
 		...extra,
 	};
 }
@@ -72,6 +82,43 @@ function preview(
 		},
 		seasons,
 		warnings: [],
+	};
+}
+
+/**
+ * 对比用的本地季快照：默认「已独立、资料为空」。
+ *
+ * 资料字段默认空值，让各用例只关心自己那一条；`asEntry: true` 表示已独立，
+ * 避免每个 buildApplyInput 用例都被默认的归属变更干扰。
+ */
+function snapshotSeason(overrides?: Partial<BangumiCurrentSnapshot['seasons'][number]>) {
+	return {
+		seasonId: 'a',
+		title: '新标题',
+		description: '',
+		date: null,
+		status: 0,
+		types: [],
+		asEntry: true,
+		subjectIds: [123],
+		episodeIds: ['e1', 'e2'],
+		episodeTitles: { e1: '第一话', e2: '第二话' },
+		episodeKinds: { e1: 'main' as const, e2: 'main' as const },
+		...overrides,
+	};
+}
+
+function snapshot(overrides?: Partial<BangumiCurrentSnapshot>): BangumiCurrentSnapshot {
+	return {
+		series: {
+			title: '无职转生',
+			description: '简介',
+			date: [2021, 1],
+			status: 3,
+			types: [1, 5],
+		},
+		seasons: [snapshotSeason()],
+		...overrides,
 	};
 }
 
@@ -135,6 +182,40 @@ describe('createSelection', () => {
 		expect(selection.seasons[0]!.episodes).toEqual({ e1: true, e2: false });
 		expect(selection.seasons[0]!.order).toBe(true);
 		expect(selection.seasons[1]!.order).toBe(false);
+		// 预览里只有绑定条目的季，默认把它们设为独立条目
+		expect(selection.seasons[0]!.entry).toBe(true);
+		// 资料缺失（空简介、无日期、状态 0、无类型）默认不勾选，不能当成「清空本地值」
+		expect(selection.seasons[0]!.profile).toEqual({
+			description: false,
+			date: false,
+			status: false,
+			types: false,
+		});
+	});
+
+	it('季资料有值时默认勾选；已独立的季不再重复提交归属', () => {
+		const data = preview([
+			previewSeason('a', [['e1', '第一话']], {
+				profile: {
+					title: '新标题',
+					description: '季简介',
+					date: [2024, 4],
+					status: 3,
+					types: [1],
+					typesMatched: ['TV'],
+					typesUnmatched: [],
+				},
+			}),
+		]);
+		const diff = diffPreview(data, snapshot({ seasons: [snapshotSeason({ asEntry: true })] }));
+		const selection = createSelection(data, diff);
+		expect(selection.seasons[0]!.profile).toEqual({
+			description: true,
+			date: true,
+			status: true,
+			types: true,
+		});
+		expect(selection.seasons[0]!.entry).toBe(false);
 	});
 });
 
@@ -173,6 +254,8 @@ describe('buildApplyInput', () => {
 			{
 				seasonId: 'a',
 				title: '新标题',
+				// 预览里的季默认独立：没有 diff 说明它尚未独立
+				asEntry: true,
 				order: ['e1', 'e2', 'e3'],
 				episodes: [{ episodeId: 'e2', title: '第二话', kind: 'main' }],
 			},
@@ -218,7 +301,14 @@ describe('buildApplyInput', () => {
 		]);
 		const selection = createSelection(data);
 		selection.series = { title: false, description: false, date: false, status: false, types: false };
-		selection.seasons[0] = { seasonId: 'a', title: false, order: false, episodes: { e1: false, e2: false } };
+		selection.seasons[0] = {
+			seasonId: 'a',
+			title: false,
+			profile: { description: false, date: false, status: false, types: false },
+			entry: false,
+			order: false,
+			episodes: { e1: false, e2: false },
+		};
 		expect(buildApplyInput(data, selection)).toEqual({});
 	});
 });
@@ -237,14 +327,26 @@ describe('summarizeSelection', () => {
 			series: 5,
 			seasons: 2,
 			titles: 7,
+			// 预览里没有季资料，profiles 为 0；两个季默认独立，各算一项
+			profiles: 0,
+			entries: 2,
 			orders: 1,
 			episodes: 3,
-			total: 11,
+			total: 13,
 		});
 	});
 
 	it('空提交的 total 为 0', () => {
-		expect(summarizeSelection({})).toEqual({ series: 0, seasons: 0, titles: 0, orders: 0, episodes: 0, total: 0 });
+		expect(summarizeSelection({})).toEqual({
+			series: 0,
+			seasons: 0,
+			titles: 0,
+			orders: 0,
+			episodes: 0,
+			profiles: 0,
+			entries: 0,
+			total: 0,
+		});
 	});
 });
 
@@ -257,27 +359,6 @@ describe('describeAlignment', () => {
 });
 
 describe('diffPreview', () => {
-	function snapshot(overrides?: Partial<BangumiCurrentSnapshot>): BangumiCurrentSnapshot {
-		return {
-			series: {
-				title: '无职转生',
-				description: '简介',
-				date: [2021, 1],
-				status: 3,
-				types: [1, 5],
-			},
-			seasons: [
-				{
-					seasonId: 'a',
-					episodeIds: ['e1', 'e2'],
-					episodeTitles: { e1: '第一话', e2: '第二话' },
-					episodeKinds: { e1: 'main', e2: 'main' },
-				},
-			],
-			...overrides,
-		};
-	}
-
 	it('逐项一致时全部标记为相同', () => {
 		const data = preview(
 			[
@@ -287,14 +368,37 @@ describe('diffPreview', () => {
 						['e1', '第一话'],
 						['e2', '第二话'],
 					],
-					{ fromTitle: '新标题' },
+					{
+						fromTitle: '新标题',
+						profile: {
+							title: '新标题',
+							description: '季简介',
+							date: [2024, 4],
+							status: 3,
+							types: [1],
+							typesMatched: ['TV'],
+							typesUnmatched: [],
+						},
+					},
 				),
 			],
 			{ title: '无职转生', description: '简介', date: [2021, 1], status: 3, types: [1, 5] },
 		);
-		const diff = diffPreview(data, snapshot());
+		const diff = diffPreview(data, {
+			...snapshot(),
+			seasons: [snapshotSeason({ description: '季简介', date: [2024, 4], status: 3, types: [1] })],
+		});
 		expect(diff.series).toEqual({ title: true, description: true, date: true, status: true, types: true });
-		expect(diff.seasons[0]).toEqual({ title: true, order: true, episodes: { e1: true, e2: true } });
+		expect(diff.seasons[0]).toEqual({
+			title: true,
+			description: true,
+			date: true,
+			status: true,
+			types: true,
+			entry: true,
+			order: true,
+			episodes: { e1: true, e2: true },
+		});
 	});
 
 	it('只差首尾空白、或类型顺序不同，都算没有变化', () => {
@@ -353,12 +457,11 @@ describe('diffPreview', () => {
 		const data = preview([previewSeason('a', [['e1', '第一话']])]);
 		const single = snapshot({
 			seasons: [
-				{
-					seasonId: 'a',
+				snapshotSeason({
 					episodeIds: ['e1'],
 					episodeTitles: { e1: '第一话' },
 					episodeKinds: { e1: 'main' },
-				},
+				}),
 			],
 		});
 		// 单集没有重排的意义。判成「有变化」会让预览显示红字「顺序将调整」，
@@ -415,11 +518,50 @@ describe('buildCurrentSnapshot', () => {
 			seasons: [
 				{
 					seasonId: 's1',
+					// 源对象没给季资料时补空值，资料字段才能参与 diff
+					title: '',
+					description: '',
+					date: null,
+					status: 0,
+					types: [],
+					asEntry: false,
+					subjectIds: [],
 					episodeIds: ['e2', 'e1'],
 					episodeTitles: { e2: '第二话', e1: '第一话' },
 					episodeKinds: { e2: 'main', e1: 'special' },
 				},
 			],
+		});
+	});
+
+	it('季资料与归属一并进快照，否则「资料是否变化」永远判成有变化', () => {
+		const result = buildCurrentSnapshot({
+			title: '',
+			description: '',
+			status: 0,
+			types: [],
+			seasons: [
+				{
+					id: 's1',
+					title: '第一季',
+					description: '季简介',
+					date: [2024, 4],
+					status: 3,
+					types: [1],
+					asEntry: true,
+					subjectIds: [100],
+					episodes: [],
+				},
+			],
+		});
+		expect(result.seasons[0]).toMatchObject({
+			title: '第一季',
+			description: '季简介',
+			date: [2024, 4],
+			status: 3,
+			types: [1],
+			asEntry: true,
+			subjectIds: [100],
 		});
 	});
 
@@ -462,7 +604,7 @@ describe('buildCurrentSnapshot', () => {
 });
 
 describe('describeSelectionSummary', () => {
-	const empty = { series: 0, seasons: 0, titles: 0, orders: 0, episodes: 0, total: 0 };
+	const empty = { series: 0, seasons: 0, titles: 0, orders: 0, episodes: 0, profiles: 0, entries: 0, total: 0 };
 
 	it('没有勾选时明确说明，而不是显示 0 项', () => {
 		expect(describeSelectionSummary(empty)).toBe('未勾选任何变更');
@@ -528,8 +670,17 @@ describe('describeSyncFooter', () => {
 		expect(buttons.find((button) => button.key === 'preview')!.disabled).toBe(true);
 	});
 
-	it('第二步给出取消、上一步、重新对齐、应用，且按钮文案带数量', () => {
+	it('资料步骤给出取消、上一步、下一步，不会越过资料直接应用', () => {
 		const buttons = describeSyncFooter({ ...base, step: 1 });
+		expect(buttons.map((button) => button.key)).toEqual(['cancel', 'back', 'next']);
+		expect(buttons[2]!.content).toBe('下一步：剧集');
+		expect(buttons[2]!.type).toBe('primary');
+		// 资料步骤还没有「应用」：用户要先看完剧集再提交
+		expect(buttons.some((button) => button.key === 'apply')).toBe(false);
+	});
+
+	it('剧集步骤给出取消、上一步、重新对齐、应用，且按钮文案带数量', () => {
+		const buttons = describeSyncFooter({ ...base, step: 2 });
 		expect(buttons.map((button) => button.key)).toEqual(['cancel', 'back', 'realign', 'apply']);
 		expect(buttons[2]!.content).toBe('重新对齐');
 		expect(buttons[3]!.content).toBe('应用 8 项');
@@ -537,7 +688,7 @@ describe('describeSyncFooter', () => {
 	});
 
 	it('重新对齐时只有它自己转圈，重新生成预览期间不能回上一步', () => {
-		const buttons = describeSyncFooter({ ...base, step: 1, previewing: true });
+		const buttons = describeSyncFooter({ ...base, step: 2, previewing: true });
 		expect(buttons.find((button) => button.key === 'realign')!.loading).toBe(true);
 		expect(buttons[1]!.disabled).toBe(true);
 		// 预览数据还是上一轮的：此时应用会把旧标题写进库
@@ -545,13 +696,13 @@ describe('describeSyncFooter', () => {
 	});
 
 	it('没有勾选任何变更时不能应用', () => {
-		const buttons = describeSyncFooter({ ...base, step: 1, total: 0 });
+		const buttons = describeSyncFooter({ ...base, step: 2, total: 0 });
 		expect(buttons[3]!.content).toBe('应用 0 项');
 		expect(buttons[3]!.disabled).toBe(true);
 	});
 
 	it('提交中禁用取消与上一步，避免响应写回已关闭的视图', () => {
-		const buttons = describeSyncFooter({ ...base, step: 1, applying: true });
+		const buttons = describeSyncFooter({ ...base, step: 2, applying: true });
 		expect(buttons[0]!.disabled).toBe(true);
 		expect(buttons[1]!.disabled).toBe(true);
 		expect(buttons[3]!.loading).toBe(true);

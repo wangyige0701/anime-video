@@ -80,6 +80,18 @@ export interface BangumiPreviewEpisode {
 	coveredTitles: string[];
 }
 
+/** 季资料：来自该季绑定的条目，与系列资料同构 */
+export interface BangumiPreviewSeasonProfile {
+	title: string;
+	description: string;
+	date: [number, number] | null;
+	/** 0 = 无法从官方剧集推导，不会被默认勾选 */
+	status: number;
+	types: number[];
+	typesMatched: string[];
+	typesUnmatched: string[];
+}
+
 export interface BangumiPreviewSeason {
 	seasonId: string;
 	path: string;
@@ -90,6 +102,8 @@ export interface BangumiPreviewSeason {
 	missing: Array<{ kind: 'main' | 'special'; sort: number; title: string }>;
 	notes: string[];
 	warnings: string[];
+	/** 该季绑定条目的资料；确认页「资料」步骤据此展示「当前 → 改为」 */
+	profile: BangumiPreviewSeasonProfile;
 }
 
 export interface BangumiPreviewSeries {
@@ -121,6 +135,18 @@ export interface BangumiApplyInput {
 	seasons?: Array<{
 		seasonId: string;
 		title?: string;
+		/** 空串表示清空季简介 */
+		description?: string;
+		date?: { year: number; month: number } | null;
+		/** 0 = 清除季状态 */
+		status?: number;
+		types?: number[];
+		/** 绑定条目（有序，首个为主条目）；空数组 = 解绑 */
+		subjectIds?: number[];
+		/** 是否作为独立条目展示；缺省表示不修改归属 */
+		asEntry?: boolean;
+		/** 仅 `asEntry === false` 时有效 */
+		hostSeasonId?: string;
 		order?: string[];
 		episodes?: Array<{
 			episodeId: string;
@@ -133,5 +159,12 @@ export interface BangumiApplyInput {
 
 export interface BangumiApplyResult {
 	series: string[];
-	seasons: Array<{ seasonId: string; title: boolean; order: number; episodes: number }>;
+	seasons: Array<{
+		seasonId: string;
+		title: boolean;
+		order: number;
+		episodes: number;
+		profile: string[];
+		entry: boolean;
+	}>;
 }

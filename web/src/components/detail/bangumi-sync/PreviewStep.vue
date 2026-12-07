@@ -9,81 +9,12 @@
 			placeholder="例如：第 5 个文件是把第 5、6 集合在一起；SP.mp4 是官方第 3 话的特别篇"
 		/>
 
-		<div class="group">
-			<header class="group-head">
-				<span class="group-title">系列信息</span>
-				<span v-if="seriesChanged" class="group-stat">将更新 {{ seriesChanged }} 项，其余保持当前值</span>
-				<span v-else class="group-stat">全部与当前一致，无需更新</span>
-			</header>
-
-			<div v-for="field in props.fields" :key="field.key" class="row" :class="{ changed: !field.same }">
-				<el-checkbox
-					:model-value="props.selection.series[field.key]"
-					:disabled="field.same"
-					@update:model-value="onSeriesChange(field.key, $event)"
-				/>
-				<span class="row-label">{{ field.label }}</span>
-
-				<div class="row-body">
-					<!-- 短字段：无变化只显示一份值，变化时「当前 → 改为」，两侧都带文字说明 -->
-					<template v-if="field.key !== 'description'">
-						<template v-if="field.same">
-							<span class="value" :title="field.to">{{ field.to }}</span>
-						</template>
-						<template v-else>
-							<span class="value old" :title="field.from">{{ field.from }}</span>
-							<el-icon class="swap"><Right /></el-icon>
-							<span class="value new" :title="field.to">{{ field.to }}</span>
-						</template>
-					</template>
-				</div>
-
-				<span class="state" :class="field.same ? 'state--same' : 'state--diff'">
-					{{ field.same ? '保持当前值' : '将替换' }}
-				</span>
-
-				<!-- 描述可能上百字，逐字比对才是用户真正要看的内容，不做任何截断 -->
-				<div v-if="field.key === 'description'" class="long">
-					<div v-if="!field.same" class="long-item">
-						<span class="long-label">当前</span>
-						<p class="long-text old-text">{{ field.from }}</p>
-					</div>
-					<div class="long-item">
-						<span class="long-label">{{ field.same ? '当前' : '改为' }}</span>
-						<p class="long-text" :class="{ 'new-text': !field.same }">{{ field.to }}</p>
-					</div>
-				</div>
-			</div>
-		</div>
-
 		<div v-for="(season, index) in props.preview.seasons" :key="season.seasonId" class="group">
 			<header class="group-head">
 				<span class="group-title">{{ season.path || `第 ${index + 1} 季` }}</span>
 				<span class="chip chip--muted">{{ describeAlignment(season.alignment) }}</span>
 				<span class="group-stat">{{ seasonStatText(index) }}</span>
 			</header>
-
-			<div class="row" :class="{ changed: !sameSeasonTitle(index) }">
-				<el-checkbox
-					:model-value="props.selection.seasons[index]?.title"
-					:disabled="sameSeasonTitle(index)"
-					@update:model-value="onSeasonTitleChange(index, $event)"
-				/>
-				<span class="row-label">季标题</span>
-				<div class="row-body">
-					<template v-if="sameSeasonTitle(index)">
-						<span class="value" :title="season.title">{{ season.title }}</span>
-					</template>
-					<template v-else>
-						<span class="value old" :title="season.fromTitle">{{ season.fromTitle || '未命名' }}</span>
-						<el-icon class="swap"><Right /></el-icon>
-						<span class="value new" :title="season.title">{{ season.title }}</span>
-					</template>
-				</div>
-				<span class="state" :class="sameSeasonTitle(index) ? 'state--same' : 'state--diff'">
-					{{ sameSeasonTitle(index) ? '保持当前值' : '将替换' }}
-				</span>
-			</div>
 
 			<div class="row row--order" :class="{ changed: !sameSeasonOrder(index) }">
 				<el-checkbox
@@ -169,22 +100,20 @@
 <script setup lang="ts">
 import type { BangumiPreviewDiff, BangumiCurrentSnapshot, BangumiSelection } from '@/utils/bangumiSync';
 import type { BangumiPreviewEpisode, BangumiPreviewResult } from '@/@types/bangumi-sync';
-import type { BangumiSeriesField } from './useBangumiSync';
 import type { CheckboxValueType } from 'element-plus';
 import type { EpisodeKind } from '~shared/episode-kind';
-import { Right } from '@element-plus/icons-vue';
 import { describeAlignment } from '@/utils/bangumiSync';
 import SyncHint from './SyncHint.vue';
 
 /**
- * 同步的第二步：逐项确认要写入的系列字段、季标题、集标题与整体重排。
+ * 同步的第三步：逐集确认要写入的标题、类型与整体重排。
  *
- * 一致性判断全部来自 `diff`：`true` 表示与当前值一致，勾选框禁用，
- * 行尾状态用绿/红语义色区分「保持当前值」与「将替换」。
+ * 系列字段与季资料已经在第 2 步确认，这里不再重复出现：同一个字段两处可改，
+ * 用户无法判断哪一处才是最终提交值。
+ * 一致性判断全部来自 `diff`：`true` 表示与当前值一致，勾选框禁用。
  * 组件只回传勾选变化，不拼提交结构——那由 `buildApplyInput()` 统一负责。
  */
 const props = defineProps<{
-	fields: BangumiSeriesField[];
 	preview: BangumiPreviewResult;
 	diff: BangumiPreviewDiff;
 	snapshot: BangumiCurrentSnapshot;
@@ -198,18 +127,10 @@ const props = defineProps<{
 const hint = defineModel<string>('hint', { default: '' });
 
 const emit = defineEmits<{
-	(e: 'update-series', key: BangumiSeriesField['key'], value: boolean): void;
-	(e: 'update-season-title', index: number, value: boolean): void;
 	(e: 'update-season-order', index: number, value: boolean): void;
 	(e: 'update-episode', index: number, episodeId: string, value: boolean): void;
 	(e: 'select-all', index: number, checked: boolean): void;
 }>();
-
-const seriesChanged = computed(() => props.fields.filter((field) => !field.same).length);
-
-function sameSeasonTitle(index: number) {
-	return !!props.diff.seasons[index]?.title;
-}
 
 function sameSeasonOrder(index: number) {
 	return !!props.diff.seasons[index]?.order;
@@ -255,23 +176,15 @@ function kindClass(seasonId: string, episode: BangumiPreviewEpisode) {
 	return episode.kind === 'special' ? 'chip--kind-add' : 'chip--kind-remove';
 }
 
-/** 一个季里有多少处会变化：集标题、季标题、重排分别计数 */
+/** 一个季里有多少处会变化：集标题与重排分别计数 */
 function seasonStatText(index: number) {
 	const season = props.preview.seasons[index];
 	if (!season) {
 		return '';
 	}
 	const episodes = season.episodes.filter((episode) => !sameEpisode(index, episode.episodeId)).length;
-	const count = episodes + (sameSeasonTitle(index) ? 0 : 1) + (sameSeasonOrder(index) ? 0 : 1);
+	const count = episodes + (sameSeasonOrder(index) ? 0 : 1);
 	return count ? `将更新 ${count} 处` : '与当前一致';
-}
-
-function onSeriesChange(key: BangumiSeriesField['key'], value: CheckboxValueType) {
-	emit('update-series', key, Boolean(value));
-}
-
-function onSeasonTitleChange(index: number, value: CheckboxValueType) {
-	emit('update-season-title', index, Boolean(value));
 }
 
 function onSeasonOrderChange(index: number, value: CheckboxValueType) {

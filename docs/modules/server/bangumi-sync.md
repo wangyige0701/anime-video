@@ -55,13 +55,13 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 ## 三段接口
 
-| 方法 | 路径                                     | 作用                                     | 写库 |
-| ---- | ---------------------------------------- | ---------------------------------------- | ---- |
-| POST | `/data/series/:seriesId/bangumi/match`   | 搜索 + 模型季映射，返回候选与建议        | 否   |
-| POST | `/data/series/:seriesId/bangumi/preview` | 按确认的映射拉详情与剧集，生成 changeSet | 否   |
-| POST | `/data/series/:seriesId/bangumi/apply`   | 校验后写入系列字段、季标题、集标题与顺序 | 是   |
+| 方法 | 路径                                     | 作用                                           | 写库 |
+| ---- | ---------------------------------------- | ---------------------------------------------- | ---- |
+| POST | `/data/series/:seriesId/bangumi/match`   | 搜索 + 模型季映射，返回候选与建议              | 否   |
+| POST | `/data/series/:seriesId/bangumi/preview` | 按确认的映射拉详情与剧集，生成 changeSet       | 否   |
+| POST | `/data/series/:seriesId/bangumi/apply`   | 校验后写入系列字段、季资料与归属、集标题与顺序 | 是   |
 
-`BangumiController` 只做「取实体 → 调编排 → 记日志」，参数模式在 `src/schema/bangumi-sync.ts`（`preview` 每季最多三个条目、`apply` 的排序数组形状），归属校验在编排层（需要读数据层）。
+`BangumiController` 只做「取实体 → 调编排 → 记日志」，参数模式在 `src/schema/bangumi-sync.ts`（`preview` 每季最多三个条目、`apply` 的季资料字段范围与排序数组形状），归属校验在编排层（需要读数据层）。
 
 `match` 与 `preview` 还接受一个可选的 `hint`（用户补充说明），见下节。
 
@@ -159,6 +159,9 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 - 系列字段（标题/描述/日期/状态/类型）直接取接口，不经模型；只有标签 → 类型需要整合：先按同名精确匹配，剩余交模型，避免把制作公司名塞成类型。
 - 状态由官方剧集的 `airdate` 推导：首播在未来 → 4，仍有未播 → 2，全部已播 → 3，没有日期 → 0（不猜）。
 - `apply` 把入参当作不可信输入：排序数组必须是该季全部集的一个排列（`validateOrder` 校验长度/重复/归属）、季与集必须属于该 series、类型必须落在 `seriesTypes` 范围、状态必须是可写状态。任一失败整次抛错，不做部分写入；写完后统一 `waitDataSave()`。
+- **季资料与归属**：`seasons[]` 支持 `title / description / date / status / types / subjectIds / asEntry / hostSeasonId`。写入顺序固定：先 `updateProfile()`（简介/日期/状态/类型/绑定）→ 再 `updateEntry()`（独立/并入）。归属校验必须在任何写入之前完成：`updateEntry()` 自己也会校验，但那时资料已经落盘，抛错会留下「资料改了、归属没改」的半套状态。
+- **`asEntry` 的语义**：只写 `true`（独立）或 `false`（并入指定季）；缺省不动归属。`true` 时清空 `hostSeasonId`；`false` 且 `hostSeasonId` 非空时目标必须存在、同系列、非自身且本身已独立，否则 400。
+- **季资料解析**：`preview` 每季返回 `profile`（标题/简介/日期/状态/类型），都取自该季**首个条目**；类型标签按条目缓存，解析失败只把该季类型留空并附告警，不阻断整次预览。没有绑定条目的季不会出现在预览里（前端只给它「并入」选择器）。
 - 集标题与集类型（`kind`）在同一个循环里写：`episodes[].kind` 有值时才调用 `updateKind()`，缺省表示保持用户当前设置，不会被批量同步覆盖。详见 `docs/modules/web/detail-episode-kind.md`。
 
 ## 错误与日志

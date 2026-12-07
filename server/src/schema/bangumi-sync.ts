@@ -81,6 +81,29 @@ export const bangumiApplySchema = z.object({
 			z.object({
 				seasonId: z.string().min(1),
 				title: z.string().trim().min(1).max(200).optional(),
+				// 空串表示清空季简介；缺省表示不修改
+				description: z.string().trim().max(5000).optional(),
+				date: z
+					.union([
+						z.object({
+							year: z.number().int().min(1900).max(9999),
+							month: z.number().int().min(1).max(12),
+						}),
+						z.null(),
+					])
+					.optional(),
+				// 与季资料端点一致：0 = 清除状态，其余只接受可写状态
+				status: z
+					.number()
+					.int()
+					.refine((id) => id === 0 || isWritableSeriesStatus(id), '季状态无效')
+					.optional(),
+				types: z.array(z.number().int().min(minSeriesType).max(maxSeriesType)).optional(),
+				// 有序，首个为主条目；空数组 = 解绑。上限与 preview 的每季条目数一致
+				subjectIds: z.array(z.number().int().positive()).max(3).optional(),
+				// 归属：缺省表示不修改；`asEntry=true` 时服务端忽略并清空 hostSeasonId
+				asEntry: z.boolean().optional(),
+				hostSeasonId: z.string().trim().optional(),
 				// 排序数组必须是该季全部集的 id 排列，长度与归属在编排层校验
 				order: z.array(z.string().min(1)).optional(),
 				episodes: z

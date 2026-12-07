@@ -23,15 +23,28 @@ export interface BangumiSeriesSelection {
 	types: boolean;
 }
 
+/** 季资料里除标题外的字段勾选 */
+export interface BangumiSeasonProfileSelection {
+	description: boolean;
+	date: boolean;
+	status: boolean;
+	types: boolean;
+}
+
 /**
- * 一个季的勾选状态：季标题、整体重排、以及逐集的标题。
+ * 一个季的勾选状态：季标题、其余资料字段、是否独立展示、整体重排、逐集标题。
  *
  * `order` 只能整体勾选：服务端要求排序数组是该季全部集的一个排列，
  * 部分勾选无法表达，因此它对应「按预览顺序重排」这一件事。
+ *
+ * `entry` 只提交 `asEntry: true`：取消勾选表示保持原归属，不提供「同步时改成并入」——
+ * 那属于未绑定条目的季的并入选择器，不在这条链路里。
  */
 export interface BangumiSeasonSelection {
 	seasonId: string;
 	title: boolean;
+	profile: BangumiSeasonProfileSelection;
+	entry: boolean;
 	order: boolean;
 	episodes: Record<string, boolean>;
 }
@@ -58,6 +71,15 @@ export interface BangumiCurrentSnapshot {
 	};
 	seasons: Array<{
 		seasonId: string;
+		/** 当前季标题 */
+		title: string;
+		description: string;
+		date?: Array<number | undefined> | null;
+		status: number;
+		types: number[];
+		/** 当前是否已独立展示，用于判断归属是否需要改写 */
+		asEntry: boolean;
+		subjectIds: number[];
 		/** 当前展示顺序的 episodeId，用于判断「重排」是否真的会改变顺序 */
 		episodeIds: string[];
 		/** episodeId → 当前标题 */
@@ -76,7 +98,17 @@ export interface BangumiCurrentSnapshot {
  */
 export interface BangumiPreviewDiff {
 	series: Record<keyof BangumiSeriesSelection, boolean>;
-	seasons: Array<{ title: boolean; order: boolean; episodes: Record<string, boolean> }>;
+	seasons: Array<{
+		title: boolean;
+		description: boolean;
+		date: boolean;
+		status: boolean;
+		types: boolean;
+		/** 已独立展示 → 无需再写 `asEntry` */
+		entry: boolean;
+		order: boolean;
+		episodes: Record<string, boolean>;
+	}>;
 }
 
 /**
@@ -93,6 +125,14 @@ export interface BangumiSnapshotSource {
 	types: number[];
 	seasons: Array<{
 		id: string;
+		/** 季资料；旧调用方只传 id 与集时按空值处理 */
+		title?: string;
+		description?: string;
+		date?: Array<number | undefined> | null;
+		status?: number;
+		types?: number[];
+		asEntry?: boolean;
+		subjectIds?: number[];
 		episodes: Array<{ id: string; title: string; kind: EpisodeKind }>;
 	}>;
 }
@@ -121,6 +161,13 @@ export function buildCurrentSnapshot(
 		},
 		seasons: seasons.map((season) => ({
 			seasonId: season.id,
+			title: season.title ?? '',
+			description: season.description ?? '',
+			date: season.date ?? null,
+			status: season.status ?? 0,
+			types: [...(season.types ?? [])],
+			asEntry: season.asEntry ?? false,
+			subjectIds: [...(season.subjectIds ?? [])],
 			episodeIds: season.episodes.map((episode) => episode.id),
 			episodeTitles: Object.fromEntries(season.episodes.map((episode) => [episode.id, episode.title])),
 			episodeKinds: Object.fromEntries(season.episodes.map((episode) => [episode.id, episode.kind])),
@@ -140,6 +187,10 @@ export interface BangumiSelectionSummary {
 	orders: number;
 	/** 集标题数 */
 	episodes: number;
+	/** 季资料字段数（简介 / 日期 / 状态 / 类型 / 绑定），不含季标题 */
+	profiles: number;
+	/** 本次设为独立展示的季数 */
+	entries: number;
 	total: number;
 }
 
@@ -193,6 +244,15 @@ export function createSelection(preview: BangumiPreviewResult, diff?: BangumiPre
 			return {
 				seasonId: season.seasonId,
 				title: !sameSeason?.title && !!season.title.trim(),
+				// 资料字段各自独立勾选：只写标题、不写简介是合法组合
+				profile: {
+					description: !sameSeason?.description && !!season.profile.description.trim(),
+					date: !sameSeason?.date && !!season.profile.date,
+					status: !sameSeason?.status && season.profile.status > 0,
+					types: !sameSeason?.types && season.profile.types.length > 0,
+				},
+				// 预览里只有绑定条目的季；默认把它们设为独立条目（设计 `01` 2.3 的「有数据即独立」）
+				entry: !sameSeason?.entry,
 				// 只有一集时重排没有意义，默认不勾选
 				order: !sameSeason?.order && season.episodes.length > 1,
 				episodes: Object.fromEntries(
@@ -228,6 +288,14 @@ export function diffPreview(preview: BangumiPreviewResult, current: BangumiCurre
 				// 季标题用服务端给的 `fromTitle` 对比：它就是本地标题，
 				// 不依赖前端缓存里的季对象是否与预览同源
 				title: !!season.title.trim() && sameText(season.title, season.fromTitle),
+				// 资料字段缺值时不算「相同」：没解析出来不等于本地已经是这个值
+				description:
+					!!season.profile.description.trim() &&
+					sameText(season.profile.description, local?.description ?? ''),
+				date: sameDate(season.profile.date, local?.date),
+				status: season.profile.status > 0 && season.profile.status === (local?.status ?? 0),
+				types: season.profile.types.length > 0 && sameNumberSet(season.profile.types, local?.types ?? []),
+				entry: !!local?.asEntry,
 				order:
 					!!local &&
 					// 只有一集（或没有集）时不存在「重排」这回事，直接算一致。
@@ -332,6 +400,24 @@ export function buildApplyInput(preview: BangumiPreviewResult, selection: Bangum
 		if (picked.title && season.title.trim()) {
 			item.title = season.title.trim();
 		}
+		// 资料字段各自独立：空字符串是「清空简介」的合法值，非空才默认勾选；
+		// 日期 / 状态 / 类型只有在预览给出有效值时才可勾选，不会把缺失写成清空。
+		if (picked.profile.description) {
+			item.description = season.profile.description.trim();
+		}
+		if (picked.profile.date && season.profile.date) {
+			item.date = { year: season.profile.date[0], month: season.profile.date[1] };
+		}
+		if (picked.profile.status && season.profile.status) {
+			item.status = season.profile.status;
+		}
+		if (picked.profile.types && season.profile.types.length) {
+			item.types = [...season.profile.types];
+		}
+		// 只提交「独立」；取消勾选表示保持原归属，不写 false
+		if (picked.entry) {
+			item.asEntry = true;
+		}
 		// 顺序始终是该季全部集的排列，不能只提交被勾选的集
 		const order = season.episodes.map((episode) => episode.episodeId);
 		if (picked.order && order.length) {
@@ -350,8 +436,8 @@ export function buildApplyInput(preview: BangumiPreviewResult, selection: Bangum
 		if (episodes.length) {
 			item.episodes = episodes;
 		}
-		// 三项都没有内容时跳过，避免无意义的写请求
-		if (isUndefined(item.title) && isUndefined(item.order) && isUndefined(item.episodes)) {
+		// 除 seasonId 外一项都没有时跳过，避免无意义的写请求
+		if (Object.keys(item).length <= 1) {
 			continue;
 		}
 		seasons.push(item);
@@ -369,8 +455,27 @@ export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSu
 	const seasonTitles = seasons.filter((season) => season.title).length;
 	const orders = seasons.filter((season) => season.order).length;
 	const episodes = seasons.reduce((total, season) => total + (season.episodes?.length ?? 0), 0);
+	const profiles = seasons.reduce((total, season) => {
+		let count = total;
+		if (!isUndefined(season.description)) count++;
+		if (!isUndefined(season.date)) count++;
+		if (!isUndefined(season.status)) count++;
+		if (!isUndefined(season.types)) count++;
+		if (!isUndefined(season.subjectIds)) count++;
+		return count;
+	}, 0);
+	const entries = seasons.filter((season) => season.asEntry === true).length;
 	const titles = series + seasonTitles;
-	return { series, seasons: seasons.length, titles, orders, episodes, total: titles + orders + episodes };
+	return {
+		series,
+		seasons: seasons.length,
+		titles,
+		orders,
+		episodes,
+		profiles,
+		entries,
+		total: titles + orders + episodes + profiles + entries,
+	};
 }
 
 /**
@@ -385,6 +490,8 @@ export function describeSelectionSummary(summary: BangumiSelectionSummary) {
 	const parts = [
 		summary.series ? `系列字段 ${summary.series}` : '',
 		seasonTitles ? `季标题 ${seasonTitles}` : '',
+		summary.profiles ? `季资料 ${summary.profiles}` : '',
+		summary.entries ? `独立展示 ${summary.entries} 季` : '',
 		summary.episodes ? `集标题 ${summary.episodes}` : '',
 		summary.orders ? `重排 ${summary.orders} 季` : '',
 	].filter(Boolean);
@@ -392,7 +499,7 @@ export function describeSelectionSummary(summary: BangumiSelectionSummary) {
 }
 
 /** 页脚按钮的标识，宿主与内容组件按它绑定行为 */
-export type BangumiFooterKey = 'cancel' | 'start' | 'rematch' | 'back' | 'realign' | 'preview' | 'apply';
+export type BangumiFooterKey = 'cancel' | 'start' | 'rematch' | 'back' | 'next' | 'realign' | 'preview' | 'apply';
 
 /** 页脚按钮的展示状态，点击行为由调用方按 `key` 绑定 */
 export interface BangumiFooterButton {
@@ -407,7 +514,7 @@ export interface BangumiFooterButton {
 export interface BangumiFooterState {
 	/** 是否已经手动开始同步；为 `false` 时停在说明页，还不会检索 Bangumi */
 	started: boolean;
-	/** 0 = 匹配季与条目，1 = 确认变更 */
+	/** 0 = 匹配季与条目，1 = 确认资料，2 = 确认剧集 */
 	step: number;
 	matching: boolean;
 	previewing: boolean;
@@ -481,10 +588,24 @@ export function describeSyncFooter(state: BangumiFooterState): BangumiFooterButt
 			},
 		];
 	}
+	// 资料步骤：这一屏只决定字段与归属，下一步才是集标题与顺序
+	if (state.step === 1) {
+		return [
+			{ key: 'cancel', content: '取消', loading: false, disabled: busy },
+			{ key: 'back', content: '上一步', loading: false, disabled: busy },
+			{
+				key: 'next',
+				content: '下一步：剧集',
+				type: 'primary',
+				loading: false,
+				disabled: busy,
+			},
+		];
+	}
 	return [
 		{ key: 'cancel', content: '取消', loading: false, disabled: busy },
 		{ key: 'back', content: '上一步', loading: false, disabled: busy },
-		// 第二步唯一能「重算」的入口：改了补充说明要重新生成预览，不能只回第一步再点一次
+		// 第三步唯一能「重算」的入口：改了补充说明要重新生成预览，不能只回第一步再点一次
 		{ key: 'realign', content: '重新对齐', loading: state.previewing, disabled: busy },
 		{
 			key: 'apply',

@@ -284,6 +284,8 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 `src/integrations/` 把 Bangumi 元数据与本地目录整合，代码分层与规则细节见 [docs/modules/server/bangumi-sync.md](../docs/modules/server/bangumi-sync.md)。
 
 - **三段接口**：`POST /data/series/:seriesId/bangumi/{match,preview,apply}`，前两段只读、最后一段才写库。`BangumiController` 只做「取实体 → 调编排 → 记日志」，参数模式在 `src/schema/bangumi-sync.ts`，归属校验在编排层。
+- **apply 写季资料与归属**：`seasons[]` 支持 `title / description / date / status / types / subjectIds / asEntry / hostSeasonId`。顺序固定：`updateProfile()` → `updateEntry()`，且**归属校验在任何写入之前完成**（`updateEntry()` 自己也会校验，但那时资料已落盘，会留下半套状态）。`asEntry` 只写 `true`（独立，清空挂靠）或 `false`（并入指定季）；缺省不动归属。
+- **preview 每季返回 `profile`**：标题/简介/日期/状态/类型都取自该季首个条目，类型标签按条目缓存、失败只把该季类型留空并附告警。没有绑定条目的季不进入预览——前端只给它「并入」选择器（设计 `02` 5.1）。
 - **模块边界**：`bangumi/` 与 `ai/` 互不引用，只共用 `http.ts`。新增外部服务时按同样方式拆目录，不要把第三个服务塞进现有模块。
 - **并发可配**：`loadSubjects()`、`searchCandidates()` 与 `runPreview()` 的逐季对齐都走 `mapWithConcurrency()`，上限取设置里的 `bangumi.concurrency` / `ai.concurrency`（1–16，默认 3 / 2）。条目之间可并行，单个条目内部保持串行（剧集分页依赖 offset）；逐季对齐的告警先在各任务内收集再按季顺序并回，提示顺序不受并发影响。`mapWithConcurrency()` 在任一任务抛错后会置位失败标记，其他协程跑完当前任务即退出、不再领取新下标——已经发出的请求无法撤销，但不会在错误已返回后继续消耗上游配额。
 - **配置来源**：只读用户设置（`src/settings/store.ts`），`config.yaml` 与 `.env` 都不参与。`resolveBangumiConfig()` / `resolveAiConfig()` 是纯函数，客户端每次从 `readSettings()` 快照解析，不自建缓存；未配置时抛 503 并提示去设置页，不要发出必然失败的请求。旧 `.env` 用 `scripts/migrate-env.ts` 一次性迁移（经 tsx 运行，复用同一套目录规则）。

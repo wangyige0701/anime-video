@@ -25,15 +25,19 @@ function fakeSeason(id: string, name: string, episodeIds: string[]) {
 	return {
 		id,
 		title: '',
+		asEntry: Promise.resolve(false),
 		episodes: episodeIds.map((episodeId) => fakeEpisode(episodeId)),
 		getSeasonName: () => name,
+		getSeries: () => null as unknown,
 		updateTitle: vi.fn(async () => {}),
+		updateProfile: vi.fn(async () => {}),
+		updateEntry: vi.fn(async () => {}),
 		rewriteEpisodeOrder: vi.fn(async () => {}),
 	};
 }
 
 function fakeSeries(title: string, seasons: ReturnType<typeof fakeSeason>[]) {
-	return {
+	const series = {
 		// 真实 Series 的字段 getter 都是 Promise，假对象保持同样形状才能抓到漏 await
 		title: Promise.resolve(title),
 		seasons,
@@ -44,6 +48,11 @@ function fakeSeries(title: string, seasons: ReturnType<typeof fakeSeason>[]) {
 		updateTypes: vi.fn(async () => {}),
 		waitDataSave: vi.fn(async () => {}),
 	};
+	// 归属校验要判断「并入目标是否同系列」，假季需要能反查到所属系列
+	for (const season of seasons) {
+		season.getSeries = () => series;
+	}
+	return series;
 }
 
 type FakeSeries = ReturnType<typeof fakeSeries>;
@@ -96,7 +105,9 @@ describe('applyChangeSet 的合并范围', () => {
 		expect(member.updateTitle).not.toHaveBeenCalled();
 		expect(memberSeason.updateTitle).toHaveBeenCalledWith('第 2 季');
 		expect(memberSeason.episodes[0]!.updateTitle).toHaveBeenCalledWith('第一话');
-		expect(result.seasons).toEqual([{ seasonId: 'member-1', title: true, order: 0, episodes: 1 }]);
+		expect(result.seasons).toEqual([
+			{ seasonId: 'member-1', title: true, order: 0, episodes: 1, profile: ['title'], entry: false },
+		]);
 		// 成员的季被写过，保存不能只等主系列
 		expect(member.waitDataSave).toHaveBeenCalled();
 	});
@@ -125,5 +136,88 @@ describe('applyChangeSet 的合并范围', () => {
 		expect(withKind.episodes[0]!.updateKind).toHaveBeenCalledWith('special');
 		// 未传 kind 表示保持当前类型，不能被默认值覆盖
 		expect(withoutKind.episodes[0]!.updateKind).not.toHaveBeenCalled();
+	});
+
+	it('季资料与独立展示一次提交：资料走 updateProfile，归属走 updateEntry', async () => {
+		const season = fakeSeason('main-1', '正片', ['m1']);
+		const main = fakeSeries('主系列', [season]);
+
+		const result = await applyChangeSet(asGroup([main]), {
+			seasons: [
+				{
+					seasonId: 'main-1',
+					title: '第一季',
+					description: '简介',
+					date: { year: 2024, month: 4 },
+					status: 3,
+					types: [1],
+					subjectIds: [123],
+					asEntry: true,
+				},
+			],
+		});
+
+		// 标题单独走 updateTitle；其余字段一次性提交，避免逐字段写产生中间态
+		expect(season.updateProfile).toHaveBeenCalledWith({
+			description: '简介',
+			date: { year: 2024, month: 4 },
+			status: 3,
+			types: [1],
+			subjectIds: [123],
+		});
+		expect(season.updateEntry).toHaveBeenCalledWith(true, '');
+		expect(result.seasons[0]).toEqual({
+			seasonId: 'main-1',
+			title: true,
+			order: 0,
+			episodes: 0,
+			profile: ['title', 'description', 'date', 'types', 'status', 'subjectIds'],
+			entry: true,
+		});
+	});
+
+	it('清空季简介与状态用空值与 0 表达，不能被当成「未提交」', async () => {
+		const season = fakeSeason('main-1', '正片', ['m1']);
+		const main = fakeSeries('主系列', [season]);
+
+		await applyChangeSet(asGroup([main]), {
+			seasons: [{ seasonId: 'main-1', description: '', date: null, status: 0 }],
+		});
+
+		expect(season.updateProfile).toHaveBeenCalledWith({ description: '', date: null, status: 0 });
+	});
+
+	it('并入目标非法时整次拒绝，且资料字段不能被先写进去', async () => {
+		const season = fakeSeason('main-1', '正片', ['m1']);
+		const main = fakeSeries('主系列', [season]);
+
+		await expect(
+			applyChangeSet(asGroup([main]), {
+				seasons: [{ seasonId: 'main-1', description: '不该落盘', asEntry: false, hostSeasonId: 'ghost' }],
+			}),
+		).rejects.toMatchObject({ body: expect.stringContaining('并入目标') });
+
+		expect(season.updateProfile).not.toHaveBeenCalled();
+		expect(season.updateEntry).not.toHaveBeenCalled();
+	});
+
+	it('并入目标必须是同系列的独立季', async () => {
+		const target = fakeSeason('main-2', '第二季', ['m2']);
+		const season = fakeSeason('main-1', '正片', ['m1']);
+		const main = fakeSeries('主系列', [season, target]);
+
+		// 目标没独立 → 拒绝
+		await expect(
+			applyChangeSet(asGroup([main]), {
+				seasons: [{ seasonId: 'main-1', asEntry: false, hostSeasonId: 'main-2' }],
+			}),
+		).rejects.toMatchObject({ body: expect.stringContaining('未独立') });
+
+		// 目标独立后 → 允许
+		target.asEntry = Promise.resolve(true);
+		await applyChangeSet(asGroup([main]), {
+			seasons: [{ seasonId: 'main-1', asEntry: false, hostSeasonId: 'main-2' }],
+		});
+		expect(season.updateEntry).toHaveBeenCalledWith(false, 'main-2');
 	});
 });

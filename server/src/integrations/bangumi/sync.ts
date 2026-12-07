@@ -18,7 +18,7 @@ import {
 	DEFAULT_BANGUMI_SEARCH_PAGES,
 } from '~shared/bangumi-search';
 import type { Series } from '~server/data/series';
-import type { Season } from '~server/data/season';
+import type { Season, SeasonProfilePatch } from '~server/data/season';
 import type { Episode } from '~server/data/episode';
 import { seriesTypes } from '~shared/series-types';
 import { isWritableSeriesStatus } from '~shared/series-status';
@@ -92,6 +92,23 @@ export interface PreviewEpisode {
 	coveredTitles: string[];
 }
 
+/**
+ * 季资料预览。
+ *
+ * 与 `PreviewSeries` 同构，但数据只来自该季绑定的条目：未绑定条目的季不会进入
+ * 预览（前端只给它「并入」选择器），所以 `PreviewSeason.profile` 总是有值。
+ */
+export interface PreviewSeasonProfile {
+	title: string;
+	description: string;
+	date: [number, number] | null;
+	/** 0 = 无法从官方剧集推导，写入时视为「不修改」 */
+	status: number;
+	types: number[];
+	typesMatched: string[];
+	typesUnmatched: string[];
+}
+
 export interface PreviewSeason {
 	seasonId: string;
 	path: string;
@@ -103,6 +120,8 @@ export interface PreviewSeason {
 	missing: Array<{ kind: 'main' | 'special'; sort: number; title: string }>;
 	notes: string[];
 	warnings: string[];
+	/** 该季绑定条目的资料，确认页第 2 步据此展示「当前 → 改为」 */
+	profile: PreviewSeasonProfile;
 }
 
 export interface PreviewSeries {
@@ -134,6 +153,17 @@ export interface ApplyInput {
 	seasons?: Array<{
 		seasonId: string;
 		title?: string;
+		description?: string;
+		date?: { year: number; month: number } | null;
+		/** 0 = 清除季状态（回到未设置） */
+		status?: number;
+		types?: number[];
+		/** 绑定条目的完整列表（有序，首个为主条目）；空数组 = 解绑 */
+		subjectIds?: number[];
+		/** 是否作为独立条目展示；缺省表示不修改归属 */
+		asEntry?: boolean;
+		/** 仅在 `asEntry === false` 时有效；`asEntry === true` 时由数据层清空 */
+		hostSeasonId?: string;
 		order?: string[];
 		episodes?: Array<{ episodeId: string; title: string; kind?: EpisodeKind }>;
 	}>;
@@ -141,7 +171,16 @@ export interface ApplyInput {
 
 export interface ApplyResult {
 	series: string[];
-	seasons: Array<{ seasonId: string; title: boolean; order: number; episodes: number }>;
+	seasons: Array<{
+		seasonId: string;
+		title: boolean;
+		order: number;
+		episodes: number;
+		/** 本次写入的季资料字段（`title` / `description` / `date` / `status` / `types` / `subjectIds`） */
+		profile: string[];
+		/** 本次是否改写了条目归属 */
+		entry: boolean;
+	}>;
 }
 
 /**
@@ -248,13 +287,22 @@ export function summarizeSeason(season: LocalSeasonInput, alias: string): LocalS
  * 对应关系——特别篇归属与合并集都只可能来自 AI，由模型判断哪个文件对应哪条官方集。
  * 未匹配的文件保留在列表末尾并带原文件名标题，不会被静默丢弃。
  */
+/**
+ * 生成单季预览。
+ *
+ * 顺序始终取自本地文件名。规则只在能确证时生效（见 `alignByRules`）；否则用 AI 的
+ * 对应关系——特别篇归属与合并集都只可能来自 AI，由模型判断哪个文件对应哪条官方集。
+ * 未匹配的文件保留在列表末尾并带原文件名标题，不会被静默丢弃。
+ *
+ * 不含 `profile`：季资料要读条目详情，由 `runPreview()` 补齐。
+ */
 export function buildSeasonPreview(
 	season: LocalSeasonInput,
 	official: OfficialEpisode[],
 	aiAlign?: Map<string, OfficialEpisode | null>,
 	aiMerged?: Map<string, OfficialEpisode[]>,
 	aiTitles?: Map<string, string>,
-): PreviewSeason {
+): Omit<PreviewSeason, 'profile'> {
 	const byFileName = new Map(season.episodes.map((episode) => [episode.fileName, episode.id]));
 	const files = season.episodes.map((episode) => episode.fileName);
 	const ordered = orderLocalFiles(files);
@@ -689,6 +737,31 @@ export async function runPreview(
 
 	const types = await resolveTypes(firstDetail.meta_tags ?? []);
 	const aiConfig = await getAiConfig();
+
+	/**
+	 * 季类型：取该季首个条目的标签，按条目缓存。
+	 *
+	 * 同一部作品的多季常共享条目，重复解析会白调模型。解析失败只把该季类型留空，
+	 * 不让整个预览作废——用户仍可手动勾选类型。
+	 */
+	const seasonTypeCache = new Map<number, Awaited<ReturnType<typeof resolveTypes>>>();
+	async function resolveSeasonTypes(subjectId: number, label: string, targetWarnings: string[]) {
+		const cached = seasonTypeCache.get(subjectId);
+		if (cached) {
+			return cached;
+		}
+		try {
+			const result = await resolveTypes(details.get(subjectId)?.meta_tags ?? []);
+			seasonTypeCache.set(subjectId, result);
+			return result;
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			targetWarnings.push(`${label}：类型标签解析失败（${message}），类型已留空`);
+			const empty = { types: [] as number[], matched: [] as string[], unmatched: [] as string[] };
+			seasonTypeCache.set(subjectId, empty as Awaited<ReturnType<typeof resolveTypes>>);
+			return empty;
+		}
+	}
 	// 逐季对齐互不依赖，按 AI 设置里的并发数并行。告警先在各自任务内收集，再按季顺序
 	// 并回 `warnings`，保证界面上的提示顺序与季列表一致。
 	const aligned = await mapWithConcurrency(matchedSeasons, aiConfig.concurrency, async (item) => {
@@ -745,7 +818,22 @@ export async function runPreview(
 		preview.title = normalizeSeasonTitle(
 			orderedIds.map((id) => details.get(id)?.name_cn || details.get(id)?.name || ''),
 		);
-		return { preview, warnings: [...seasonWarnings, ...preview.warnings, ...preview.notes] };
+		// 季资料取该季自己的条目，不能复用系列首条目：split cour 的第二季资料完全不同
+		const seasonDetail = details.get(orderedIds[0]!)!;
+		const seasonTypes = await resolveSeasonTypes(orderedIds[0]!, season.path, seasonWarnings);
+		const withProfile: PreviewSeason = {
+			...preview,
+			profile: {
+				title: preview.title,
+				description: stripSummary(seasonDetail.summary),
+				date: parseDate(seasonDetail.date),
+				status: deriveStatus(orderedIds.flatMap((id) => episodes.get(id) ?? [])).status,
+				types: seasonTypes.types,
+				typesMatched: seasonTypes.matched,
+				typesUnmatched: seasonTypes.unmatched,
+			},
+		};
+		return { preview: withProfile, warnings: [...seasonWarnings, ...preview.warnings, ...preview.notes] };
 	});
 
 	const previewSeasons: PreviewSeason[] = aligned.map((item) => item.preview);
@@ -875,6 +963,32 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 				}
 			}
 		}
+		if (!isUndefined(item.status) && item.status !== 0 && !isWritableSeriesStatus(item.status)) {
+			throw new ApiError(Status.Failed, `季 ${item.seasonId} 的状态无效`);
+		}
+		if (item.types) {
+			const allowed = new Set(seriesTypes.map((type) => type.id));
+			if (item.types.some((id) => !allowed.has(id))) {
+				throw new ApiError(Status.Failed, `季 ${item.seasonId} 存在无效的类型`);
+			}
+		}
+		// 归属校验必须在写入前完成：`updateEntry()` 自己也会校验，但那时资料字段已经落盘，
+		// 抛错就留下了「资料改了、归属没改」的半套状态。
+		if (item.asEntry === false && item.hostSeasonId) {
+			const target = seasonById.get(item.hostSeasonId);
+			if (!target) {
+				throw new ApiError(Status.Failed, `季 ${item.seasonId} 的并入目标不属于该系列`);
+			}
+			if (target === season) {
+				throw new ApiError(Status.Failed, `季 ${item.seasonId} 不能并入自己`);
+			}
+			if (target.getSeries() !== season.getSeries()) {
+				throw new ApiError(Status.Failed, `季 ${item.seasonId} 不能并入其他系列的季`);
+			}
+			if (!(await target.asEntry)) {
+				throw new ApiError(Status.Failed, '不能并入一个未独立展示的季');
+			}
+		}
 	}
 
 	if (!isUndefined(input.series?.status) && !isWritableSeriesStatus(input.series.status)) {
@@ -911,10 +1025,37 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 
 	for (const item of input.seasons ?? []) {
 		const season = seasonById.get(item.seasonId)!;
-		let titleChanged = false;
+		const profile: string[] = [];
 		if (item.title) {
 			await season.updateTitle(item.title);
-			titleChanged = true;
+			profile.push('title');
+		}
+		// 其余资料字段统一走 `updateProfile()`：它负责 trim、类型去重与 subjectIds 归一化，
+		// 逐字段 `write()` 会把同一套规则再抄一遍。
+		const patch: SeasonProfilePatch = {};
+		if (!isUndefined(item.description)) {
+			patch.description = item.description;
+		}
+		if (!isUndefined(item.date)) {
+			patch.date = item.date;
+		}
+		if (item.types) {
+			patch.types = item.types;
+		}
+		if (!isUndefined(item.status)) {
+			patch.status = item.status;
+		}
+		if (item.subjectIds) {
+			patch.subjectIds = item.subjectIds;
+		}
+		const patchFields = Object.keys(patch);
+		if (patchFields.length) {
+			await season.updateProfile(patch);
+			profile.push(...patchFields);
+		}
+		// 归属最后写：`asEntry=true` 会清空挂靠，前面的资料写入不受影响
+		if (!isUndefined(item.asEntry)) {
+			await season.updateEntry(item.asEntry, item.hostSeasonId ?? '');
 		}
 		if (item.episodes?.length) {
 			const episodeById = new Map<string, Episode>();
@@ -935,9 +1076,11 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		}
 		result.seasons.push({
 			seasonId: item.seasonId,
-			title: titleChanged,
+			title: profile.includes('title'),
 			order: item.order?.length ?? 0,
 			episodes: item.episodes?.length ?? 0,
+			profile,
+			entry: !isUndefined(item.asEntry),
 		});
 	}
 

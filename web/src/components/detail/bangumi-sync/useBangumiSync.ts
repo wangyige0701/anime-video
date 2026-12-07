@@ -23,6 +23,7 @@ import {
 	buildApplyInput,
 	buildSeasonMapping,
 	createSelection,
+	describeAlignment,
 	describeSearchProgress,
 	describeSelectionSummary,
 	describeSyncFooter,
@@ -43,6 +44,30 @@ export interface BangumiSeriesField {
 	from: string;
 	to: string;
 	same: boolean;
+}
+
+/** 季资料一行的字段（`title` 与其余资料字段共用同一套展示） */
+export type BangumiProfileFieldKey = 'title' | 'description' | 'date' | 'status' | 'types';
+
+export interface BangumiProfileField {
+	key: BangumiProfileFieldKey;
+	label: string;
+	from: string;
+	to: string;
+	same: boolean;
+	checked: boolean;
+}
+
+/** 资料步骤的一季：字段清单 + 归属开关 */
+export interface BangumiSeasonProfileRow {
+	seasonId: string;
+	path: string;
+	alignment: string;
+	fields: BangumiProfileField[];
+	/** 已经独立展示：开关禁用，不需要再写 */
+	entrySame: boolean;
+	entryChecked: boolean;
+	warnings: string[];
 }
 
 /** 提示列表最多显示的条数，超出部分只提示数量，避免日志占满对话框 */
@@ -76,7 +101,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	const status = useVueStatusRef('matching', 'previewing', 'applying');
 	/** 是否已手动开始：打开面板只是说明，检索要用户再确认一次 */
 	const started = ref(false);
-	/** 0 = 匹配季与条目，1 = 确认变更 */
+	/** 0 = 匹配季与条目，1 = 确认资料，2 = 确认剧集 */
 	const step = ref(0);
 	const match = ref<BangumiMatchResult | null>(null);
 	const preview = ref<BangumiPreviewResult | null>(null);
@@ -203,6 +228,76 @@ export function useBangumiSync(props: BangumiSyncInput) {
 
 	/** 系列字段里有几项会被覆盖：分组标题用它说明「其余保持当前值」 */
 	const seriesChangedCount = computed(() => seriesFields.value.filter((field) => !field.same).length);
+
+	/**
+	 * 资料步骤的逐季行。
+	 *
+	 * 字段值、是否一致、是否勾选都在这里拼好，模板只负责渲染：
+	 * 组件里不写 `diff?.seasons[index]?.profile.date` 这类嵌套判断。
+	 */
+	const profileRows = computed<BangumiSeasonProfileRow[]>(() => {
+		const data = preview.value;
+		if (!data) {
+			return [];
+		}
+		const current = props.snapshot;
+		return data.seasons.map((season, index) => {
+			const same = diff.value?.seasons[index];
+			const picked = selection.value.seasons[index];
+			const local = current.seasons.find((item) => item.seasonId === season.seasonId);
+			const fields: BangumiProfileField[] = [
+				{
+					key: 'title',
+					label: '季标题',
+					from: season.fromTitle || '未命名',
+					to: season.title || '空',
+					same: !!same?.title,
+					checked: !!picked?.title,
+				},
+				{
+					key: 'description',
+					label: '季简介',
+					from: local?.description || '空',
+					to: season.profile.description || '空',
+					same: !!same?.description,
+					checked: !!picked?.profile.description,
+				},
+				{
+					key: 'date',
+					label: '上线时间',
+					from: formatDate(local?.date),
+					to: formatDate(season.profile.date),
+					same: !!same?.date,
+					checked: !!picked?.profile.date,
+				},
+				{
+					key: 'types',
+					label: '类型',
+					from: formatTypes(local?.types ?? []),
+					to: formatTypes(season.profile.types),
+					same: !!same?.types,
+					checked: !!picked?.profile.types,
+				},
+				{
+					key: 'status',
+					label: '状态',
+					from: getSeriesStatusName(local?.status ?? 0) || '未设置',
+					to: getSeriesStatusName(season.profile.status) || '未设置',
+					same: !!same?.status,
+					checked: !!picked?.profile.status,
+				},
+			];
+			return {
+				seasonId: season.seasonId,
+				path: season.path || `第 ${index + 1} 季`,
+				alignment: describeAlignment(season.alignment),
+				fields,
+				entrySame: !!same?.entry,
+				entryChecked: !!picked?.entry,
+				warnings: season.warnings,
+			};
+		});
+	});
 
 	function formatDate(value?: Array<number | undefined> | null) {
 		const year = value?.[0];
@@ -347,11 +442,35 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		selection.value.series[key] = value;
 	}
 
-	function setSeasonTitle(index: number, value: boolean) {
+	/** 资料步骤的字段勾选；`title` 与其余字段存在不同位置 */
+	function setSeasonProfileField(index: number, key: BangumiProfileFieldKey, value: boolean) {
+		const picked = selection.value.seasons[index];
+		if (!picked) {
+			return;
+		}
+		if (key === 'title') {
+			picked.title = value;
+			return;
+		}
+		picked.profile[key] = value;
+	}
+
+	/** 独立展示开关：勾选提交 `asEntry: true`，取消表示保持原归属 */
+	function setSeasonEntry(index: number, value: boolean) {
 		const picked = selection.value.seasons[index];
 		if (picked) {
-			picked.title = value;
+			picked.entry = value;
 		}
+	}
+
+	/** 资料 → 剧集（`PreviewStep` 是第三步） */
+	function toEpisodeStep() {
+		step.value = 2;
+	}
+
+	/** 剧集 → 资料 */
+	function toProfileStep() {
+		step.value = 1;
 	}
 
 	function setSeasonOrder(index: number, value: boolean) {
@@ -403,6 +522,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		selection,
 		seriesFields,
 		seriesChangedCount,
+		profileRows,
 		summary,
 		summaryText,
 		mappedCount,
@@ -414,7 +534,10 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		loadPreview,
 		submit,
 		setSeriesField,
-		setSeasonTitle,
+		setSeasonProfileField,
+		setSeasonEntry,
+		toEpisodeStep,
+		toProfileStep,
 		setSeasonOrder,
 		setEpisodeTitle,
 		setAllEpisodes,

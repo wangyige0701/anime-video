@@ -9,9 +9,17 @@
 				匹配季与条目
 			</span>
 			<el-icon class="step-arrow"><Right /></el-icon>
-			<span class="step" :class="{ active: started && step === 1 }">
-				<span class="step-index">2</span>
-				确认变更
+			<span class="step" :class="{ active: started && step === 1, done: step > 1 }">
+				<span class="step-index">
+					<el-icon v-if="step > 1"><Check /></el-icon>
+					<template v-else>2</template>
+				</span>
+				确认资料
+			</span>
+			<el-icon class="step-arrow"><Right /></el-icon>
+			<span class="step" :class="{ active: started && step === 2 }">
+				<span class="step-index">3</span>
+				确认剧集
 			</span>
 		</div>
 
@@ -52,18 +60,26 @@
 					:progress-text="progressText"
 					@update-subjects="setSubjectIds"
 				/>
+				<ProfileStep
+					v-else-if="step === 1 && preview && diff"
+					:fields="seriesFields"
+					:series-selection="selection.series"
+					:series-changed="seriesChangedCount"
+					:rows="profileRows"
+					:summary-text="summaryText"
+					@update-series="setSeriesField"
+					@update-field="setSeasonProfileField"
+					@update-entry="setSeasonEntry"
+				/>
 				<PreviewStep
 					v-else-if="preview && diff"
 					v-model:hint="alignHint"
-					:fields="seriesFields"
 					:preview="preview"
 					:diff="diff"
 					:snapshot="props.snapshot"
 					:selection="selection"
 					:summary-text="summaryText"
 					:previewing="status.previewing"
-					@update-series="setSeriesField"
-					@update-season-title="setSeasonTitle"
 					@update-season-order="setSeasonOrder"
 					@update-episode="setEpisodeTitle"
 					@select-all="setAllEpisodes"
@@ -79,6 +95,7 @@ import type { DialogManager } from '@/utils/dialog';
 import type { BangumiFooterKey } from '@/utils/bangumiSync';
 import { Check, Right } from '@element-plus/icons-vue';
 import MatchStep from './MatchStep.vue';
+import ProfileStep from './ProfileStep.vue';
 import SearchScope from './SearchScope.vue';
 import PreviewStep from './PreviewStep.vue';
 import { useBangumiSync } from './useBangumiSync';
@@ -121,15 +138,20 @@ const {
 	diff,
 	selection,
 	seriesFields,
+	seriesChangedCount,
+	profileRows,
 	summaryText,
 	start,
 	loadMatch,
 	setSubjectIds,
 	toMatchStep,
+	toProfileStep,
+	toEpisodeStep,
 	loadPreview,
 	submit,
 	setSeriesField,
-	setSeasonTitle,
+	setSeasonProfileField,
+	setSeasonEntry,
 	setSeasonOrder,
 	setEpisodeTitle,
 	setAllEpisodes,
@@ -141,7 +163,9 @@ const actions: Record<BangumiFooterKey, () => void> = {
 	cancel: () => props.dialog.cancel(),
 	start: () => void start(),
 	rematch: () => void loadMatch(),
-	back: toMatchStep,
+	// 第一步的「上一步」回匹配；第二步的「上一步」回资料
+	back: () => (step.value === 1 ? toMatchStep() : toProfileStep()),
+	next: toEpisodeStep,
 	realign: () => void loadPreview(),
 	preview: () => void loadPreview(),
 	apply: () => void apply(),

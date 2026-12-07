@@ -140,7 +140,7 @@ export class StorageTable<T extends StorageRow> {
 		for (const key of keys) {
 			const row = this.rows.get(key);
 			if (row) {
-				rows.push(row);
+				rows.push(toPersistableRow(row));
 			} else {
 				deletes.push(key);
 			}
@@ -255,5 +255,24 @@ export class StorageDatabase {
 		}
 		await this.engine.close();
 		this.tables.clear();
+	}
+}
+
+/**
+ * 落盘前把行数据转成纯 JSON 值。
+ *
+ * 调用方经常直接把响应式数据递进来（`ref([]).value`、`reactive()` 对象都是 Proxy）。
+ * IndexedDB 的结构化克隆对 Proxy 会抛 `DataCloneError`，而这个错误在写入队列里被
+ * 当作「稍后重试」吞掉，最终表现是**保存返回成功、刷新后数据消失**，极难排查
+ * （首页筛选与排序状态就踩过这一个）。schema 里的列全是 JSON 类型，localStorage 引擎
+ * 本来也走 JSON 序列化，所以在这里统一做一次既安全又能让两个引擎行为一致。
+ *
+ * 序列化失败（循环引用等）时退回原始行：宁可让该引擎报错，也不静默丢掉整批写入。
+ */
+function toPersistableRow<T extends StorageRow>(row: T): T {
+	try {
+		return JSON.parse(JSON.stringify(row)) as T;
+	} catch {
+		return row;
 	}
 }

@@ -36,7 +36,9 @@ web/src/storage/
 | `season_state`  | `seriesId:seasonId`           | `seriesId`、`seasonId`、`subtitleTrack`            | 季级字幕选择             |
 | `episode_state` | `seriesId:seasonId:episodeId` | `seriesId`、`seasonId`、`episodeId`、`currentTime` | 集进度                   |
 
-引擎自动维护 `updatedAt`（写入时间），只用于 localStorage 容量淘汰，不是过期时间。`schema-parser.ts` 生成的 SQL 会为主键、索引列和 `updatedAt` 建表/建索引，原生 SQLite 可直接执行。
+引擎自动维护 `updatedAt`（写入时间），只用于 localStorage 容量淘汰，不是过期时间。
+
+**落盘前统一纯数据化**：`StorageTable` 在交给引擎之前会 `JSON.parse(JSON.stringify(row))`（`toPersistableRow()`）。调用方经常直接把响应式数据递进来（`ref([]).value`、`reactive()` 都是 Proxy），而 IndexedDB 的结构化克隆遇到 Proxy 会抛 `DataCloneError`；这个异常被写入队列当作「稍后重试」吞掉，表现就是**写接口返回成功、刷新后数据消失**（首页筛选与排序状态曾因此完全无法持久化）。schema 里的列全是 JSON 类型，localStorage 引擎本来就 JSON 序列化，在这一处统一既安全又让两个引擎行为一致。序列化失败（循环引用）时退回原始行，让该引擎自己报错，不静默丢掉整批写入。`schema-parser.ts` 生成的 SQL 会为主键、索引列和 `updatedAt` 建表/建索引，原生 SQLite 可直接执行。
 
 ## 引擎选择与回退
 

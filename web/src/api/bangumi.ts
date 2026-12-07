@@ -8,6 +8,11 @@ import type {
 	BangumiSeasonApplyResult,
 	BangumiSeasonPreviewResult,
 } from '@/@types/bangumi-sync';
+import type {
+	BangumiDiscoverCandidate,
+	BangumiDiscoverSearchInput,
+	BangumiDiscoverSubject,
+} from '@/@types/bangumi-discover';
 import { AxiosRequest } from 'axios-useful';
 import { ServerRoot } from '~shared/server-route-config';
 import { API } from '@/api';
@@ -124,4 +129,19 @@ export function downloadSeriesImages(seriesId: string, subjectIds: number[], siz
 		subjectIds,
 		sizes,
 	});
+}
+
+/**
+ * 独立检索：新建抽屉的「选番」步骤。
+ *
+ * 与同步用的 `match` 分开：那条以已存在的系列为作用域，这条从用户输入出发，
+ * 没有 `seriesId` 可传。两个端点都只读，抽屉可以反复查询（服务端另有 40 次/10 分钟）。
+ */
+export function searchBangumi(input: BangumiDiscoverSearchInput) {
+	return API.post<any, BangumiDiscoverCandidate[]>(`${ServerRoot.DATA}/bangumi/search`, input);
+}
+
+/** 条目详情：确认页要展示的简介与封面各尺寸标签 */
+export function getBangumiSubjects(subjectIds: number[]) {
+	return API.post<any, BangumiDiscoverSubject[]>(`${ServerRoot.DATA}/bangumi/subjects`, { subjectIds });
 }

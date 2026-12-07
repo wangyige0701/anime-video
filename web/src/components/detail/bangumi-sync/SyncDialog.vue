@@ -1,27 +1,10 @@
 <template>
 	<div class="sync-dialog">
-		<div class="steps">
-			<span class="step" :class="{ active: started && step === 0, done: step > 0 }">
-				<span class="step-index">
-					<el-icon v-if="step > 0"><Check /></el-icon>
-					<template v-else>1</template>
-				</span>
-				{{ isSeries ? '匹配季与条目' : '匹配条目' }}
-			</span>
-			<el-icon class="step-arrow"><Right /></el-icon>
-			<span class="step" :class="{ active: started && step === 1, done: step > 1 }">
-				<span class="step-index">
-					<el-icon v-if="step > 1"><Check /></el-icon>
-					<template v-else>2</template>
-				</span>
-				确认资料
-			</span>
-			<el-icon class="step-arrow"><Right /></el-icon>
-			<span class="step" :class="{ active: started && step === 2 }">
-				<span class="step-index">3</span>
-				确认剧集
-			</span>
-		</div>
+		<StepBar
+			:steps="[isSeries ? '匹配季与条目' : '匹配条目', '确认资料', '确认剧集']"
+			:step="step"
+			:started="started"
+		/>
 
 		<div v-if="isSeries && step === 0 && !started" class="scope-row">
 			<SearchScope
@@ -117,6 +100,7 @@ import type { ImagePick } from '@/utils/bangumiImagePick';
 import { openDialog } from '@/utils/dialog';
 import { SERIES_IMAGE_NODE } from '@/utils/bangumiImagePick';
 import ImagePicker from './ImagePicker.vue';
+import StepBar from '@/components/common/StepBar.vue';
 import { Check, Right } from '@element-plus/icons-vue';
 import MatchStep from './MatchStep.vue';
 import ProfileStep from './ProfileStep.vue';
@@ -261,66 +245,6 @@ watchEffect(() => {
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 @use '@/scss/mixin/text.scss' as text;
-
-/**
- * 步骤条自己拼，不用 el-steps 的 simple 模式：
- * 它把箭头画成两根 1px 斜线（`::before`/`::after`），和图标体系不搭、缩放后还发毛。
- */
-.steps {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	margin-bottom: 14px;
-	padding: 10px 14px;
-	border-radius: 10px;
-	background-color: map.get(token.$theme, 'd-4');
-}
-
-.step {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	@include text.text(0.875rem, 1.5, map.get(token.$theme, 'l-6'));
-}
-
-.step-index {
-	display: inline-flex;
-	flex-shrink: 0;
-	align-items: center;
-	justify-content: center;
-	width: 18px;
-	height: 18px;
-	border-radius: 50%;
-	box-shadow: inset 0 0 0 1px map.get(token.$theme, 'l-4');
-	@include text.text(0.6875rem, 1);
-}
-
-.step.active {
-	color: map.get(token.$theme, 'l-9');
-	font-weight: 600;
-
-	.step-index {
-		box-shadow: inset 0 0 0 1.5px map.get(token.$theme, 'primary');
-		color: map.get(token.$theme, 'primary');
-	}
-}
-
-.step.done {
-	color: map.get(token.$theme, 'l-7');
-
-	.step-index {
-		box-shadow: none;
-		background-color: map.get(token.$theme, 'l-4');
-		color: map.get(token.$theme, 'd-5');
-	}
-}
-
-.step-arrow {
-	flex-shrink: 0;
-	font-size: 1rem;
-	color: map.get(token.$theme, 'l-6');
-}
 
 .scope-row {
 	display: flex;

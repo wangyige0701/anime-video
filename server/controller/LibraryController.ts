@@ -6,7 +6,13 @@ import { NotFoundError } from '~server/src/error/notFound';
 import { readIdMap } from '~server/src/library/id-map';
 import { Validate } from '~server/decorators/validate';
 import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/src/schema/library-create';
-import { createSeason, createSeries, type SeasonCreateInput, type SeriesCreateInput } from '~server/src/library/create';
+import {
+	createSeason,
+	createSeries,
+	listLibraryRoots,
+	type SeasonCreateInput,
+	type SeriesCreateInput,
+} from '~server/src/library/create';
 import { rateLimiter } from '~server/src/security/rate-limit';
 
 /**
@@ -29,6 +35,18 @@ export class LibraryController {
 			throw new NotFoundError('No Id Map', '尚未生成 id 映射：旧库由一次性迁移脚本产出 idmap.json', 'text/plain');
 		}
 		return ctx.Success(map);
+	}
+
+	/**
+	 * 允许根目录列表（只读）。
+	 *
+	 * 新建抽屉必须先选「在哪个根下创建」，而目录白名单本来只由 CLI / 设置页写。
+	 * 这里只读、不含 `.data` 与任何库文件内容，且 `/data` 下继承 `localOnly`：
+	 * 只读配对设备能看见列表，但提交创建会被 `localOnly` 拦下。
+	 */
+	@HttpMethod.Get('/library/roots')
+	public async getRoots(@Context() ctx: Koa.Context) {
+		return ctx.Success(listLibraryRoots(await Common.getDirectories()));
 	}
 
 	/**

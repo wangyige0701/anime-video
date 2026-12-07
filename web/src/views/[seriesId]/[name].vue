@@ -16,6 +16,14 @@
 					<DetailCollect :series-id="series.value.id || ''" />
 					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
 					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
+					<CreateEntryAction
+						mode="season"
+						:series-id="seriesId"
+						:series-path="series.value.path"
+						:season-count="seasons.length"
+						:seasons="seasonOptions"
+						@created="handleSeasonCreated"
+					/>
 				</div>
 				<DetailMetadata />
 				<!-- 桌面：简介留在信息列里，紧跟在标题与元数据下面 -->
@@ -86,6 +94,7 @@ import { onBeforeRouteLeave } from 'vue-router';
 import VideoBox from '@/components/detail/VideoBox.vue';
 import DetailCollect from '@/components/detail/DetailCollect.vue';
 import BangumiSync from '@/components/detail/BangumiSync.vue';
+import CreateEntryAction from '@/components/library/CreateEntryAction.vue';
 import DetailImageManage from '@/components/detail/DetailImageManage.vue';
 import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
 import { createPlaylist } from '@/player/playlist';
@@ -137,6 +146,15 @@ const listRef = useTemplateRef('listRef');
  * 使用 shallowRef 而非 ref：ref 会把领域对象包成 Proxy 并丢失私有字段类型。
  */
 const seasons = shallowRef<Season[]>([]);
+/**
+ * 新建季抽屉里「并入现有季」的候选。
+ *
+ * 只给 id / 名称 / 标题：抽屉只需要下拉选项，不需要 Season 实例（拿实例会把它
+ * 和面板的生命周期绑在一起，面板卸载后还要清理引用）。
+ */
+const seasonOptions = computed(() =>
+	seasons.value.map((season) => ({ id: season.id, title: season.title })),
+);
 /** 拖拽前的顺序快照，仅在提交失败时用于恢复 */
 let seasonSnapshot: Season[] = [];
 /** 播放器 store 中最近观看集所在的季；记录属于其它系列时为空 */
@@ -464,6 +482,22 @@ provide(
  */
 async function updateSeriesTitle(value: string) {
 	await series.value.updateTitle(value);
+}
+
+/**
+ * 新建季成功后重新装配当前系列。
+ *
+ * 新季是服务端扫描出来的，缓存里的 `series` 还没有它；整页重取一次比手工往
+ * `seasons` 里塞一个 season 更稳（季的 id、`asEntry`、图集都来自扫描结果）。
+ * 失败不提示：列表里的旧数据仍然是可用的，用户点一次刷新即可。
+ */
+async function handleSeasonCreated() {
+	const next = await useVideoStore()
+		.getSeriesDetail(seriesId)
+		.catch(() => null);
+	if (next) {
+		series.value = next;
+	}
 }
 
 /**

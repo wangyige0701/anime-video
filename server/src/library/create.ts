@@ -64,6 +64,22 @@ export interface CreateResult {
 }
 
 /**
+ * 前端新建抽屉的根目录选项。
+ *
+ * 只给下标与路径：抽屉提交的是 `rootIndex`，路径仅用于「最终创建在哪儿」的预览。
+ * 路径本身就是系列 DTO 里已经暴露的信息，这里不额外泄露任何东西。
+ */
+export interface LibraryRootOption {
+	index: number;
+	path: string;
+}
+
+/** 把白名单转成带下标的选项；顺序必须与 `getDirectories()` 一致，`rootIndex` 才有意义 */
+export function listLibraryRoots(directories: string[]): LibraryRootOption[] {
+	return directories.map((directory, index) => ({ index, path: directory }));
+}
+
+/**
  * 解析允许根目录。
  *
  * 下标越界、根目录已从配置里移除、盘符离线都要在**建目录之前**拦下：
@@ -87,15 +103,15 @@ async function resolveRoot(rootIndex: number) {
 }
 
 /** 从条目详情与用户填写推导季资料：用户填了就用用户的，没填才回落上游 */
+/**
+ * 组装季资料：用户给的字段优先，缺的从条目详情补。
+ *
+ * 不能因为「用户改了标题」就整体返回他的入参——那样简介与首播日期会一起丢掉，
+ * 而确认页上它们明明还是从条目里读出来的。逐字段 `??` 合并才是「改哪个字段就只改哪个」。
+ */
 async function resolveProfile(profile: SeasonCreateProfile | undefined, subjectIds: number[]) {
-	if (profile?.title) {
-		return profile;
-	}
 	const subjectId = subjectIds[0];
-	if (!subjectId) {
-		return profile;
-	}
-	const detail = await getSubject(subjectId).catch(() => null);
+	const detail = subjectId ? await getSubject(subjectId).catch(() => null) : null;
 	if (!detail) {
 		return profile;
 	}

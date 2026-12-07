@@ -7,8 +7,11 @@ id 派生与合并关系规范化。接口放在 `LibraryController`（`/data` �
 
 | 方法 | 路径                   | 入参                                                                     | 返回                           |
 | ---- | ---------------------- | ------------------------------------------------------------------------ | ------------------------------ |
+| GET  | `/data/library/roots`  | —                                                                        | `[{ index, path }]`            |
 | POST | `/data/library/series` | `{ rootIndex, directoryName, season, seriesProfile? }`                   | `{ series, season, warnings }` |
 | POST | `/data/library/season` | `{ seriesId, directoryName, subjectIds, profile?, entry?, imageSizes? }` | `{ season, series, warnings }` |
+
+`/library/roots` 是只读的根目录选项：抽屉提交的是 `rootIndex`，`path` 只用于「最终创建在哪儿」的预览。顺序必须与 `getDirectories()` 一致，否则下标会指到别的根。文件名与库文件内容都不在这里暴露（路径本来就在系列 DTO 里）。
 
 `season` 的形状（`library/season` 就是它平铺 + `seriesId`）：
 

@@ -212,6 +212,15 @@
 - `router.afterEach` 统一 `closeAllDialogs()`：对话框不在路由树里，切页不收会盖住新页面。调用方必须 `catch` 掉取消，把「用户取消」与「真的失败」分开。
 - 只保留当前用得到的控制面。需要 `getRef`、运行时改 `el-dialog` 属性时再按需扩展，不要先建一套通用 API。
 
+## 全局抽屉
+
+长表单（多步骤、要占满高度）走 `utils/drawer` 的 `openDrawer()`：与对话框同一套 Promise 语义（`confirm` / `cancel` / `DialogCanceled`）、同一套独立应用挂载与 Devtools 清理，只把容器换成 `el-drawer`。
+
+- **抽屉没有 footer 插槽**：页脚按钮由内容组件自己渲染（新建系列用 `.footer` 固定在底部），因此 `openDrawer()` 不接收 `buttons`，内容组件也不要调 `setButtons`（接口保留但为空实现）。
+- 宽度传「理想值」（`size: '720px'`），上限与窄屏由 `assets/elements/drawer.scss` 收口：`max-width: 82vw`，手机铺满。不要在每个调用点算视口。
+- `router.afterEach` 同时调 `closeAllDialogs()` 与 `closeAllDrawers()`。
+- 什么时候用抽屉：内容需要滚动、步骤之间来回改、与页面内容并排看（新建系列 / 新建季，见 [docs/modules/web/create-entry.md](../docs/modules/web/create-entry.md)）。单纯的短确认仍用对话框。
+
 ## 详情页 Bangumi 同步
 
 `components/detail/BangumiSync.vue`（系列页）与 `SeasonBangumiSync.vue`（季页）只是标题行右侧的入口（打开对话框 + 处理结果），对话框内容拆在 `components/detail/bangumi-sync/`：`SyncDialog.vue`（步骤条、三步面板与页脚）、`MatchStep.vue`、`ProfileStep.vue`、`PreviewStep.vue`、`SyncHint.vue`、`SearchScope.vue`、`ImagePicker.vue`（图片选择），流程与派生状态在 `useBangumiSync.ts`。**流程只写一份**：`useBangumiSync()` 接一个 `BangumiSyncScope { kind, key, seriesId, snapshot, match, preview, apply, downloadImages }`，`scopes.ts` 的 `createSeriesScope()` / `createSeasonScope()` 负责接线（季级预览由 `utils/seasonBangumiSync.ts` 适配成一季的系列形状，提交时再拆成平铺的一项），面板按 `scope.kind` 收敛文案与「系列信息」分组。**同步只面向电脑端**：入口用 `useEditable()` 判定，手机上不渲染，面板也不做窄屏适配。服务端对接 `POST /data/series/:id/bangumi/*` 与 `POST /data/season/:seasonId/bangumi/*` 两组三段接口，接口与推断规则见 `docs/modules/server/bangumi-sync.md`，面板自身的流程、差异规则与布局约束见 `docs/modules/web/bangumi-sync.md`，变更记录见 `docs/changes/web/2026-11-27-bangumi-sync-ui.md`。

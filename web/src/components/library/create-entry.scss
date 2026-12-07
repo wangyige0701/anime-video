@@ -1,0 +1,357 @@
+@use 'sass:map';
+@use '@/scss/token.scss' as token;
+@use '@/scss/mixin/text.scss' as text;
+@use '@/scss/mixin/clamp.scss' as clamp;
+
+/**
+ * 新建系列 / 新建季抽屉的样式。
+ *
+ * 从 SFC 里抽出来有两层原因：`.vue` 只剩结构，改版式时不用在模板与样式之间来回滚；
+ * 另外这里的主题色取值重复了十几处，集中成变量后「换一档灰」是改一行而不是全局搜。
+ *
+ * 只在本组件使用，所以不做通用 mixin；跨组件共用的只有步骤条（`steps-bar.scss`）。
+ */
+
+$text-9: map.get(token.$theme, 'l-9');
+$text-8: map.get(token.$theme, 'l-8');
+$text-7: map.get(token.$theme, 'l-7');
+$text-6: map.get(token.$theme, 'l-6');
+$text-5: map.get(token.$theme, 'l-5');
+$bg-soft: map.get(token.$theme, 'd-4');
+$bg-strong: map.get(token.$theme, 'd-5');
+$primary: map.get(token.$theme, 'primary');
+$warning: map.get(token.$theme, 'warning');
+$danger: map.get(token.$theme, 'danger');
+$line: map.get(token.$theme, 'l-3');
+
+/** 可点选的卡片底：候选条目与封面档位共用边框、悬停与选中态 */
+@mixin pickable {
+	position: relative;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	background: none;
+	cursor: pointer;
+	transition:
+		border-color 0.15s ease,
+		background-color 0.15s ease;
+
+	&:hover:not(:disabled) {
+		background-color: $bg-soft;
+	}
+
+	&.picked {
+		border-color: $primary;
+		background-color: $bg-soft;
+	}
+
+	&:disabled {
+		cursor: not-allowed;
+		opacity: 0.45;
+	}
+}
+
+/** 选中角标：右上角的小圆点，`Check` 图标由模板给 */
+@mixin corner-check {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	padding: 4px;
+	border-radius: 50%;
+	color: #fff;
+	background-color: $primary;
+	font-size: 0.75rem;
+}
+
+@mixin hint($size: 0.75rem, $color: $text-6) {
+	@include text.text($size, 1.6, $color);
+}
+
+.create-entry {
+	display: flex;
+	overflow: hidden;
+	flex: 1;
+	flex-direction: column;
+	gap: 12px;
+	min-height: 0;
+}
+
+/** 中间滚动区独占剩余高度：步骤条与页脚都固定，长列表只在里面滚 */
+.content {
+	flex: 1;
+	min-height: 0;
+}
+
+.footer {
+	display: flex;
+	flex-shrink: 0;
+	justify-content: flex-end;
+	gap: 10px;
+	padding-top: 12px;
+	border-top: 1px solid $line;
+}
+
+.panel {
+	min-height: 200px;
+	padding: 4px 2px;
+}
+
+.root-select {
+	width: 100%;
+}
+
+.root-option {
+	display: flex;
+	flex-direction: column;
+	line-height: 1.3;
+}
+
+.root-option-path {
+	@include text.text(0.75rem, 1.3, $text-6);
+}
+
+.warn {
+	margin: 6px 0 0;
+	@include hint(0.8125rem, $warning);
+}
+
+.path-preview {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-top: 4px;
+	padding: 10px 12px;
+	border-radius: 8px;
+	background-color: $bg-soft;
+}
+
+.path-label {
+	@include text.text(0.75rem, 1.5, $text-6);
+}
+
+.path-value {
+	overflow-wrap: anywhere;
+	@include text.text(0.8125rem, 1.5, $text-8);
+}
+
+.path-arrow {
+	font-size: 0.875rem;
+	color: $text-5;
+}
+
+.tip {
+	margin: 10px 0 0;
+	@include hint;
+}
+
+.search-bar {
+	display: flex;
+	gap: 8px;
+}
+
+.search-input {
+	flex: 1;
+	min-width: 0;
+}
+
+.search-meta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 10px 0;
+}
+
+.search-hint {
+	@include hint(0.75rem);
+}
+
+.grid-wrap {
+	min-height: 180px;
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+	gap: 10px;
+}
+
+.cell {
+	@include pickable;
+
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 0;
+	text-align: left;
+}
+
+.cell-cover {
+	position: relative;
+	display: block;
+	aspect-ratio: 3 / 4;
+	overflow: hidden;
+	border-radius: 8px;
+	background-color: $bg-strong;
+
+	img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+}
+
+.cell-placeholder {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 100%;
+	@include text.text(1.5rem, 1, $text-5);
+}
+
+/**
+ * 两行截断：只写标准属性，兼容写法由构建与 `max-height` 降级兜住
+ * （`scss/mixin/clamp.scss` 里说明了为什么这里不能再手写 `-webkit-`）。
+ */
+.cell-name {
+	@include clamp.lines(2, 1.4);
+	@include text.text(0.8125rem, 1.4, $text-9);
+}
+
+.cell-sub {
+	@include text.text(0.6875rem, 1.3, $text-6);
+}
+
+.cell-check {
+	@include corner-check;
+}
+
+.empty {
+	margin: 32px 0;
+	text-align: center;
+	@include text.text(0.875rem, 1.6, $text-6);
+}
+
+.subject {
+	display: flex;
+	gap: 14px;
+	padding: 12px;
+	border-radius: 10px;
+	background-color: $bg-soft;
+}
+
+.subject-cover {
+	display: block;
+	flex-shrink: 0;
+	width: 96px;
+	height: 128px;
+	border-radius: 8px;
+	object-fit: cover;
+}
+
+/** 图床连不上时的首字占位，与候选网格同一套观感 */
+.subject-cover-fallback {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background-color: $bg-strong;
+	@include text.text(1.75rem, 1, $text-5);
+}
+
+.subject-info {
+	min-width: 0;
+}
+
+.subject-title {
+	margin: 0 0 2px;
+	font-weight: 600;
+	@include text.text(0.9375rem, 1.5, $text-9);
+}
+
+.subject-origin {
+	margin: 0 0 6px;
+	@include text.text(0.75rem, 1.4, $text-6);
+}
+
+.subject-meta {
+	margin: 0 0 4px;
+	@include text.text(0.75rem, 1.5, $text-7);
+}
+
+.subject-tags {
+	margin: 0 0 6px;
+	@include text.text(0.75rem, 1.5, $text-6);
+}
+
+/** 简介限四行：条目简介动辄上千字，展开会把确认页顶到滚动区外 */
+.subject-summary {
+	@include clamp.lines(4, 1.6);
+
+	margin: 0;
+	@include text.text(0.8125rem, 1.6, $text-7);
+}
+
+.confirm-form {
+	margin-top: 12px;
+}
+
+.sizes {
+	margin-top: 4px;
+}
+
+.sizes-label {
+	margin: 0 0 8px;
+	@include text.text(0.8125rem, 1.5, $text-7);
+}
+
+.sizes-list {
+	display: flex;
+	gap: 10px;
+}
+
+.size {
+	@include pickable;
+
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	width: 72px;
+	padding: 6px;
+
+	img {
+		width: 100%;
+		aspect-ratio: 3 / 4;
+		object-fit: cover;
+		border-radius: 6px;
+	}
+}
+
+.size-label {
+	@include text.text(0.75rem, 1.3, $text-7);
+}
+
+.size-check {
+	@include corner-check;
+
+	font-size: 0.625rem;
+}
+
+.sizes-hint {
+	margin: 8px 0 0;
+	@include hint;
+}
+
+.error {
+	margin: 12px 0 0;
+	@include hint(0.8125rem, $danger);
+}
+
+/** 候选卡片的原名：中文名在上，原名用小一号的弱文字补一行 */
+.cell-origin {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	@include text.text(0.6875rem, 1.3, $text-6);
+}

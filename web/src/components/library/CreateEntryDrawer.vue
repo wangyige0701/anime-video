@@ -1,0 +1,497 @@
+<template>
+	<div class="create-entry">
+		<StepBar :steps="['选目录', '选条目', '确认创建']" :step="step" />
+
+		<el-scrollbar class="content">
+			<!-- 步骤 1：目录 -->
+			<div v-if="step === 0" class="panel">
+				<el-form label-position="top" :disabled="submitting">
+					<el-form-item v-if="isSeries" label="创建到哪个根目录">
+						<el-select v-model="rootIndex" class="root-select" placeholder="选择允许的根目录">
+							<el-option
+								v-for="root in roots"
+								:key="root.index"
+								:label="rootName(root.path)"
+								:value="root.index"
+							>
+								<span class="root-option">
+									<span class="root-option-name">{{ rootName(root.path) }}</span>
+									<span class="root-option-path">{{ root.path }}</span>
+								</span>
+							</el-option>
+						</el-select>
+						<p v-if="!roots.length" class="warn">
+							还没有配置允许的根目录。先在本机用 <code>dir add</code> 添加，再回来新建。
+						</p>
+					</el-form-item>
+
+					<el-form-item v-if="isSeries" label="系列目录名">
+						<el-input v-model="seriesName" maxlength="80" placeholder="选中条目后自动填入，也可手动填写" />
+					</el-form-item>
+
+					<el-form-item label="季目录名">
+						<el-input v-model="seasonName" maxlength="80" placeholder="例如：第 1 季" />
+					</el-form-item>
+				</el-form>
+
+				<div class="path-preview">
+					<span class="path-label">将创建</span>
+					<code class="path-value" :title="seriesPreview">{{ ellipsisPath(seriesPreview) }}</code>
+					<template v-if="seriesPreview !== seasonPreview">
+						<el-icon class="path-arrow"><Right /></el-icon>
+						<code class="path-value" :title="seasonPreview">{{ ellipsisPath(seasonPreview) }}</code>
+					</template>
+				</div>
+
+				<p class="tip">
+					目录名创建后不可改名：目录名是 id 的一部分，改名等于换了一个实体，资料与播放进度会失联。
+				</p>
+			</div>
+
+			<!-- 步骤 2：选条目 -->
+			<div v-else-if="step === 1" class="panel">
+				<div class="search-bar">
+					<el-input
+						v-model="keyword"
+						class="search-input"
+						placeholder="中文名 / 原名，例如：进击的巨人"
+						clearable
+						@keyup.enter="runKeywordSearch"
+					/>
+					<el-button :loading="searching" @click="runKeywordSearch">搜索</el-button>
+				</div>
+				<div class="search-meta">
+					<el-checkbox v-model="onlySeason" @change="runSeasonSearch"> 只看{{ seasonLabel }} </el-checkbox>
+					<span class="search-hint">{{ searchHint }}</span>
+				</div>
+
+				<div v-loading="searching" class="grid-wrap">
+					<div v-if="candidates.length" class="grid">
+						<button
+							v-for="item in candidates"
+							:key="item.id"
+							class="cell"
+							:class="{ picked: item.id === pickedId }"
+							:title="item.name"
+							@click="pick(item)"
+						>
+							<el-image v-if="item.cover" class="cell-cover" :src="item.cover" fit="cover">
+								<template #error>
+									<span class="cell-placeholder">{{ (item.nameCn || item.name).slice(0, 1) }}</span>
+								</template>
+							</el-image>
+							<span v-else class="cell-cover cell-placeholder">
+								{{ (item.nameCn || item.name).slice(0, 1) }}
+							</span>
+							<span class="cell-name">{{ item.nameCn || item.name }}</span>
+							<span v-if="item.nameCn && item.name !== item.nameCn" class="cell-origin">
+								{{ item.name }}
+							</span>
+							<span class="cell-sub">{{ sublineOf(item) }}</span>
+							<el-icon v-if="item.id === pickedId" class="cell-check"><Check /></el-icon>
+						</button>
+					</div>
+					<p v-else-if="!searching" class="empty">
+						{{ searched ? '没有找到条目，换个关键词试试' : '勾选「只看当季」或输入关键词开始检索' }}
+					</p>
+				</div>
+			</div>
+
+			<!-- 步骤 3：确认 -->
+			<div v-else class="panel confirm">
+				<div v-if="detail" class="subject">
+					<el-image v-if="coverOf(detail)" class="subject-cover" :src="coverOf(detail)" fit="cover">
+						<template #error>
+							<span class="subject-cover-fallback">{{ (detail.nameCn || detail.name).slice(0, 1) }}</span>
+						</template>
+					</el-image>
+					<span v-else class="subject-cover subject-cover-fallback">
+						{{ (detail.nameCn || detail.name).slice(0, 1) }}
+					</span>
+					<div class="subject-info">
+						<p class="subject-title">{{ detail.nameCn || detail.name }}</p>
+						<p class="subject-origin">{{ detail.name }}</p>
+						<p class="subject-meta">{{ sublineOf(detail) }}</p>
+						<p v-if="detail.tags.length" class="subject-tags">{{ detail.tags.slice(0, 6).join(' · ') }}</p>
+						<p v-if="detail.summary" class="subject-summary">{{ detail.summary }}</p>
+					</div>
+				</div>
+
+				<el-form label-position="top" class="confirm-form" :disabled="submitting">
+					<el-form-item v-if="isSeries" label="系列目录名">
+						<el-input v-model="seriesName" maxlength="80" />
+					</el-form-item>
+					<el-form-item label="季目录名">
+						<el-input v-model="seasonName" maxlength="80" />
+					</el-form-item>
+					<el-form-item label="季标题（写在当前季上的条目资料）">
+						<el-input v-model="seasonTitle" maxlength="200" placeholder="留空则用条目名" />
+					</el-form-item>
+					<el-form-item v-if="isSeries" label="系列主节点标题">
+						<el-input v-model="seriesTitle" maxlength="200" placeholder="留空则与季标题相同" />
+					</el-form-item>
+					<!-- 新建季才需要选并入方式：新建系列的首季固定是独立条目 -->
+					<el-form-item v-if="!isSeries" label="这一季怎么展示">
+						<el-radio-group v-model="entryMode">
+							<el-radio value="independent">独立展示（首页单独成卡）</el-radio>
+							<el-radio value="merge">并入现有季</el-radio>
+						</el-radio-group>
+					</el-form-item>
+					<el-form-item v-if="!isSeries && entryMode === 'merge'" label="并入到">
+						<el-select v-model="hostSeasonId" placeholder="选择目标季">
+							<el-option
+								v-for="season in props.seasons ?? []"
+								:key="season.id"
+								:label="season.title"
+								:value="season.id"
+							/>
+						</el-select>
+					</el-form-item>
+				</el-form>
+
+				<div class="sizes">
+					<p class="sizes-label">下载哪些封面（顺序即图集顺序，最多四张）</p>
+					<div class="sizes-list">
+						<button
+							v-for="size in SIZE_OPTIONS"
+							:key="size.value"
+							class="size"
+							:class="{ picked: sizes.includes(size.value), missing: !detail?.images[size.value] }"
+							:disabled="!detail?.images[size.value]"
+							:title="detail?.images[size.value] ? size.label : '条目没有这一档图片'"
+							@click="toggleSize(size.value)"
+						>
+							<img
+								v-if="detail?.images[size.value]"
+								:src="detail.images[size.value]"
+								:alt="size.label"
+								loading="lazy"
+							/>
+							<span class="size-label">{{ size.label }}</span>
+							<el-icon v-if="sizes.includes(size.value)" class="size-check"><Check /></el-icon>
+						</button>
+					</div>
+					<p class="sizes-hint">默认只下载大图。不勾选就不下载，之后也可以在条目资料里补。</p>
+				</div>
+
+				<p v-if="error" class="error">{{ error }}</p>
+			</div>
+		</el-scrollbar>
+
+		<!-- 抽屉没有 footer 插槽：按钮由内容自己渲染，整组随步骤切换 -->
+		<div class="footer">
+			<el-button v-if="step === 0" @click="props.dialog.cancel()">取消</el-button>
+			<el-button v-else :disabled="submitting" @click="step -= 1">上一步</el-button>
+			<el-button v-if="step < 2" type="primary" :disabled="!canLeave" @click="goNext">下一步</el-button>
+			<el-button v-else type="primary" :loading="submitting" :disabled="!canSubmit" @click="submit">
+				创建
+			</el-button>
+		</div>
+	</div>
+</template>
+
+<script setup lang="ts">
+import type { BangumiDiscoverCandidate, BangumiDiscoverSubject } from '@/@types/bangumi-discover';
+import type { CreateEntryResult, LibraryRootOption } from '@/@types/library-create';
+import type { BangumiImageSize } from '@/@types/bangumi-sync';
+import type { DialogManager } from '@/utils/dialog';
+import { Check, Right } from '@element-plus/icons-vue';
+import { ElMessage } from 'element-plus';
+import { createLibrarySeason, createLibrarySeries, getLibraryRoots } from '@/api/library';
+import { getBangumiSubjects, searchBangumi } from '@/api/bangumi';
+import { defaultSeasonName, ellipsisPath, joinPathPreview, sanitizeEntryName } from '@/utils/entryName';
+import StepBar from '@/components/common/StepBar.vue';
+
+/**
+ * 新建系列 / 新建季。
+ *
+ * 三步固定：选目录 → 选条目 → 确认。目录名与条目都是显式输入，
+ * **不猜**（不自动加 `(1)`、不按关键词默认选中第一条），避免用户回头找不到自己刚建的东西。
+ *
+ * 服务端才是名称策略与权限的裁判：这里只做「自动填充前先洗一遍」与按钮可用性，
+ * 提交失败的原样留在确认步骤，用户改完可直接重试。
+ *
+ * 容器是 `openDrawer()` 的 `el-drawer`（宽 720px、上限 82vw、窄屏铺满）：
+ * 三步里最长的一段是条目检索网格，抽屉占满高度才不会把「确认」挤出可视区。
+ * el-drawer 没有 footer 插槽，页脚按钮由本组件渲染（见 `.footer`）。
+ */
+const props = defineProps<{
+	/** 由 `openDialog` 注入的控制器 */
+	dialog: DialogManager<CreateEntryResult>;
+	mode: 'series' | 'season';
+	/** 新建季时必须给：目录固定在该系列下 */
+	seriesId?: string;
+	/** 新建季时的系列绝对路径，仅用于路径预览 */
+	seriesPath?: string;
+	/** 新建季时的现有季数，用来算默认目录名「第 N 季」 */
+	seasonCount?: number;
+	/** 新建季时的「并入现有季」候选（来自详情页已经拿到的季列表，不额外请求） */
+	seasons?: Array<{ id: string; title: string }>;
+}>();
+
+const isSeries = computed(() => props.mode === 'series');
+const step = ref(0);
+const submitting = ref(false);
+const error = ref('');
+
+/** 目录 */
+const roots = ref<LibraryRootOption[]>([]);
+const rootIndex = ref(0);
+const seriesName = ref('');
+const seasonName = ref(defaultSeasonName(isSeries.value ? 0 : (props.seasonCount ?? 0)));
+
+/** 检索 */
+const keyword = ref('');
+const onlySeason = ref(true);
+const searching = ref(false);
+const searched = ref(false);
+const candidates = ref<BangumiDiscoverCandidate[]>([]);
+const searchHint = ref('');
+
+/** 选中条目 */
+const pickedId = ref<number | null>(null);
+const detail = ref<BangumiDiscoverSubject | null>(null);
+
+/** 确认页的编辑项 */
+/** 新建季的展示方式：独立成卡，或并入某个现有季 */
+const entryMode = ref<'independent' | 'merge'>('independent');
+const hostSeasonId = ref('');
+const seasonTitle = ref('');
+const seriesTitle = ref('');
+const sizes = ref<BangumiImageSize[]>(['large']);
+
+const SIZE_OPTIONS: Array<{ value: BangumiImageSize; label: string }> = [
+	{ value: 'large', label: '大图' },
+	{ value: 'common', label: '中图' },
+	{ value: 'medium', label: '小图' },
+	{ value: 'small', label: '缩略' },
+];
+
+const rootPath = computed(() => roots.value.find((root) => root.index === rootIndex.value)?.path ?? '');
+const seriesPreview = computed(() => {
+	if (isSeries.value) {
+		return joinPathPreview(rootPath.value, seriesName.value);
+	}
+	return props.seriesPath ? joinPathPreview(props.seriesPath, '') : (props.seriesId ?? '');
+});
+const seasonPreview = computed(() => joinPathPreview(seriesPreview.value, seasonName.value));
+
+/** 当季：当前自然季度，由前端算区间（服务端只认 `YYYY-MM-DD`） */
+const quarter = computed(() => {
+	const now = new Date();
+	const startMonth = Math.floor(now.getMonth() / 3) * 3;
+	const from = new Date(now.getFullYear(), startMonth, 1);
+	const to = new Date(now.getFullYear(), startMonth + 3, 1);
+	return {
+		from: toDateString(from),
+		to: toDateString(to),
+		label: `${now.getFullYear()} 年 ${startMonth + 1} 月新番`,
+	};
+});
+const seasonLabel = computed(() => quarter.value.label);
+
+/**
+ * 步骤 1 允许**系列目录名先留空**：默认值来自选中的条目（步骤 2 自动填充），
+ * 在这里就要求填名会把「先选番、再自动填名」的顺序堵死。真正提交前（步骤 3）再校验。
+ */
+const canLeaveStep0 = computed(() => {
+	if (isSeries.value && !roots.value.length) {
+		return false;
+	}
+	return !!seasonName.value.trim();
+});
+const canLeaveStep1 = computed(() => pickedId.value !== null);
+const canSubmit = computed(() => {
+	if (!canLeaveStep0.value || !detail.value) {
+		return false;
+	}
+	if (isSeries.value) {
+		return !!seriesName.value.trim();
+	}
+	return entryMode.value === 'independent' || !!hostSeasonId.value;
+});
+
+function toDateString(date: Date) {
+	const month = String(date.getMonth() + 1).padStart(2, '0');
+	const day = String(date.getDate()).padStart(2, '0');
+	return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function rootName(root: string) {
+	const normalized = root.replace(/[\\/]+$/, '');
+	return normalized.split(/[\\/]/).pop() || normalized;
+}
+
+function sublineOf(item: BangumiDiscoverCandidate | BangumiDiscoverSubject) {
+	return [item.date, item.eps ? `${item.eps} 话` : '', item.platform].filter(Boolean).join(' · ');
+}
+
+function coverOf(subject: BangumiDiscoverSubject) {
+	return subject.images.large ?? subject.images.common ?? subject.images.medium ?? subject.images.small ?? '';
+}
+
+/** 条目名洗成目录名；洗不出来就留空，让用户自己填 */
+function fillName(target: Ref<string>, candidate: BangumiDiscoverCandidate) {
+	if (target.value.trim()) {
+		return;
+	}
+	const name = sanitizeEntryName(candidate.nameCn || candidate.name);
+	if (name) {
+		target.value = name;
+	}
+}
+
+async function loadRoots() {
+	if (!isSeries.value) {
+		return;
+	}
+	try {
+		roots.value = await getLibraryRoots();
+		rootIndex.value = roots.value[0]?.index ?? 0;
+	} catch {
+		// 列表拉不到时保持空数组：下一步按钮会禁用，并显示「还没有配置根目录」的提示
+	}
+}
+
+async function runSearch(input: Parameters<typeof searchBangumi>[0]) {
+	searching.value = true;
+	try {
+		candidates.value = await searchBangumi(input);
+		searched.value = true;
+		searchHint.value = candidates.value.length ? `共 ${candidates.value.length} 条候选` : '';
+	} catch {
+		// 失败提示由 API 层统一给出；保留上一次结果，用户可原地重试
+	} finally {
+		searching.value = false;
+	}
+}
+
+/** 当季新番：空关键词 + 季度区间 + 按热度排；固定取 3 页（30 条） */
+function runSeasonSearch() {
+	if (!onlySeason.value) {
+		candidates.value = [];
+		searched.value = false;
+		searchHint.value = '';
+		return;
+	}
+	void runSearch({ airDate: { from: quarter.value.from, to: quarter.value.to }, sort: 'heat', searchPages: 3 });
+}
+
+function runKeywordSearch() {
+	const text = keyword.value.trim();
+	if (!text) {
+		runSeasonSearch();
+		return;
+	}
+	onlySeason.value = false;
+	void runSearch({ keyword: text, searchPages: 1 });
+}
+
+async function pick(candidate: BangumiDiscoverCandidate) {
+	pickedId.value = candidate.id;
+	fillName(seriesName, candidate);
+	if (isSeries.value) {
+		seasonName.value ||= defaultSeasonName(0);
+		if (!seriesName.value.trim()) {
+			// 洗不出合法目录名时留空并说清楚，而不是让用户点了「创建」才看到服务端报错
+			ElMessage.warning('该名称不能用作目录名，请手动填写系列目录名');
+		}
+	}
+	try {
+		const [subject] = await getBangumiSubjects([candidate.id]);
+		if (!subject) {
+			ElMessage.warning('这个条目已经查不到详情，换一个试试');
+			pickedId.value = null;
+			return;
+		}
+		detail.value = subject;
+		seasonTitle.value = subject.nameCn || subject.name;
+		if (isSeries.value) {
+			seriesTitle.value = subject.nameCn || subject.name;
+		}
+		// 默认只勾大图；条目没有大图时退到中图，避免「默认勾了却下不到」
+		sizes.value = subject.images.large ? ['large'] : subject.images.common ? ['common'] : [];
+		step.value = 2;
+	} catch {
+		pickedId.value = null;
+	}
+}
+
+/** 勾选顺序即图集顺序：先勾的排前面 */
+function toggleSize(size: BangumiImageSize) {
+	const index = sizes.value.indexOf(size);
+	if (index >= 0) {
+		sizes.value.splice(index, 1);
+		return;
+	}
+	sizes.value.push(size);
+}
+
+async function submit() {
+	if (!canSubmit.value || !detail.value) {
+		error.value = isSeries.value && !seriesName.value.trim() ? '请填写系列目录名' : '请先选一个条目';
+		return;
+	}
+	submitting.value = true;
+	error.value = '';
+	props.dialog.unclosable();
+	try {
+		const seasonProfile = {
+			...(seasonTitle.value.trim() ? { title: seasonTitle.value.trim() } : {}),
+		};
+		const season = {
+			directoryName: seasonName.value.trim(),
+			subjectIds: [detail.value.id],
+			...(Object.keys(seasonProfile).length ? { profile: seasonProfile } : {}),
+			// 新建系列的首季固定独立；新建季由用户在确认页选
+			entry: {
+				asEntry: isSeries.value || entryMode.value === 'independent',
+				hostSeasonId: entryMode.value === 'merge' ? hostSeasonId.value : '',
+			},
+			imageSizes: [...sizes.value],
+		};
+		const result = isSeries.value
+			? await createLibrarySeries({
+					rootIndex: rootIndex.value,
+					directoryName: seriesName.value.trim(),
+					season,
+					...(seriesTitle.value.trim() ? { seriesProfile: { title: seriesTitle.value.trim() } } : {}),
+				})
+			: await createLibrarySeason({
+					seriesId: props.seriesId!,
+					...season,
+				});
+		for (const warning of result.warnings) {
+			ElMessage.warning(warning);
+		}
+		props.dialog.confirm(result);
+	} catch (err) {
+		// 失败留在确认步骤：目录已存在 / 名称不合法 / 429 都能就地改
+		error.value = err instanceof Error ? err.message : '创建失败';
+		props.dialog.closable();
+	} finally {
+		submitting.value = false;
+	}
+}
+
+/** 步骤推进：第一步进入时触发一次当季检索，避免打开抽屉就发请求 */
+function goNext() {
+	if (step.value === 0) {
+		step.value = 1;
+		if (!searched.value) {
+			runSeasonSearch();
+		}
+		return;
+	}
+	step.value = 2;
+}
+
+/** 当前步骤能不能往下走（页脚按钮的禁用条件） */
+const canLeave = computed(() => (step.value === 0 ? canLeaveStep0.value : canLeaveStep1.value));
+
+onMounted(() => {
+	void loadRoots();
+});
+</script>
+
+<style scoped lang="scss" src="./create-entry.scss"></style>

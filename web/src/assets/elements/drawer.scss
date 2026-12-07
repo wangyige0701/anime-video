@@ -1,0 +1,78 @@
+@use 'sass:map';
+@use '@/scss/token.scss' as token;
+@use '@/scss/mixin/device.scss' as device;
+
+/**
+ * Element Plus 抽屉的全局主题覆盖。
+ *
+ * 与 `dialog.scss` 同一套映射关系，原因也一样：抽屉挂在 `body` 上，
+ * 默认变量按亮色主题取值，页面里的 scoped 样式命中不到。
+ *
+ * 宽度由调用方给「理想值」（新建系列用 720px），这里只负责夹住上限：
+ * 窗口窄一点时不至于把右侧内容挤出可视区。窄屏（手机）直接铺满——
+ * 手机上没有「旁边还有内容」这回事，留一条缝反而更难操作。
+ */
+body {
+	.el-drawer {
+		--el-drawer-bg-color: #{map.get(token.$theme, 'd-5')};
+		--el-drawer-padding-primary: 20px;
+
+		--el-text-color-primary: #{map.get(token.$theme, 'l-9')};
+		--el-text-color-regular: #{map.get(token.$theme, 'l-8')};
+		--el-text-color-secondary: #{map.get(token.$theme, 'l-6')};
+		--el-text-color-placeholder: #{map.get(token.$theme, 'l-5')};
+
+		--el-border-color: #{map.get(token.$theme, 'l-3')};
+		--el-border-color-light: #{map.get(token.$theme, 'l-2')};
+		--el-border-color-lighter: #{map.get(token.$theme, 'l-2')};
+		--el-border-color-extra-light: #{map.get(token.$theme, 'l-2')};
+
+		--el-fill-color-blank: #{map.get(token.$theme, 'd-4')};
+		--el-fill-color-light: #{map.get(token.$theme, 'd-3')};
+		--el-fill-color-lighter: #{map.get(token.$theme, 'd-3')};
+		--el-fill-color-extra-light: #{map.get(token.$theme, 'd-4')};
+		--el-fill-color-dark: #{map.get(token.$theme, 'd-2')};
+
+		max-width: 82vw;
+		border-left: 1px solid map.get(token.$theme, 'l-3');
+		box-shadow: -18px 0 50px rgb(0 0 0 / 45%);
+
+		.el-drawer__header {
+			margin-bottom: 0;
+			padding: 16px 20px 10px;
+			color: map.get(token.$theme, 'l-9');
+			font-size: 1rem;
+			font-weight: 600;
+			line-height: 1.5;
+		}
+
+		.el-drawer__close-btn {
+			color: map.get(token.$theme, 'l-6');
+
+			&:hover {
+				color: map.get(token.$theme, 'l-9');
+			}
+		}
+
+		/**
+		 * 抽屉体承担「步骤条 + 滚动内容 + 固定页脚」三段的列布局：
+		 * 内容组件只需 `flex: 1` 的滚动区与一个页脚，不用自己算高度。
+		 */
+		.el-drawer__body {
+			display: flex;
+			overflow: hidden;
+			flex-direction: column;
+			padding: 0 20px 16px;
+			color: map.get(token.$theme, 'l-8');
+			font-size: 0.875rem;
+		}
+	}
+
+	@include device.mobile {
+		.el-drawer {
+			width: 100% !important;
+			max-width: none;
+			border-left: none;
+		}
+	}
+}

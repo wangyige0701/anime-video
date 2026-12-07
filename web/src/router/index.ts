@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { routes } from 'vue-router/auto-routes';
 import { closeAllDialogs } from '@/utils/dialog';
+import { closeAllDrawers } from '@/utils/drawer';
 import { titleGuard } from './guard/title';
 import { loadingGuard } from './loading';
 import { scrollGuard } from './scroll';
@@ -19,6 +20,7 @@ scrollGuard(router);
 // 对话框挂在 body 上，不属于路由树：切页后必须收掉，否则会盖在新页面上
 router.afterEach(() => {
 	closeAllDialogs();
+	closeAllDrawers();
 });
 
 export default router;

@@ -1,6 +1,8 @@
 <template>
 	<!-- 刷新是写操作（服务端要重新扫描目录并落盘）：只读配对设备上不给入口 -->
 	<div v-if="canManage" class="global-actions" role="toolbar" aria-label="全局操作">
+		<!-- 新建系列只在电脑形态且可管理时出现（`CreateEntryAction` 内部判定），与刷新同一档权限 -->
+		<CreateEntryAction variant="header" mode="series" />
 		<el-tooltip :content="tooltip" placement="bottom">
 			<el-button
 				class="global-action"
@@ -27,6 +29,7 @@ import { useDeviceStore } from '@/stores/device';
 import { refreshEmitter } from '@/events/refresh';
 import { useVideoStore } from '@/stores/video';
 import { useCanManage } from '@/utils/permission';
+import CreateEntryAction from '@/components/library/CreateEntryAction.vue';
 
 const playerStore = usePlayerStore();
 const videoStore = useVideoStore();

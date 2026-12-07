@@ -1,0 +1,23 @@
+/**
+ * 多行截断。
+ *
+ * 源码只写标准 `line-clamp`：构建走 Lightning CSS，`user-select` / `backdrop-filter`
+ * 这类属性会按目标浏览器自动补 `-webkit-` 前缀，不需要手写。
+ *
+ * 但 `line-clamp` 是例外——实测 Lightning CSS 1.33 不会为它生成
+ * `display: -webkit-box` / `-webkit-box-orient` / `-webkit-line-clamp`，
+ * 而旧 WebView 与 Safari 17 之前只认那套写法。于是这里补一个 `max-height`：
+ * 不支持标准属性的环境退化成「按行高硬截断」（没有省略号，但不会把卡片撑开），
+ * 支持的环境照常显示省略号。
+ *
+ * `$line-height` 必须是**无单位数字**（与 `text.text()` 传的值一致），
+ * `em` 才能在换算时对上字号。
+ *
+ * @example
+ *   .title { @include clamp.lines(2, 1.4); }
+ */
+@mixin lines($count, $line-height: 1.4) {
+	overflow: hidden;
+	line-clamp: $count;
+	max-height: #{$count * $line-height}em;
+}

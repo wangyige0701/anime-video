@@ -4,7 +4,7 @@ import os from 'node:os';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Series } from '~server/data/series';
 import { LibraryRoot } from '~server/data/library';
-import { createSeason, createSeries } from '~server/src/library/create';
+import { createSeason, createSeries, listLibraryRoots } from '~server/src/library/create';
 import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/src/schema/library-create';
 
 /**
@@ -206,5 +206,23 @@ describe('参数模式', () => {
 				season: { directoryName: '第 1 季', subjectIds: [] },
 			}).success,
 		).toBe(false);
+	});
+});
+
+describe('根目录选项', () => {
+	it('下标与白名单顺序一致：抽屉提交的 rootIndex 必须指回同一个根', async () => {
+		const first = await makeRoot('roots-a');
+		const second = await makeRoot('roots-b');
+		await useRoot(first);
+		await Series.setDirectories(first, second);
+		const options = listLibraryRoots(await Series.getDirectories());
+		expect(options).toEqual([
+			{ index: 0, path: first },
+			{ index: 1, path: second },
+		]);
+	});
+
+	it('空白名单给空数组，不补占位项', () => {
+		expect(listLibraryRoots([])).toEqual([]);
 	});
 });

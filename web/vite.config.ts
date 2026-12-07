@@ -49,11 +49,18 @@ export default defineConfig(({ command }) => {
 			VueRouter({
 				dts: 'typed-router.d.ts',
 				routesFolder: 'src/views',
+				/**
+				 * 给 id 参数加约束：系列与季的 id 都是 32 位十六进制，提前挡住 `/season/abc`、
+				 * `/<id>/<name>` 里的非法 id。
+				 *
+				 * 必须是幂等的：路由文件热更新时插件会在「已加过约束」的路径上再调一次，
+				 * 直接 replace 会拼成 `:seasonId([...])([...])`——要 64 位才匹配，
+				 * 正常地址全部落空，页面看起来是空白（不报错，最难查）。
+				 */
 				extendRoute(route) {
-					if (route.path.includes(':seriesId')) {
-						// 系列 ID 为 32 位十六进制字符串
-						route.path = route.path.replace(':seriesId', ':seriesId([a-fA-F0-9]{32})');
-					}
+					const constrain = (path: string, param: string) =>
+						path.includes(`:${param}(`) ? path : path.replace(`:${param}`, `:${param}([a-fA-F0-9]{32})`);
+					route.path = constrain(constrain(route.path, 'seriesId'), 'seasonId');
 				},
 			}),
 			vue(),

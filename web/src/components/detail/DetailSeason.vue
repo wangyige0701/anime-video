@@ -3,7 +3,9 @@
 		<template #title>
 			<div class="season-title" @click="stopEditClick">
 				<!-- 拖拽季顺序的手柄，独立拦截点击避免触发折叠面板的展开/收起 -->
-				<el-icon v-if="editable" class="season-handle" :size="16" @click.stop><Rank /></el-icon>
+				<el-icon v-if="editable && props.sortable" class="season-handle" :size="16" @click.stop>
+					<Rank />
+				</el-icon>
 				<TextEditor
 					class="season-name"
 					:value="props.season.title"
@@ -92,11 +94,14 @@ const props = withDefaults(
 		lastEpisodeId?: string;
 		/** 来源系列标题，仅在合并后的系列里传入 */
 		groupTitle?: string;
+		/** 是否允许拖拽调整季顺序；季详情页只有一季，没有顺序可调 */
+		sortable?: boolean;
 	}>(),
 	{
 		activeEpisodeId: '',
 		lastEpisodeId: '',
 		groupTitle: '',
+		sortable: true,
 	},
 );
 /** 标题编辑、集类型标记都是写操作，手机与只读设备上只读 */

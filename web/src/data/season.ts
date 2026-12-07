@@ -218,6 +218,76 @@ export class Season extends Common implements SeasonValue {
 		return season;
 	}
 
+	/**
+	 * 简介：空串表示清空。
+	 *
+	 * 季资料是聚合端点，这里不按字段做乐观更新，统一走 `updateProfile()` 后整体替换：
+	 * 同步确认页可能同时改多个字段，逐字段回填容易与返回值打架。
+	 */
+	public async updateDescription(description: string) {
+		const patch: SeasonProfilePatch = { description: description.trim() };
+		const season = await this.requestStatus.run('profile', () => updateSeasonProfile(this.id, patch));
+		this.applyDto(season);
+	}
+
+	/** 上线时间；年月必填，清除走 `removeDate()` */
+	public async updateDate(year: number, month: number) {
+		const patch: SeasonProfilePatch = { date: { year, month } };
+		const season = await this.requestStatus.run('profile', () => updateSeasonProfile(this.id, patch));
+		this.applyDto(season);
+	}
+
+	/** 清除上线时间（`date: null`），界面回落到所属系列 */
+	public async removeDate() {
+		const patch: SeasonProfilePatch = { date: null };
+		const season = await this.requestStatus.run('profile', () => updateSeasonProfile(this.id, patch));
+		this.applyDto(season);
+	}
+
+	/** 整体覆盖类型集合；空数组表示清空 */
+	public async updateTypes(types: number[]) {
+		const patch: SeasonProfilePatch = { types: [...types] };
+		const season = await this.requestStatus.run('profile', () => updateSeasonProfile(this.id, patch));
+		this.applyDto(season);
+	}
+
+	/** 状态；0 表示清除（回到「未设置」），与系列侧 `DELETE /series/:id/status` 同一语义 */
+	public async updateStatus(status: number) {
+		const patch: SeasonProfilePatch = { status };
+		const season = await this.requestStatus.run('profile', () => updateSeasonProfile(this.id, patch));
+		this.applyDto(season);
+	}
+
+	/** 清除状态 */
+	public async removeStatus() {
+		await this.updateStatus(0);
+	}
+
+	// region 详情页共用的「资料字段」表面（见 `data/profile.ts`）
+	/**
+	 * 季资料是一个聚合端点，四个字段共用同一个写库状态。
+	 *
+	 * 组件按字段分别读 `descriptionRef / dateRef / typesRef / statusRef`，
+	 * 这里都指向 `profile`：一次请求期间四个控件的 loading 同时亮起是正确的表现
+	 * （它们确实是同一次写入），比拆出四个永远同步的键更诚实。
+	 */
+	public get descriptionRef() {
+		return this.profileRef;
+	}
+
+	public get dateRef() {
+		return this.profileRef;
+	}
+
+	public get typesRef() {
+		return this.profileRef;
+	}
+
+	public get statusRef() {
+		return this.profileRef;
+	}
+	// endregion
+
 	/** 服务端返回完整季 DTO，用它整体覆盖本地字段（episodes 由 `setEpisodes` 单独维护） */
 	private applyDto(season: ISeason) {
 		for (const key of Object.keys(this.values) as Array<keyof SeasonValue>) {

@@ -1,0 +1,67 @@
+# 季详情页 `/season/:seasonId`
+
+季详情页把「按季」视图里的季卡片落成一个完整页面：一季一页，头图、资料、集列表、
+播放都在这一页完成。页面是 `web/src/views/season/[seasonId].vue`，路由名 `Season`
+（`WebRoute.SEASON`），id 为 32 位十六进制——`extendRoute` 对 `:seriesId` 与 `:seasonId`
+加同一条约束，`/season/abc` 提前 404，不会落到系列详情页。
+
+## 页面内容
+
+| 区域     | 实现                                                                                                                                            |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 面包屑   | 回所属系列详情页（`/<seriesId>/<name>`）；成员系列的季也回到主系列，避免落到「按系列视图看不到」的页面                                          |
+| 头图     | 季图集 → 系列图集 → 同系列其它季首图（与 `entries.ts` 的封面回落同序，只是整组轮播）；多图时右上角有排序入口                                    |
+| 标题     | 季标题，可编辑（空标题 = 恢复季目录名，用服务端返回值纠正本地值）                                                                               |
+| 资料区   | `DetailMetadata` + `DetailDescription`，写入走季资料聚合端点                                                                                    |
+| 集列表   | 复用 `DetailSeason`（`sortable=false` 去掉季拖拽手柄），整页一个季、进入即展开；**折叠标题保留**（季名 + 集数），它同时是集列表的标题行与吸顶行 |
+| 播放     | `VideoBox.openAndPlay()`；`PLAYER_PLAYLIST` **只含本季**，跨季连播属于系列详情页的语义                                                          |
+| 找不到季 | `router.replace` 回首页，不落到系列详情页（那里没有这个季）                                                                                     |
+
+## 资料字段的回落
+
+季字段可能整块没填（老数据、只同步了某一季）。列表条目早就在 `entries.ts` 里回落到
+系列主节点，详情页必须用同一套规则，否则会出现「列表有日期、详情空白」。
+
+回落由 `utils/seasonProfile.ts` 的 `createSeasonProfile()` 实现，**只影响展示与控件初值**：
+
+| 字段          | 回落条件                             |
+| ------------- | ------------------------------------ |
+| `description` | 空串                                 |
+| `date`        | 年月任一缺失（半截日期不算有效日期） |
+| `types`       | 空数组                               |
+| `status`      | `0`（未设置哨兵）                    |
+
+编辑仍然只写季字段：写空就是清空季字段，之后继续回落，**不会把系列的值复制进季**。
+首帧季数据还没到时用 `emptyProfile()` 占位（读空值、写空实现），否则控件读 `season.types.length`
+会因为季是空对象直接抛错。
+
+## 共用「资料字段」表面
+
+元数据控件（类型 / 状态 / 上线时间 / 简介）只认 `data/profile.ts` 的两个接口：
+
+- `EditableProfile`：`description / date / types / status` + 四个 `xxxRef` + 六个 `update*` / `remove*`；
+- `DescriptionTarget`：简介编辑只需要读值与提交。
+
+系列详情页直接传 `Series`，季详情页传 `createSeasonProfile()` 的包装对象；控件本身只写一份。
+季侧新增的 `updateDescription / updateDate / removeDate / updateTypes / updateStatus / removeStatus`
+全部落到 `PUT /data/season/:seasonId/profile`（**不新增单字段端点**：季资料本就是聚合补丁语义）。
+
+## 与系列详情页的关系
+
+两页共用：`DetailImage`、`DetailMetadata`、`DetailDescription`、`DetailSeason`（集列表与集排序）、
+`VideoBox`、`PLAYER_PLAYLIST`、`DETAIL_SERIES_DATA`。差异只有页面自己的骨架：
+
+| 项目     | 系列详情页                           | 季详情页                       |
+| -------- | ------------------------------------ | ------------------------------ |
+| 季面板   | `el-collapse` accordion，可折叠/排序 | 单个展开项，可折叠但禁止季拖拽 |
+| 播放列表 | 全部季拼接（含合并成员）             | 只含本季                       |
+| 返回     | 浏览器返回                           | 面包屑回系列                   |
+| 浏览记录 | 只在 `VideoBox.setVideo()` 时写入    | 同左（打开页面不记）           |
+
+## 验证
+
+- `test/web/entry-target.test.ts`：季条目进季详情、系列条目进系列详情、缺季 id 时退化。
+- `test/web/season-profile.test.ts`：四类回落、半截日期、无回落来源、写操作只落季、loading 透传。
+- 浏览器实测（Edge + playwright-core，1440×900 与 375×812）：头图回落系列图集、资料区回落系列值、
+  集列表标题栏（季名 + 集数）与集卡片正常、窄屏隐藏所属系列标签（面包屑已表达）、
+  系列详情页两个季面板无回归。

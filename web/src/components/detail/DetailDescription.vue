@@ -18,7 +18,7 @@
 		</div>
 		<!-- 没有简介时不留一块空白：标题与编辑入口还在，点编辑可以直接写 -->
 		<div
-			v-if="props.series.description || editing"
+			v-if="props.profile.description || editing"
 			ref="bodyRef"
 			class="body"
 			:class="{ collapsed: collapsed && !editing }"
@@ -26,7 +26,7 @@
 			<TextEditor
 				ref="editorRef"
 				v-model:editing="editing"
-				:value="props.series.description"
+				:value="props.profile.description"
 				:loading="status.modifyDescription"
 				:disabled="props.disabled || !editable"
 				:hide-edit-icon="editing || status.modifyDescription"
@@ -47,13 +47,17 @@
 </template>
 
 <script setup lang="ts">
-import type { Series } from '@/data/series';
+import type { DescriptionTarget } from '@/data/profile';
 import { useResizeObserver } from '@vueuse/core';
 import { Edit } from '@element-plus/icons-vue';
 import { useEditable } from '@/utils/permission';
 
+/**
+ * 只依赖「读简介 / 提交简介」两项能力：系列详情页与季详情页共用这一个组件，
+ * 写入目标不同，但排版、折叠与编辑交互完全一致。
+ */
 const props = defineProps<{
-	series: Series;
+	profile: DescriptionTarget;
 	disabled: boolean;
 }>();
 
@@ -170,7 +174,7 @@ useResizeObserver(bodyRef, (entries) => {
 
 // 切换系列后描述变了，重新判断是否值得折叠（先展开再量自然高度）
 watch(
-	() => props.series.description,
+	() => props.profile.description,
 	() => {
 		collapsed.value = false;
 		void nextTick(() => measure(true));
@@ -192,7 +196,7 @@ function editDescription() {
  */
 async function endEditDescription(value: string) {
 	status.onModifyDescription();
-	await props.series.updateDescription(value.trim());
+	await props.profile.updateDescription(value.trim());
 	status.offModifyDescription();
 }
 </script>

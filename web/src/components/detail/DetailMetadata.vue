@@ -16,10 +16,10 @@
 </template>
 
 <script setup lang="ts">
+import type { EditableProfile } from '@/data/profile';
 import { DETAIL_SERIES_DATA } from '@/config/symbol';
-import { Series } from '@/data/series';
 
-const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
+const series = inject<ComputedRef<EditableProfile>>(DETAIL_SERIES_DATA)!;
 </script>
 
 <style scoped lang="scss">

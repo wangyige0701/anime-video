@@ -6,8 +6,10 @@
  * 否则「列表有日期、详情空白」这类分叉迟早出现。
  */
 
+import type { RouteLocationRaw } from 'vue-router';
 import type { SeasonIndexItem, SeriesIndexItem } from '~types/videos';
 import { isSeasonEntry } from '~shared/season-entry';
+import { WebRoute } from '~shared/web-route-config';
 import { applySeriesQuery, type SeriesDateRange, type SeriesQueryItem, type SeriesSortMode } from './seriesQuery';
 
 /** 首页展示方式：按系列（现状）或按季（每季独立成卡） */
@@ -168,6 +170,20 @@ export function buildEntries<T extends SeriesIndexItem>(list: T[], mode: IndexDi
 		}
 	}
 	return entries;
+}
+
+/**
+ * 条目卡片的跳转目标（唯一实现）。
+ *
+ * 季条目进季详情页（`/season/:seasonId`），系列条目进系列详情页。
+ * 系列条目的 `series` 在按系列模式下必然是主系列（成员已被 `buildEntries` 排除），
+ * 不需要再按 `mainSeriesId` 反查一次。
+ */
+export function entryTarget(entry: IndexEntry): RouteLocationRaw {
+	if (entry.kind === 'season' && entry.seasonId) {
+		return { name: WebRoute.SEASON, params: { seasonId: entry.seasonId } };
+	}
+	return { name: WebRoute.DETAIL, params: { seriesId: entry.series.id, name: entry.series.name } };
 }
 
 /**

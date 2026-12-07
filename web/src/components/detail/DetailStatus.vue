@@ -42,7 +42,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Series } from '@/data/series';
+import type { EditableProfile } from '@/data/profile';
 import { DETAIL_SERIES_DATA } from '@/config/symbol';
 import { useEditable } from '@/utils/permission';
 import { writableSeriesStatus } from '~shared/series-status';
@@ -50,7 +50,7 @@ import { CircleCloseFilled } from '@element-plus/icons-vue';
 
 const popover = useTemplateRef('popover');
 const detailStatuses = writableSeriesStatus;
-const series = inject<ComputedRef<Series>>(DETAIL_SERIES_DATA)!;
+const series = inject<ComputedRef<EditableProfile>>(DETAIL_SERIES_DATA)!;
 /** 状态同样只读：手机上误触会把整季标成「已完结」之类 */
 const editable = useEditable();
 const visible = ref(false);

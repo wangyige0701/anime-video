@@ -19,7 +19,7 @@
 				</div>
 				<DetailMetadata />
 				<!-- 桌面：简介留在信息列里，紧跟在标题与元数据下面 -->
-				<DetailDescription v-if="!isMobile" :series="series.value" :disabled="status.waiting" />
+				<DetailDescription v-if="!isMobile" :profile="series.value" :disabled="status.waiting" />
 			</div>
 		</div>
 
@@ -30,7 +30,7 @@
 		<DetailDescription
 			v-if="isMobile"
 			class="description-block"
-			:series="series.value"
+			:profile="series.value"
 			:disabled="status.waiting"
 		/>
 

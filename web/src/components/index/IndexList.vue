@@ -12,7 +12,7 @@
 				v-else-if="segment.entry.kind === 'season'"
 				class="item"
 				:entry="segment.entry"
-				:target="targetOf(segment.entry)"
+				:target="entryTarget(segment.entry)"
 				:replace="props.replace"
 				:last-viewed="isLastViewed(segment.entry)"
 				collectible
@@ -67,13 +67,11 @@ import { endReachedEmitter } from '@/events/end-reached';
 import { refreshEmitter } from '@/events/refresh';
 import { useIndexFilterStore } from '@/stores/indexFilter';
 import { useLibraryStore } from '@/stores/library';
-import { buildEntryPage, type IndexEntry } from '@/utils/entries';
+import { buildEntryPage, entryTarget, type IndexEntry } from '@/utils/entries';
 import { groupSeriesByMonth } from '@/utils/seriesQuery';
 import { buildMergeOwnerIndex, getGroupMembers, getMergeCovers } from '@/utils/seriesMerge';
 import { getSeriesCoverUrl } from '@/utils/series';
 import { useCanManage } from '@/utils/permission';
-import type { RouteLocationRaw } from 'vue-router';
-import { WebRoute } from '~shared/web-route-config';
 import SeasonCard from './SeasonCard.vue';
 import { useSeriesDrag } from './useSeriesDrag';
 
@@ -244,19 +242,6 @@ watch(
  */
 function membersOf(series: Series) {
 	return getGroupMembers(series, seriesById.value);
-}
-
-/**
- * 季卡片的跳转目标。
- *
- * 设计里季条目的 href 是 `/season/<seasonId>`，但季详情页还没落地（P3），
- * 现在指向所属**主系列**的详情页：至少能一眼看到这一季在整部作品里的位置。
- * 季详情页上线后，这里改成 `{ name: WebRoute.SEASON, params: { seasonId: entry.key } }`，
- * 页面其余部分都不用动。
- */
-function targetOf(entry: IndexEntry<Series>): RouteLocationRaw {
-	const main = seriesById.value.get(entry.mainSeriesId) ?? entry.series;
-	return { name: WebRoute.DETAIL, params: { seriesId: main.id, name: main.name } };
 }
 
 /**

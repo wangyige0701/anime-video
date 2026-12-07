@@ -67,7 +67,7 @@
 
 虽然 `api/season.ts`、`api/episode.ts` 还提供按 ID 或父级查询的独立请求函数，但当前 `Season`、`Episode` 类没有静态加载入口，现有对象树统一由 `Series.getSeriesDetail()` 装配。组件不要绕过 Series 入口直接请求后塞入局部数组，否则会破坏实例 cache 和关系 bind cache 的一致性。
 
-详情页通过 `useVideoStore().getSeriesDetail()` 获取 `Series`，将其放入浅响应容器，并通过 `DETAIL_SERIES_DATA` provide 给剧集选择等后代组件。播放时从当前 `Series -> Season -> Episode` 组合 `VideoPlayData` 交给 player store；数据实体本身不保存播放进度或播放器状态。
+详情页通过 `useVideoStore().getSeriesDetail()` 获取 `Series`，将其放入浅响应容器，并通过 `DETAIL_SERIES_DATA` provide 给剧集选择等后代组件；季详情页 `/season/:seasonId`（`views/season/[seasonId].vue`）provide 的是季资料的 `EditableProfile` 包装（`utils/seasonProfile.ts`），元数据控件因此只写一份。播放时从当前 `Series -> Season -> Episode` 组合 `VideoPlayData` 交给 player store；数据实体本身不保存播放进度或播放器状态。
 
 播放器不在路由里，`VideoBox` 是 fixed 浮层；详情页用 `onBeforeRouteLeave` 拦住返回——播放器可见时 `close()` 并取消导航（`vue-router` 会恢复地址），这样手机按返回是「退出播放」而不是「回首页」。`VideoBox.close()` 内含退出全屏，外部关闭一律走它，不要直接调 `hide()`。
 移动端（`device.mobile`）的浮层铺满整屏、连固定定位的 header 一起盖住：播放器打开时它就是这一屏的全部内容，留一条搜索框在外面会让画面上下不对称，退出全屏（播放器仍开着）时也像页面缺了一块。标题与控制栏各自用 `env(safe-area-inset-top)` 让开刘海，不要靠整体下移遮罩来避让。**网页侧不要为「顶部栏被状态栏压住」写任何补偿**：那是壳退出全屏时没恢复 `decorFits` 导致的（见 `docs/changes/android/2026-12-03-exit-fullscreen-restore-insets.md`），改遮罩位置只会把问题移到别处。遮罩是纯黑——16:9 上下各留近 300px，半透明会透出详情页内容，反而像播放器没打开。
@@ -99,7 +99,8 @@
 - 默认 `sortMode` 为 `date`：月份倒序、同月按名称升序、无上线时间的条目排在最后；`name` 模式下整体按拼音名称排序。
 - `Series.querySeries()` 返回过滤排序后的完整列表，`Series.getAllSeries()` 返回未过滤的全量列表（供时间轴构建刻度），二者同样先完成初始化。
 - `IndexList.vue` 的列表数据由 `utils/entries.ts` 的 `buildEntryPage()` 现算：**先取全量系列 → 展开条目 → 过滤排序 → 截取到已加载页数**，每次翻页整份替换而不是追加。关键词（`keyword` prop）、过滤条件或展示方式变化时页码归 1 重算，用请求版本号丢弃过期响应。`followDisplayMode` 只由首页开启，搜索页恒按系列（否则同一部作品会出现两张卡）。
-- 首页按季展示时卡片是 `components/index/SeasonCard.vue`（复用 `series-grid` / `image` 混入，不画合并叠层、不参与拖拽），右上角角标显示所属系列；季卡片的 `mainSeriesId` 是合并组主系列，收藏与「上次看到」都按它落库。季详情页尚未落地，季卡暂时指向主系列详情页（`IndexList.targetOf()` 一处可改）。
+- 首页按季展示时卡片是 `components/index/SeasonCard.vue`（与 `SeriesCard` 共用 `EntryCard` 骨架，不画合并叠层、不参与拖拽），右上角角标显示所属系列；季卡片的 `mainSeriesId` 是合并组主系列，收藏与「上次看到」都按它落库。两种卡片的跳转目标统一由 `utils/entries.ts` 的 `entryTarget()` 决定：季条目进季详情页 `/season/:seasonId`，系列条目进系列详情页。
+- `vite.config.ts` 的 `extendRoute` 给 `:seriesId` / `:seasonId` 加 32 位十六进制约束，**必须幂等**：路由文件热更新时插件会在「已加过约束」的路径上再调一次，直接 `replace` 会拼成 `:seasonId([...])([...])`，正常地址全部落空、页面静默空白。写法是把「已含 `:param(`」当已完成。
 - 搜索是独立路由 `/search/:keyword`（`views/search/[keyword].vue`），关键词走路径参数，刷新与分享都能还原结果；输入框的跳转方式由 `utils/search.ts` 的 `planSearchNavigation()` 决定（搜索页内 `replace`、其它页面 `push`、清空后回首页），搜索页卡片以 `replace` 打开详情，返回不会回到搜索页。
 - 卡片是 `components/index/SeriesCard.vue`，首页与搜索页共用，`replace` 属性控制 `router-link` 是否替换历史记录。
 
@@ -120,6 +121,8 @@
 图片和类型的 `add/remove/set` 三个方法语义与服务端接口一致，本地乐观值按同一语义计算后再发请求：`add` 在现有值上追加（`utils/series.ts` 的 `mergeUnique()` 去重并保留顺序）、`remove` 从现有值中剔除入参项、`set` 直接覆盖。调用方只传本次增删的项，不要自己先拼出目标数组。类型与图片的追加在服务端也是幂等的，重复提交已存在的项不会写出重复记录。
 
 图片方法的入参是绝对路径（与 `series.images` 一致），发请求前会经 `getSeriesImageName(directory, image)` 转成系列目录内的文件名：服务端图片接口只接受文件名，直接传绝对路径会因二次拼接而查不到文件并被静默过滤。返回值仍以绝对路径写回 `images`，调用方无需自行转换。`updateSort()` 只更新实体的 sort 字段，不会自动重排已挂载的 seasons/episodes 数组。
+
+季详情页的骨架（头图回落、资料回落、集列表复用、播放列表只含本季）见 `docs/modules/web/season-detail.md`；它不新增第二套集列表，`DetailSeason` 通过 `sortable` 开关复用（只有一季，不需要季拖拽）；折叠标题栏保留，它同时是集列表的标题行与吸顶行。
 
 季与集的拖拽排序遵循同一套约定：以 `updateSort()` 的布尔返回值判断服务端是否成功，成功后对同容器其余项调用 `syncSort()` 对齐本地 `sort`，再通过 `series.setSeasons()` / `season.setEpisodes()` 回写关系数组；列表必须先复制为本地镜像，不能把 `series.seasons` / `season.episodes` 直接交给拖拽库。
 

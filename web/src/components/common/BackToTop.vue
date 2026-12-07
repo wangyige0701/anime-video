@@ -41,10 +41,10 @@ const emit = defineEmits<{
 	position: fixed;
 	right: 28px;
 	/**
-	 * 首页底部有一条贴底 5px 的过滤操作栏，高度由 `IndexFilterBar` 实测后发布到
-	 * `--filter-sheet-h`：桌面两行版式约 88px，窄屏展开态还会更高。这里取
+	 * 首页底部的工具条高度由 `IndexFilterBar` 实测后发布到 `--filter-sheet-h`
+	 * （桌面约 87px、窄屏收起 40px、展开更高）。这里取
 	 * `max(88px, 实测高度 + 5px + 16px)`，任何宽度下都不会压到它；
-	 * 别的页面没有这条栏（变量为空），回落到原来的 88px。
+	 * 别的页面没有这条栏（变量不存在），回落到 88px。
 	 */
 	bottom: max(88px, calc(5px + var(--filter-sheet-h, 0px) + 16px));
 	z-index: 900;
@@ -89,9 +89,9 @@ const emit = defineEmits<{
 	transform: translateY(8px);
 }
 
-// 窄屏底部多了标签栏（+ 安全区）和贴着它的过滤栏，按钮整体上移让开。
-// 首页的过滤栏会随标签数量整体向上撑开，高度由 `IndexFilterBar` 量出来挂在
-// `--filter-sheet-h` 上；取不到（别的页面）时按桌面那条 62px 的栏兜底。
+// 窄屏底部多了标签栏（+ 安全区）和贴着它的工具条，按钮整体上移让开。
+// 工具条高度由 `IndexFilterBar` 量出来挂在 `--filter-sheet-h` 上；别的页面没有这条栏，
+// 变量取不到时按 61px 兜底——与首页收起态（40px 条 + 5px 间距）接近，切页面时按钮不会上下跳。
 @include device.mobile {
 	.back-to-top {
 		right: 16px;

@@ -40,7 +40,8 @@
 关键词语义是「匹配条目自己的标题 + 简介」：季条目匹配季资料，不是系列字段。
 
 `buildEntryPage(all, mode, keyword, query, page, pageSize)` 一次完成「展开 → 过滤排序 → 截取」，
-首页与刷新管线都应走它；搜索页仍按系列（`buildIndexPage()`），不跟随 `displayMode`。
+首页与刷新管线都走它（原先的 `buildIndexPage()` 已被它取代，随本轮一并删除）；
+搜索页仍按系列（`Series.getSeriesByPage()` → `querySeries()`），不跟随 `displayMode`。
 
 ## 验证
 

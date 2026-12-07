@@ -232,6 +232,26 @@ describe('buildEntryPage', () => {
 		expect(page.items[0]!.key).toBe('s1');
 	});
 
+	it('按系列模式剔除合并成员，且已加载页数内保留前 N 页', () => {
+		const list = [
+			series('main', { title: '主系列', date: [2024, 5], mergedIds: ['member'] }),
+			series('member', { title: '成员系列', date: [2024, 4] }),
+			series('other', { title: '其它', date: [2024, 3] }),
+		];
+		const first = buildEntryPage(list, 'series', '', null, 1, 1);
+		expect(first.items.map((entry) => entry.key)).toEqual(['main']);
+		expect(first.total).toBe(2);
+
+		const two = buildEntryPage(list, 'series', '', null, 2, 1);
+		expect(two.items.map((entry) => entry.key)).toEqual(['main', 'other']);
+	});
+
+	it('空数据与非法页码给出空结果 / 回退第一页', () => {
+		expect(buildEntryPage([], 'season', '', null, 3, 10)).toEqual({ items: [], total: 0 });
+		const list = [series('only')];
+		expect(buildEntryPage(list, 'series', '', null, 0, 0).items).toHaveLength(1);
+	});
+
 	it('关键词匹配季资料而不是系列字段', () => {
 		const list = [
 			series('a', {

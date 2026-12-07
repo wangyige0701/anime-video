@@ -180,16 +180,15 @@ async function locate(seriesId: string) {
 @use '@/scss/token.scss' as token;
 
 .index {
-	// 过滤栏的高度不再在这里写死：桌面两行版式（展示方式 + 排序方式）与窄屏展开态的
-	// 高度都由 `IndexFilterBar` 自己撑开，实测后经 `--filter-sheet-h` 发布给浮件避让。
-	--filter-bar-gap: 5px;
+	// 工具条的高度不在这里写死：桌面两段式与窄屏展开态都由 `IndexFilterBar` 自己撑开，
+	// 实测值经 `--filter-sheet-h` 发布给列表底部留白与「回到顶部」避让。
 	width: 100%;
 	flex: 1;
 	display: flex;
 	flex-direction: column;
 }
 
-// 过滤栏贴在滚动容器底部，列表再长也不需要滚到末尾才能操作过滤
+// 工具条常驻在视口底部（桌面 fixed / 窄屏 sticky），列表再长也不用滚到末尾才能操作过滤
 .list {
 	flex: 1;
 	// 桌面工具栏是 fixed 的悬浮条，不占文档流：留出它的高度 + 离底间距，
@@ -238,7 +237,6 @@ async function locate(seriesId: string) {
 	.filter {
 		// 窄屏没有「整屏悬浮」这回事：底部被标签栏占着，工具栏回到文档流里的 sticky，
 		// 贴边内缩并浮在标签栏之上（sticky 会占位，列表不用再补 padding）
-		--filter-float-gap: 0px;
 		position: sticky;
 		left: auto;
 		right: auto;

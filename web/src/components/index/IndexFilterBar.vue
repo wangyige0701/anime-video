@@ -116,17 +116,16 @@ import { writableSeriesStatus } from '~shared/series-status';
 import { seriesTypes } from '~shared/series-types';
 
 /**
- * 首页底部过滤栏。
+ * 首页底部工具条。
  *
  * 两种版面是两套形态，不是同一套缩放：
- * - 桌面：三列。左列「筛选方式」，中间是标签 / 状态 / 时间轴，右列「展示方式」与「排序方式」
- *   上下两行——前两者决定「看哪些单位」，后者决定「怎么排」，同属列表呈现，放一列更连贯。
- * - 紧凑版面（窄屏 / 触屏）：整条栏自身向上撑开。第一行是「展示方式 + 排序方式 + 展开按钮」，
- *   第二行是「筛选方式 + 标签或时间轴」。展示方式留在第一行是刻意的：收起态只剩第一行，
- *   而切换按系列 / 按季是用户最可能反复动的开关，不该被收进面板里。
+ * - 桌面（`.bar-top` + `.content`）：上段是「展示 / 筛选 / 排序」三组小标签 + 分段控件（排序靠右），
+ *   下段是当前筛选方式的选项（标签组或时间轴）整行铺开，两段之间一条细线。
+ * - 紧凑版面（`.bar-compact` + `.content`）：上段是三组小分段控件（选项全部直接可见、点一下即选中），
+ *   下段是可收起的内容段，默认收起——一整块筛选常驻会吃掉小半屏。
  *
- * 紧凑版面默认收起，只留第一行：一整块筛选常驻会吃掉小半屏，手机上一进首页就该先看内容。
- * 点右侧箭头展开，展开态再点收回。
+ * 两段式而不是把所有控件挤成一行：三组控件加一长排标签需要约 1500px，1440 屏放不下，
+ * 裁切处的渐隐在浅紫底上又不明显，看起来像「断了半截」。
  */
 
 const filter = useIndexFilterStore();
@@ -157,7 +156,7 @@ const root = useTemplateRef('root');
  * 是 `position: fixed` 的全局浮件，不在这一栏的 DOM 里，拿不到它的尺寸；
  * 在样式里写死一个数字必然随标签数量与视口漂移，所以这里量出来交给 `--filter-sheet-h`。
  *
- * 桌面两行版式后这条栏不再是固定 62px，同样是量出来更稳。
+ * 桌面改成悬浮两段式后条高更不固定（87px 上下），同样是量出来更稳。
  */
 let sheetObserver: ResizeObserver | undefined;
 
@@ -213,6 +212,22 @@ function onDisplayChange(value: string | number | boolean) {
 	filter.setDisplayMode(value as IndexDisplayMode);
 }
 
+/** 紧凑开关的单个选项；`title` 是完整说明（选项本身只放得下两个字） */
+interface CompactOption {
+	label: string;
+	value: string;
+	title?: string;
+}
+
+/** 紧凑版面的一组开关：一个标签、一组选项、当前值，以及选中后的落点 */
+interface CompactGroup {
+	key: string;
+	label: string;
+	current: string;
+	options: CompactOption[];
+	apply: (value: string) => void;
+}
+
 /**
  * 紧凑版面的三组开关。
  *
@@ -221,42 +236,35 @@ function onDisplayChange(value: string | number | boolean) {
  * 窄屏放不下完整文案，所以每个选项收成两个字（系列 / 按季、标签 / 状态 / 时间、上线 / 名称），
  * 完整说明放在 `title` 里；三段之间用竖线分隔，避免被读成同一组选项。
  */
-const compactGroups = computed(() => {
-	const displayShort: Array<{ label: string; value: string; title?: string }> = [
-		{ label: '系列', value: 'series', title: '按系列' },
-		{ label: '按季', value: 'season' },
-	];
-	const sortShort: Array<{ label: string; value: string; title?: string }> = [
-		{ label: '上线', value: 'date', title: '按上线时间' },
-		{ label: '名称', value: 'name', title: '按名称' },
-	];
-	return [
-		{
-			key: 'display',
-			label: '展示',
-			current: filter.displayMode as string,
-			options: displayShort,
-			apply: (value: string) => filter.setDisplayMode(value as IndexDisplayMode),
-		},
-		{
-			key: 'mode',
-			label: '筛选',
-			current: filter.mode as string,
-			options: modeOptions.map((item) => ({
-				label: item.label,
-				value: item.value as string,
-			})) as Array<{ label: string; value: string; title?: string }>,
-			apply: (value: string) => filter.setMode(value as SeriesFilterMode),
-		},
-		{
-			key: 'sort',
-			label: '排序',
-			current: filter.sortMode as string,
-			options: sortShort,
-			apply: (value: string) => filter.setSortMode(value as SeriesSortMode),
-		},
-	];
-});
+const compactGroups = computed<CompactGroup[]>(() => [
+	{
+		key: 'display',
+		label: '展示',
+		current: filter.displayMode,
+		options: [
+			{ label: '系列', value: 'series', title: '按系列' },
+			{ label: '按季', value: 'season' },
+		],
+		apply: (value) => filter.setDisplayMode(value as IndexDisplayMode),
+	},
+	{
+		key: 'mode',
+		label: '筛选',
+		current: filter.mode,
+		options: modeOptions.map((item) => ({ label: item.label, value: item.value })),
+		apply: (value) => filter.setMode(value as SeriesFilterMode),
+	},
+	{
+		key: 'sort',
+		label: '排序',
+		current: filter.sortMode,
+		options: [
+			{ label: '上线', value: 'date', title: '按上线时间' },
+			{ label: '名称', value: 'name', title: '按名称' },
+		],
+		apply: (value) => filter.setSortMode(value as SeriesSortMode),
+	},
+]);
 </script>
 
 <style scoped lang="scss">
@@ -398,17 +406,15 @@ const compactGroups = computed(() => {
 }
 
 /**
- * 紧凑版面：窄屏放不下三组控件，上排改成两行小网格。
+ * 紧凑版面：一条 40px 的分段条 + 可收起的内容段。
  *
- * - 第一行「展示 + 排序」、第二行「筛选 + 展开按钮」：**三个开关在收起态也都能直接点**。
- *   曾经把筛选折进面板，结果是手机上要先展开才能换筛选维度，而换维度本身是高频操作；
- *   两行三组控件约 77px，比「一行控件 + 一整块标签面板」省得多。
- * - 筛选与内容**不并排**：375 屏并排只剩 187px，时间轴会被挤到看不清刻度。
- *   展开箭头挨着筛选，语义上就是「展开这一维度的选项」。
- * - 内容作为第三段整行铺开，收起时整段隐藏，条高由内容决定。
+ * 三组分段控件必须在一行里全部露出选项（用户明确要求收起态也能直接选），
+ * 完整文案放不下，所以选项收成两个字；组与组之间用竖线分隔，避免被读成同一组。
+ * 内容段在下面整行铺开，收起时由 `v-show` 隐藏，条高由内容决定。
  */
 @include device.mobile {
 	.filter-bar {
+		// 标签组里每个选项的最小高度（`IndexFilterOptions` 的 `.option` 读它）
 		--filter-row-h: 30px;
 		--filter-gap: 6px;
 		--filter-pad-x: 10px;
@@ -425,9 +431,8 @@ const compactGroups = computed(() => {
 	/**
 	 * 紧凑版面的开关行：三组小分段控件，选项全部直接可见。
 	 *
-	 * 行高 26px、整条收起态约 40px：三组都要显示选项，客单价只能靠「两个字 + 紧凑分段」
-	 * 压出来——375 屏可用宽度 315px，三个完整分段控件（约 400px）放不下一行，
-	 * 分两行又要 86px，会把列表压掉一行半（这版之前就踩过）。
+	 * 每项 24px、轨道 28px、整条收起态 40px：375 屏可用宽度 315px，三个完整分段控件
+	 * （约 400px）放不下一行，因此选项收成两个字；分成两行又要 86px，会把列表压掉一行半。
 	 */
 	.bar-compact {
 		display: flex;
@@ -520,12 +525,6 @@ const compactGroups = computed(() => {
 		overscroll-behavior: contain;
 		// 底沿压一条暗边：最后一行被裁掉一半时能看出「下面还有」，而不是像排版出错
 		box-shadow: inset 0 -14px 14px -14px rgba(#000, 0.5);
-	}
-
-	// 分组标签、分隔线与弹性空白都只在桌面版式里存在
-	.group-label,
-	.separator {
-		display: none;
 	}
 }
 </style>

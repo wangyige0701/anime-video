@@ -58,7 +58,7 @@ export interface IndexEntry<T extends SeriesIndexItem = SeriesIndexItem> extends
  * 由各主系列的 `mergedIds` 反推，不依赖服务端新增字段；悬空 id 自然被忽略
  * （那些成员不在列表里）。
  */
-export function buildMemberToMain(list: SeriesIndexItem[]): Map<string, string> {
+function buildMemberToMain(list: SeriesIndexItem[]): Map<string, string> {
 	const result = new Map<string, string>();
 	for (const series of list) {
 		for (const memberId of series.mergedIds ?? []) {
@@ -173,8 +173,8 @@ export function buildEntries<T extends SeriesIndexItem>(list: T[], mode: IndexDi
 /**
  * 首页分页数据。
  *
- * 与 `buildIndexPage()` 的差别只有「先展开条目」：筛选、排序、截断复用同一套规则，
- * 搜索页仍走系列维度（设计 5.1 明确只有首页跟随展示方式）。
+ * 「先展开条目，再复用同一套筛选 / 排序 / 截断」：搜索页仍走系列维度
+ * （设计 5.1 明确只有首页跟随展示方式），因此不复用这个入口。
  */
 export function buildEntryPage<T extends SeriesIndexItem>(
 	all: T[],

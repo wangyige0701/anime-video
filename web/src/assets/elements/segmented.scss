@@ -7,20 +7,18 @@
  * 视觉语言与首页窄屏那条紧凑分段条一致：**深色内凹轨道 + 主题色实底滑块**。
  *
  * - 轨道用半透明黑而不是 `d-*` 主题梯度：`d-3` 只比过滤栏底色暗一档，整组控件
- *   看起来像浮在栏上的几粒文字；`rgba(#000, .26)` 才是「凹进去的一条槽」，
- *   未选中项也因此有了参照物。再补一圈内侧亮描边，边界在任何主题下都立得住。
+ *   看起来像浮在栏上的几粒文字。0.3 是试出来的：再浅滑块会「融进轨道」，
+ *   再深整条槽变成一根黑条，比控件本身还抢眼。
  * - 未选中文字提到 `l-9`（正文色）：轨道变深后压一档就发灰，看不清有哪几个选项。
- * - 选中滑块用 `primary` + 白字 + 加粗 + 内高光/外投影，和轨道里的未选中项拉开层次；
- *   组件默认的 `active` / `hover` 取 `--el-fill-color-*`，在深色主题下会发白，一并换掉。
+ * - 选中滑块用 `primary` + 白字 + 内侧亮环 + 轻投影；不加粗——13px 中文加粗会显挤。
+ *   组件默认的 hover / active 取 `--el-fill-color-*`，在深色主题下会发白，一并换掉。
  *
- * PC 与手机共用这一套，差异只在尺寸（PC 用组件自身的 small 尺寸与 14px 字号，
- * 窄屏由 `IndexFilterBar` 自己的紧凑分段条承担，不经过这里）。
+ * PC 与手机共用这一套；窄屏首页那条由 `IndexFilterBar` 自己实现（参数与此保持一致）。
  */
 body {
 	.el-segmented {
-		// 自定义属性里的颜色函数必须 `#{}` 插值：直接写 `rgba(#000, .26)` 会被原样输出，
-		// 浏览器把它当合法但无效的值丢掉，轨道就变成透明的（踩过一次）
-		// 轨道比栏底色暗一档：够看出「凹槽」，又不至于变成一条黑条
+		// 自定义属性里的颜色函数必须 `#{}` 插值：直接写 `rgba(#000, .3)` 会被 Sass 原样输出，
+		// 浏览器当作非法值丢掉，轨道就变成透明的（踩过一次）
 		--el-segmented-bg-color: #{rgba(#000, 0.3)};
 		--el-segmented-color: #{map.get(token.$theme, 'l-9')};
 		--el-segmented-item-selected-bg-color: #{map.get(token.$theme, 'primary')};
@@ -31,29 +29,25 @@ body {
 		--el-segmented-item-active-bg-color: #{rgba(#000, 0.2)};
 		--el-segmented-item-disabled-color: #{map.get(token.$theme, 'l-4')};
 		--el-segmented-padding: 2px;
-		--el-segmented-item-selected-box-shadow: none;
-		border-radius: 8px;
 		// 内侧一圈亮描边：主题底色深浅不一，只靠背景色差有时看不出轨道边界
 		box-shadow: inset 0 0 0 1px rgba(#fff, 0.12);
 
-		// PC 的分段控件比组件默认的 small 高一档：24px 里扣掉内边距只剩 18px 滑块，
-		// 14px 的中文挤在中间很局促（用户反馈「滑块高度太小、文字很挤」）。
-		// 收到 28 + 13px：既比默认宽松，又不至于像一颗大按钮。
+		// 组件默认 small 是 24px，扣掉内边距只剩 18px 滑块，14px 中文挤在中间很局促
+		// （用户反馈「滑块高度太小、文字很挤」）；收到 28 + 13px，比默认宽松又不至于像颗大按钮。
+		// 圆角也只改 small：`--large`（40px）继续用组件默认值。
 		&.el-segmented--small {
 			min-height: 28px;
 			font-size: 0.8125rem;
+			border-radius: 8px;
 		}
 
-		.el-segmented__group {
-			border-radius: 6px;
-		}
-
+		// 悬浮 / 按下的底色要跟着轨道圆角，否则直角块会从圆角槽里戳出去
 		.el-segmented__item {
 			border-radius: 6px;
 		}
 
 		// 文字垂直居中：组件默认 `line-height: normal`，标签盒比字形高，
-		// 父级 flex 居中后看起来仍偏下一点点；固定 1.2 倍行高让盒子和字形同心中
+		// 父级 flex 居中后看起来仍偏下一点点；固定 1.2 倍行高让盒子与字形同心
 		.el-segmented__item-label {
 			line-height: 1.2;
 		}
@@ -62,7 +56,6 @@ body {
 		// 外投影把滑块和轨道分开
 		.el-segmented__item-selected {
 			border-radius: 6px;
-			// 内侧亮环 + 轻投影：勾出滑块的边，但不要重到像一颗按钮
 			box-shadow:
 				inset 0 0 0 1px rgba(#fff, 0.28),
 				0 1px 3px rgba(#000, 0.3);

@@ -14,6 +14,8 @@ import {
 import { seriesMergeSchema, mergedSeasonOrderSchema } from '~server/src/schema/series-merge';
 import { bangumiImageDownloadSchema, imageOrderSchema } from '~server/src/schema/images';
 import { downloadSubjectImages, normalizeDownloadInput } from '~server/src/integrations/bangumi/images';
+import { rateLimiter } from '~server/src/security/rate-limit';
+import { assertDiskSpace } from '~server/src/utils/disk';
 import { seriesTypes } from '~shared/series-types';
 import { ApiError } from '~server/src/error';
 
@@ -170,7 +172,11 @@ export class SeriesController {
 	public async downloadBangumiImages(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
 		const { subjectIds, sizes } = ctx.request.body as { subjectIds: number[]; sizes: string[] };
 		const input = normalizeDownloadInput(subjectIds, sizes);
+		// 一次能拉十几张图、每张都可能来自海外 CDN：先按动作限流，再确认磁盘还够用。
+		// 两步失败都是 4xx，且都发生在发请求之前——不消耗上游流量、不留下半个文件。
+		rateLimiter.consume('imageDownload', seriesId);
 		const series = await Series.getSeriesById(seriesId);
+		await assertDiskSpace(series.getDirectory());
 		const result = await downloadSubjectImages(series, input.subjectIds, input.sizes);
 		ctx.log.info(
 			{

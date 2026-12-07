@@ -1,0 +1,47 @@
+/**
+ * 写操作的限流边界。
+ *
+ * 这些动作的共同点是**一次点击会产生不可忽略的副作用**：拉远端、写磁盘、建目录。
+ * 上限放在共享层，服务端拦截与前端提示用同一份数字，避免「页面说还能点、服务端却 429」。
+ *
+ * 窗口统一 10 分钟：
+ * - 太短会误伤正常调整（连续建两季、补几张封面）；
+ * - 太长等于把上限变成「一天能建几个」。10 分钟足以拦住脚本与手滑。
+ *
+ * 限流只是**兜底**，不是配额：真正的并发约束在各自的实现里（图片串行、上传分片），
+ * 这里只保证「同一个动作不会被无限重复触发」。
+ */
+
+/** 计数窗口 */
+export const RATE_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * 每个动作在一个窗口内的上限。
+ *
+ * 取值来自设计 `04` 第八节；新增写接口时**必须**在这里登记，否则默认不限流。
+ */
+export const RATE_LIMITS = {
+	/** 新建系列 / 新建季 */
+	createSeries: 10,
+	createSeason: 10,
+	/** 创建上传会话 */
+	uploadSession: 20,
+	/** 批量下载 Bangumi 封面 */
+	imageDownload: 30,
+	/** 创建下载任务（蜜柑 → 下载器） */
+	downloadTask: 20,
+	/** 清理脚本的 HTTP 触发入口 */
+	prune: 1,
+} as const;
+
+export type RateAction = keyof typeof RATE_LIMITS;
+
+/** 动作的中文名，用于 429 文案：「新建系列过于频繁」比「rate limited」可读 */
+export const RATE_ACTION_LABELS: Record<RateAction, string> = {
+	createSeries: '新建系列',
+	createSeason: '新建季',
+	uploadSession: '创建上传会话',
+	imageDownload: '下载封面',
+	downloadTask: '创建下载任务',
+	prune: '清理文件',
+};

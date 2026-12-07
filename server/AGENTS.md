@@ -370,6 +370,15 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - **NAS / 无头部署靠管理码**：那台机器上没有浏览器，管理只能从另一台 PC 做。在服务机上执行 `pair code --admin`，在那台 PC 的页面输入即可；权限存在 cookie 里（10 年），之后一直有效。
 - **`/data` 下没有「客户端自己产生」的写数据**：播放进度、收藏、历史都存在设备本地（前端 `storage` 的 IndexedDB，安卓壳走原生 SQLite），服务端只存片库。所以把 `/data` 的写操作收归本机与管理设备不影响手机。新增写接口默认继承这条规则，不需要单独登记；新增只读接口也默认对局域网开放。
 - **升级前的 token 没有 `scope` 字段**，一律按只读处理——它们都是「局域网只能看」时期的产物。要升成管理设备，用管理码重新配对。
+
+## 写操作的限流与磁盘阈值
+
+权限回答「能不能做」，这两层回答「现在做合不合适」：
+
+- **限流**：`src/security/rate-limit.ts` 的 `rateLimiter`（进程内滑动窗口，10 分钟窗口）。上限表在 `shared/security-limits.ts` 的 `RATE_LIMITS` 里按动作登记（新建系列/季 10 次、上传会话 20 次、图片下载 30 次、下载任务 20 次、清理 1 次）。**新增写接口必须先在表里登记动作并调用 `consume(action, key?)`**，否则默认不限流；超限抛 `429`，文案由 `RATE_ACTION_LABELS` 拼，带剩余秒数。按动作、按 `key`（如系列 id）分子计数，不要用一个全局计数——「建两个系列」和「下三十张封面」的合理频率完全不同。
+- **磁盘阈值**：`src/utils/disk.ts` 的 `assertDiskSpace(target)` 用 `fs.statfs` 的 `bavail × bsize`（不含 root 保留块）比对 `server.diskFreeMinBytes`（默认 2GiB），不足抛 `507`。写入类操作在**开始之前**调用：目录、图片、分片都不要「做到一半才发现没空间」。`statfs` 的 `ENOENT` 不吞——路径错了和空间不足是两回事。
+- 两层都必须在**发请求/建文件之前**执行：失败时不消耗上游流量、不留下半个文件。
+- **不再新开状态码**：429 与 507 已加进 `shared/http-status.ts` 的 `Status`；前端统一错误提示已经能显示 `message`，不需要额外分支。
 - 判定「本机」统一走 `src/security/local-host.ts` 的 `isLocalRequest()`，权限判定统一走 `verifyTokenScope()`，不要再各处手写。
 
 ## Host 校验（DNS rebinding）

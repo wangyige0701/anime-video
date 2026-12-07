@@ -58,6 +58,9 @@ server:
     imageMaxPixels:
         value: 36000000
         comment: 同步时单张图片的像素上限（宽 × 高），防止解压炸弹
+    diskFreeMinBytes:
+        value: 2147483648
+        comment: 写入类操作（新建、上传、图片下载）要求的磁盘剩余空间下限（字节）
 
 # 发布运行时配置
 runtime:

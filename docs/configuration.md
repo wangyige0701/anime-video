@@ -83,6 +83,7 @@ AI 接口与 Bangumi 的地址、密钥、代理、超时**不在 `config.yaml`*
 | `server.allowedProxyHosts`      | `SERVER_ALLOWED_PROXY_HOSTS`      | `--server-allowed-proxy-hosts`      | 空列表                                                          |
 | `server.imageMaxDownloadBytes`  | `SERVER_IMAGE_MAX_DOWNLOAD_BYTES` | `--server-image-max-download-bytes` | `8388608`                                                       |
 | `server.imageMaxPixels`         | `SERVER_IMAGE_MAX_PIXELS`         | `--server-image-max-pixels`         | `36000000`                                                      |
+| `server.diskFreeMinBytes`       | `SERVER_DISK_FREE_MIN_BYTES`      | `--server-disk-free-min-bytes`      | `2147483648`                                                    |
 
 `server.trustProxy` / `server.allowedProxyHosts` 是反向代理（NAS + nginx）的开关，默认关闭。开启后：`Host` 白名单额外接受代理域名，且 `localOnly` 不再用源地址判定「本机」——写操作只认 admin 权限的设备，回环也不再免鉴权。PC 直连不要打开；两种部署方式不要混用。部署细节见 `docs/modules/server/reverse-proxy.md`。
 

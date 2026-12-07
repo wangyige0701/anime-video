@@ -11,7 +11,7 @@ vi.mock('~server/src/integrations/http', () => ({
 	requestJsonWithRetry: mocks.requestJsonWithRetry,
 }));
 
-const { searchSubjects } = await import('~server/src/integrations/bangumi/client');
+const { searchSubjectPage, searchSubjects } = await import('~server/src/integrations/bangumi/client');
 const { clearSearchCache, searchCacheSize } = await import('~server/src/integrations/bangumi/search-cache');
 
 function page(total: number) {
@@ -85,5 +85,45 @@ describe('searchSubjects', () => {
 		expect(second).toEqual(first);
 		// 同一关键词同一页只请求一次
 		expect(mocks.requestJsonWithRetry).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('searchSubjectPage', () => {
+	beforeEach(() => {
+		clearSearchCache();
+		mocks.requestJsonWithRetry.mockReset();
+		mocks.requestJsonWithRetry.mockResolvedValue(page(1));
+	});
+
+	it('只有日期区间时不传 keyword，改用 air_date 区间与 sort', async () => {
+		await searchSubjectPage({ airDate: { from: '2026-10-01', to: '2027-01-01' }, sort: 'heat' });
+		const body = mocks.requestJsonWithRetry.mock.calls[0]![1].body;
+		// 空关键词不能传：上游会当成「搜空串」，返回全站随机结果
+		expect(body).not.toHaveProperty('keyword');
+		expect(body.filter).toEqual({
+			type: [2],
+			// 区间是字符串数组：上游按 `[]string` 解析，对象写法会 400
+			air_date: ['>=2026-10-01', '<2027-01-01'],
+		});
+		expect(body.sort).toBe('heat');
+	});
+
+	it('关键词会 trim，空串按未填写处理', async () => {
+		await searchSubjectPage({ keyword: '  某动画  ' });
+		expect(mocks.requestJsonWithRetry.mock.calls[0]![1].body).toMatchObject({ keyword: '某动画' });
+
+		mocks.requestJsonWithRetry.mockClear();
+		await searchSubjectPage({ keyword: '   ', airDate: { from: '2026-10-01', to: '2027-01-01' } });
+		expect(mocks.requestJsonWithRetry.mock.calls[0]![1].body).not.toHaveProperty('keyword');
+	});
+
+	it('缓存键带查询条件：关键词与季度不会互相命中', async () => {
+		await searchSubjectPage({ keyword: '某动画' });
+		await searchSubjectPage({ airDate: { from: '2026-10-01', to: '2027-01-01' }, sort: 'heat' });
+		expect(mocks.requestJsonWithRetry).toHaveBeenCalledTimes(2);
+		// 再各查一次都命中缓存
+		await searchSubjectPage({ keyword: '某动画' });
+		await searchSubjectPage({ airDate: { from: '2026-10-01', to: '2027-01-01' }, sort: 'heat' });
+		expect(mocks.requestJsonWithRetry).toHaveBeenCalledTimes(2);
 	});
 });

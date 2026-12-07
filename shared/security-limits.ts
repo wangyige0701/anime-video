@@ -28,6 +28,8 @@ export const RATE_LIMITS = {
 	uploadSession: 20,
 	/** 批量下载 Bangumi 封面 */
 	imageDownload: 30,
+	/** 创建抽屉的候选检索（一次可能翻 5 页） */
+	bangumiSearch: 40,
 	/** 创建下载任务（蜜柑 → 下载器） */
 	downloadTask: 20,
 	/** 清理脚本的 HTTP 触发入口 */
@@ -42,6 +44,7 @@ export const RATE_ACTION_LABELS: Record<RateAction, string> = {
 	createSeason: '新建季',
 	uploadSession: '创建上传会话',
 	imageDownload: '下载封面',
+	bangumiSearch: '检索条目',
 	downloadTask: '创建下载任务',
 	prune: '清理文件',
 };

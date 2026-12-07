@@ -65,6 +65,26 @@ export function buildSearchPath(offset = 0) {
 	return `/v0/search/subjects?limit=${BANGUMI_SEARCH_PAGE_SIZE}&offset=${offset}`;
 }
 
+export type BangumiSearchSort = 'match' | 'heat' | 'rank' | 'score';
+
+/**
+ * 一次搜索的查询条件。
+ *
+ * `keyword` 与 `airDate` 至少有一个：只有日期区间时列出该季度新番（创建抽屉首屏），
+ * 只有关键词时是常规检索。两者都给时按上游语义「在该区间内搜这个关键词」。
+ */
+export interface BangumiSearchQuery {
+	keyword?: string;
+	/** 首播日期区间，`YYYY-MM-DD`；`to` 是开区间上界 */
+	airDate?: { from: string; to: string };
+	sort?: BangumiSearchSort;
+}
+
+/** 查询条件的稳定签名：进入缓存键，保证「当季」与「关键词」不会互相命中 */
+export function searchQuerySignature(query: BangumiSearchQuery) {
+	return [query.keyword ?? '', query.airDate?.from ?? '', query.airDate?.to ?? '', query.sort ?? ''].join('|');
+}
+
 /**
  * 搜索动画条目的一页。
  *
@@ -74,21 +94,36 @@ export function buildSearchPath(offset = 0) {
  * 「这个关键词被限流了」看起来和「这个名字没有结果」一模一样，候选少了一批也没人知道。
  * 是否继续用其它关键词搜由调用方决定（`searchCandidates()` 会收集失败并降级为告警）。
  */
-export async function searchSubjects(keyword: string, offset = 0): Promise<BangumiSearchPage> {
+export async function searchSubjectPage(query: BangumiSearchQuery, offset = 0): Promise<BangumiSearchPage> {
 	const { url, headers, timeout, proxy } = await endpoint(buildSearchPath(offset));
-	// 同一关键词的同一页在多次匹配里高度重复（调页数后重搜、连续重新匹配），命中就不发请求
-	const cacheKey = searchCacheKey(url, keyword);
+	// 同一查询的同一页在多次操作里高度重复（调页数后重搜、连续重新匹配），命中就不发请求
+	const cacheKey = searchCacheKey(url, searchQuerySignature(query));
 	const cached = readCachedSearchPage(cacheKey);
 	if (cached) {
 		return cached;
 	}
+	const keyword = query.keyword?.trim();
 	const response = await requestJsonWithRetry<BangumiSearchResponse>(url, {
 		method: 'POST',
 		headers,
 		timeout,
 		proxy,
-		// type 限定为动画，避免同名书籍、音乐混进候选
-		body: { keyword, filter: { type: [SUBJECT_TYPE_ANIME] } },
+		body: {
+			// 关键词为空时不能传空串：上游会当成「搜空关键词」，返回全站随机结果
+			...(keyword ? { keyword } : {}),
+			// 日期区间是**字符串数组**（`[">=2026-10-01", "<2027-01-01"]`），不是对象：
+			// 上游对 `air_date` 的解析是 `[]string`，传 `{ '>=': x }` 会直接 400
+			// （已用真实请求核对，设计文档里的对象写法是错的）
+			...(query.airDate
+				? {
+						filter: {
+							type: [SUBJECT_TYPE_ANIME],
+							air_date: [`>=${query.airDate.from}`, `<${query.airDate.to}`],
+						},
+					}
+				: { filter: { type: [SUBJECT_TYPE_ANIME] } }),
+			...(query.sort ? { sort: query.sort } : {}),
+		},
 	});
 	if (response.status !== 200) {
 		throw upstreamError(`Bangumi 搜索接口返回 HTTP ${response.status}`);
@@ -99,6 +134,11 @@ export async function searchSubjects(keyword: string, offset = 0): Promise<Bangu
 	const page = { data: response.data.data ?? [], total: response.data.total ?? 0 };
 	writeCachedSearchPage(cacheKey, page);
 	return page;
+}
+
+/** 关键词检索（同步流程的入口）：只关心中文名/原名各搜一次，不带日期与排序 */
+export function searchSubjects(keyword: string, offset = 0) {
+	return searchSubjectPage({ keyword }, offset);
 }
 
 /** 取条目详情；不存在时返回 null，由调用方决定是跳过还是报错 */

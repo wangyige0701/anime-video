@@ -1,0 +1,29 @@
+import { z } from 'zod';
+import { BANGUMI_SEARCH_PAGES_MAX } from '~shared/bangumi-search';
+
+/**
+ * 独立检索与条目详情的入参。
+ *
+ * 与同步的参数模式分开文件：同步的起点是「一个已存在的系列」，这里的起点是用户输入，
+ * 字段集合与边界都不同，放一起会让两边的约束互相污染。
+ */
+
+/** `YYYY-MM-DD`；只校验形状，具体日历合法性交给上游 */
+const dateField = z
+	.string()
+	.trim()
+	.regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD');
+
+export const bangumiDiscoverSearchSchema = z
+	.object({
+		// 关键词与季度至少给一个：两者都空等于「搜全站」，不是任何正常入口的行为
+		keyword: z.string().trim().min(1).max(100).optional(),
+		airDate: z.object({ from: dateField, to: dateField }).optional(),
+		sort: z.enum(['match', 'heat', 'rank', 'score']).optional(),
+		searchPages: z.number().int().min(1).max(BANGUMI_SEARCH_PAGES_MAX).optional(),
+	})
+	.refine((value) => !!value.keyword || !!value.airDate, { message: '关键词与季度至少填一个' });
+
+export const bangumiDiscoverSubjectsSchema = z.object({
+	subjectIds: z.array(z.number().int().positive()).min(1).max(20),
+});

@@ -29,6 +29,20 @@ export interface BangumiSubjectSummary {
 	type?: number;
 	/** 平台，如 TV、剧场版、OVA；同人作品可能是「其他」 */
 	platform?: string;
+	/** 用户标签（含票数），创建抽屉用它给候选做提示 */
+	tags?: Array<{ name: string; count: number }>;
+	/** 评分与收藏数；搜索列表会带，详情接口不一定 */
+	rating?: { score?: number; total?: number };
+	collection?: {
+		wish?: number;
+		collect?: number;
+		doing?: number;
+		completed?: number;
+		on_hold?: number;
+		dropped?: number;
+	};
+	/** 官方总话数（`eps` 是本篇话数，二者在 SP 上会差） */
+	total_episodes?: number;
 	/** 标签，类型整合的输入 */
 	meta_tags?: string[];
 	summary?: string;

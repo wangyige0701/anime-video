@@ -76,9 +76,20 @@ export function createRateLimiter(options: RateLimiterOptions = {}): RateLimiter
 				throw new ApiError(Status.TooManyRequests, message, message);
 			}
 			recent.push(now);
+			// 重新 set 会把该键移到 Map 末尾：迭代顺序即「最近使用顺序」的后半段，
+			// 下面淘汰时从头部取，天然先丢最久没动过的桶
+			records.delete(bucket);
 			records.set(bucket, recent);
 			if (records.size > maxBuckets) {
 				pruneExpired(now);
+				// 只清过期项挡不住「一直换新键」：仍然超限时按最久未使用淘汰
+				while (records.size > maxBuckets) {
+					const oldest = records.keys().next();
+					if (oldest.done) {
+						break;
+					}
+					records.delete(oldest.value);
+				}
 			}
 		},
 	};

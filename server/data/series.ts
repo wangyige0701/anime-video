@@ -1111,6 +1111,12 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			const message = '图片文件名无效';
 			throw new ApiError(Status.Failed, message, message);
 		}
+		// 扩展名也在这里兜一次：调用方目前都按嗅探结果给名字，但这个方法一旦被别处复用，
+		// 「.img/admin.php」就会变成可被图片接口下载的文件
+		if (!SERVER.allowedImageExtensions.includes(path.extname(reference).toLowerCase())) {
+			const message = '图片扩展名不被允许';
+			throw new ApiError(Status.Failed, message, message);
+		}
 		const directory = path.join(this.directory, '.img');
 		await fs.mkdir(directory, { recursive: true });
 		const target = path.join(this.directory, reference);

@@ -219,9 +219,14 @@ const emit = defineEmits<{
 const showSeriesGroup = computed(() => props.showSeries !== false);
 
 /** 这一季有多少处会变化：资料字段 + 归属 */
-/** 图片行的右栏文案：只说「选了几张」，它与「将替换」不是一类状态 */
+/**
+ * 图片行的右栏文案。
+ *
+ * 只说「共几张」：已选区默认用当前图集预填，写「已选」会让人以为动过；
+ * 而它也不参与「将替换 / 保持当前值」那套红绿状态——图片不是 diff 出来的值。
+ */
 function imageStat(count: number) {
-	return count ? `已选 ${count} 张` : '未选择';
+	return count ? `共 ${count} 张` : '未选择';
 }
 
 function statText(row: BangumiSeasonProfileRow) {

@@ -88,7 +88,7 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `cli/worker.ts`：管理器派生的服务 worker 入口，只动态导入目标服务并处理 ready、IPC shutdown 和 manager 断开。
 - `cli/manager/`：CLI 管理器的本地 IPC 客户端、常驻 daemon、协议和运行端点；不参与 HTTP 请求路由。`status` 在管理器端点不存在时返回停止状态且不启动 daemon。停止 worker 先通过 IPC 优雅关闭；超时后 Windows 使用 `taskkill /T /F` 终止整个 worker 进程树，避免 tsx 子进程继续占用服务端口。
 - `controller/`：装饰器控制器；按 data、video、image、system 等领域暴露 HTTP 接口。
-- `decorators/`：项目自定义装饰器，当前 `Validate` 使用 Zod 校验并替换解析后的 request body。校验失败的响应 `message` 由 `formatValidationMessage()` 组装成「字段路径：中文原因」一行，只取第一条问题——`ZodError.message` 是整段 issues 的 JSON，直接回传会让前端弹出一大段 JSON；因此参数模式里每个约束都要带中文提示，不要依赖 Zod 的默认英文文案。
+- `decorators/`：项目自定义装饰器，当前 `Validate` 使用 Zod 校验并替换解析后的 request body。**替换意味着未在 schema 里声明的字段会被静默丢弃**（Zod 默认 strip）：新增请求字段必须同时改 `src/schema/`，否则表现是「前端传了、写入结果里没有」，而且不报错。改 schema 后至少留一条 `safeParse` 往返用例把字段钉住。校验失败的响应 `message` 由 `formatValidationMessage()` 组装成「字段路径：中文原因」一行，只取第一条问题——`ZodError.message` 是整段 issues 的 JSON，直接回传会让前端弹出一大段 JSON；因此参数模式里每个约束都要带中文提示，不要依赖 Zod 的默认英文文案。
 - `middlewares/`：请求日志、统一异常映射和 JSON 响应辅助。
 - `data/`：扫描允许的视频目录，构建 Series/Season/Episode 数据树，维护实例缓存、排序与库文件（`<库根>/.data/library.json`）持久化；`data/library/` 是库文件门面（前缀、id、图序编解码），`data/entity.ts` 提供字段派生、写入与失效的公共基类。
 - `src/library/paths.ts`：库内数据目录 `.data` 的常量、路径段判定（`isDataDirPath`）、读写拒绝与 Windows 隐藏属性。

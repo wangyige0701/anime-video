@@ -126,6 +126,21 @@ describe('参数模式', () => {
 		expect(bad.success).toBe(false);
 	});
 
+	it('只选季度时允许空关键词（抽屉里清空搜索框是正常操作）', () => {
+		const result = bangumiDiscoverSearchSchema.safeParse({
+			keyword: '',
+			airDate: { from: '2026-10-01', to: '2027-01-01' },
+		});
+		expect(result.success).toBe(true);
+	});
+
+	it('季度区间反序直接拒绝：上游只会回空列表，看起来像「这个季度没有新番」', () => {
+		const reversed = bangumiDiscoverSearchSchema.safeParse({
+			airDate: { from: '2027-01-01', to: '2026-10-01' },
+		});
+		expect(reversed.success).toBe(false);
+	});
+
 	it('页数上限与条目上限来自共享边界', () => {
 		expect(bangumiDiscoverSearchSchema.safeParse({ keyword: 'x', searchPages: 6 }).success).toBe(false);
 		expect(bangumiDiscoverSearchSchema.safeParse({ keyword: 'x', searchPages: 5 }).success).toBe(true);

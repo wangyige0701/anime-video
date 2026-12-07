@@ -16,6 +16,10 @@ import type {
 	BangumiPreviewSubject,
 } from '@/@types/bangumi-sync';
 import type { BangumiCurrentSnapshot } from '@/utils/bangumiSync';
+import { getImageUrl } from '~shared/server-route-config';
+
+/** 节点键：系列主节点固定为 `series`，季节点用季 id */
+export const SERIES_IMAGE_NODE = 'series';
 
 export interface ImagePick {
 	/** 唯一键：远程项 `bgm:<subjectId>:<size>`，本地项 `local:<引用名>` */
@@ -68,34 +72,138 @@ export function remotePicksOf(subjects: BangumiPreviewSubject[]): ImagePick[] {
 	return picks;
 }
 
-/** 序列是否一致：同一组引用、同样顺序才算一致 */
+/**
+ * 引用的文件名：`.img/a.jpg` 与 `E:\库\某动画\.img\a.jpg` 都是 `a.jpg`。
+ *
+ * 两侧的形态本来就不一样——提交用 `.img/` 引用（服务端要求），而详情 DTO 给的是
+ * 绝对路径（`Season.readers.images` 按系列目录拼好）。按字符逐位比较永远不会相等，
+ * 结果是「什么都没改也每次都覆盖一次图集」。同一节点的图都在同系列 `.img` 里，
+ * 文件名足以判断是否同一张。
+ */
+export function imageRefName(reference: string) {
+	const parts = reference.split(/[\\/]+/);
+	return parts[parts.length - 1] ?? '';
+}
+
+/** 序列是否一致：同一组文件、同样顺序才算一致（比较文件名，见 `imageRefName`） */
 export function sameRefs(a: string[], b: string[]) {
-	return a.length === b.length && a.every((ref, index) => ref === b[index]);
+	if (a.length !== b.length) {
+		return false;
+	}
+	return a.every((ref, index) => imageRefName(ref) === imageRefName(b[index]!));
 }
 
 /**
- * 汇总一次批量下载要请求的条目与尺寸。
+ * 把图集里的路径还原成可以提交的引用。
  *
- * 多个节点可能选了同一条目的同一档（不同季共用封面），请求前必须去重：
- * 服务端按 `subjectIds × sizes` 串行下载，重复项会白下一遍。
+ * 图集可能来自详情 DTO（绝对路径），也可能来自 `getSeriesImages()`（`.img/` 引用），
+ * 两种都归一到 `.img/<文件名>`。名字取不到（空串）时返回 `null`，由调用方过滤。
  */
-export function collectDownloadInput(picksByNode: ImagePick[][]) {
-	const subjectIds: number[] = [];
-	const sizes: BangumiImageSize[] = [];
+export function albumRefOf(pathName: string): string | null {
+	const name = imageRefName(pathName);
+	return name ? `.img/${name}` : null;
+}
+
+/**
+ * 用当前图集生成初始选择。
+ *
+ * 图片是「覆盖」语义：如果把已选区域留空，用户只想补一张封面时，提交会把原有图集
+ * 整个替换掉。默认铺上现有图集，用户就是「在现有顺序上增删调整」。
+ */
+export function picksFromAlbum(album: string[]): ImagePick[] {
+	const picks: ImagePick[] = [];
+	for (const pathName of album) {
+		const reference = albumRefOf(pathName);
+		if (reference) {
+			// `url` 是给 `<img>` 直接用的展示地址：DTO 给的是绝对路径，
+			// 交给图片接口才拿得到内容（原样塞进 src 会变成 file:// 加载失败）
+			picks.push(createLocalPick(reference, getImageUrl(pathName)));
+		}
+	}
+	return picks;
+}
+
+/**
+ * 补出还没初始化过的节点（已有选择的不动：那是用户改过的）。
+ *
+ * @param nodes 本次预览涉及的节点键（`series` 与各季 id）
+ */
+export function prefillImagePicks(
+	nodes: string[],
+	current: BangumiCurrentSnapshot,
+	existing: Record<string, ImagePick[]>,
+): Record<string, ImagePick[]> {
+	const next = { ...existing };
+	for (const node of nodes) {
+		if (next[node]) {
+			continue;
+		}
+		const album =
+			node === SERIES_IMAGE_NODE
+				? current.series.images
+				: (current.seasons.find((season) => season.seasonId === node)?.images ?? []);
+		next[node] = picksFromAlbum(album);
+	}
+	return next;
+}
+
+/** 某个节点的当前图集（快照里查） */
+function currentAlbumOf(nodeKey: string, current: BangumiCurrentSnapshot) {
+	if (nodeKey === SERIES_IMAGE_NODE) {
+		return current.series.images;
+	}
+	return current.seasons.find((season) => season.seasonId === nodeKey)?.images ?? [];
+}
+
+/**
+ * 本次真正会因为图片而写入的节点数，用于页脚汇总。
+ *
+ * 只统计「与当前图集不同」的节点：预填之后每个节点都有选择，若把选择总数当写入数，
+ * 页脚会显示「图片 20 张」而实际一张都没改。含远程项的节点一律算变化——
+ * 远程图不在现有图集里，一定会被下载并写入。
+ */
+export function countChangedImagePicks(picks: Record<string, ImagePick[]>, current: BangumiCurrentSnapshot) {
+	let total = 0;
+	for (const [nodeKey, list] of Object.entries(picks)) {
+		if (!list.length) {
+			continue;
+		}
+		if (list.some((pick) => pick.source === 'remote')) {
+			total += list.length;
+			continue;
+		}
+		const refs = list.map((pick) => pick.ref).filter((ref): ref is string => Boolean(ref));
+		if (!sameRefs(refs, currentAlbumOf(nodeKey, current))) {
+			total += list.length;
+		}
+	}
+	return total;
+}
+
+/**
+ * 汇总一次批量下载要请求的分组：**按尺寸分组**，每组只带真正选了这一档的条目。
+ *
+ * 服务端按 `subjectIds × sizes` 展开下载，如果所有条目与所有尺寸混在一个请求里，
+ * 「A 只要 large、B 只要 common」会下载成 4 张：多出来的两张既没人引用，
+ * 也会一直躺在 `.img` 里。按尺寸分组后请求数最多 4 个，且只下载选中的组合。
+ *
+ * 跨节点同一「条目 + 尺寸」仍要合并：不同季共用一个封面时只下一次。
+ */
+export function collectDownloadGroups(picksByNode: ImagePick[][]) {
+	const groups = new Map<BangumiImageSize, number[]>();
 	for (const picks of picksByNode) {
 		for (const pick of picks) {
 			if (pick.source !== 'remote' || pick.subjectId === undefined || !pick.size) {
 				continue;
 			}
-			if (!subjectIds.includes(pick.subjectId)) {
-				subjectIds.push(pick.subjectId);
+			const subjects = groups.get(pick.size) ?? [];
+			if (!subjects.includes(pick.subjectId)) {
+				subjects.push(pick.subjectId);
 			}
-			if (!sizes.includes(pick.size)) {
-				sizes.push(pick.size);
-			}
+			groups.set(pick.size, subjects);
 		}
 	}
-	return { subjectIds, sizes };
+	return [...groups].map(([size, subjectIds]) => ({ size, subjectIds }));
 }
 
 /**
@@ -151,22 +259,18 @@ export function resolvePicks(picks: ImagePick[], downloaded: Map<string, string>
 	return { refs: [...new Set(refs)], unresolved };
 }
 
-/** 节点键：系列主节点固定为 `series`，季节点用季 id */
-export const SERIES_IMAGE_NODE = 'series';
-
-/** 某个节点当前的选择（缺省为空数组） */
-export function picksOf(map: Record<string, ImagePick[]>, nodeKey: string): ImagePick[] {
-	return map[nodeKey] ?? [];
-}
-
 /**
  * 把图片选择合并进 `apply` 入参。
  *
- * 两个细节不能省：
- * 1. **只有顺序真的变了才提交**：图片是「覆盖」语义，把没改动的节点也带上，
+ * 四个细节不能省：
+ * 1. **不修改传进来的 `input`**：它直接来自 `computed`（`buildApplyInput()` 的结果），
+ *    原地 `push` / 改字段会把缓存里的对象一并改掉，页脚的汇总再读它就会把图片算两遍。
+ * 2. **只有顺序真的变了才提交**：图片是「覆盖」语义，把没改动的节点也带上，
  *    会让服务端多做一次无意义的图集写入，也让返回的「写入项」虚高。
- * 2. **只有图片变化时也要补出该项**：`buildApplyInput()` 会跳过「除 seasonId 外没内容」
+ * 3. **只有图片变化时也要补出该项**：`buildApplyInput()` 会跳过「除 seasonId 外没内容」
  *    的季，而「只换了一张封面」正是这种情况。
+ * 4. **空选择不代表清空**：节点没有选择时直接跳过。界面上「一张都不留」与
+ *    「还没打开过面板」无法区分，而清空图集是破坏性操作，不该由沉默的默认值触发。
  */
 export function applyImagePicks(params: {
 	input: BangumiApplyInput;
@@ -176,13 +280,21 @@ export function applyImagePicks(params: {
 	downloaded: Map<string, string>;
 }): { input: BangumiApplyInput; unresolved: ImagePick[] } {
 	const { preview, picks, current, downloaded } = params;
-	const input = params.input;
-	const unresolved: ImagePick[] = [];
+	// 浅拷贝两层：`series` 与每个季项都要独立，避免写回源对象
+	const input: BangumiApplyInput = {
+		...params.input,
+		...(params.input.series ? { series: { ...params.input.series } } : {}),
+		...(params.input.seasons ? { seasons: params.input.seasons.map((item) => ({ ...item })) } : {}),
+	};
+	// 同一远程项可能被多个节点选中：失败时只提示一次，不然第 2 步会列出重复的行
+	const unresolved = new Map<string, ImagePick>();
 
 	const seriesPicks = picks[SERIES_IMAGE_NODE] ?? [];
 	if (seriesPicks.length) {
 		const resolved = resolvePicks(seriesPicks, downloaded);
-		unresolved.push(...resolved.unresolved);
+		for (const pick of resolved.unresolved) {
+			unresolved.set(pick.key, pick);
+		}
 		if (resolved.refs.length && !sameRefs(resolved.refs, current.series.images)) {
 			input.series = { ...(input.series ?? {}), images: resolved.refs };
 		}
@@ -194,7 +306,9 @@ export function applyImagePicks(params: {
 			continue;
 		}
 		const resolved = resolvePicks(seasonPicks, downloaded);
-		unresolved.push(...resolved.unresolved);
+		for (const pick of resolved.unresolved) {
+			unresolved.set(pick.key, pick);
+		}
 		if (!resolved.refs.length) {
 			continue;
 		}
@@ -211,15 +325,5 @@ export function applyImagePicks(params: {
 		item.images = resolved.refs;
 	}
 
-	return { input, unresolved };
-}
-
-/** 选择里有远程项（尚未下载）时为 `true`，用于按钮文案与是否需要调用下载接口 */
-export function hasRemotePicks(picks: Record<string, ImagePick[]>) {
-	return Object.values(picks).some((list) => list.some((pick) => pick.source === 'remote'));
-}
-
-/** 选中的图片总张数（按节点求和），用于页脚汇总 */
-export function countImagePicks(picks: Record<string, ImagePick[]>) {
-	return Object.values(picks).reduce((total, list) => total + list.length, 0);
+	return { input, unresolved: [...unresolved.values()] };
 }

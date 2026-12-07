@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { BangumiPreviewResult } from '@/@types/bangumi-sync';
+import type { BangumiApplyInput, BangumiPreviewResult } from '@/@types/bangumi-sync';
 import type { BangumiCurrentSnapshot } from '@/utils/bangumiSync';
 import {
+	albumRefOf,
 	applyImagePicks,
-	collectDownloadInput,
-	countImagePicks,
+	collectDownloadGroups,
+	countChangedImagePicks,
 	createLocalPick,
 	createRemotePick,
 	mapDownloadResults,
+	picksFromAlbum,
+	prefillImagePicks,
 	remotePicksOf,
 	resolvePicks,
 	SERIES_IMAGE_NODE,
@@ -92,16 +95,20 @@ describe('可选项摊平', () => {
 });
 
 describe('批量下载入参', () => {
-	it('跨节点去重条目与尺寸', () => {
+	it('按尺寸分组：每组只带真正选了这一档的条目', () => {
 		const picks = [
-			[createRemotePick(1, 'large', 'l'), createRemotePick(1, 'large', 'l')],
+			[createRemotePick(1, 'large', 'l'), createRemotePick(1, 'large', 'l2')],
 			[createRemotePick(2, 'common', 'c'), createLocalPick('.img/a.jpg', 'a')],
 		];
-		expect(collectDownloadInput(picks)).toEqual({ subjectIds: [1, 2], sizes: ['large', 'common'] });
+		// 合并成一个 subjectIds × sizes 的请求会下载 4 张，其中 2 张没人引用
+		expect(collectDownloadGroups(picks)).toEqual([
+			{ size: 'large', subjectIds: [1] },
+			{ size: 'common', subjectIds: [2] },
+		]);
 	});
 
-	it('没有任何远程项时两个数组都为空，调用方据此跳过下载', () => {
-		expect(collectDownloadInput([[createLocalPick('.img/a.jpg', 'a')]])).toEqual({ subjectIds: [], sizes: [] });
+	it('没有任何远程项时没有分组，调用方据此跳过下载', () => {
+		expect(collectDownloadGroups([[createLocalPick('.img/a.jpg', 'a')]])).toEqual([]);
 	});
 });
 
@@ -176,14 +183,61 @@ describe('选择合并进提交', () => {
 	});
 });
 
-describe('辅助判断', () => {
-	it('sameRefs 逐位比较', () => {
-		expect(sameRefs(['a', 'b'], ['a', 'b'])).toBe(true);
-		expect(sameRefs(['a', 'b'], ['b', 'a'])).toBe(false);
+describe('引用归一', () => {
+	it('绝对路径与 `.img/` 引用按文件名判等', () => {
+		// 提交用引用、DTO 给绝对路径：逐字符比会永远不相等，于是「没改也每次覆盖」
+		expect(sameRefs(['.img/a.jpg'], [String.raw`E://库//某动画//.img//a.jpg`])).toBe(true);
+		expect(sameRefs(['.img/a.jpg', '.img/b.jpg'], ['.img/b.jpg', '.img/a.jpg'])).toBe(false);
 		expect(sameRefs([], [])).toBe(true);
 	});
 
-	it('countImagePicks 求和', () => {
-		expect(countImagePicks({ series: [createLocalPick('a', '')], s1: [], s2: [createLocalPick('b', '')] })).toBe(2);
+	it('albumRefOf 取文件名并补 `.img/`，空串返回 null', () => {
+		expect(albumRefOf(String.raw`E://库//某动画//.img//a.jpg`)).toBe('.img/a.jpg');
+		expect(albumRefOf('.img/b.webp')).toBe('.img/b.webp');
+		expect(albumRefOf('')).toBeNull();
+	});
+});
+
+describe('用当前图集预填选择', () => {
+	it('绝对路径转成可提交的引用，顺序保持', () => {
+		const picks = picksFromAlbum([String.raw`E://库//.img//a.jpg`, String.raw`E://库//.img//b.jpg`]);
+		expect(picks.map((pick) => pick.ref)).toEqual(['.img/a.jpg', '.img/b.jpg']);
+		expect(picks[0]!.source).toBe('local');
+	});
+
+	it('只补没初始化过的节点，用户改过的不动', () => {
+		const kept = [createLocalPick('.img/x.jpg', 'x')];
+		const next = prefillImagePicks([SERIES_IMAGE_NODE, 's1'], snapshot(), { s1: kept });
+		expect(next.s1).toBe(kept);
+		expect(next[SERIES_IMAGE_NODE]!.map((pick) => pick.ref)).toEqual(['.img/a.jpg']);
+	});
+
+	it('与当前一致时不算写入项', () => {
+		expect(countChangedImagePicks({ s1: picksFromAlbum(['.img/a.jpg']) }, snapshot())).toBe(0);
+	});
+
+	it('顺序变了、或含远程图时按选择张数计入', () => {
+		expect(
+			countChangedImagePicks(
+				{ s1: [createLocalPick('.img/a.jpg', 'a'), createLocalPick('.img/b.jpg', 'b')] },
+				snapshot(),
+			),
+		).toBe(2);
+		expect(countChangedImagePicks({ s1: [createRemotePick(123, 'large', 'l')] }, snapshot())).toBe(1);
+	});
+});
+
+describe('提交不污染来源对象', () => {
+	it('原地改写会让页脚把图片算两遍', () => {
+		const source: BangumiApplyInput = { seasons: [{ seasonId: 's1' }] };
+		applyImagePicks({
+			input: source,
+			preview: preview(),
+			picks: { s1: [createLocalPick('.img/b.jpg', 'b')] },
+			current: snapshot(),
+			downloaded: new Map(),
+		});
+		// 传入的对象保持原样，图片只写进返回的那份
+		expect(source.seasons).toEqual([{ seasonId: 's1' }]);
 	});
 });

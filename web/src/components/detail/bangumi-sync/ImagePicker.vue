@@ -27,7 +27,7 @@
 					</button>
 				</div>
 			</div>
-			<p v-if="!remoteGroups.length" class="empty">这一季的条目没有可下载的封面</p>
+			<p v-if="!remoteGroups.length" class="empty">这个节点绑定的条目没有可下载的封面</p>
 		</div>
 
 		<!-- 已有图：`.img/` 里的文件，含未被引用的 -->
@@ -106,6 +106,8 @@ const SOURCE_OPTIONS: Array<{ label: string; value: 'bangumi' | 'local' }> = [
 	{ label: '已有', value: 'local' },
 ];
 
+const SIZE_LABEL = { large: '大', common: '中', medium: '小', small: '微' } as const;
+
 const source = ref<'bangumi' | 'local'>('bangumi');
 const localPicks = ref<ImagePick[]>([...props.picks]);
 const localFiles = ref<SeriesImageFile[]>([]);
@@ -128,8 +130,6 @@ const remoteGroups = computed(() =>
 		})),
 	})),
 );
-
-const SIZE_LABEL = { large: '大', common: '中', medium: '小', small: '微' } as const;
 
 const listRef = useTemplateRef('listRef');
 useDraggable(listRef, localPicks, {

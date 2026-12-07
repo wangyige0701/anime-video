@@ -16,13 +16,18 @@ const dateField = z
 
 export const bangumiDiscoverSearchSchema = z
 	.object({
-		// 关键词与季度至少给一个：两者都空等于「搜全站」，不是任何正常入口的行为
-		keyword: z.string().trim().min(1).max(100).optional(),
+		// 关键词与季度至少给一个：两者都空等于「搜全站」，不是任何正常入口的行为。
+		// 允许空串：抽屉里把关键词清空、只留季度是正常操作，不该变成「参数过短」的 400
+		keyword: z.string().trim().max(100).optional(),
 		airDate: z.object({ from: dateField, to: dateField }).optional(),
 		sort: z.enum(['match', 'heat', 'rank', 'score']).optional(),
 		searchPages: z.number().int().min(1).max(BANGUMI_SEARCH_PAGES_MAX).optional(),
 	})
-	.refine((value) => !!value.keyword || !!value.airDate, { message: '关键词与季度至少填一个' });
+	.refine((value) => !!value.keyword || !!value.airDate, { message: '关键词与季度至少填一个' })
+	// `YYYY-MM-DD` 可以直接按字符串比大小；反序会让上游返回空列表，看起来像「这个季度没有新番」
+	.refine((value) => !value.airDate || value.airDate.from < value.airDate.to, {
+		message: '季度区间的开始日期必须早于结束日期',
+	});
 
 export const bangumiDiscoverSubjectsSchema = z.object({
 	subjectIds: z.array(z.number().int().positive()).min(1).max(20),

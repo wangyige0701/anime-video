@@ -22,9 +22,10 @@ import type { BangumiApplyInput, BangumiImageDownloadResult, BangumiImageSize } 
 import { subscribe } from '@/event/bus';
 import {
 	applyImagePicks,
-	collectDownloadInput,
-	countImagePicks,
+	collectDownloadGroups,
+	countChangedImagePicks,
 	mapDownloadResults,
+	prefillImagePicks,
 	SERIES_IMAGE_NODE,
 } from '@/utils/bangumiImagePick';
 import {
@@ -197,7 +198,9 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	const applyInput = computed(() => (preview.value ? buildApplyInput(preview.value, selection.value) : {}));
 	const summary = computed(() => {
 		const base = summarizeSelection(applyInput.value);
-		const images = countImagePicks(imagePicks.value);
+		// 图片选区和当前图集一样时不算写入：预填之后每个节点都有选择，
+		// 按选择总数计会让「什么都没改」也显示「图片 N 张」
+		const images = countChangedImagePicks(imagePicks.value, props.scope.snapshot);
 		return images ? { ...base, images, total: base.total + images } : base;
 	});
 	const summaryText = computed(() => describeSelectionSummary(summary.value));
@@ -465,6 +468,16 @@ export function useBangumiSync(props: BangumiSyncInput) {
 			diff.value = next;
 			preview.value = result;
 			selection.value = createSelection(result, next);
+			// 图片用「当前图集」预填：留空 + 覆盖语义 = 用户只想补一张封面时，
+			// 提交会把原有图集整个替换掉。已有选择不动，那是用户改过的。
+			imagePicks.value = prefillImagePicks(
+				[
+					props.scope.kind === 'series' ? SERIES_IMAGE_NODE : null,
+					...result.seasons.map((season) => season.seasonId),
+				].filter((node): node is string => Boolean(node)),
+				props.scope.snapshot,
+				imagePicks.value,
+			);
 			step.value = 1;
 		} catch {
 			// 保持匹配步骤，用户调整条目后可以再次生成预览
@@ -488,10 +501,14 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		try {
 			// 先下载再写入：`apply` 只认已入库的引用，服务端对不存在的引用整次拒绝。
 			// 下载失败时提前返回，保持对话框打开——写一半图集比「什么都没写」更难收拾。
-			const requests = collectDownloadInput(Object.values(imagePicks.value));
-			let downloaded = new Map<string, string>();
-			if (requests.subjectIds.length) {
-				downloaded = mapDownloadResults(await props.scope.downloadImages(requests.subjectIds, requests.sizes));
+			const groups = collectDownloadGroups(Object.values(imagePicks.value));
+			const downloaded = new Map<string, string>();
+			for (const group of groups) {
+				// 按尺寸分开请求：合并成一个 `subjectIds × sizes` 的请求会下载出没人引用的组合
+				const part = await props.scope.downloadImages(group.subjectIds, [group.size]);
+				for (const [key, reference] of mapDownloadResults(part)) {
+					downloaded.set(key, reference);
+				}
 			}
 			const { input, unresolved } = applyImagePicks({
 				input: { ...applyInput.value },

@@ -66,8 +66,9 @@ const seasonApplyShape = {
 	// 归属：缺省表示不修改；`asEntry=true` 时服务端忽略并清空 hostSeasonId
 	asEntry: z.boolean().optional(),
 	hostSeasonId: z.string().trim().optional(),
-	// 季图集：提供即覆盖，空数组表示解绑；引用存在性与所属系列在编排层校验
-	images: z.array(z.string().trim().min(1)).optional(),
+	// 季图集：提供即覆盖，空数组表示解绑；引用存在性与所属系列在编排层校验。
+	// 上限只是挡住异常大的数组：每一项都要 stat 一次磁盘，没有上限就成了磁盘探测入口
+	images: z.array(z.string().trim().min(1)).max(30).optional(),
 	// 排序数组必须是该季全部集的 id 排列，长度与归属在编排层校验
 	order: z.array(z.string().min(1)).optional(),
 	episodes: z
@@ -143,6 +144,10 @@ export const bangumiApplySchema = z.object({
 				.optional(),
 			status: z.number().int().refine(isWritableSeriesStatus, '系列状态无效').optional(),
 			types: z.array(z.number().int().min(minSeriesType).max(maxSeriesType)).optional(),
+			// 主节点图集：提供即覆盖，空数组表示清空；引用是否真实存在由编排层校验。
+			// 漏在这里声明不会报错——`Validate` 用 `result.data` 覆盖请求体，未声明的字段会被静默丢弃，
+			// 表现是「确认页选了封面、写入结果里没有 images」
+			images: z.array(z.string().trim().min(1)).max(30).optional(),
 		})
 		.optional(),
 	seasons: z.array(z.object(seasonApplyShape)).optional(),

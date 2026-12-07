@@ -3,6 +3,7 @@ import type { Series } from '~server/data/series';
 import type { PreviewResult } from '~server/src/integrations/bangumi/sync';
 import { applyChangeSet, pickSeasonPreview, readSeasonInput } from '~server/src/integrations/bangumi/sync';
 import {
+	bangumiApplySchema,
 	seasonBangumiApplySchema,
 	seasonBangumiMatchSchema,
 	seasonBangumiPreviewSchema,
@@ -228,6 +229,18 @@ describe('季级同步的参数模式', () => {
 		expect(seasonBangumiMatchSchema.safeParse({ searchPages: 2 }).success).toBe(true);
 		// 多余的字段（系列级的成员关键词）被丢弃：季级没有「成员」这个概念
 		expect(seasonBangumiMatchSchema.safeParse({ memberKeywords: ['x'] }).data).toEqual({});
+	});
+
+	it('图集有张数上限：每项都要 stat 磁盘，没有上限就成了探测入口', () => {
+		const images = Array.from({ length: 31 }, (_, index) => `.img/${index}.jpg`);
+		expect(seasonBangumiApplySchema.safeParse({ seasonId: 'a', images: images.slice(0, 30) }).success).toBe(true);
+		expect(seasonBangumiApplySchema.safeParse({ seasonId: 'a', images }).success).toBe(false);
+	});
+
+	it('系列级必须显式声明 images：未声明的字段会被 Validate 静默丢弃', () => {
+		const parsed = bangumiApplySchema.safeParse({ series: { images: ['.img/a.jpg'] } });
+		expect(parsed.success).toBe(true);
+		expect(parsed.success && parsed.data.series?.images).toEqual(['.img/a.jpg']);
 	});
 
 	it('preview 每季最多三个条目', () => {

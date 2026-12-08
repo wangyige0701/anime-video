@@ -23,6 +23,9 @@ server/www/
 # 开发态的用户设置（含密钥）：开发时落在服务目录，与安装版互不覆盖
 server/settings.json
 
+# 开发态的下载任务表（本机运行状态，谁都没有必要入库）
+server/downloads.json
+
 # 内网 CA 与服务器私钥：每台机器一份，绝不入库
 server/certs/
 

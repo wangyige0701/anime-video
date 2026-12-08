@@ -38,14 +38,16 @@ let dataDir: string;
 let qb: { url: string; progress: () => string; state: () => string; close(): Promise<void> };
 
 beforeEach(async () => {
+	// 数据目录必须在**任何**数据层调用之前设好：`resetDownloadTasks()` 与 `clearSettingsCache()`
+	// 都会按 `getDataDirectory()` 定位文件，晚一步就会把空任务表写进服务目录（`server/downloads.json`）
+	dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'anime-downloads-'));
+	process.env.ANIME_VIDEO_DATA_DIR = dataDir;
+
 	await LibraryRoot.reset();
 	await Series.clearCache();
 	await resetDownloadTasks();
 	clearSettingsCache();
 	resetQbittorrentSessions();
-
-	dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'anime-downloads-'));
-	process.env.ANIME_VIDEO_DATA_DIR = dataDir;
 });
 
 afterEach(async () => {

@@ -5,50 +5,59 @@
 			<span class="hint">{{ hintText }}</span>
 		</div>
 
-		<!-- 远程图：只渲染缩略图，选中后再决定是否下载 -->
-		<div v-if="source === 'bangumi'" class="pool">
-			<div v-for="group in remoteGroups" :key="group.subjectId" class="pool-group">
-				<p class="group-label">
-					{{ group.label }}
-					<span class="group-size">{{ group.picks.length }} 档</span>
-				</p>
-				<div class="grid">
-					<button
-						v-for="pick in group.picks"
-						:key="pick.key"
-						class="cell"
-						:class="{ picked: pickedKeys.has(pick.key) }"
-						:title="pick.label"
-						@click="toggle(pick)"
-					>
-						<img :src="pick.url" :alt="pick.label" loading="lazy" />
-						<span class="cell-tag">{{ pick.label }}</span>
-						<el-icon v-if="pickedKeys.has(pick.key)" class="cell-check"><Check /></el-icon>
-					</button>
-				</div>
-			</div>
-			<p v-if="!remoteGroups.length" class="empty">这个节点绑定的条目没有可下载的封面</p>
-		</div>
+		<!--
+			图片池统一用 `el-scrollbar`：原生滚动条在 Windows 上是带箭头的灰轨道，
+			与深色面板完全不搭（项目里只有 `el-scrollbar` 一套滚动条主题）。
+			两个来源共用一个滚动容器，切换分段时滚动位置也不会留在另一份内容上。
+		-->
+		<el-scrollbar class="pool" max-height="280px">
+			<div class="pool-body">
+				<!-- 远程图：只渲染缩略图，选中后再决定是否下载 -->
+				<template v-if="source === 'bangumi'">
+					<div v-for="group in remoteGroups" :key="group.subjectId" class="pool-group">
+						<p class="group-label">
+							{{ group.label }}
+							<span class="group-size">{{ group.picks.length }} 档</span>
+						</p>
+						<div class="grid">
+							<button
+								v-for="pick in group.picks"
+								:key="pick.key"
+								class="cell"
+								:class="{ picked: pickedKeys.has(pick.key) }"
+								:title="pick.label"
+								@click="toggle(pick)"
+							>
+								<img :src="pick.url" :alt="pick.label" loading="lazy" />
+								<span class="cell-tag">{{ pick.label }}</span>
+								<el-icon v-if="pickedKeys.has(pick.key)" class="cell-check"><Check /></el-icon>
+							</button>
+						</div>
+					</div>
+					<p v-if="!remoteGroups.length" class="empty">这个节点绑定的条目没有可下载的封面</p>
+				</template>
 
-		<!-- 已有图：`.img/` 里的文件，含未被引用的 -->
-		<div v-else class="pool">
-			<p v-if="loadingLocal" class="empty">正在读取已有图片…</p>
-			<div v-else-if="localFiles.length" class="grid">
-				<button
-					v-for="file in localFiles"
-					:key="file.name"
-					class="cell"
-					:class="{ picked: pickedKeys.has(localKey(file.name)) }"
-					:title="file.name"
-					@click="toggleLocal(file.name)"
-				>
-					<img :src="imageUrl(file.name)" :alt="file.name" loading="lazy" />
-					<span class="cell-tag">{{ baseName(file.name) }}</span>
-					<el-icon v-if="pickedKeys.has(localKey(file.name))" class="cell-check"><Check /></el-icon>
-				</button>
+				<!-- 已有图：`.img/` 里的文件，含未被引用的 -->
+				<template v-else>
+					<p v-if="loadingLocal" class="empty">正在读取已有图片…</p>
+					<div v-else-if="localFiles.length" class="grid">
+						<button
+							v-for="file in localFiles"
+							:key="file.name"
+							class="cell"
+							:class="{ picked: pickedKeys.has(localKey(file.name)) }"
+							:title="file.name"
+							@click="toggleLocal(file.name)"
+						>
+							<img :src="imageUrl(file.name)" :alt="file.name" loading="lazy" />
+							<span class="cell-tag">{{ baseName(file.name) }}</span>
+							<el-icon v-if="pickedKeys.has(localKey(file.name))" class="cell-check"><Check /></el-icon>
+						</button>
+					</div>
+					<p v-else class="empty">`.img` 里还没有图片</p>
+				</template>
 			</div>
-			<p v-else class="empty">`.img` 里还没有图片</p>
-		</div>
+		</el-scrollbar>
 
 		<div class="selected">
 			<div class="selected-head">
@@ -226,10 +235,9 @@ onMounted(async () => {
 	@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-6'));
 }
 
-.pool {
-	max-height: 280px;
-	overflow-y: auto;
-	padding-right: 4px;
+/** 滚动交给 `el-scrollbar`：这里只留内容侧的内边距，滑块才不会压在缩略图上 */
+.pool-body {
+	padding-right: 6px;
 }
 
 .pool-group + .pool-group {

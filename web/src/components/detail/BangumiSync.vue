@@ -62,17 +62,11 @@ async function loadMembers(series: Series) {
 		// 标题既是说明文案也是勾选项的值：同名的两个成员合并后是同一个关键词，
 		// 留着会渲染成重复的 checkbox（同一个值勾一个等于勾两个），干脆先去重
 		titles: [...new Set(list.map((member) => member.title).filter(Boolean))],
-		seasons: list.flatMap((member) =>
-			[...member.seasons].map((season) => ({
-				id: season.id,
-				images: [...season.images],
-				episodes: [...season.episodes].map((episode) => ({
-					id: episode.id,
-					title: episode.title,
-					kind: episode.kind,
-				})),
-			})),
-		),
+		// 整对象直接传，**不要手工挑字段**：快照要读的字段（标题/简介/日期/类型/状态/
+		// 归属/绑定/图集/集）少挑一个，那一项就永远判成「有变化」——二次打开时已保存的
+		// 值又显示成「待更新」，还会被再写一遍。这里曾经只挑了 id / images / episodes，
+		// 表现就是「上次明明保存过，这次又要保存」。
+		seasons: list.flatMap((member) => [...member.seasons]),
 	};
 }
 

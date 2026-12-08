@@ -14,6 +14,7 @@ import { rateLimiter } from '~server/src/security/rate-limit';
 import { uploadSessionSchema, type UploadSessionInput } from '~server/src/schema/upload';
 import { assertDiskSpace } from '~server/src/utils/disk';
 import { writeUploadChunk } from '~server/src/upload/chunks';
+import { finalizeVideoUpload } from '~server/src/upload/complete';
 import {
 	createUploadSession,
 	dropUploadSession,
@@ -50,13 +51,17 @@ export class UploadController {
 		// 名称策略与新建目录同一入口：非法字符、保留名、80 字符上限都在这里拦
 		const fileName = normalizeEntryName(input.fileName);
 
-		const targetDir =
-			input.kind === 'video' ? await resolveSeasonDir(input.seasonId) : await resolveImageDir(input.seriesId);
-		await assertDiskSpace(targetDir);
+		const target =
+			input.kind === 'video'
+				? await resolveSeasonTarget(input.seasonId)
+				: await resolveImageTarget(input.seriesId);
+		await assertDiskSpace(target.dir);
 
 		const session = createUploadSession({
 			kind: input.kind,
-			targetDir,
+			seriesId: target.seriesId,
+			...(input.kind === 'video' ? { seasonId: input.seasonId } : {}),
+			targetDir: target.dir,
 			fileName,
 			size: input.size,
 			chunkSize: input.kind === 'video' ? UPLOAD_CHUNK_SIZE_VIDEO : UPLOAD_CHUNK_SIZE_IMAGE,
@@ -79,6 +84,34 @@ export class UploadController {
 			expiresAt: expiresAtOf(session),
 			uploadedBytes: session.received,
 		});
+	}
+
+	/**
+	 * 完成并落位（仅 `kind=video`）。
+	 *
+	 * 校验顺序见 `finalizeVideoUpload()`：体积 → 扩展名 → 容器签名 → 同名冲突 → rename → 装配。
+	 * 图片走另一条路（`POST /series/:id/images/upload`），因为它要写图集引用而不是登记集。
+	 */
+	@HttpMethod.Post('/upload/sessions/:uploadId/complete')
+	public async complete(@Context() ctx: Koa.Context, @Inject('uploadId') uploadId: string) {
+		const session = requireUploadSession(uploadId);
+		if (session.kind !== 'video') {
+			const message = '这个会话是图片上传：请用图片入库接口完成';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		const result = await finalizeVideoUpload(session);
+		ctx.log.info(
+			{
+				event: 'upload.episode.created',
+				seriesId: session.seriesId,
+				seasonId: session.seasonId,
+				episodeId: result.episodeId,
+				size: session.size,
+				container: result.container,
+			},
+			'Upload episode created',
+		);
+		return ctx.Success(result);
 	}
 
 	/** 续传前的状态查询：前端按 `uploadedBytes` 决定从第几片继续 */
@@ -132,17 +165,24 @@ export class UploadController {
 	}
 }
 
+interface UploadTarget {
+	/** 目标目录（绝对路径，已过 `assertUserWritablePath`） */
+	dir: string;
+	/** 落位后要用它触发装配，所以创建会话时就记下来 */
+	seriesId: string;
+}
+
 /**
  * 季目录。
  *
  * `Series.getSeasonById()` 已确认「在白名单内且真实是目录」，再走一次
  * `assertUserWritablePath()` 是防 `.data` 被伪装成季（库文件被手工改过的情况）。
  */
-async function resolveSeasonDir(seasonId: string) {
+async function resolveSeasonTarget(seasonId: string): Promise<UploadTarget> {
 	const season = await Series.getSeasonById(seasonId);
 	const directory = season.getDirectory();
 	assertUserWritablePath(directory);
-	return directory;
+	return { dir: directory, seriesId: await season.getSeries().getSeriesId() };
 }
 
 /**
@@ -152,7 +192,7 @@ async function resolveSeasonDir(seasonId: string) {
  * 但被用户删过就要能恢复）。`.img` 本身是点目录，这是合法的图片容器，
  * `assertUserWritablePath()` 只拒 `.data`，不会误伤它。
  */
-async function resolveImageDir(seriesId: string) {
+async function resolveImageTarget(seriesId: string): Promise<UploadTarget> {
 	const series = await Series.getSeriesById(seriesId);
 	const directory = path.join(series.getDirectory(), '.img');
 	assertUserWritablePath(directory);
@@ -162,5 +202,5 @@ async function resolveImageDir(seriesId: string) {
 		const message = `无法创建图片目录：${error instanceof Error ? error.message : String(error)}`;
 		throw new ApiError(Status.InternalServerError, message, message);
 	}
-	return directory;
+	return { dir: directory, seriesId: await series.getSeriesId() };
 }

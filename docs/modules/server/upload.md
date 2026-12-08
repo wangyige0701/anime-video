@@ -1,6 +1,6 @@
 # 上传会话与分片
 
-分片上传的第一段：**把字节安全写进 `.part`**。落位（`complete`）与图片入库是后续批次，本页只描述已实现的部分——现在没有任何 `rename`、没有任何库写入，所以「传到一半」永远不会影响已有数据。
+分片上传：**把字节写进 `.part`，校验通过后落位成集**。图片入库是后续批次（`kind=image` 的 `complete` 会明确指向图片接口）。「传到一半」永远不会影响已有数据——落位之前的任何失败都只留下一个点开头的临时文件。
 
 设计来源：`.workbuddy/design/05-download-upload.md` 5.1 / 5.3。
 
@@ -11,6 +11,7 @@
 | POST | `/data/upload/sessions` | `{ kind: 'video', seasonId, fileName, size }` 或 `{ kind: 'image', seriesId, fileName, size }` | `{ uploadId, chunkSize, expiresAt, uploadedBytes }` |
 | GET | `/data/upload/sessions/:uploadId` | — | `{ uploadId, kind, fileName, size, chunkSize, uploadedBytes, expiresAt }` |
 | PUT | `/data/upload/sessions/:uploadId/chunks/:index` | `application/octet-stream` 裸字节流 | `{ received }` |
+| POST | `/data/upload/sessions/:uploadId/complete` | —（仅 `kind=video`） | `{ episodeId, path, fileName, container }` |
 | DELETE | `/data/upload/sessions/:uploadId` | — | `{ deleted: true }` |
 
 `chunkSize` 由服务端下发（video 8MiB、image 1MiB），前端**必须**按它切：偏移是按 `index × chunkSize` 算的，前端自己换一个尺寸会让整条链路错位。
@@ -51,6 +52,34 @@
 
 文件名走 `normalizeEntryName()`（与新建目录同一入口）：非法字符、Windows 保留名、结尾点空格、80 字符上限。
 
+## 落位（`complete`）
+
+顺序是刻意的：**先验证、再改名、最后装配**。改名之前任何一步失败，磁盘上只有一个点开头的 `.part`，库与已有集完全不受影响。
+
+1. **体积**：`.part` 实际大小必须等于声明的 `size`，否则 400「还没传完」，**保留 `.part`**（可以续传）。
+2. **扩展名**：必须命中 `config.yaml` 的 `allowedVideoExtensions`；不在白名单返回 400 并删除临时文件（同一份文件重试没有意义）。
+3. **容器签名**：读**前 16 字节**判容器（见下），认不出返回 400 并删临时文件。
+4. **同名冲突**：目标已存在返回 **409**，不自动加 `-1`（静默改名会让人找不到刚传的东西）。**保留 `.part`**，用户删掉同名文件后可原样重试。
+5. **rename**：`.part` → 季目录下的正式文件名。
+6. **装配**：`Series.updateSeries(seriesId)` 只刷新这个系列；随后按绝对路径从扫描结果里取回该集并返回 `episodeId`。
+
+改名之后若扫描没登记成集（理论不会发生，除非库配置被改），返回 500 并提示刷新——**不回滚删文件**：删掉一个已经完整传完的视频，比让用户点一次刷新糟得多。
+
+### 容器签名
+
+对齐扩展名白名单，只认四种，读 16 字节即可判定：
+
+| 容器 | 判据 | 对应扩展名 |
+| --- | --- | --- |
+| `mp4` | 偏移 4–8 是 `ftyp` | `.mp4` `.m4v` `.mov` |
+| `matroska` | 开头 `1A 45 DF A3`（EBML） | `.mkv` `.webm` |
+| `flv` | 开头 `FLV` | `.flv` |
+| `avi` | 开头 `RIFF` 且偏移 8–12 是 `AVI ` | `.avi` |
+
+**只读文件头，绝不 `readFile`**：那会把整个文件读进内存，4GB 视频直接撑爆堆。用 `FileHandle.read(buf, 0, 16, 0)`。
+
+不跑 ffprobe：这一步在请求里，一个 4GB 文件跑 ffprobe 要几十秒，而这里只需要挡住「改了扩展名的 txt」。
+
 ## 中间件实测结论
 
 `koa-body` 的 `body()` 不解析 `application/octet-stream`，`ctx.req` 是完整的可读流。已用最小复现验证：1MiB 裸流经 `body()` 后仍能读出 `bytes: 1048576`，`ctx.request.body` 为 `undefined`。不要为了分片去关掉全局 `body()`，那会顺带弄丢 JSON 解析。
@@ -61,6 +90,6 @@
 
 ## 未实现（后续批次）
 
-- `POST /upload/sessions/:uploadId/complete`：体积与容器签名校验、同名 409、`rename` 落位、登记集。
-- `POST /series/:seriesId/images/upload`：图片入库与引用写入。
+- `POST /series/:seriesId/images/upload`：图片入库与引用写入（`kind=image` 的 `complete` 会返回 400 指向它）。
 - 前端上传对话框（`UploadVideoDialog.vue`）。
+- 换源（路线图 P8b）：复用这里的容器校验与落位，但走 `idmap` 迁移而不是新增集，不在本模块。

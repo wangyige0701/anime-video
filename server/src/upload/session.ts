@@ -20,6 +20,10 @@ export type UploadKind = 'video' | 'image';
 export interface UploadSession {
 	uploadId: string;
 	kind: UploadKind;
+	/** 所属系列：落位后要用它触发一次装配（`Series.updateSeries`） */
+	seriesId: string;
+	/** 所属季：只有 `kind=video` 有；图片挂在系列上 */
+	seasonId?: string;
 	/** 落位目标目录（绝对路径，调用方已过 `assertUserWritablePath`） */
 	targetDir: string;
 	/** 临时文件完整路径：`<目标>/.upload-<uploadId>.part` */
@@ -39,6 +43,8 @@ export interface UploadSession {
 
 export interface CreateUploadSessionInput {
 	kind: UploadKind;
+	seriesId: string;
+	seasonId?: string;
 	targetDir: string;
 	fileName: string;
 	size: number;
@@ -96,6 +102,8 @@ export function createUploadSession(input: CreateUploadSessionInput, now = Date.
 	const session: UploadSession = {
 		uploadId,
 		kind: input.kind,
+		seriesId: input.seriesId,
+		...(input.seasonId ? { seasonId: input.seasonId } : {}),
 		targetDir: input.targetDir,
 		partPath: path.join(input.targetDir, `.upload-${uploadId}.part`),
 		fileName: input.fileName,

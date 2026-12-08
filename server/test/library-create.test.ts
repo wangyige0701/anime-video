@@ -3,11 +3,18 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import { Readable } from 'node:stream';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Episode } from '~server/data/episode';
 import { Series } from '~server/data/series';
 import { LibraryRoot } from '~server/data/library';
 import { createSeason, createSeries, listLibraryRoots } from '~server/src/library/create';
 import { writeUploadChunk } from '~server/src/upload/chunks';
-import { createUploadSession, dropUploadSession, resetUploadSessions } from '~server/src/upload/session';
+import { finalizeVideoUpload } from '~server/src/upload/complete';
+import {
+	createUploadSession,
+	dropUploadSession,
+	requireUploadSession,
+	resetUploadSessions,
+} from '~server/src/upload/session';
 import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/src/schema/library-create';
 
 /**
@@ -314,6 +321,8 @@ describe('上传会话落在季目录', () => {
 
 		const session = createUploadSession({
 			kind: 'video',
+			seriesId: created.series.id,
+			seasonId: created.season.id,
 			targetDir: season.getDirectory(),
 			fileName: '第 01 集.mkv',
 			size: 8,
@@ -339,6 +348,8 @@ describe('上传会话落在季目录', () => {
 
 		const session = createUploadSession({
 			kind: 'video',
+			seriesId: created.series.id,
+			seasonId: created.season.id,
 			targetDir: season.getDirectory(),
 			fileName: '第 01 集.mkv',
 			size: 8,
@@ -349,5 +360,84 @@ describe('上传会话落在季目录', () => {
 		dropUploadSession(session.uploadId);
 
 		expect(await fs.readdir(season.getDirectory())).toEqual([]);
+	});
+});
+
+describe('上传落位', () => {
+	/** 真实 MP4 头：box 长度 24 + 'ftyp' + 'mp42'，后接 8 字节内容凑 24 */
+	const MP4 = Buffer.from([
+		0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02,
+		0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+	]);
+
+	async function makeSeasonWithUpload(fileName: string, content: Buffer, declaredSize = content.length) {
+		const root = await makeRoot('upload-complete');
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+		const season = await Series.getSeasonById(created.season.id);
+		const session = createUploadSession({
+			kind: 'video',
+			seriesId: created.series.id,
+			seasonId: created.season.id,
+			targetDir: season.getDirectory(),
+			fileName,
+			size: declaredSize,
+			chunkSize: 1024,
+		});
+		if (content.length) {
+			await writeUploadChunk(session.uploadId, 0, Readable.from([content]));
+		}
+		return { created, season, session };
+	}
+
+	it('正常落位：文件进季目录并登记成集', async () => {
+		const { created, season, session } = await makeSeasonWithUpload('第 01 集.mp4', MP4);
+		const result = await finalizeVideoUpload(session);
+
+		expect(result.container).toBe('mp4');
+		expect(result.fileName).toBe('第 01 集.mp4');
+		expect(result.episodeId).toBeTruthy();
+
+		const entries = await fs.readdir(season.getDirectory());
+		expect(entries).toContain('第 01 集.mp4');
+		// 临时文件已经 rename 掉，不该留在磁盘上
+		expect(entries.some((name) => name.endsWith('.part'))).toBe(false);
+
+		const episodes = await Episode.getAllEpisodes(await Series.getSeasonById(created.season.id));
+		expect(episodes.some((episode) => episode.getDirectory().endsWith('第 01 集.mp4'))).toBe(true);
+	});
+
+	it('容器不认时 400，并清掉临时文件与会话', async () => {
+		const fake = Buffer.from('这其实是一个文本文件，不是视频'.repeat(4));
+		const { session } = await makeSeasonWithUpload('第 02 集.mp4', fake);
+
+		await expect(finalizeVideoUpload(session)).rejects.toMatchObject({ code: 400 });
+		await expect(fs.stat(session.partPath)).rejects.toThrow();
+		expect(() => requireUploadSession(session.uploadId)).toThrowError(expect.objectContaining({ code: 404 }));
+	});
+
+	it('同名文件已存在时 409，且不动原文件、保留 .part', async () => {
+		const { season, session } = await makeSeasonWithUpload('第 01 集.mp4', MP4);
+		const existing = path.join(season.getDirectory(), '第 01 集.mp4');
+		await fs.writeFile(existing, 'already here');
+
+		await expect(finalizeVideoUpload(session)).rejects.toMatchObject({ code: 409 });
+		expect(await fs.readFile(existing, 'utf8')).toBe('already here');
+		expect((await fs.stat(session.partPath)).size).toBe(MP4.length);
+	});
+
+	it('还没传完时 400，保留 .part 可续传', async () => {
+		const { session } = await makeSeasonWithUpload('第 03 集.mp4', MP4, MP4.length + 100);
+		await expect(finalizeVideoUpload(session)).rejects.toMatchObject({ code: 400 });
+		expect((await fs.stat(session.partPath)).size).toBe(MP4.length);
+	});
+
+	it('扩展名不在白名单时 400，即使内容看起来像视频', async () => {
+		const { session } = await makeSeasonWithUpload('第 04 集.txt', MP4);
+		await expect(finalizeVideoUpload(session)).rejects.toMatchObject({ code: 400 });
+		await expect(fs.stat(session.partPath)).rejects.toThrow();
 	});
 });

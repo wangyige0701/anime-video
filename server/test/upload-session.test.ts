@@ -37,6 +37,8 @@ async function tempDir(name: string) {
 function sessionOf(dir: string, size: number, chunkSize = 8) {
 	return createUploadSession({
 		kind: 'video',
+		seriesId: 'series-test',
+		seasonId: 'season-test',
 		targetDir: dir,
 		fileName: '第 01 集.mkv',
 		size,
@@ -59,7 +61,7 @@ describe('会话', () => {
 		const dir = await tempDir('create');
 		const now = 1_000_000;
 		const session = createUploadSession(
-			{ kind: 'video', targetDir: dir, fileName: 'a.mkv', size: 100, chunkSize: 64 },
+			{ kind: 'video', seriesId: 'series-test', targetDir: dir, fileName: 'a.mkv', size: 100, chunkSize: 64 },
 			now,
 		);
 		expect(session.chunkSize).toBe(64);

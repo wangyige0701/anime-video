@@ -1,0 +1,90 @@
+import fs from 'node:fs/promises';
+import { describe, expect, it } from 'vitest';
+import { decodeXmlEntities, parseMikanRss } from '~server/src/integrations/mikan/rss';
+
+/**
+ * 蜜柑 RSS 解析。
+ *
+ * 夹具取自真实响应（`/RSS/Search?searchstr=进击的巨人`）并补充了若干边界条目：
+ * 缺 `contentLength`、缺字幕组前缀、非法日期、外站链接、非 hash 末段、重复 hash。
+ */
+const xml = await fs.readFile(new URL('./fixtures/mikan-search.xml', import.meta.url), 'utf8');
+
+describe('蜜柑 RSS 解析', () => {
+	it('按结构取标题、链接、大小、时间、集号与字幕组', () => {
+		const items = parseMikanRss(xml);
+		// 6 条合法：外站链接与非 hash 末段被剔除，重复 hash 只留第一条
+		expect(items).toHaveLength(6);
+		const first = items[0]!;
+		expect(first.hash).toBe('c2018b52e9e0dd17dd378ed8ff7b28e3717fdaa2');
+		expect(first.title).toContain('[7³ACG]');
+		expect(first.pageUrl).toBe('https://mikanime.tv/Home/Episode/c2018b52e9e0dd17dd378ed8ff7b28e3717fdaa2');
+		expect(first.sizeBytes).toBe(3865470464);
+		expect(first.groupName).toBe('7³ACG');
+		// 蜜柑的 pubDate 不带时区，按北京时间解释
+		expect(first.publishedAt).toBe('2026-08-11T10:47:25.461Z');
+	});
+
+	it('从标题解析集号；解析不到时字段缺省', () => {
+		const items = parseMikanRss(xml);
+		const episode = items.find((item) => item.hash.startsWith('7bfe'))!;
+		expect(episode.episodeNumber).toBe(8);
+		// 剧场版标题里没有集号，不应该硬猜一个
+		expect(items[0]!.episodeNumber).toBeUndefined();
+	});
+
+	it('大小按 contentLength → enclosure length → 描述方括号依次回落', () => {
+		const items = parseMikanRss(xml);
+		// 没有 torrent、只有 enclosure length 的那条
+		expect(items.find((item) => item.hash.startsWith('0123'))!.sizeBytes).toBe(430112358);
+		// 三者都没有时不给大小，不猜 0
+		expect(items.find((item) => item.hash.startsWith('aaaa'))!.sizeBytes).toBeUndefined();
+		// 只有描述里的 `[100 MB]` 可用
+		expect(items.find((item) => item.hash === 'd'.repeat(40))!.sizeBytes).toBe(104_857_600);
+		// contentLength 优先（描述里没有可用的方括号时）
+		expect(items.find((item) => item.hash === 'c'.repeat(40))!.sizeBytes).toBe(308247756);
+	});
+
+	it('剔除白名单外 host 与末段不是 40 位 hex 的条目', () => {
+		const items = parseMikanRss(xml);
+		expect(items.some((item) => item.title.includes('外站链接'))).toBe(false);
+		expect(items.some((item) => item.title.includes('末段不是资源标识'))).toBe(false);
+	});
+
+	it('同一 hash 只保留第一次出现', () => {
+		const items = parseMikanRss(xml);
+		const duplicates = items.filter((item) => item.hash === '7bfe1076c29d621e57c7271b18080ba8bf545766');
+		expect(duplicates).toHaveLength(1);
+		expect(duplicates[0]!.title).toContain('B-Global');
+	});
+
+	it('非法时间与缺失时间都不产生 publishedAt', () => {
+		const items = parseMikanRss(xml);
+		expect(items.find((item) => item.hash.startsWith('aaaa'))!.publishedAt).toBeUndefined();
+		// RFC 822 格式直接交给 Date
+		expect(items.find((item) => item.hash === 'c'.repeat(40))!.publishedAt).toBe('2022-03-30T05:01:38.000Z');
+	});
+
+	it('标题里的 &amp; 会被解码，但自定义实体不被展开', () => {
+		const items = parseMikanRss(xml);
+		expect(items.some((item) => item.title.includes('巨人 & 自由之翼'))).toBe(true);
+
+		const crafted =
+			'<rss><channel><item><title>&lt;x&gt; &amp; &amp;amp; &nbsp;</title><link>https://mikanime.tv/Home/Episode/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</link></item></channel></rss>';
+		const parsed = parseMikanRss(crafted);
+		// `&amp;amp;` 只解一层；`&nbsp;` 不是 XML 预定义实体，原样保留
+		expect(parsed[0]!.title).toBe('<x> & &amp; &nbsp;');
+	});
+
+	it('不是 RSS 的文本返回空列表，不抛错', () => {
+		expect(parseMikanRss('这不是 XML')).toEqual([]);
+		expect(parseMikanRss('')).toEqual([]);
+	});
+
+	it('实体解码只认预定义与数字引用', () => {
+		expect(decodeXmlEntities('a &amp; b')).toBe('a & b');
+		expect(decodeXmlEntities('&#39;')).toBe("'");
+		expect(decodeXmlEntities('&#x4e2d;')).toBe('中');
+		expect(decodeXmlEntities('&unknown;')).toBe('&unknown;');
+	});
+});

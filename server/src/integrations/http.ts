@@ -273,6 +273,32 @@ function decodeUtf8(body: Buffer) {
 	return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
+/**
+ * 带退避的文本请求。
+ *
+ * 与 JSON 版本同一套重试语义，重试上限按设计取 2 次（抓页面比查 API 更容易被限流，
+ * 但连续三次失败基本可以认定上游不可用，继续等只会拖慢交互）。
+ */
+export async function requestTextWithRetry(
+	url: string,
+	options: BinaryRequestOptions,
+	attempt = 0,
+): Promise<TextResponse> {
+	let response: TextResponse;
+	try {
+		response = await requestText(url, options);
+	} catch (error) {
+		throw toUpstreamError(url, error);
+	}
+	if (!isRetryable(response.status) || attempt >= 2) {
+		return response;
+	}
+	const retryAfter = Number(response.headers['retry-after']);
+	const delay = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 800 * (attempt + 1);
+	await new Promise((resolve) => setTimeout(resolve, delay));
+	return await requestTextWithRetry(url, options, attempt + 1);
+}
+
 /** 仅对这些状态重试：限流与服务端抖动是可恢复的，4xx 重试没有意义 */
 function isRetryable(status: number) {
 	return status === 429 || (status >= 500 && status < 600);

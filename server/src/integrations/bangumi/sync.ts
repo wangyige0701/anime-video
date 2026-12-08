@@ -31,7 +31,7 @@ import { getSubject, getSubjectEpisodes, searchSubjects } from './client';
 import type { SearchProgressEvent } from './progress';
 import { alignByRules, collectOfficialEpisodes, orderLocalFiles } from './align';
 import type { OfficialEpisode, OfficialPart } from './align';
-import { parseEpisodeNumber } from './filenames';
+import { parseEpisodeNumber } from '~server/src/utils/episode-number';
 import { buildAlignMessages, buildMatchMessages, parseAlignResult, parseMatchResult } from './prompts';
 import type { LocalSeasonSummary, MatchCandidate } from './prompts';
 import { buildTagMessages, matchTagsByRules, parseTagResult } from './tags';

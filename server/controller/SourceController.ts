@@ -1,0 +1,56 @@
+import type Koa from 'koa';
+import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
+import { Status } from '~shared/http-status';
+import { ServerRoot } from '~shared/server-route-config';
+import { Series } from '~server/data/series';
+import { Validate } from '~server/decorators/validate';
+import { searchMikan } from '~server/src/integrations/mikan/search';
+import { rateLimiter } from '~server/src/security/rate-limit';
+import { ApiError } from '~server/src/error';
+import { sourceSearchSchema } from '~server/src/schema/source';
+
+/**
+ * 新增视频的「从网络获取」数据来源。
+ *
+ * 只有搜索：磁力要等用户点「复制磁力 / 迅雷下载」时才解析（`/sources/resolve`，下一批）。
+ * 这样打开抽屉只发一次 RSS 请求，点某一条才发一次条目页请求。
+ *
+ * 挂在 `/data` 下，自动继承 `localOnly` 与 CSRF：手机配了管理码可用，只读设备不可用。
+ * 搜索是外部请求，单独计数——抽屉首屏就会发一次，上限比创建动作宽，但脚本连刷仍会停。
+ */
+@Singleton()
+@Controller(ServerRoot.DATA)
+export class SourceController {
+	/**
+	 * 按季搜索资源；关键词留空时用季标题兜底。
+	 *
+	 * 目标季必须存在：搜索结果要落到某一季上，脱离季就没有「该搜哪个名字」的依据。
+	 * 返回 `{ items, limited }`——站点只给最近 100 条，前端据 `limited` 提示。
+	 */
+	@HttpMethod.Post('/season/:seasonId/source/search')
+	@Validate(() => sourceSearchSchema)
+	public async search(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
+		const body = ctx.request.body as { keyword?: string };
+		const season = await Series.getSeasonById(seasonId);
+		const keyword = body.keyword?.trim() || (await season.title);
+		if (!keyword) {
+			// 标题为空且没给关键词时无法搜：让用户补一个，而不是拿空串去问上游
+			const message = '这一季还没有标题，请先填标题或直接输入关键词';
+			throw new ApiError(Status.Failed, message, message);
+		}
+
+		rateLimiter.consume('sourceSearch', seasonId);
+		const result = await searchMikan(keyword);
+		ctx.log.info(
+			{
+				event: 'source.search.completed',
+				provider: result.provider,
+				seasonId,
+				host: result.host,
+				count: result.items.length,
+			},
+			'Source search completed',
+		);
+		return ctx.Success(result);
+	}
+}

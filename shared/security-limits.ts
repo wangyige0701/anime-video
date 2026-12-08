@@ -32,6 +32,8 @@ export const RATE_LIMITS = {
 	bangumiSearch: 40,
 	/** 创建下载任务（蜜柑 → 下载器） */
 	downloadTask: 20,
+	/** 资源搜索与磁力解析（一次点击可能连开几次：搜索、翻关键词、解析） */
+	sourceSearch: 40,
 } as const;
 
 export type RateAction = keyof typeof RATE_LIMITS;
@@ -44,4 +46,5 @@ export const RATE_ACTION_LABELS: Record<RateAction, string> = {
 	imageDownload: '下载封面',
 	bangumiSearch: '检索条目',
 	downloadTask: '创建下载任务',
+	sourceSearch: '搜索资源',
 };

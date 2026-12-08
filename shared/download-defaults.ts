@@ -54,7 +54,17 @@ export function isAllowedMikanBaseUrl(value: string): boolean {
 	if (url.search || url.hash) {
 		return false;
 	}
-	return (MIKAN_ALLOWED_HOSTS as readonly string[]).includes(url.hostname.toLowerCase());
+	return isAllowedMikanHost(url.hostname);
+}
+
+/**
+ * host 是否属于蜜柑。
+ *
+ * RSS 里拿到的链接不能当可信输入：镜像被投毒、或者页面里塞了外站链接时，
+ * 解析阶段就要按白名单把它们剔掉，不能让它们进到「按 hash 拼地址」那一步。
+ */
+export function isAllowedMikanHost(hostname: string): boolean {
+	return (MIKAN_ALLOWED_HOSTS as readonly string[]).includes(hostname.toLowerCase());
 }
 
 /** 从基址取 host（日志与探测结果只暴露 host，不回显完整配置） */

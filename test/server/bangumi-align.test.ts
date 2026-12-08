@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { alignByRules, collectOfficialEpisodes, orderLocalFiles } from '~server/src/integrations/bangumi/align';
-import { hasSpecialMarker, parseEpisodeNumber } from '~server/src/integrations/bangumi/filenames';
+import { hasSpecialMarker } from '~server/src/integrations/bangumi/filenames';
+import { parseEpisodeNumber } from '~server/src/utils/episode-number';
 import type { BangumiEpisode } from '~server/src/integrations/bangumi/types';
 
 /**

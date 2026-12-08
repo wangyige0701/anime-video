@@ -13,7 +13,8 @@
  */
 import { isUndefined } from '@wang-yige/utils';
 import type { BangumiEpisode } from './types';
-import { hasSpecialMarker, naturalCompare, parseEpisodeNumber } from './filenames';
+import { parseEpisodeNumber } from '~server/src/utils/episode-number';
+import { hasSpecialMarker, naturalCompare } from './filenames';
 
 /** Bangumi 剧集类型；只用到本篇与特别篇，其余（OP/ED/PV/MAD）一律丢弃 */
 const EPISODE_TYPE = {

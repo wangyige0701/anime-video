@@ -97,7 +97,7 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `src/security/csrf.ts`：CSRF 来源规则与令牌校验中间件；令牌签发在 `shared/csrf-secret.ts`。
 - `src/security/local-host.ts`：本机主机名白名单（回环、网卡地址、计算机名、模拟器别名）与 `Host` 头解析，供 `middlewares/host-guard.ts` 判断请求是否指向本机，防 DNS rebinding。
 - `src/error/`：`ApiError`、`NotFoundError` 等 HTTP 错误类型。
-- `src/integrations/`：外部服务整合层。`http.ts` 是共用的 HTTP 基础设施，`bangumi/` 与 `ai/` 是两个互不引用的独立模块，配置都从 `src/settings/store.ts` 读取。
+- `src/integrations/`：外部服务整合层。`http.ts` 是共用的 HTTP 基础设施（`requestJson*` 走 JSON、`requestText*` 走 RSS/HTML），`bangumi/`、`ai/`、`mikan/` 是互不引用的独立模块，配置都从 `src/settings/store.ts` 读取。`mikan/` 见 [docs/modules/server/download-source.md](../docs/modules/server/download-source.md)。集号解析（`parseEpisodeNumber`）上移到 `src/utils/episode-number.ts`，Bangumi 与蜜柑共用一份，不要复制第二份正则。
 - `src/utils/`：文件系统和通用判断工具；`user-data-dir.ts` 是应用数据目录（`settings.json` 与目录白名单）的唯一解析入口。
 - `test/`：Vitest 测试和媒体目录 fixture。
 - `*.d.ts`：Koa context 扩展和原生 HLS 类型声明。

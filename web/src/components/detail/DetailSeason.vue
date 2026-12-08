@@ -17,17 +17,26 @@
 				<span class="count">（共 {{ seasonCount }} 集）</span>
 				<!-- 合并后的系列里，季可能来自不同目录，标出来源才分得清 -->
 				<span v-if="props.groupTitle" class="group">{{ props.groupTitle }}</span>
-				<!-- 上传是写操作，与标题编辑、集类型标记同一档：手机与只读设备不提供 -->
-				<button
+				<!-- 新增是写操作，与标题编辑、集类型标记同一档：手机与只读设备不提供 -->
+				<el-dropdown
 					v-if="editable"
-					class="upload-entry"
-					type="button"
-					title="上传视频到这一季"
-					@click.stop="uploadVideo"
+					class="ingest-entry"
+					trigger="click"
+					placement="bottom-end"
+					@command="runIngestCommand"
+					@click.stop
 				>
-					<el-icon :size="14"><Upload /></el-icon>
-					<span>上传</span>
-				</button>
+					<button class="upload-entry" type="button" title="给这一季新增视频" @click.stop>
+						<el-icon :size="14"><Upload /></el-icon>
+						<span>新增</span>
+					</button>
+					<template #dropdown>
+						<el-dropdown-menu>
+							<el-dropdown-item command="upload">上传本地文件</el-dropdown-item>
+							<el-dropdown-item command="network">从网络获取（蜜柑）</el-dropdown-item>
+						</el-dropdown-menu>
+					</template>
+				</el-dropdown>
 			</div>
 		</template>
 		<div class="episode-panel" v-loading="status.sorting">
@@ -117,7 +126,9 @@ import type { Season } from '@/data/season';
 import { MoreFilled, Rank, Upload } from '@element-plus/icons-vue';
 import type { FinalizeVideoResult, ReplaceVideoInfo } from '@/@types/upload';
 import UploadVideoDialog from '@/components/library/UploadVideoDialog.vue';
+import SourceSearchDrawer from '@/components/library/SourceSearchDrawer.vue';
 import { openDialog } from '@/utils/dialog';
+import { openDrawer } from '@/utils/drawer';
 import { useEditable } from '@/utils/permission';
 import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
 import { useDraggable } from 'vue-draggable-plus';
@@ -166,6 +177,36 @@ async function uploadVideo() {
 	if (result) {
 		emit('uploaded', result);
 	}
+}
+
+/** 「新增」下拉：两条路径都落在这一季上，入口只保留一个，避免标题行变成工具条 */
+async function runIngestCommand(command: string) {
+	if (command === 'upload') {
+		await uploadVideo();
+		return;
+	}
+	if (command === 'network') {
+		await searchFromNetwork();
+	}
+}
+
+/**
+ * 从蜜柑搜索资源。
+ *
+ * 只产出磁力（复制 / 唤起客户端），不直接写库：落位要等 P10 的下载引擎或换源流程。
+ * 抽屉关闭不需要刷新详情页——这一步还没有任何磁盘或库变化。
+ */
+async function searchFromNetwork() {
+	await openDrawer<void>({
+		component: SourceSearchDrawer,
+		title: '从网络获取',
+		drawerProps: { size: '720px', direction: 'rtl', closeOnClickModal: false },
+		componentProps: {
+			seasonId: props.season.id,
+			seasonTitle: props.season.title,
+			seriesId: props.season.seriesId,
+		},
+	}).catch(() => null);
 }
 
 /** 集卡片的更多菜单：目前只有「更换片源」，后续动作也走这里分发 */

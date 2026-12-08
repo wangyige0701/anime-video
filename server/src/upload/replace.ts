@@ -9,6 +9,7 @@ import { ApiError } from '~server/src/error';
 import { appendIdMap } from '~server/src/library/id-map';
 import { assertUserWritablePath, assertWritableDirectory, trashEpisodesDirOf } from '~server/src/library/paths';
 import { exists, validateVideoPart, type FinalizeVideoResult, type ReplacedVideoInfo } from './complete';
+import type { VideoContainer } from './container';
 import { dropUploadSession, type UploadSession } from './session';
 
 /**
@@ -35,8 +36,57 @@ export async function replaceVideoSource(
 	if (!oldEpisodeId || !session.seasonId) {
 		throw new ApiError(Status.Failed, '换源会话缺少目标集', '换源会话缺少目标集');
 	}
+	const container = await validateVideoPart(session);
+	const result = await replaceEpisodeWithFile(
+		{
+			seriesId: session.seriesId,
+			seasonId: session.seasonId,
+			episodeId: oldEpisodeId,
+			targetDir: session.targetDir,
+			sourcePath: session.partPath,
+			fileName: session.fileName,
+			sourceId: session.sourceId?.trim() || 'upload',
+			container,
+		},
+		log,
+	);
+	dropUploadSession(session.uploadId);
+	return result;
+}
 
-	const season = await Series.getSeasonById(session.seasonId);
+/**
+ * 换源的文件来源。
+ *
+ * 上传与「下载完成后替换」共用这一段：两者的新文件都在一个待落位的位置
+ * （上传是 `.part`，下载是下载器目录里的文件），校验与 id 迁移完全一样。
+ * 调用方负责校验容器——上传要额外比对声明体积，下载没有声明值。
+ */
+export interface ReplaceWithFileInput {
+	seriesId: string;
+	seasonId: string;
+	/** 要替换的集 */
+	episodeId: string;
+	/** 落位目标目录（季目录） */
+	targetDir: string;
+	/** 新片源文件的绝对路径 */
+	sourcePath: string;
+	/** 落位后的文件名（已归一化） */
+	fileName: string;
+	sourceId: string;
+	container: VideoContainer;
+}
+
+/**
+ * 用任意已校验的文件替换某一集。
+ *
+ * 见本文件顶部的取舍：改名之前任何一步失败，磁盘与库都不受影响；改名之后才动旧文件与库。
+ */
+export async function replaceEpisodeWithFile(
+	input: ReplaceWithFileInput,
+	log: (message: string) => void,
+): Promise<FinalizeVideoResult> {
+	const { seriesId, seasonId, episodeId: oldEpisodeId } = input;
+	const season = await Series.getSeasonById(seasonId);
 	const oldEpisode = await Series.getEpisodeById(oldEpisodeId);
 	// 集 id 与季 id 必须相互印证：伪造请求不能拿别的季的集 id 来换源
 	if ((await oldEpisode.getSeason().id) !== (await season.id)) {
@@ -55,38 +105,39 @@ export async function replaceVideoSource(
 		sourceId: await oldEpisode.sourceId,
 	};
 
-	const nextSourceId = session.sourceId?.trim() || 'upload';
+	const nextSourceId = input.sourceId.trim() || 'upload';
 	// 本地文件永远可以再换一次（源标识都是 `upload`），只有网络片源才谈得上「已经是该源」
 	if (nextSourceId !== 'upload' && snapshot.sourceId && nextSourceId === snapshot.sourceId) {
 		throw new ApiError(Status.Conflict, '这一集已经是该片源，不需要重复更换', '这一集已经是该片源，不需要重复更换');
 	}
 
-	const container = await validateVideoPart(session);
-
 	// 目标名：先看季里已有什么（含旧文件），重名时加 -2/-3，绝不覆盖
-	const targetName = await resolveTargetName(session.targetDir, session.fileName);
-	const target = path.join(session.targetDir, targetName);
+	const targetName = await resolveTargetName(input.targetDir, input.fileName, input.sourcePath);
+	const target = path.join(input.targetDir, targetName);
 	assertUserWritablePath(target);
-	if (path.dirname(path.resolve(target)) !== path.resolve(session.targetDir)) {
+	if (path.dirname(path.resolve(target)) !== path.resolve(input.targetDir)) {
 		throw new ApiError(Status.Failed, '文件路径超出目标目录', '文件路径超出目标目录');
 	}
 	// 落位前复核目标目录：会话可能存活 30 分钟，期间目录被换成指向根外的链接只能在这里拦住
-	await assertWritableDirectory(session.targetDir);
-	if (await exists(target)) {
+	await assertWritableDirectory(input.targetDir);
+	// 下载器常把文件直接下在季目录里：此时「源」就是「目标」，既不用搬也不该判冲突
+	const inPlace = path.resolve(input.sourcePath) === path.resolve(target);
+	if (!inPlace && (await exists(target))) {
 		// readdir 之后才出现的同名文件（外部拷贝）：宁可报冲突，也不动别人的文件
 		throw new ApiError(Status.Conflict, `「${targetName}」已存在，无法落位`, `「${targetName}」已存在，无法落位`);
 	}
 
-	await fs.rename(session.partPath, target);
-	dropUploadSession(session.uploadId);
+	if (!inPlace) {
+		await moveIntoPlace(input.sourcePath, target);
+	}
 
 	// 旧文件只在「已确认是季目录里的普通文件」时才移动；符号链接与外部路径按原样留着
 	const trashed = await moveToTrash(oldEpisode, log);
 
 	// 扫描登记新集：旧行因为文件消失被摘掉，新行按默认值插入
-	await Series.updateSeries(session.seriesId);
+	await Series.updateSeries(seriesId);
 
-	const refreshed = await Series.getSeasonById(session.seasonId);
+	const refreshed = await Series.getSeasonById(seasonId);
 	const newEpisode = await findEpisodeByPath(refreshed, target);
 	if (!newEpisode) {
 		const message = '片源已落位，但扫描没有登记成集：请在详情页刷新查看';
@@ -97,7 +148,7 @@ export async function replaceVideoSource(
 
 	const newEpisodeId = await newEpisode.id;
 	const patch = { [oldEpisodeId]: newEpisodeId };
-	const merged = await appendIdMap((await Series.getSeriesById(session.seriesId)).getLibrary().root, {
+	const merged = await appendIdMap((await Series.getSeriesById(seriesId)).getLibrary().root, {
 		episodes: patch,
 	}).catch((error: unknown) => {
 		const message = `片源已更换，但 id 映射写入失败：${error instanceof Error ? error.message : String(error)}`;
@@ -112,7 +163,7 @@ export async function replaceVideoSource(
 		episodeId: newEpisodeId,
 		path: newEpisode.getDirectory(),
 		fileName: targetName,
-		container,
+		container: input.container,
 		replace: {
 			oldEpisodeId,
 			episode,
@@ -123,13 +174,49 @@ export async function replaceVideoSource(
 }
 
 /**
+ * 把新文件搬到目标位置。
+ *
+ * 同卷直接 `rename`；跨卷（下载器目录在另一个盘）先 `copy` 再删源——`rename` 跨设备会
+ * 直接抛 `EXDEV`，没有回退就等于「跨盘下载永远落不了位」。
+ *
+ * 先 copy 后删源，且 copy 失败时源文件仍在：宁可多一份垃圾，也不要有半截目标文件。
+ */
+export async function moveIntoPlace(source: string, target: string) {
+	try {
+		await fs.rename(source, target);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'EXDEV') {
+			throw error;
+		}
+		await fs.copyFile(source, target);
+		const [sourceStats, targetStats] = await Promise.all([fs.stat(source), fs.stat(target)]);
+		if (sourceStats.size !== targetStats.size) {
+			// 大小不符说明拷贝被截断：删掉残片，源文件保留，用户还能重试
+			await fs.rm(target, { force: true }).catch(() => undefined);
+			throw new ApiError(
+				Status.InternalServerError,
+				'跨盘拷贝后大小不符，已保留源文件',
+				'跨盘拷贝后大小不符，已保留源文件',
+			);
+		}
+		await fs.rm(source, { force: true }).catch(() => undefined);
+	}
+}
+
+/**
  * 季内不重名的目标文件名。
  *
  * 只看文件、不看目录：季目录里的子目录不是集，但同名也会让 `fs.rename` 覆盖失败，
  * 所以一并算进占用集合。比较用小写——Windows 上 `A.mp4` 与 `a.mp4` 是同一个文件。
+ *
+ * `sourcePath` 是「即将落位的那个文件」：下载器把文件下在季目录里时，它自己就占着一个名字，
+ * 不排除掉会让每一次落位都无端多出 `-2` 后缀。
  */
-async function resolveTargetName(directory: string, fileName: string): Promise<string> {
+export async function resolveTargetName(directory: string, fileName: string, sourcePath?: string): Promise<string> {
 	const occupied = new Set((await fs.readdir(directory)).map((name) => name.toLowerCase()));
+	if (sourcePath && path.resolve(path.dirname(sourcePath)) === path.resolve(directory)) {
+		occupied.delete(path.basename(sourcePath).toLowerCase());
+	}
 	if (!occupied.has(fileName.toLowerCase())) {
 		return fileName;
 	}
@@ -191,7 +278,7 @@ function formatStamp(date: Date) {
 }
 
 /** 在季里按绝对路径找集；扫描刚写完，逐集比对是最稳的定位方式（id 已经变了） */
-async function findEpisodeByPath(season: Season, target: string) {
+export async function findEpisodeByPath(season: Season, target: string) {
 	for (const episode of await Episode.getAllEpisodes(season)) {
 		if (path.resolve(episode.getDirectory()) === path.resolve(target)) {
 			return episode;

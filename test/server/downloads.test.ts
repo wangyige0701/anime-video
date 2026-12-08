@@ -321,3 +321,93 @@ describe('提交下载任务', () => {
 		expect(await listDownloadTasks()).toEqual([]);
 	});
 });
+
+describe('下载落位', () => {
+	/** 最小可识别的 mp4 头（`ftyp` 在偏移 4）：`detectVideoContainer` 走 file-type */
+	const MP4 = Buffer.concat([
+		Buffer.from([0x00, 0x00, 0x00, 0x18]),
+		Buffer.from('ftypmp42'),
+		Buffer.from([0x00, 0x00, 0x00, 0x00]),
+		Buffer.from('mp42isom'),
+	]);
+
+	async function downloadInto(seasonId: string, fileName: string, content: Buffer = MP4) {
+		const season = await Series.getSeasonById(seasonId);
+		await fs.writeFile(path.join(season.getDirectory(), fileName), content);
+	}
+
+	it('新增集：下完自动入库，写 mikan:<infohash> 来源，任务置 done', async () => {
+		const control = await startQb();
+		const { seasonId } = await makeSeason();
+		await submitDownload({ kind: 'ingest', seasonId, magnet: MAGNET, title: '第 01 集' });
+		await downloadInto(seasonId, '第 01 集.mp4');
+
+		control.set({ progress: 1, state: 'uploading' });
+		const outcome = await refreshDownloadTasks();
+		expect(outcome.completed).toHaveLength(1);
+		expect(outcome.failures).toEqual([]);
+
+		const task = (await listDownloadTasks())[0]!;
+		expect(task.state).toBe('done');
+		expect(task.placedEpisodeId).toBeTruthy();
+
+		const episodes = await Episode.getAllEpisodes(await Series.getSeasonById(seasonId));
+		expect(episodes).toHaveLength(1);
+		expect(await episodes[0]!.sourceId).toBe(`mikan:${HASH}`);
+		// 下载器本来就把它下在季目录里：落位只是认领，不该因为「自己占着这个名字」加 -2
+		expect(await fs.readdir((await Series.getSeasonById(seasonId)).getDirectory())).toEqual(['第 01 集.mp4']);
+	});
+
+	it('找不到刚下好的文件时停在 completed 并说明原因', async () => {
+		const control = await startQb();
+		const { seasonId } = await makeSeason();
+		await submitDownload({ kind: 'ingest', seasonId, magnet: MAGNET });
+
+		control.set({ progress: 1, state: 'uploading' });
+		const outcome = await refreshDownloadTasks();
+		expect(outcome.failures[0]!.message).toContain('没有找到刚下好的视频');
+
+		const task = (await listDownloadTasks())[0]!;
+		// 下载完成这个事实不该被落位失败覆盖
+		expect(task.state).toBe('completed');
+		expect(task.message).toContain('入库失败');
+	});
+
+	it('容器不认时拒绝入库，文件留在原处', async () => {
+		const control = await startQb();
+		const { seasonId } = await makeSeason();
+		await submitDownload({ kind: 'ingest', seasonId, magnet: MAGNET });
+		await downloadInto(seasonId, '假视频.mp4', Buffer.from('这不是视频，只是一段文本'));
+
+		control.set({ progress: 1, state: 'uploading' });
+		const outcome = await refreshDownloadTasks();
+		expect(outcome.failures[0]!.message).toContain('不是可识别的视频容器');
+		// 不删用户的数据：坏文件还得让用户自己看一眼
+		expect(await fs.readdir((await Series.getSeasonById(seasonId)).getDirectory())).toContain('假视频.mp4');
+	});
+
+	it('换源：新文件落位、旧文件进回收站、id 映射可查', async () => {
+		const control = await startQb();
+		const { seasonId, seriesId } = await makeSeason();
+		await downloadInto(seasonId, '第 01 集.mp4');
+		await Series.updateSeries(seriesId);
+		const before = await Episode.getAllEpisodes(await Series.getSeasonById(seasonId));
+		const oldId = await before[0]!.id;
+
+		await submitDownload({ kind: 'replace', seasonId, episodeId: oldId, magnet: MAGNET });
+		await downloadInto(seasonId, '第 01 集 重制.mp4');
+
+		control.set({ progress: 1, state: 'uploading' });
+		await refreshDownloadTasks();
+
+		const task = (await listDownloadTasks())[0]!;
+		expect(task.message).toBeUndefined();
+		expect(task.state).toBe('done');
+		expect(task.placedEpisodeId).not.toBe(oldId);
+		expect(task.idMapPatch?.episodes).toEqual({ [oldId]: task.placedEpisodeId });
+
+		const files = await fs.readdir((await Series.getSeasonById(seasonId)).getDirectory());
+		expect(files).toContain('第 01 集 重制.mp4');
+		expect(files).not.toContain('第 01 集.mp4');
+	});
+});

@@ -18,6 +18,7 @@ import {
 	removeDownloadTask,
 	toTaskView,
 } from '~server/src/downloads/store';
+import { placeDownloadTask } from '~server/src/downloads/place';
 import { refreshDownloadTasks } from '~server/src/downloads/refresh';
 
 /**
@@ -154,7 +155,39 @@ export class DownloadController {
 		}
 		const updated = await patchDownloadTask(taskId, { state: 'completed', progress: 1, message: undefined });
 		ctx.log.info({ event: 'download.task.marked', taskId }, 'Download task marked complete');
-		return ctx.Success(updated ? toTaskView(updated) : undefined);
+		if (!updated) {
+			return ctx.Success(undefined);
+		}
+		// 标记完成意味着「文件已经在季目录里了」，顺手入库；失败只落在任务的 message 上，
+		// 不把「下载完成」这个事实变成一次失败响应
+		try {
+			await placeDownloadTask(updated);
+		} catch (error) {
+			ctx.log.warn(
+				{ event: 'download.task.place.failed', taskId, err: error },
+				'Download task place failed after manual complete',
+			);
+		}
+		const latest = await findDownloadTask(taskId);
+		return ctx.Success(latest ? toTaskView(latest) : undefined);
+	}
+
+	/**
+	 * 手动入库（重试落位）。
+	 *
+	 * 自动落位在刷新与手动标记完成时都会跑一次；这个入口给「当时失败、原因已经处理好」的场景，
+	 * 不必重新下载。
+	 */
+	@HttpMethod.Post('/downloads/:taskId/place')
+	public async place(@Context() ctx: Koa.Context, @Inject('taskId') taskId: string) {
+		const task = await findDownloadTask(taskId);
+		if (!task) {
+			throw new ApiError(Status.NotFound, '任务不存在', '任务不存在');
+		}
+		await placeDownloadTask(task);
+		const latest = await findDownloadTask(taskId);
+		ctx.log.info({ event: 'download.task.placed', taskId }, 'Download task placed');
+		return ctx.Success(latest ? toTaskView(latest) : undefined);
 	}
 
 	/**

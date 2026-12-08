@@ -18,6 +18,7 @@ import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
 import { engineFromSettings } from '~server/src/downloader';
 import { readSettings } from '~server/src/settings/store';
+import { placeDownloadTask } from './place';
 import { listUnfinishedDownloadTasks, patchDownloadTask } from './store';
 import type { DownloadTask } from './store';
 
@@ -68,8 +69,24 @@ async function sampleTask(
 			return;
 		}
 		if (status.state === 'completed') {
-			await patchDownloadTask(task.taskId, { state: 'completed', progress: 1, message: undefined });
+			const updated = await patchDownloadTask(task.taskId, {
+				state: 'completed',
+				progress: 1,
+				message: undefined,
+			});
 			outcome.completed.push(task.taskId);
+			// 下完就顺手入库：用户点一次刷新得到「已入库」，而不是再点第二个按钮。
+			// 落位失败不抛出——任务留在 `completed` 并带上原因，用户可以单独重试入库。
+			if (updated) {
+				try {
+					await placeDownloadTask(updated);
+				} catch (error) {
+					outcome.failures.push({
+						taskId: task.taskId,
+						message: error instanceof Error ? error.message : String(error),
+					});
+				}
+			}
 			return;
 		}
 		await patchDownloadTask(task.taskId, { state: 'downloading', progress: status.progress });

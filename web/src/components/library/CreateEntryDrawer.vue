@@ -5,7 +5,13 @@
 		<el-scrollbar class="content">
 			<!-- 步骤 1：目录 -->
 			<div v-if="step === 0" class="panel">
-				<el-form label-position="top" :disabled="submitting">
+				<el-form
+					ref="step0Form"
+					:model="nameModel"
+					:rules="step0Rules"
+					label-position="top"
+					:disabled="submitting"
+				>
 					<el-form-item v-if="isSeries" label="创建到哪个根目录">
 						<el-select v-model="rootIndex" class="root-select" placeholder="选择允许的根目录">
 							<el-option
@@ -25,12 +31,16 @@
 						</p>
 					</el-form-item>
 
-					<el-form-item v-if="isSeries" label="系列目录名">
+					<!--
+						系列目录名在这一步**可以不填**：它由步骤 2 选中的条目自动填入，
+						在这里标「必填」会把「先选番、再自动取名」的顺序堵死；错误提示留到确认页。
+					-->
+					<el-form-item v-if="isSeries" label="系列目录名" prop="seriesName">
 						<el-input v-model="seriesName" maxlength="80" placeholder="选中条目后自动填入，也可手动填写" />
 					</el-form-item>
 
-					<el-form-item label="季目录名">
-						<el-input v-model="seasonName" maxlength="80" placeholder="例如：第 1 季" />
+					<el-form-item label="季目录名" prop="seasonName" required>
+						<el-input v-model="seasonName" maxlength="80" :placeholder="seasonPlaceholder" />
 					</el-form-item>
 				</el-form>
 
@@ -233,12 +243,19 @@
 					</div>
 				</div>
 
-				<el-form label-position="top" class="confirm-form" :disabled="submitting">
-					<el-form-item v-if="isSeries" label="系列目录名">
-						<el-input v-model="seriesName" maxlength="80" />
+				<el-form
+					ref="confirmForm"
+					:model="nameModel"
+					:rules="confirmRules"
+					label-position="top"
+					class="confirm-form"
+					:disabled="submitting"
+				>
+					<el-form-item v-if="isSeries" label="系列目录名" prop="seriesName">
+						<el-input v-model="seriesName" maxlength="80" placeholder="例如：进击的巨人" />
 					</el-form-item>
-					<el-form-item label="季目录名">
-						<el-input v-model="seasonName" maxlength="80" />
+					<el-form-item label="季目录名" prop="seasonName">
+						<el-input v-model="seasonName" maxlength="80" :placeholder="seasonPlaceholder" />
 					</el-form-item>
 					<el-form-item label="季标题（写在当前季上的条目资料）">
 						<el-input v-model="seasonTitle" maxlength="200" placeholder="留空则用条目名" />
@@ -385,8 +402,12 @@
 		<div class="footer">
 			<el-button v-if="step === 0" @click="props.dialog.cancel()">取消</el-button>
 			<el-button v-else :disabled="submitting" @click="step -= 1">上一步</el-button>
+			<!--
+				目录名留空时**不禁用**按钮：禁用的按钮点不动、也不说为什么。
+				点下去走表单校验，错误直接贴在字段下方。
+			-->
 			<el-button v-if="step < 2" type="primary" :disabled="!canLeave" @click="goNext">下一步</el-button>
-			<el-button v-else type="primary" :loading="submitting" :disabled="!canSubmit" @click="submit">
+			<el-button v-else type="primary" :loading="submitting" :disabled="submitting" @click="submit">
 				创建
 			</el-button>
 		</div>
@@ -403,14 +424,15 @@ import type { CreateEntryResult, LibraryRootOption } from '@/@types/library-crea
 import type { BangumiImageSize } from '@/@types/bangumi-sync';
 import type { DialogManager } from '@/utils/dialog';
 import { ArrowDown, Check, Close, Right } from '@element-plus/icons-vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import type { SeriesImageFile } from '~types/videos';
 import { createLibrarySeason, createLibrarySeries, getLibraryRoots } from '@/api/library';
 import { getSeriesImages } from '@/api/series';
 import { getImageUrl } from '~shared/server-route-config';
 import { getSeriesPath } from '@/utils/series';
 import { getBangumiSubjects, searchBangumi } from '@/api/bangumi';
-import { defaultSeasonName, ellipsisPath, joinPathPreview, sanitizeEntryName } from '@/utils/entryName';
+import { ellipsisPath, joinPathPreview, sanitizeEntryName, suggestSeasonName } from '@/utils/entryName';
+import { requiredName } from '@/utils/formRules';
 import {
 	quarterKeyOf,
 	rangeChoice,
@@ -443,7 +465,7 @@ const props = defineProps<{
 	seriesId?: string;
 	/** 新建季时的系列绝对路径，仅用于路径预览 */
 	seriesPath?: string;
-	/** 新建季时的现有季数，用来算默认目录名「第 N 季」 */
+	/** 新建季时的现有季数，用来说明季目录名的命名建议（只进占位提示，不预填） */
 	seasonCount?: number;
 	/** 新建季时的「并入现有季」候选（来自详情页已经拿到的季列表，不额外请求） */
 	seasons?: Array<{ id: string; title: string }>;
@@ -458,7 +480,26 @@ const error = ref('');
 const roots = ref<LibraryRootOption[]>([]);
 const rootIndex = ref(0);
 const seriesName = ref('');
-const seasonName = ref(defaultSeasonName(isSeries.value ? 0 : (props.seasonCount ?? 0)));
+/**
+ * 季目录名**没有默认值**：目录名是 id 的一部分、创建后不可改，
+ * 预填一个「第 N 季」会让用户一路点到底、最后落下一个自己没看过的名字。
+ * 只在占位提示里给写法建议（`suggestSeasonName`），要不要用由用户决定。
+ */
+const seasonName = ref('');
+/** 两个输入框的表单模型：校验规则按字段名去这里取值，ref 变了这里跟着变 */
+const nameModel = computed(() => ({ seriesName: seriesName.value, seasonName: seasonName.value }));
+/** 季目录名的写法建议：`第 N 季`，N 由当前季数推出来 */
+const seasonPlaceholder = computed(() => `例如：${suggestSeasonName(isSeries.value ? 0 : (props.seasonCount ?? 0))}`);
+
+const step0Form = useTemplateRef<FormInstance>('step0Form');
+const confirmForm = useTemplateRef<FormInstance>('confirmForm');
+/** 步骤 1：只有季目录名必填（系列目录名等步骤 2 自动填入） */
+const step0Rules: FormRules = { seasonName: [requiredName('季目录名')] };
+/** 确认页：两个目录名都必填 */
+const confirmRules: FormRules = {
+	seriesName: [requiredName('系列目录名')],
+	seasonName: [requiredName('季目录名')],
+};
 
 /** 检索 */
 const keyword = ref('');
@@ -650,25 +691,33 @@ function applyPrecise(quarter?: number) {
 }
 
 /**
- * 步骤 1 允许**系列目录名先留空**：默认值来自选中的条目（步骤 2 自动填充），
- * 在这里就要求填名会把「先选番、再自动填名」的顺序堵死。真正提交前（步骤 3）再校验。
+ * 步骤 1 的硬前提：根目录已配置。
+ *
+ * **不再把「季目录名填没填」算进禁用条件**：禁用的按钮点不动也不说原因，
+ * 用户只会看到「下一步」灰着。目录名交给表单校验，点下去就地在字段下方报错。
  */
-const canLeaveStep0 = computed(() => {
-	if (isSeries.value && !roots.value.length) {
-		return false;
-	}
-	return !!seasonName.value.trim();
-});
+const canLeaveStep0 = computed(() => !isSeries.value || roots.value.length > 0);
 const canLeaveStep1 = computed(() => pickedId.value !== null);
-const canSubmit = computed(() => {
-	if (!canLeaveStep0.value || !detail.value) {
-		return false;
+/**
+ * 确认页的硬前提：条目详情已到 + 并入模式必须选了目标季。
+ *
+ * 两个目录名同样不进这里——空名字点「创建」会先过表单校验，错误贴在字段下方，
+ * 而不是让按钮静默灰掉。
+ */
+const canSubmit = computed(
+	() => !!detail.value && (isSeries.value || entryMode.value === 'independent' || !!hostSeasonId.value),
+);
+
+/** 校验某个步骤的表单：失败时 Element 已把错误写在字段下方，这里只回答「能不能继续」 */
+async function validateForm(form: FormInstance | null) {
+	if (!form) {
+		return true;
 	}
-	if (isSeries.value) {
-		return !!seriesName.value.trim();
-	}
-	return entryMode.value === 'independent' || !!hostSeasonId.value;
-});
+	return form
+		.validate()
+		.then(() => true)
+		.catch(() => false);
+}
 
 function rootName(root: string) {
 	const normalized = root.replace(/[\\/]+$/, '');
@@ -830,12 +879,11 @@ function loadMore() {
 async function pick(candidate: BangumiDiscoverCandidate) {
 	pickedId.value = candidate.id;
 	fillName(seriesName, candidate);
-	if (isSeries.value) {
-		seasonName.value ||= defaultSeasonName(0);
-		if (!seriesName.value.trim()) {
-			// 洗不出合法目录名时留空并说清楚，而不是让用户点了「创建」才看到服务端报错
-			ElMessage.warning('该名称不能用作目录名，请手动填写系列目录名');
-		}
+	// 季目录名不跟着条目走：条目名是番剧名，季目录要的是「第几季」这类区分，
+	// 预填反而要用户先删掉再重打
+	if (isSeries.value && !seriesName.value.trim()) {
+		// 洗不出合法目录名时留空并说清楚，而不是让用户点了「创建」才看到服务端报错
+		ElMessage.warning('该名称不能用作目录名，请手动填写系列目录名');
 	}
 	try {
 		const [subject] = await getBangumiSubjects([candidate.id]);
@@ -868,8 +916,20 @@ function toggleSize(size: BangumiImageSize) {
 }
 
 async function submit() {
-	if (!canSubmit.value || !detail.value) {
-		error.value = isSeries.value && !seriesName.value.trim() ? '请填写系列目录名' : '请先选一个条目';
+	if (submitting.value) {
+		return;
+	}
+	if (!detail.value) {
+		error.value = '请先选一个条目';
+		return;
+	}
+	if (!canSubmit.value) {
+		// 只剩「并入现有季」没选目标季这一种：给一句说明，别让按钮静默无关
+		error.value = '请选择要并入的目标季';
+		return;
+	}
+	// 目录名必填：先过表单校验，错误挂在字段下方；不复用 `error` 那行，免得同一处错说两遍
+	if (!(await validateForm(confirmForm.value))) {
 		return;
 	}
 	submitting.value = true;
@@ -916,8 +976,17 @@ async function submit() {
 }
 
 /** 步骤推进：第一步进入时触发一次当季检索，避免打开抽屉就发请求 */
-function goNext() {
+/**
+ * 步骤推进。
+ *
+ * 步骤 1 先过表单校验：目录名留空时按钮仍可点，点下去就地报「请填写季目录名」，
+ * 比灰着按钮让用户自己猜要填什么更直接。校验失败时留在当前步骤。
+ */
+async function goNext() {
 	if (step.value === 0) {
+		if (!(await validateForm(step0Form.value))) {
+			return;
+		}
 		step.value = 1;
 		if (!searched.value) {
 			runRangeSearch();
@@ -927,7 +996,7 @@ function goNext() {
 	step.value = 2;
 }
 
-/** 当前步骤能不能往下走（页脚按钮的禁用条件） */
+/** 当前步骤能不能往下走（页脚按钮的禁用条件）：只挡「硬前提」，目录名交给校验 */
 const canLeave = computed(() => (step.value === 0 ? canLeaveStep0.value : canLeaveStep1.value));
 
 onMounted(() => {

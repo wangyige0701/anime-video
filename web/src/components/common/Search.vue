@@ -71,8 +71,6 @@ function input() {
 
 <style scoped lang="scss">
 @use '@/scss/mixin/device.scss' as device;
-@use '@/scss/token.scss' as token;
-@use 'sass:map';
 
 .search-wrapper {
 	// 桌面只是个定位壳：宽度由输入框自己的 450px 决定，不参与弹性分配
@@ -82,8 +80,10 @@ function input() {
 }
 
 .search {
+	// 只有形状是自己的：整页输入框统一用 `elements/input.scss` 的深色底与描边，
+	// 这里只把它做成胶囊（圆角 = 控件高度）。曾经另给了一份 `d-3` 填充，
+	// 结果同一页里搜索框比别的输入框亮一大截，占位字也糊在亮底上。
 	--el-input-border-radius: var(--el-component-size);
-	--el-input-bg-color: #{map.get(token.$theme, 'd-3')};
 	width: 450px;
 }
 

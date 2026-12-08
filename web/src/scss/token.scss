@@ -14,11 +14,8 @@ $mix-bg: #000;
 $text-color-primary: #fff;
 $text-color-regular: #{map.get(theme.$theme, 'l-9')};
 $text-color-secondary: #{map.get(theme.$theme, 'l-7')};
-$text-color-placeholder: #{map.get(theme.$theme, 'l-8')};
-$border-color: #{map.get(theme.$theme, 'l-4')};
-$border-hover-color: #{map.get(theme.$theme, 'l-6')};
-$border-focus-color: #{map.get(theme.$theme, 'l-8')};
-$input-bg-color: #{map.get(theme.$theme, 'l-2')};
+// 输入框的底色 / 描边不再走 token：`elements/input.scss` 统一用「近黑半透明 + 12% 白描边」，
+// 主题无关。原来的 `$input-bg-color`（基色混 10% 白）会让输入框变成亮紫砖，已删除。
 
 $header-height: 60px;
 $menu-width: 100px;

@@ -12,17 +12,20 @@
  *    `--el-color-primary`。主色本身就是中紫色，压在 `d-5` 的深紫面板上几乎看不见，
  *    这正是「下拉列表里看不到选中样式」的原因。这里改成「亮字 + 提亮底色 + 白色对勾」，
  *    不再依赖主色与背景的对比度。
+ *
+ * 外观与 `input.scss` 的输入框**同一套**（近黑半透明底 + 1px 浅描边 + 6px 圆角）：
+ * 输入框与下拉框是同一类控件，只是右边多一个箭头，长得一样才不会被当成两种东西。
  */
 body {
 	.el-select {
-		--el-fill-color-blank: #{map.get(token.$theme, 'd-4')};
-		--el-border-color: #{map.get(token.$theme, 'l-3')};
-		--el-border-color-hover: #{map.get(token.$theme, 'l-6')};
+		--el-fill-color-blank: rgba(0, 0, 0, 0.24);
+		--el-border-color: rgba(255, 255, 255, 0.12);
+		--el-border-color-hover: rgba(255, 255, 255, 0.24);
 		--el-text-color-regular: #{map.get(token.$theme, 'l-8')};
-		--el-text-color-placeholder: #{map.get(token.$theme, 'l-5')};
+		--el-text-color-placeholder: rgba(255, 255, 255, 0.34);
 		--el-text-color-secondary: #{map.get(token.$theme, 'l-6')};
-		--el-input-icon-color: #{map.get(token.$theme, 'l-6')};
-		--el-select-input-color: #{map.get(token.$theme, 'l-6')};
+		--el-input-icon-color: rgba(255, 255, 255, 0.34);
+		--el-select-input-color: rgba(255, 255, 255, 0.34);
 		--el-select-multiple-input-color: #{map.get(token.$theme, 'l-8')};
 	}
 
@@ -42,8 +45,15 @@ body {
 	}
 
 	.el-select__wrapper {
+		// 圆角与输入框对齐（输入框是 6px，Element 默认 4px），否则并排时一个方一个圆
+		border-radius: token.$radius-sm;
+		transition:
+			box-shadow 0.18s ease,
+			background-color 0.18s ease;
+
 		&.is-focused {
 			// 聚焦仍用主色描边，但把内阴影由 1px 加粗到 1.5px，深色下更明确
+			background-color: rgba(0, 0, 0, 0.34);
 			box-shadow: 0 0 0 1.5px map.get(token.$theme, 'primary') inset;
 		}
 	}

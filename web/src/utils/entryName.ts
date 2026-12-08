@@ -57,8 +57,14 @@ export function sanitizeEntryName(value: string): string {
 	return RESERVED_NAME.test(clipped) ? `${clipped}_` : clipped;
 }
 
-/** 季目录的默认名：与服务端不猜的约定一致，序号由前端给 */
-export function defaultSeasonName(count: number) {
+/**
+ * 季目录名的**写法建议**（只进占位提示，不预填）。
+ *
+ * 曾经它是真正的默认值，但目录名是 id 的一部分、创建后不可改：预填一个「第 N 季」
+ * 会让用户一路点到底、落下一个自己没看过的名字。现在只把最常见的写法摆进 placeholder，
+ * 填不填、填什么由用户决定（与服务端「不猜」的约定一致）。
+ */
+export function suggestSeasonName(count: number) {
 	return `第 ${count + 1} 季`;
 }
 

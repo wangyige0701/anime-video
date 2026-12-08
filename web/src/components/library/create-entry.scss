@@ -129,6 +129,17 @@ $bg-panel: map.get(token.$theme, 'd-5');
 .panel {
 	min-height: 200px;
 	padding: 4px 2px;
+
+	/**
+	 * 表单项之间留 26px 而不是 Element 默认的 18px。
+	 *
+	 * 目录名是必填项，`.el-form-item__error` 又是绝对定位（避免报错时整块跳动），
+	 * 默认间距里塞下「占位提示 + 输入框 + 错误行」后，错误文字会贴住下一个标签。
+	 * 固定留宽，报错出现时也不会把下面的控件顶走。
+	 */
+	:deep(.el-form-item) {
+		margin-bottom: 26px;
+	}
 }
 
 .root-select {

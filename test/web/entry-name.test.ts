@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultSeasonName, joinPathPreview, sanitizeEntryName } from '@/utils/entryName';
+import { joinPathPreview, sanitizeEntryName, suggestSeasonName } from '@/utils/entryName';
 
 /**
  * 目录名自动填充的前端净化。
@@ -52,10 +52,10 @@ describe('sanitizeEntryName', () => {
 	});
 });
 
-describe('目录名默认值与路径预览', () => {
-	it('季目录默认名按现有季数递增', () => {
-		expect(defaultSeasonName(0)).toBe('第 1 季');
-		expect(defaultSeasonName(3)).toBe('第 4 季');
+describe('目录名建议值与路径预览', () => {
+	it('季目录名的写法建议按现有季数递增（只进占位，不预填）', () => {
+		expect(suggestSeasonName(0)).toBe('第 1 季');
+		expect(suggestSeasonName(3)).toBe('第 4 季');
 	});
 
 	it('路径预览按根目录的分隔符拼，不混用斜杠', () => {

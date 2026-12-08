@@ -1,25 +1,19 @@
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
+/**
+ * Element Plus 输入框的全局主题。
+ *
+ * 默认底色取自 `$input-bg-color`（基色混 10% 白），在任何主题下都是一块亮紫砖：
+ * 既不像「可以输入的地方」，又和旁边的下拉框撞脸，实值压在浅底上还发灰。
+ * 这里统一改成「近黑半透明底 + 1px 描边」——深色面板、抽屉、对话框、顶栏搜索框共用一套，
+ * 实值纯白、占位 34% 白，一眼能分清「框里是值还是提示」。
+ *
+ * `.el-input--panel` 只保留尺寸差异（36px 高），不再另写配色：本应用所有页面都是深色底，
+ * 两套配色并存只会让同类控件在不同页面长得不一样。
+ */
 body {
 	.el-input {
-		--el-border-color: #{token.$border-color};
-		--el-input-hover-border-color: #{token.$border-hover-color};
-		--el-input-focus-border-color: #{token.$border-focus-color};
-		--el-input-bg-color: #{token.$input-bg-color};
-		--el-input-placeholder-color: #{token.$text-color-placeholder};
-		--el-input-icon-color: #{token.$text-color-placeholder};
-		--el-input-text-color: #{token.$text-color-primary};
-	}
-
-	/**
-	 * 深色面板上的表单变体。
-	 *
-	 * 默认输入框取 `--el-input-bg-color`（主色混 10% 白），在深色面板上是一块亮紫砖，
-	 * 且占位色 `l-8` 接近正文白 —— 用户分不清框里是实际值还是占位提示。
-	 * 这里改成「近黑半透明底 + 1px 描边」，占位色压到 34% 白，实值用纯白，对比立得住。
-	 */
-	.el-input--panel {
 		--el-input-bg-color: rgba(0, 0, 0, 0.24);
 		--el-input-border-color: rgba(255, 255, 255, 0.12);
 		--el-input-hover-border-color: rgba(255, 255, 255, 0.24);
@@ -27,7 +21,10 @@ body {
 		--el-input-placeholder-color: rgba(255, 255, 255, 0.34);
 		--el-input-icon-color: rgba(255, 255, 255, 0.34);
 		--el-input-text-color: #fff;
-		--el-input-height: 36px;
+		// 圆角走变量而不是直接写在 `.el-input__wrapper` 上：顶栏搜索框把
+		// `--el-input-border-radius` 设成了 `var(--el-component-size)` 做胶囊形，
+		// 直接写死 6px 会把它的胶囊抹平（改变量则组件级覆盖仍然优先）
+		--el-input-border-radius: #{token.$radius-sm};
 		// 禁用态：Element Plus 的 textarea 走 `--el-disabled-*`，不回落到 `--el-input-bg-color`，
 		// 不覆盖就会在深色面板上露出一块默认的白灰底
 		--el-disabled-bg-color: rgba(0, 0, 0, 0.18);
@@ -35,7 +32,6 @@ body {
 		--el-disabled-border-color: rgba(255, 255, 255, 0.1);
 
 		.el-input__wrapper {
-			border-radius: token.$radius-sm;
 			transition:
 				box-shadow 0.18s ease,
 				background-color 0.18s ease;
@@ -58,6 +54,10 @@ body {
 				box-shadow 0.18s ease,
 				background-color 0.18s ease;
 
+			&::placeholder {
+				color: rgba(255, 255, 255, 0.34);
+			}
+
 			&:hover {
 				box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.24) inset;
 			}
@@ -73,5 +73,10 @@ body {
 			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
 			color: rgba(255, 255, 255, 0.45);
 		}
+	}
+
+	/** 深色面板上的输入框：配色与上面一致，只有高度高一档（设置项点击区域更舒服） */
+	.el-input--panel {
+		--el-input-height: 36px;
 	}
 }

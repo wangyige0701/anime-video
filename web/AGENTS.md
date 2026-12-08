@@ -219,6 +219,7 @@
 - **抽屉没有 footer 插槽**：页脚按钮由内容组件自己渲染（新建系列用 `.footer` 固定在底部），因此 `openDrawer()` 不接收 `buttons`，内容组件也不要调 `setButtons`（接口保留但为空实现）。
 - 宽度传「理想值」（`size: '720px'`），上限与窄屏由 `assets/elements/drawer.scss` 收口：`max-width: 82vw`，手机铺满。不要在每个调用点算视口。
 - `router.afterEach` 同时调 `closeAllDialogs()` 与 `closeAllDrawers()`。
+- **抽屉里的必填项靠校验，不靠禁用按钮**：`el-form` + `utils/formRules.ts` 的 `requiredName()`（trim 后判空——Element 自带的 `required` 认为 `'   '` 是非空字符串，纯空格能一路提交到服务端）。留空时「下一步 / 创建」**不要置灰**：点下去把错误贴在字段下方；禁用的按钮点不动、也不说原因，用户只能自己猜。
 - 什么时候用抽屉：内容需要滚动、步骤之间来回改、与页面内容并排看（「添加动画 / 添加季」，见 [docs/modules/web/create-entry.md](../docs/modules/web/create-entry.md)）。单纯的短确认仍用对话框。
 - 入口统一走 `components/common/FloatingTools.vue`：页面用 `utils/createEntry.ts` 的 `useCreateEntryAction()` 注册文案与动作，工具组只读注册结果；不要再在顶栏或标题行加平行按钮。**工具组不做「展开菜单」**：「添加」是单动作，点了直接执行；「回到顶部」滚过阈值后自己从添加按钮**下方**弹出来（`padding-bottom` 预留一格 + `Transition` 弹性入场），不需要先展开——展开式浮层比收起态高出一截，会压住首页底部工具栏（用户否过）。
 - **下载任务**：抽屉里的「本季下载」块 + `api/download.ts`，见 [docs/modules/web/source-search.md](../docs/modules/web/source-search.md)。三条硬约定：① **进度不会自己动**——服务端没有轮询，只有「刷新进度」按钮触发 `POST /data/downloads/refresh`，刷新时下完的任务顺手入库；② `subscribeDownloadProgress()` 只用于合并服务端推来的快照（自动落位、其它窗口），别当实时进度条用；③ 入库通知按 taskId 去重，`onTaskPlaced` 会触发详情页重取系列（换源还会 `applyIdMap`）。
@@ -278,7 +279,8 @@
 - `SettingAdvanced` 用原生 `button` + `el-collapse-transition`，不用 `el-collapse`：后者在深色面板上是一条通栏横线，没有 hover 反馈、箭头也不转。箭头在标题右侧，展开时旋转 90°，状态用 `useVueStatusRef('open')`。
 - 数据层：`api/settings.ts`（`GET/PUT /data/settings`、`ai` / `bangumi` / `download` 三个 probe）与 `stores/settings.ts`（`view` / `syncAvailable` / `ensure()` / `save()`）。详情页首次进入调用 `ensure()`，并发请求共用同一个 Promise；加载中状态用 `useVueStatusRef`，store 不再维护重复的布尔值。
 - **密钥永不回填明文**：视图只有 `hasApiKey` 与 `apiKeyMasked`，UI 提供「替换 / 清除」两个显式动作，输入框只在替换态出现；补丁构造在 `utils/settings.ts`（`buildAiPatch` / `buildBangumiPatch` / `buildDownloadPatch`），只提交实际变化的字段，空值的「替换」不提交，避免误清空。
-- **面板内表单控件走变体类**，不在页面覆盖 `--el-*`：`el-input--panel`（近黑半透明底 + 1px 描边，占位色压到 34% 白，与实值区分）、`el-input-number--panel`（116px 定宽、`align="left"`、按钮透明底 + 细分隔线）、`el-slider--panel`。默认输入框的 `--el-input-bg-color` 是主色混 10% 白，在深色面板上是一块亮砖，不要直接复用。
+- **输入框只有一套配色**：`assets/elements/input.scss` 把 `.el-input` 统一改成「`rgba(0,0,0,.24)` 底 + `rgba(255,255,255,.12)` 内描边 + 6px 圆角、实值纯白、占位 34% 白」（`el-select` 同款，只是多一个箭头）。圆角写在 `--el-input-border-radius` 上，不要直接给 `.el-input__wrapper` 写 `border-radius`——顶栏搜索框用这个变量做胶囊，写死会把胶囊抹平。**不要再给局部覆盖 `--el-input-bg-color`**：那正是「输入框看着像下拉框」的根源。
+- 变体类只做尺寸/结构差异：`el-input--panel`（高度 36px）、`el-input-number--panel`（116px 定宽、`align="left"`、按钮透明底 + 细分隔线）、`el-slider--panel`。
 - 数字框必须用组件自带的 `align="left"`：Element 的 `.el-input-number.is-center .el-input__inner` 特异性高于普通类选择器，只在 CSS 里写 `text-align` 会被压掉。
 - 外观分组读 `config/theme.ts` 的 `THEME_OPTIONS` 渲染色板，`color` 必须与 `scss/mixin/themes.scss` 的 `$themes` 一致（`test/web/theme-storage.test.ts` 会比对两处并校验亮度）；主题持久化在 `utils/themeStorage.ts`，用同步 `localStorage`（异步存储会让首帧闪一下默认配色），读取时用 `parseTheme` 校验枚举值。`stores/theme.ts` 清 class 必须遍历枚举**值**，`for..in` 拿到的是字符串枚举的键。
 - **主题基色决定整页亮度**：页面背景是「黑 + 基色」的渐变（`themes.scss` 里 `color.mix(#000, $color, 5%…50%)`），基色亮度上去了整页就是一块发光的糖果色。四个非紫主题的基色亮度要压到星夜紫 `#7b61ff` 的 ±15% 以内（WCAG 相对亮度 ≈ 0.19–0.22），变暗靠降明度/饱和度而不是往基色里兑灰，否则色相会发脏。

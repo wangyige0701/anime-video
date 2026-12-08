@@ -81,6 +81,7 @@ engine.probe()                   → string   // 可读描述，失败抛 ApiErr
 
 ## 未实现（下一批）
 
-- 任务表与持久化（`downloads.json`）、2s 轮询、SSE `download.progress`。
-- 完成后落位（找最大视频文件 → rename / 跨卷 copy → 新增集或换源）。
+- 完成后落位（找季目录里最大的新视频文件 → 同卷 rename / 跨卷 copy → 新增集或换源）。
 - 前端：设置页「下载器」分组、季卡「交给下载器」入口、任务进度显示。
+
+进度与任务表的接线见 [downloads.md](./downloads.md)：**没有后台轮询**，只在用户点「刷新」时问一次下载器。

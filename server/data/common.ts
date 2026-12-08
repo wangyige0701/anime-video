@@ -52,8 +52,17 @@ export abstract class Common {
 		return this.cache.has(id);
 	}
 
-	// 数据文件
-	private static __path = path.join(getDataDirectory(), getDataFile());
+	/**
+	 * 目录白名单文件路径。
+	 *
+	 * **必须是 getter**：`getDataDirectory()` 会读 `ANIME_VIDEO_DATA_DIR`，测试靠它让每个
+	 * 用例文件各用一份隔离的数据目录。写成静态字段会在类初始化时求值一次，之后整轮测试
+	 * 共用同一个 `directories.json`——并行文件互相覆盖，表现为「偶发 EPERM rename」
+	 * 与「目录列表里混进别的用例的临时根」。
+	 */
+	private static get __path() {
+		return path.join(getDataDirectory(), getDataFile());
+	}
 
 	/**
 	 * 获取所有视频系列根目录配置数据

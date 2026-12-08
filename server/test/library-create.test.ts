@@ -31,6 +31,19 @@ import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/sr
 
 const roots: string[] = [];
 
+/**
+ * 本文件专用的应用数据目录。
+ *
+ * 目录白名单文件（`<prefix>.video.json`）默认落在服务目录，而 `cli-directories` 等用例
+ * 也在读同一份——并行跑时互相把对方的临时根写进白名单，表现为「偶发 ENOENT / 排序校验失败」。
+ * 用 `ANIME_VIDEO_DATA_DIR` 隔离后各写各的。
+ *
+ * 必须在**导入数据层之前**设好：`Common.__path` 是 getter 会跟着环境变量走，但 `Data`
+ * 实例按路径缓存，早读到的旧路径不会被重新解析。
+ */
+const dataDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'anime-video-create-data-'));
+process.env.ANIME_VIDEO_DATA_DIR = dataDirectory;
+
 async function makeRoot(name: string) {
 	const root = path.join(os.tmpdir(), `anime-video-create-${process.pid}-${name}`);
 	await fs.rm(root, { recursive: true, force: true });
@@ -59,6 +72,9 @@ afterEach(async () => {
 
 afterAll(async () => {
 	await Promise.all(roots.map((root) => fs.rm(root, { recursive: true, force: true })));
+	// 目录白名单写在自己这份数据目录里（见上面的 `ANIME_VIDEO_DATA_DIR`），这里连同它一起清掉
+	delete process.env.ANIME_VIDEO_DATA_DIR;
+	await fs.rm(dataDirectory, { recursive: true, force: true });
 });
 
 describe('新建系列', () => {

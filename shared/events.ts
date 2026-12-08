@@ -11,6 +11,13 @@ export const EVENT_NAMES = {
 	systemInfo: 'system',
 	/** 匹配检索进度，载荷 `{ seriesId, progress }`；`progress` 为 null 表示已结束 */
 	bangumiMatchProgress: 'bangumi.match.progress',
+	/**
+	 * 下载任务进度，载荷是单条任务的快照（`taskId` / `state` / `progress` / `title` / `message`）。
+	 *
+	 * 发单条而不是全量列表：前端首次 `GET /data/downloads` 拿全量，之后按 `taskId` 合并，
+	 * 一个任务的状态变化不会把整张表重传一遍。
+	 */
+	downloadProgress: 'download.progress',
 } as const;
 
 export type EventName = (typeof EVENT_NAMES)[keyof typeof EVENT_NAMES];
@@ -20,4 +27,8 @@ export type EventName = (typeof EVENT_NAMES)[keyof typeof EVENT_NAMES];
  *
  * 新增事件必须加到这里：`/data/events` 按这张表逐类型订阅，漏了就不会出现在连接上。
  */
-export const EVENT_TYPES: readonly EventName[] = [EVENT_NAMES.systemInfo, EVENT_NAMES.bangumiMatchProgress];
+export const EVENT_TYPES: readonly EventName[] = [
+	EVENT_NAMES.systemInfo,
+	EVENT_NAMES.bangumiMatchProgress,
+	EVENT_NAMES.downloadProgress,
+];

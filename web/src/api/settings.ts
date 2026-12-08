@@ -1,5 +1,6 @@
 import { AxiosRequest } from 'axios-useful';
 import { ServerRoot } from '~shared/server-route-config';
+import type { DownloadEngineKind } from '~shared/download-defaults';
 import { API } from '@/api';
 
 /**
@@ -38,10 +39,24 @@ export interface MikanSettingsView {
 	concurrency: number;
 }
 
+/**
+ * 下载器（qBittorrent / aria2）。
+ *
+ * 密码只回显尾部四位；`configured` 只看「选了类型且填了地址」，密码对不对由「测试连接」回答。
+ */
+export interface DownloadEngineSettingsView {
+	kind: DownloadEngineKind;
+	url: string;
+	username: string;
+	hasPassword: boolean;
+	passwordMasked: string;
+	configured: boolean;
+}
+
 export interface SettingsView {
 	ai: AiSettingsView;
 	bangumi: BangumiSettingsView;
-	download: { mikan: MikanSettingsView };
+	download: { mikan: MikanSettingsView; engine: DownloadEngineSettingsView };
 	/** AI 与 Bangumi 都可用时同步入口才展示 */
 	syncAvailable: boolean;
 }
@@ -70,6 +85,13 @@ export interface SettingsPatch {
 			proxy?: string;
 			timeout?: number;
 			concurrency?: number;
+		};
+		/** 密码缺省 = 不改，`''` = 清空 */
+		engine?: {
+			kind?: DownloadEngineKind;
+			url?: string;
+			username?: string;
+			password?: string;
 		};
 	};
 }
@@ -114,4 +136,9 @@ export function probeBangumiSettings() {
 /** 探测已保存的蜜柑配置（域名 + 代理）；未保存的编辑不参与 */
 export function probeDownloadSettings() {
 	return API.post<any, ProbeResult>(`${SETTINGS_URL}/download/probe`, null, {});
+}
+
+/** 探测下载器：会真的登录一次，因此地址、用户名、密码三项一起验 */
+export function probeDownloadEngineSettings() {
+	return API.post<any, ProbeResult>(`${SETTINGS_URL}/download/engine/probe`, null, {});
 }

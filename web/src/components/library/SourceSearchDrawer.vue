@@ -11,7 +11,53 @@
 			<el-button type="primary" :loading="loading" @click="search">搜索</el-button>
 		</div>
 
-		<p class="hint">目标季：{{ props.seasonTitle }}。站点一次最多返回 100 条，换个关键词才能看到更多。</p>
+		<!-- 本季的下载任务：只在有任务时出现，避免空面板占位 -->
+		<section v-if="tasks.length" class="tasks">
+			<header class="tasks-head">
+				<span class="tasks-title">本季下载</span>
+				<el-button link size="small" :loading="refreshing" @click="refreshTasks">刷新进度</el-button>
+			</header>
+			<ul class="task-list">
+				<li v-for="task in tasks" :key="task.taskId" class="task" :class="`task--${task.state}`">
+					<div class="task-main">
+						<span class="task-title" :title="task.title">{{ task.title || '（未命名资源）' }}</span>
+						<span class="task-state">{{ stateText(task) }}</span>
+					</div>
+					<div class="task-bar">
+						<i :style="{ width: `${Math.round(task.progress * 100)}%` }"></i>
+					</div>
+					<div class="task-actions">
+						<el-button
+							v-if="task.state === 'completed'"
+							link
+							size="small"
+							:loading="busyTask === task.taskId"
+							@click="placeTask(task)"
+						>
+							入库
+						</el-button>
+						<el-button
+							v-if="task.state === 'error'"
+							link
+							size="small"
+							:disabled="task.retryCount >= 1 || busyTask === task.taskId"
+							@click="retryTask(task)"
+						>
+							重试
+						</el-button>
+						<el-button link size="small" :disabled="busyTask === task.taskId" @click="cancelTask(task)">
+							{{ task.state === 'done' ? '移除记录' : '取消' }}
+						</el-button>
+					</div>
+				</li>
+			</ul>
+		</section>
+
+		<p class="hint">
+			目标季：{{ props.seasonTitle
+			}}<template v-if="props.replaceEpisodeTitle"> ，第 {{ props.replaceEpisodeTitle }} 集换成新片源</template
+			>。站点一次最多返回 100 条，换个关键词才能看到更多。
+		</p>
 		<p v-if="lastSourceText" class="hint last-source">上次来源：{{ lastSourceText }}</p>
 
 		<p v-if="error" class="error">{{ error }}</p>
@@ -49,6 +95,16 @@
 							>
 								迅雷下载
 							</el-button>
+							<el-button
+								v-if="engineConfigured"
+								size="small"
+								type="primary"
+								:loading="busyHash === item.hash && busyAction === 'download'"
+								:disabled="busyHash !== '' && busyHash !== item.hash"
+								@click="sendToDownloader(item)"
+							>
+								交给下载器
+							</el-button>
 						</div>
 					</li>
 				</ul>
@@ -58,14 +114,25 @@
 		</div>
 
 		<footer class="actions">
+			<span class="foot-hint">进度不会自动更新，下载完成后点「刷新进度」</span>
 			<el-button @click="props.dialog.cancel()">关闭</el-button>
 		</footer>
 	</div>
 </template>
 
 <script setup lang="ts">
+import type { DownloadTaskView, DownloadProgressEvent } from '@/api/download';
 import type { SourceItem, SourceResolved } from '@/api/source';
 import { resolveSource, searchSeasonSource } from '@/api/source';
+import {
+	cancelDownload,
+	completeDownload,
+	createDownload,
+	getDownloads,
+	placeDownload,
+	refreshDownloads,
+	subscribeDownloadProgress,
+} from '@/api/download';
 import type { DialogManager } from '@/utils/dialog';
 import { copyText } from '@/utils/clipboard';
 import { getApiErrorMessage } from '@/utils/apiError';
@@ -78,6 +145,11 @@ const props = defineProps<{
 	seasonTitle: string;
 	/** 字幕组记录按系列存：同一部动画的不同季通常追同一个组 */
 	seriesId: string;
+	/** 有值时任务走「换源」而不是「新增一集」 */
+	replaceEpisodeId?: string;
+	replaceEpisodeTitle?: string;
+	/** 入库成功后通知详情页刷新（换源还会带上 id 映射） */
+	onTaskPlaced?: (task: DownloadTaskView) => void;
 }>();
 
 const keyword = ref(props.seasonTitle);
@@ -86,8 +158,13 @@ const searched = ref(false);
 const error = ref('');
 const items = ref<SourceItem[]>([]);
 const busyHash = ref('');
-const busyAction = ref<'copy' | 'open' | ''>('');
+const busyAction = ref<'copy' | 'open' | 'download' | ''>('');
 const lastSource = ref<LastSourceRecord | null>(null);
+
+const engineConfigured = ref(false);
+const tasks = ref<DownloadTaskView[]>([]);
+const refreshing = ref(false);
+const busyTask = ref('');
 
 const groups = computed(() => groupSourceItems(items.value));
 const lastSourceText = computed(() => {
@@ -98,14 +175,90 @@ const lastSourceText = computed(() => {
 	return record.groupName || (record.publishGroupId ? `#${record.publishGroupId}` : '');
 });
 
+let unsubscribeProgress: (() => void) | null = null;
+/** 已经通知过详情页的任务：SSE 帧与手动入库都会触发，重复通知等于重复刷新整个详情页 */
+const notifiedPlaced = new Set<string>();
+
 onMounted(() => {
 	// 打开就按季标题搜一次：多数场景是「给这一季找刚更新的那集」，不该再点一次搜索
 	void search();
 	void loadLastSource();
+	void loadTasks();
+	unsubscribeProgress = subscribeDownloadProgress(mergeTask);
+});
+
+onBeforeUnmount(() => {
+	unsubscribeProgress?.();
+	unsubscribeProgress = null;
 });
 
 async function loadLastSource() {
 	lastSource.value = await readLastSource(props.seriesId).catch(() => null);
+}
+
+/** 拉任务时顺带拿到「下载器是否可用」，省掉一次设置请求 */
+async function loadTasks() {
+	try {
+		const result = await getDownloads();
+		engineConfigured.value = result.engine.configured;
+		tasks.value = result.tasks.filter((task) => task.seasonId === props.seasonId);
+	} catch {
+		// 任务列表拿不到不该挡住搜索：把引擎当成未配置，用户仍能复制磁力
+		engineConfigured.value = false;
+	}
+}
+
+/** SSE 增量合并：`removed` 是取消后的删除帧，其余按 taskId 覆盖 */
+function mergeTask(event: DownloadProgressEvent) {
+	if (!event.taskId) {
+		return;
+	}
+	const next = tasks.value.filter((task) => task.taskId !== event.taskId);
+	if (event.state === 'removed') {
+		tasks.value = next;
+		return;
+	}
+	const merged = {
+		...(tasks.value.find((task) => task.taskId === event.taskId) ?? {}),
+		...event,
+	} as DownloadTaskView;
+	// 别的季的任务不进这个列表
+	if (merged.seasonId && merged.seasonId !== props.seasonId) {
+		tasks.value = next;
+		return;
+	}
+	if (merged.state === 'done' && merged.placedEpisodeId) {
+		notifyPlaced(merged);
+	}
+	tasks.value = [...next, merged].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** 入库成功后通知详情页一次（重取系列；换源还带 id 映射） */
+function notifyPlaced(task: DownloadTaskView) {
+	if (notifiedPlaced.has(task.taskId)) {
+		return;
+	}
+	notifiedPlaced.add(task.taskId);
+	props.onTaskPlaced?.(task);
+}
+
+const STATE_TEXT: Record<string, string> = {
+	created: '等待下载器开始',
+	downloading: '下载中',
+	completed: '下载完成，待入库',
+	placed: '已入库',
+	done: '已入库',
+	error: '失败',
+};
+
+function stateText(task: DownloadTaskView) {
+	if (task.state === 'downloading' || task.state === 'created') {
+		return `${STATE_TEXT[task.state]} ${Math.round(task.progress * 100)}%`;
+	}
+	if (task.message) {
+		return `${STATE_TEXT[task.state] ?? task.state}：${task.message}`;
+	}
+	return STATE_TEXT[task.state] ?? task.state;
 }
 
 async function search() {
@@ -155,12 +308,38 @@ async function openMagnet(item: SourceItem) {
 }
 
 /**
+ * 交给下载器。
+ *
+ * 磁力要先解析（列表不含 tracker），再连同目标季/集一起提交。服务端不接受写盘路径，
+ * 目标一律由 `seasonId` / `episodeId` 反查，所以这里只要把 id 传对。
+ */
+async function sendToDownloader(item: SourceItem) {
+	const resolved = await resolveItem(item, 'download');
+	if (!resolved) {
+		return;
+	}
+	try {
+		await createDownload({
+			kind: props.replaceEpisodeId ? 'replace' : 'ingest',
+			seasonId: props.seasonId,
+			...(props.replaceEpisodeId ? { episodeId: props.replaceEpisodeId } : {}),
+			magnet: resolved.magnet,
+			title: item.title,
+		});
+		ElMessage.success('已交给下载器，下完后点「刷新进度」入库');
+		await loadTasks();
+	} catch (caught) {
+		ElMessage.warning(describeError(caught, '提交下载任务失败'));
+	}
+}
+
+/**
  * 解析磁力并记录字幕组。
  *
  * 同一条资源在 10 分钟内重复点不会重复抓页（服务端缓存）；
  * 取不到 `publishGroup` 时用列表阶段的标题前缀兜底，`publishGroupId` 留空。
  */
-async function resolveItem(item: SourceItem, action: 'copy' | 'open') {
+async function resolveItem(item: SourceItem, action: 'copy' | 'open' | 'download') {
 	if (busyHash.value) {
 		return null;
 	}
@@ -193,6 +372,82 @@ async function rememberSource(resolved: SourceResolved, item: SourceItem) {
 	await loadLastSource();
 }
 
+/**
+ * 刷新进度。
+ *
+ * 服务端没有后台轮询，这里是**唯一**让数字动起来的动作；下完的任务会在这一轮里顺手入库，
+ * 所以刷完要重拉列表，再看看有没有失败原因要提示。
+ */
+async function refreshTasks() {
+	if (refreshing.value) {
+		return;
+	}
+	refreshing.value = true;
+	try {
+		const result = await refreshDownloads();
+		await loadTasks();
+		if (result.failures.length) {
+			ElMessage.warning(result.failures[0]!.message);
+		} else if (result.completed.length) {
+			ElMessage.success('有任务已完成');
+		} else if (!result.sampled) {
+			ElMessage.info('没有正在下载的任务');
+		}
+	} catch (caught) {
+		ElMessage.warning(describeError(caught, '刷新失败'));
+	} finally {
+		refreshing.value = false;
+	}
+}
+
+async function placeTask(task: DownloadTaskView) {
+	if (busyTask.value) {
+		return;
+	}
+	busyTask.value = task.taskId;
+	try {
+		const updated = await placeDownload(task.taskId);
+		await loadTasks();
+		if (updated?.state === 'done') {
+			ElMessage.success('已入库');
+			notifyPlaced(updated);
+		}
+	} catch (caught) {
+		ElMessage.warning(describeError(caught, '入库失败'));
+		await loadTasks();
+	} finally {
+		busyTask.value = '';
+	}
+}
+
+/** 下载器拿不到进度时由用户确认「已经下完了」，服务端随后尝试入库 */
+async function retryTask(task: DownloadTaskView) {
+	busyTask.value = task.taskId;
+	try {
+		await completeDownload(task.taskId);
+		await loadTasks();
+	} catch (caught) {
+		ElMessage.warning(describeError(caught, '操作失败'));
+	} finally {
+		busyTask.value = '';
+	}
+}
+
+async function cancelTask(task: DownloadTaskView) {
+	busyTask.value = task.taskId;
+	try {
+		const result = await cancelDownload(task.taskId);
+		if (result?.engineError) {
+			ElMessage.warning(`已从列表移除，但下载器里没删掉：${result.engineError}`);
+		}
+		await loadTasks();
+	} catch (caught) {
+		ElMessage.warning(describeError(caught, '取消失败'));
+	} finally {
+		busyTask.value = '';
+	}
+}
+
 /** 业务失败由响应拦截器抛普通 Error（消息已是中文），网络错误交给通用翻译 */
 function describeError(caught: unknown, fallback: string) {
 	if (caught instanceof Error && !('isAxiosError' in caught)) {
@@ -219,6 +474,102 @@ function describeError(caught: unknown, fallback: string) {
 	display: flex;
 	gap: 10px;
 	flex: 0 0 auto;
+}
+
+.tasks {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	flex: 0 0 auto;
+	padding: 8px 10px;
+	border-radius: token.$radius-lg;
+	background-color: rgba(255, 255, 255, 0.04);
+}
+
+.tasks-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+
+	.tasks-title {
+		@include text.text(0.8125rem, 1.5, token.$text-color-primary);
+
+		font-weight: 600;
+	}
+}
+
+.task-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.task {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 4px 10px;
+
+	&--done {
+		opacity: 0.6;
+	}
+
+	&--error .task-state {
+		color: var(--el-color-danger);
+	}
+}
+
+.task-main {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	grid-column: 1;
+	min-width: 0;
+
+	.task-title {
+		overflow: hidden;
+
+		@include text.text(0.8125rem, 1.5, token.$text-color-primary);
+
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.task-state {
+		flex: 0 0 auto;
+
+		@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-7'));
+	}
+}
+
+/*
+ * 进度条自绘，与上传对话框同构（`.track` / `.fill` 的简化版）。
+ * 不用 `el-progress`：它的 `status` 会把完成态强制染成 Element 绿色，条身颜色在深色主题里改不动。
+ */
+.task-bar {
+	grid-column: 1;
+	height: 4px;
+	border-radius: 2px;
+	overflow: hidden;
+	background-color: rgba(255, 255, 255, 0.16);
+
+	i {
+		display: block;
+		height: 100%;
+		border-radius: inherit;
+		background-image: linear-gradient(90deg, var(--el-color-primary), var(--el-color-primary-light-5));
+		transition: width 0.3s ease;
+	}
+}
+
+.task-actions {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	grid-column: 2;
+	grid-row: 1 / span 2;
 }
 
 .hint {
@@ -331,8 +682,14 @@ function describeError(caught: unknown, fallback: string) {
 
 .actions {
 	display: flex;
-	justify-content: flex-end;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
 	flex: 0 0 auto;
 	padding-top: 4px;
+
+	.foot-hint {
+		@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-6'));
+	}
 }
 </style>

@@ -100,6 +100,7 @@
 							<template #dropdown>
 								<el-dropdown-menu>
 									<el-dropdown-item command="replace">更换片源</el-dropdown-item>
+									<el-dropdown-item command="replace-network">从网络更换片源</el-dropdown-item>
 								</el-dropdown-menu>
 							</template>
 						</el-dropdown>
@@ -125,6 +126,7 @@ import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
 import { MoreFilled, Rank, Upload } from '@element-plus/icons-vue';
 import type { FinalizeVideoResult, ReplaceVideoInfo } from '@/@types/upload';
+import type { DownloadTaskView } from '@/api/download';
 import UploadVideoDialog from '@/components/library/UploadVideoDialog.vue';
 import SourceSearchDrawer from '@/components/library/SourceSearchDrawer.vue';
 import { openDialog } from '@/utils/dialog';
@@ -159,6 +161,8 @@ const emit = defineEmits<{
 	(e: 'uploaded', result: FinalizeVideoResult): void;
 	/** 换源成功：新集换了 id，详情页要重取系列并应用 id 映射 */
 	(e: 'replaced', info: ReplaceVideoInfo): void;
+	/** 下载任务入库：详情页重取系列；换源时带回的 id 映射由详情页应用 */
+	(e: 'download-placed', task: DownloadTaskView): void;
 }>();
 
 /**
@@ -196,23 +200,30 @@ async function runIngestCommand(command: string) {
  * 只产出磁力（复制 / 唤起客户端），不直接写库：落位要等 P10 的下载引擎或换源流程。
  * 抽屉关闭不需要刷新详情页——这一步还没有任何磁盘或库变化。
  */
-async function searchFromNetwork() {
+async function searchFromNetwork(episode?: Episode) {
 	await openDrawer<void>({
 		component: SourceSearchDrawer,
-		title: '从网络获取',
+		title: episode ? '从网络更换片源' : '从网络获取',
 		drawerProps: { size: '720px', direction: 'rtl', closeOnClickModal: false },
 		componentProps: {
 			seasonId: props.season.id,
 			seasonTitle: props.season.title,
 			seriesId: props.season.seriesId,
+			...(episode ? { replaceEpisodeId: episode.id, replaceEpisodeTitle: episode.title } : {}),
+			// 任务入库（含刷新后的自动落位）时详情页要重取系列；换源还会带回 id 映射
+			onTaskPlaced: (task: DownloadTaskView) => emit('download-placed', task),
 		},
 	}).catch(() => null);
 }
 
-/** 集卡片的更多菜单：目前只有「更换片源」，后续动作也走这里分发 */
+/** 集卡片的更多菜单：集级别的动作都从这里分发 */
 async function runEpisodeCommand(command: string, episode: Episode) {
 	if (command === 'replace') {
 		await replaceEpisode(episode);
+		return;
+	}
+	if (command === 'replace-network') {
+		await searchFromNetwork(episode);
 	}
 }
 

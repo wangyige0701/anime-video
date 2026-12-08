@@ -1,4 +1,5 @@
 import type { SettingsPatch, SettingsView } from '@/api/settings';
+import type { DownloadEngineKind } from '~shared/download-defaults';
 import { DEFAULT_MIKAN_BASE_URL, DEFAULT_MIKAN_CONCURRENCY, DEFAULT_MIKAN_TIMEOUT } from '~shared/download-defaults';
 import {
 	DEFAULT_AI_CONCURRENCY,
@@ -38,6 +39,14 @@ export interface DownloadFormValues {
 	concurrency: number;
 }
 
+/** 下载器表单；`password` 空串 + `hasPassword` 表示「不改」 */
+export interface EngineFormValues {
+	kind: DownloadEngineKind;
+	url: string;
+	username: string;
+	password: string;
+}
+
 /** `keep` 不改；`replace` 提交新值；`clear` 显式清空 */
 export type ApiKeyIntent = { type: 'keep' } | { type: 'clear' } | { type: 'replace'; value: string };
 
@@ -68,6 +77,48 @@ export function downloadFormFrom(view: SettingsView | null): DownloadFormValues 
 		timeout: view?.download.mikan.timeout ?? DEFAULT_MIKAN_TIMEOUT,
 		concurrency: view?.download.mikan.concurrency ?? DEFAULT_MIKAN_CONCURRENCY,
 	};
+}
+
+export function engineFormFrom(view: SettingsView | null): EngineFormValues {
+	return {
+		kind: view?.download.engine.kind ?? 'none',
+		url: view?.download.engine.url ?? '',
+		username: view?.download.engine.username ?? '',
+		// 密码不回填：留空即「不改」，只有用户主动输入才提交
+		password: '',
+	};
+}
+
+/**
+ * 下载器补丁。
+ *
+ * 密码这条与其它字段相反：**空串 = 不改**（服务端把缺省当「保留原值」，只有显式传空串才是清空），
+ * 所以这里只在用户真的输入了内容时才带上 `password`；要清空得走 `clearEnginePassword`。
+ * 地址结尾斜杠必须去掉——服务端保存时会去，留着会让「看起来没改」也提交一次。
+ */
+export function buildEnginePatch(
+	current: SettingsView | null,
+	form: EngineFormValues,
+): NonNullable<NonNullable<SettingsPatch['download']>['engine']> {
+	const patch: NonNullable<NonNullable<SettingsPatch['download']>['engine']> = {};
+	if (!current) {
+		return patch;
+	}
+	const engine = current.download.engine;
+	if (form.kind !== engine.kind) {
+		patch.kind = form.kind;
+	}
+	const url = form.url.trim().replace(/\/+$/, '');
+	if (url !== engine.url) {
+		patch.url = url;
+	}
+	if (form.username.trim() !== engine.username) {
+		patch.username = form.username.trim();
+	}
+	if (form.password) {
+		patch.password = form.password;
+	}
+	return patch;
 }
 
 export function buildAiPatch(

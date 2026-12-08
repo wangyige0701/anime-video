@@ -1,9 +1,11 @@
 <template>
 	<DownloadSettingsCard :view="view" :loading="status.loading" />
+	<DownloadEngineCard :view="view" :loading="status.loading" />
 </template>
 
 <script setup lang="ts">
 import DownloadSettingsCard from '@/components/setting/DownloadSettingsCard.vue';
+import DownloadEngineCard from '@/components/setting/DownloadEngineCard.vue';
 import { useSettingsStore } from '@/stores/settings';
 
 definePage({

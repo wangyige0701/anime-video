@@ -70,7 +70,7 @@ export interface DownloadTask {
 	/** 落位完成后的集 id；`kind=ingest` 时是新建的集，`replace` 时是迁移后的新 id */
 	placedEpisodeId?: string;
 	/** 换源落位后的 id 映射，随响应返回给前端做本地数据重映射 */
-	idMapPatch?: { episodes: Record<string, string> };
+	idMapPatch?: { generatedAt: string; episodes: Record<string, string> };
 	createdAt: number;
 	updatedAt: number;
 }
@@ -102,6 +102,8 @@ export interface DownloadTaskView {
 	message?: string;
 	retryCount: number;
 	placedEpisodeId?: string;
+	/** 换源落位后的 id 增量，前端据此把本地历史迁到新 id */
+	idMapPatch?: { generatedAt: string; episodes: Record<string, string> };
 	createdAt: number;
 	updatedAt: number;
 }
@@ -120,6 +122,7 @@ export function toTaskView(task: DownloadTask): DownloadTaskView {
 		...(task.message ? { message: task.message } : {}),
 		retryCount: task.retryCount,
 		...(task.placedEpisodeId ? { placedEpisodeId: task.placedEpisodeId } : {}),
+		...(task.idMapPatch ? { idMapPatch: task.idMapPatch } : {}),
 		createdAt: task.createdAt,
 		updatedAt: task.updatedAt,
 	};

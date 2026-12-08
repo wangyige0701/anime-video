@@ -44,6 +44,7 @@
 					@play="play($event, season, series.value)"
 					@uploaded="handleUploaded"
 					@replaced="handleReplaced"
+					@download-placed="handleDownloadPlaced"
 				></DetailSeason>
 			</template>
 		</el-collapse>
@@ -105,6 +106,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { useDraggable } from 'vue-draggable-plus';
 import { getStorageDatabase } from '@/storage';
 import { applyIdMap } from '@/utils/idMigration';
+import type { DownloadTaskView } from '@/api/download';
 
 definePage({
 	name: 'Detail',
@@ -535,10 +537,19 @@ async function handleSeasonCreated() {
  * 已经是新数据的 `Series`），因为上传只返回 `episodeId`。
  */
 async function handleUploaded() {
+	await reloadSeriesAfterUpload();
+	ElMessage.success('视频已上传，已加入这一季');
+}
+
+/**
+ * 重取系列与季成员。
+ *
+ * 提示语由调用方给：上传、换源、下载入库的措辞不同，放在这里会出现两句话。
+ */
+async function reloadSeriesAfterUpload() {
 	const info = await useVideoStore().getSeriesDetail(seriesId);
 	series.value = info;
 	await loadMembers(info);
-	ElMessage.success('视频已上传，已加入这一季');
 }
 
 /**
@@ -570,6 +581,39 @@ async function handleReplaced(info: ReplaceVideoInfo) {
 	ElMessage.success(
 		info.trashed ? '片源已更换，旧文件已移入回收目录' : '片源已更换（旧文件移动失败，已保留在原目录）',
 	);
+}
+
+/**
+ * 下载任务入库。
+ *
+ * 换源时服务端带回 `idMapPatch`，应用方式与上传换源一致：立刻写库，否则这一集播完
+ * 写的还是旧 id。新增集没有映射，只要重取系列——新集是扫描出来的，本地数组不会自己长。
+ */
+async function handleDownloadPlaced(task: DownloadTaskView) {
+	const patch = task.idMapPatch;
+	if (patch) {
+		try {
+			const database = await getStorageDatabase();
+			await applyIdMap(database, {
+				generatedAt: patch.generatedAt,
+				series: {},
+				seasons: {},
+				episodes: patch.episodes,
+			});
+		} catch {
+			// 映射失败只影响旧记录能否点开，不能让已经成功的入库变成「操作失败」
+		}
+		// 正在播的就是被换掉的那一集：旧文件已不在原位，播下去只能读到旧缓存
+		if (activeEpisodeId.value && patch.episodes[activeEpisodeId.value]) {
+			void videoBoxRef.value?.close();
+		}
+		const lastEpisodeIdValue = await playerStore.getLastEpisodeId();
+		if (lastEpisodeIdValue) {
+			storedLastEpisodeId.value = lastEpisodeIdValue;
+		}
+	}
+	await reloadSeriesAfterUpload();
+	ElMessage.success(patch ? '新片源已入库' : '新的一集已入库');
 }
 
 async function handleApplied(next: Series) {

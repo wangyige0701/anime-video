@@ -221,6 +221,7 @@
 - `router.afterEach` 同时调 `closeAllDialogs()` 与 `closeAllDrawers()`。
 - 什么时候用抽屉：内容需要滚动、步骤之间来回改、与页面内容并排看（「添加动画 / 添加季」，见 [docs/modules/web/create-entry.md](../docs/modules/web/create-entry.md)）。单纯的短确认仍用对话框。
 - 入口统一走 `components/common/FloatingTools.vue`：页面用 `utils/createEntry.ts` 的 `useCreateEntryAction()` 注册文案与动作，工具组只读注册结果；不要再在顶栏或标题行加平行按钮。
+- **下载任务**：抽屉里的「本季下载」块 + `api/download.ts`，见 [docs/modules/web/source-search.md](../docs/modules/web/source-search.md)。三条硬约定：① **进度不会自己动**——服务端没有轮询，只有「刷新进度」按钮触发 `POST /data/downloads/refresh`，刷新时下完的任务顺手入库；② `subscribeDownloadProgress()` 只用于合并服务端推来的快照（自动落位、其它窗口），别当实时进度条用；③ 入库通知按 taskId 去重，`onTaskPlaced` 会触发详情页重取系列（换源还会 `applyIdMap`）。
 - **从网络获取**：与上传同一个「新增」下拉（`el-dropdown`：上传本地文件 / 从网络获取），抽屉是 `SourceSearchDrawer`，流程与边界见 [docs/modules/web/source-search.md](../docs/modules/web/source-search.md)。三条硬约定：① 列表接口不含磁力，磁力在点动作时才 `POST /data/sources/resolve`（服务端按 hash 缓存 10 分钟）；② 分组与排序在 `utils/sourceList.ts` 里做纯函数处理，「未标注字幕组」永远排最后；③ 「上次来源」写 `settings` 表、按**系列**存（`download.source.<seriesId>`），脏记录逐字段兜底。
 - **上传**：入口在季标题行（`useEditable()` 同档），流程与续传见 [docs/modules/web/upload.md](../docs/modules/web/upload.md)。三条硬约定：① 上传接口一律带 `silentError: true`，错误由对话框内联显示（否则浮层与对话框各弹一次）；② 分片大小只能用服务端下发的 `chunkSize`，前端换尺寸会让偏移全错；③ 进度条自绘（`.track` / `.fill`），**不要用 `el-progress` 的 `status`**——它把完成态强制染成 Element 绿色，且条身颜色在对话框主题里改不动。
 - **换源走同一个对话框**：集卡片的「更多」菜单给 `UploadVideoDialog` 传 `replaceEpisodeId` / `replaceEpisodeTitle`，落位后服务端会改集 id。收到 `result.replace` 必须**立刻** `applyIdMap(getStorageDatabase(), info.idMapPatch)` 再重取系列——不等刷新，否则这一集播完写的还是旧 id。被替换的集正在播时先 `VideoBox.close()`；续传登记表的键要带上目标集 id，否则同一季里给两集换同一份文件会互相覆盖。
@@ -270,7 +271,7 @@
 | `/setting/download`（`SettingDownload`）     | `views/setting/download.vue`   | 下载源：蜜柑域名、独立代理、超时与并发                                    |
 
 - 分组菜单由 `setting.vue` 的 `groups` 定义：**「通用」放本机偏好（外观、播放器），「外部服务」放需要凭据的第三方接口**；新增分组往 `groups` 加一项即可，模板不变。窄屏（≤760px）菜单变横向标签行。
-- 分组内容拆到 `components/setting/`：`SettingSection`（面板外壳 + 说明 + 生效值摘要 + 操作条）、`SettingField`（字段行）、`SettingAdvanced`（进阶参数折叠）、`AppearanceCard`、`PlayerSettingsCard`、`AiSettingsCard`、`BangumiSettingsCard`、`DownloadSettingsCard`，探测文案规则在 `useProbe.ts`。页面只负责布局与路由，不要把表单写回页面模板。
+- 分组内容拆到 `components/setting/`：`SettingSection`（面板外壳 + 说明 + 生效值摘要 + 操作条）、`SettingField`（字段行）、`SettingAdvanced`（进阶参数折叠）、`AppearanceCard`、`PlayerSettingsCard`、`AiSettingsCard`、`BangumiSettingsCard`、`DownloadSettingsCard`、`DownloadEngineCard`，探测文案规则在 `useProbe.ts`。页面只负责布局与路由，不要把表单写回页面模板。
 - **左基线统一**：标题、说明、摘要、字段标签都从面板内边距起排。面板头部不放图标块——图标会把标题整体右移，与下面的字段列形成两条竖线。`SettingField` 的标签列固定 116px，说明文字落在控件下方而不是标签列里。
 - **文字样式必须显式声明 `line-height`**：`line-height: normal` 的行盒高度由实际命中的字体决定，纯拉丁文案（`User-Agent`）比中文文案的行盒矮约 3px，多列并排时同一行的文字就会错开基线。设置模块统一走 `scss/mixin/text.scss` 的 `text($size, $line-height, $color)`，字号与行高成对给出，不要手写 `font-size` 后漏掉行高；颜色仍由调用方传表达式（固定色如成功绿不能少）。
 - `SettingSection` 的可用状态用 `stateLabel` / `stateOk` 两个 prop，不用布尔 props 控制显隐：Vue 会把未传的 `Boolean` 转成 `false`，外观、播放器这类没有可用性概念的分组会平白多出一个「未配置」标签。

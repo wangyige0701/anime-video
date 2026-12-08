@@ -38,7 +38,7 @@ export function createSeriesScope(
 		apply: (input) => applyBangumi(seriesId, input),
 		// 封面落到「这一季所属系列」的 `.img`：合并组里成员季有自己的目录，
 		// 季图集引用相对它自己的系列，统一放主系列会被服务端整次拒绝
-		downloadImages: (seriesId, subjectIds, sizes) => downloadSeriesImages(seriesId, subjectIds, sizes),
+		downloadImages: (targetSeriesId, subjectIds, sizes) => downloadSeriesImages(targetSeriesId, subjectIds, sizes),
 	};
 }
 

@@ -42,10 +42,18 @@ function fakeSeason(id: string, name: string, episodeIds: string[]) {
 	};
 }
 
-function fakeSeries(title: string, seasons: ReturnType<typeof fakeSeason>[], knownRefs: string[] = []) {
+function fakeSeries(
+	title: string,
+	seasons: ReturnType<typeof fakeSeason>[],
+	knownRefs: string[] = [],
+	seriesId = 'series-1',
+) {
 	const series = {
 		title: Promise.resolve(title),
 		seasons,
+		// 季图集的引用相对所属系列：预览要把 id 与目录带出去，前端才知道图该落到哪
+		getSeriesId: () => seriesId,
+		getDirectory: () => 'E:////库////某动画',
 		// 只有列在 knownRefs 里的引用才「存在于 .img」：校验与写入都走这一个口子
 		filterImageRefs: vi.fn(async (refs: string[]) => refs.filter((ref) => knownRefs.includes(ref))),
 		replaceImages: vi.fn(async () => {}),
@@ -79,6 +87,8 @@ describe('季级同步的本地输入', () => {
 
 		expect(input).toEqual({
 			seasonId: 'season-2',
+			seriesId: 'series-1',
+			seriesPath: 'E:////库////某动画',
 			path: '第 2 季',
 			title: '',
 			episodes: [

@@ -175,6 +175,7 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 - `apply` 把入参当作不可信输入：排序数组必须是该季全部集的一个排列（`validateOrder` 校验长度/重复/归属）、季与集必须属于该 series、类型必须落在 `seriesTypes` 范围、状态必须是可写状态。任一失败整次抛错，不做部分写入；写完后统一 `waitDataSave()`。
 - **季资料与归属**：`seasons[]` 支持 `title / description / date / status / types / subjectIds / asEntry / hostSeasonId`。写入顺序固定：先 `updateProfile()`（简介/日期/状态/类型/绑定）→ 再 `updateEntry()`（独立/并入）。归属校验必须在任何写入之前完成：`updateEntry()` 自己也会校验，但那时资料已经落盘，抛错会留下「资料改了、归属没改」的半套状态。
 - **`asEntry` 的语义**：只写 `true`（独立）或 `false`（并入指定季）；缺省不动归属。`true` 时清空 `hostSeasonId`；`false` 且 `hostSeasonId` 非空时目标必须存在、同系列、非自身且本身已独立，否则 400。
+- **季的来源系列随预览返回**：`preview.seasons[]` 带 `seriesId` 与 `seriesPath`（该季所属系列的 id 与目录绝对路径）。合并组里成员季有自己的目录，封面必须落到它自己的 `.img`；前端据此分组下载，不能一律用主系列。
 - **季资料解析**：`preview` 每季返回 `profile`（标题/简介/日期/状态/类型），都取自该季**首个条目**；类型标签按条目缓存，解析失败只把该季类型留空并附告警，不阻断整次预览。没有绑定条目的季不会出现在预览里（前端只给它「并入」选择器）。
 - 集标题与集类型（`kind`）在同一个循环里写：`episodes[].kind` 有值时才调用 `updateKind()`，缺省表示保持用户当前设置，不会被批量同步覆盖。详见 `docs/modules/web/detail-episode-kind.md`。
 
@@ -196,6 +197,7 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 - **校验**：`Content-Type` 必须与 magic bytes 一致（jpg/png/webp/gif），`image-size` 读头部得到宽高并比对 `server.imageMaxPixels`；下载体积上限 `server.imageMaxDownloadBytes`，在收流过程中超限即中止。
 - **文件名**：`bgm-<subjectId>-<size>.<ext>`，扩展名只由嗅探结果决定。已存在且能通过校验 → `skipped`（不再发请求）；存在但损坏 → 重新下载覆盖。写入先落 `.img/.download-*.part` 再 `rename`。
 - **串行**：一次同步最多几十张，并发只会打满带宽且让失败顺序不可复现；单张失败不阻断其余。
+- **一次只落一个系列**：文件写到路径上 `:seriesId` 的 `.img`。合并组同步时前端按「节点所属系列」多次调用（成员季传它自己的系列 id），同一条目的同一档在不同系列会各存一份同名文件——各自的 `.img` 相互看不到。
 - **只落文件、不改引用**：引用由随后的一次 `apply` 写入（见下条），用户取消同步只会留下未被引用的文件。
 
 `apply` 的图集字段：

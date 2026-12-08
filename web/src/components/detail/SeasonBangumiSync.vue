@@ -68,9 +68,8 @@ async function open() {
 			title: '同步 Bangumi',
 			dialogProps: { class: 'bangumi-dialog', width: '860px', top: '7vh', closeOnClickModal: false },
 			componentProps: {
-				scope: createSeasonScope(season.id, props.seriesId, snapshot),
+				scope: createSeasonScope(season.id, props.seriesId, props.seriesPath, snapshot),
 				title: season.title,
-				seriesPath: props.seriesPath,
 			},
 		});
 		ElMessage.success(`已写入 Bangumi 数据 ${total} 项`);

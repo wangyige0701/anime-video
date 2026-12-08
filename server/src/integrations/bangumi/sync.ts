@@ -40,6 +40,15 @@ import type { BangumiEpisode, BangumiSubjectSummary } from './types';
 /** 一个本地季的输入：数据层只负责提供集 id 与文件名，不在这里做任何推断 */
 export interface LocalSeasonInput {
 	seasonId: string;
+	/**
+	 * 这一季所属的系列 id。
+	 *
+	 * 合并组里成员系列的季有自己的目录与 `.img`，封面必须落到**自己**的系列，
+	 * 不能统一放主系列——季图集引用是相对所属系列目录的。
+	 */
+	seriesId: string;
+	/** 这一季所属系列的绝对路径：图片选择器按它拼 `.img` 的展示地址 */
+	seriesPath: string;
 	/** 季目录名，UI 上显示为相对路径 */
 	path: string;
 	/** 当前季标题，预览里作为「修改前」展示 */
@@ -111,6 +120,15 @@ export interface PreviewSeasonProfile {
 
 export interface PreviewSeason {
 	seasonId: string;
+	/**
+	 * 该季所属的系列 id（合并组里常见是成员系列）。
+	 *
+	 * 前端据此把封面下载到正确的系列目录：`apply` 校验季图集时问的是**季自己的系列**，
+	 * 一律下到主系列会让成员季的引用在它自己的 `.img` 里找不到。
+	 */
+	seriesId: string;
+	/** 该季所属系列的绝对路径：图片选择器列「已有图片」时按它拼地址 */
+	seriesPath: string;
 	path: string;
 	fromTitle: string;
 	title: string;
@@ -273,6 +291,8 @@ export async function readLocalSeasons(group: Series[]): Promise<LocalSeasonInpu
 export async function readSeasonInput(season: Season): Promise<LocalSeasonInput> {
 	return {
 		seasonId: await season.id,
+		seriesId: season.getSeries().getSeriesId(),
+		seriesPath: season.getSeries().getDirectory(),
 		path: season.getSeasonName(),
 		title: await season.title,
 		episodes: await Promise.all(
@@ -373,7 +393,7 @@ export function buildSeasonPreview(
 	aiAlign?: Map<string, OfficialEpisode | null>,
 	aiMerged?: Map<string, OfficialEpisode[]>,
 	aiTitles?: Map<string, string>,
-): Omit<PreviewSeason, 'profile' | 'subjectIds'> {
+): Omit<PreviewSeason, 'profile' | 'subjectIds' | 'seriesId' | 'seriesPath'> {
 	const byFileName = new Map(season.episodes.map((episode) => [episode.fileName, episode.id]));
 	const files = season.episodes.map((episode) => episode.fileName);
 	const ordered = orderLocalFiles(files);
@@ -910,6 +930,8 @@ export async function runPreview(
 		const seasonTypes = await resolveSeasonTypes(orderedIds[0]!, season.path, seasonWarnings);
 		const withProfile: PreviewSeason = {
 			...preview,
+			seriesId: season.seriesId,
+			seriesPath: season.seriesPath,
 			subjectIds: orderedIds,
 			profile: {
 				title: preview.title,

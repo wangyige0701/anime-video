@@ -52,6 +52,8 @@ function preview(): BangumiPreviewResult {
 		seasons: [
 			{
 				seasonId: 's1',
+				seriesId: 'series-1',
+				seriesPath: 'E:////库////某动画',
 				path: '第 1 季',
 				fromTitle: '',
 				title: '',
@@ -95,20 +97,40 @@ describe('可选项摊平', () => {
 });
 
 describe('批量下载入参', () => {
-	it('按尺寸分组：每组只带真正选了这一档的条目', () => {
-		const picks = [
-			[createRemotePick(1, 'large', 'l'), createRemotePick(1, 'large', 'l2')],
-			[createRemotePick(2, 'common', 'c'), createLocalPick('.img/a.jpg', 'a')],
-		];
+	const sameSeries = () => 'series-1';
+
+	it('同一系列按尺寸分组：每组只带真正选了这一档的条目', () => {
+		const picks = {
+			s1: [createRemotePick(1, 'large', 'l'), createRemotePick(1, 'large', 'l2')],
+			s2: [createRemotePick(2, 'common', 'c'), createLocalPick('.img/a.jpg', 'a')],
+		};
 		// 合并成一个 subjectIds × sizes 的请求会下载 4 张，其中 2 张没人引用
-		expect(collectDownloadGroups(picks)).toEqual([
-			{ size: 'large', subjectIds: [1] },
-			{ size: 'common', subjectIds: [2] },
+		expect(collectDownloadGroups(picks, sameSeries)).toEqual([
+			{ seriesId: 'series-1', size: 'large', subjectIds: [1] },
+			{ seriesId: 'series-1', size: 'common', subjectIds: [2] },
+		]);
+	});
+
+	it('同一张外部图被主节点与季节点同时选中时只下一次', () => {
+		// 用户的要求：绑定的就是一张图，不能落下两份
+		const pick = createRemotePick(123, 'large', 'l');
+		const groups = collectDownloadGroups({ series: [pick], s1: [pick] }, sameSeries);
+		expect(groups).toEqual([{ seriesId: 'series-1', size: 'large', subjectIds: [123] }]);
+	});
+
+	it('不同系列各分一组：成员季的文件必须落在它自己的 .img', () => {
+		const pick = createRemotePick(123, 'large', 'l');
+		const groups = collectDownloadGroups({ series: [pick], s1: [pick] }, (node) =>
+			node === 's1' ? 'series-2' : 'series-1',
+		);
+		expect(groups).toEqual([
+			{ seriesId: 'series-1', size: 'large', subjectIds: [123] },
+			{ seriesId: 'series-2', size: 'large', subjectIds: [123] },
 		]);
 	});
 
 	it('没有任何远程项时没有分组，调用方据此跳过下载', () => {
-		expect(collectDownloadGroups([[createLocalPick('.img/a.jpg', 'a')]])).toEqual([]);
+		expect(collectDownloadGroups({ s1: [createLocalPick('.img/a.jpg', 'a')] }, sameSeries)).toEqual([]);
 	});
 });
 
@@ -132,7 +154,11 @@ describe('下载结果回填', () => {
 });
 
 describe('选择合并进提交', () => {
-	const downloaded = mapDownloadResults({ created: ['.img/bgm-123-large.jpg'], skipped: [] });
+	const seriesIdOf = () => 'series-1';
+	// 下载结果按系列存：同一「条目 + 尺寸」在不同系列各下一次，引用同名但只在各自 .img 里
+	const downloaded = new Map([
+		['series-1', mapDownloadResults({ created: ['.img/bgm-123-large.jpg'], skipped: [] })],
+	]);
 
 	it('只有图片变化时也会补出这一项', () => {
 		const { input } = applyImagePicks({
@@ -141,6 +167,7 @@ describe('选择合并进提交', () => {
 			picks: { s1: [createLocalPick('.img/b.jpg', 'b')] },
 			current: snapshot(),
 			downloaded,
+			seriesIdOf,
 		});
 		expect(input.seasons).toEqual([{ seasonId: 's1', images: ['.img/b.jpg'] }]);
 	});
@@ -152,6 +179,7 @@ describe('选择合并进提交', () => {
 			picks: { s1: [createLocalPick('.img/a.jpg', 'a')] },
 			current: snapshot(),
 			downloaded,
+			seriesIdOf,
 		});
 		expect(input.seasons).toBeUndefined();
 	});
@@ -165,6 +193,7 @@ describe('选择合并进提交', () => {
 			},
 			current: snapshot(),
 			downloaded,
+			seriesIdOf,
 		});
 		expect(input.series?.images).toEqual(['.img/bgm-123-large.jpg', '.img/a.jpg']);
 	});
@@ -176,6 +205,7 @@ describe('选择合并进提交', () => {
 			picks: { s1: [createLocalPick('.img/b.jpg', 'b'), createRemotePick(999, 'large', 'x')] },
 			current: snapshot(),
 			downloaded,
+			seriesIdOf,
 		});
 		expect(input.seasons?.[0]?.images).toEqual(['.img/b.jpg']);
 		expect(unresolved).toHaveLength(1);
@@ -228,6 +258,8 @@ describe('用当前图集预填选择', () => {
 });
 
 describe('提交不污染来源对象', () => {
+	const seriesIdOf = () => 'series-1';
+
 	it('原地改写会让页脚把图片算两遍', () => {
 		const source: BangumiApplyInput = { seasons: [{ seasonId: 's1' }] };
 		applyImagePicks({
@@ -236,6 +268,7 @@ describe('提交不污染来源对象', () => {
 			picks: { s1: [createLocalPick('.img/b.jpg', 'b')] },
 			current: snapshot(),
 			downloaded: new Map(),
+			seriesIdOf,
 		});
 		// 传入的对象保持原样，图片只写进返回的那份
 		expect(source.seasons).toEqual([{ seasonId: 's1' }]);

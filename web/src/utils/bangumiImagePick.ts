@@ -180,30 +180,51 @@ export function countChangedImagePicks(picks: Record<string, ImagePick[]>, curre
 	return total;
 }
 
+/** 一次下载请求：同一系列、同一尺寸的条目合在一起发 */
+export interface DownloadGroup {
+	/**
+	 * 图片要落到的系列目录。
+	 *
+	 * 合并组里成员的季有自己的目录与 `.img`，季图集引用相对**自己**的系列；
+	 * 全下到主系列会让成员季的引用在它自己的 `.img` 里找不到，`apply` 整次拒绝。
+	 */
+	seriesId: string;
+	size: BangumiImageSize;
+	subjectIds: number[];
+}
+
 /**
- * 汇总一次批量下载要请求的分组：**按尺寸分组**，每组只带真正选了这一档的条目。
+ * 汇总一次批量下载要请求的分组：**按「系列 + 尺寸」分组**，每组只带真正选了这一档的条目。
  *
  * 服务端按 `subjectIds × sizes` 展开下载，如果所有条目与所有尺寸混在一个请求里，
  * 「A 只要 large、B 只要 common」会下载成 4 张：多出来的两张既没人引用，
- * 也会一直躺在 `.img` 里。按尺寸分组后请求数最多 4 个，且只下载选中的组合。
+ * 也会一直躺在 `.img` 里。分组后请求数最多「系列数 × 4」，且只下载选中的组合。
  *
- * 跨节点同一「条目 + 尺寸」仍要合并：不同季共用一个封面时只下一次。
+ * 跨节点同一「条目 + 尺寸」仍要合并（同一系列内），不同季共用一个封面时只下一次；
+ * 不同系列则各下一次——文件名相同，落在各自 `.img`，互不影响。
+ *
+ * @param seriesIdOf 节点键 → 该节点所属系列；主节点是主系列，季节点是季自己的系列
  */
-export function collectDownloadGroups(picksByNode: ImagePick[][]) {
-	const groups = new Map<BangumiImageSize, number[]>();
-	for (const picks of picksByNode) {
+export function collectDownloadGroups(
+	picksByNode: Record<string, ImagePick[]>,
+	seriesIdOf: (nodeKey: string) => string,
+): DownloadGroup[] {
+	const groups = new Map<string, DownloadGroup>();
+	for (const [nodeKey, picks] of Object.entries(picksByNode)) {
+		const seriesId = seriesIdOf(nodeKey);
 		for (const pick of picks) {
 			if (pick.source !== 'remote' || pick.subjectId === undefined || !pick.size) {
 				continue;
 			}
-			const subjects = groups.get(pick.size) ?? [];
-			if (!subjects.includes(pick.subjectId)) {
-				subjects.push(pick.subjectId);
+			const key = `${seriesId}|${pick.size}`;
+			const group = groups.get(key) ?? { seriesId, size: pick.size, subjectIds: [] };
+			if (!group.subjectIds.includes(pick.subjectId)) {
+				group.subjectIds.push(pick.subjectId);
 			}
-			groups.set(pick.size, subjects);
+			groups.set(key, group);
 		}
 	}
-	return [...groups].map(([size, subjectIds]) => ({ size, subjectIds }));
+	return [...groups.values()];
 }
 
 /**
@@ -271,15 +292,21 @@ export function resolvePicks(picks: ImagePick[], downloaded: Map<string, string>
  *    的季，而「只换了一张封面」正是这种情况。
  * 4. **空选择不代表清空**：节点没有选择时直接跳过。界面上「一张都不留」与
  *    「还没打开过面板」无法区分，而清空图集是破坏性操作，不该由沉默的默认值触发。
+ * 5. **下载结果按系列查**：同一「条目 + 尺寸」在不同系列会各下一次，引用虽然同名，
+ *    但只有下过的那个系列才有这个文件。用一张全局 map 会让「A 系列下成功、
+ *    B 系列下失败」的季也带上引用，最终被服务端整次拒绝。
  */
 export function applyImagePicks(params: {
 	input: BangumiApplyInput;
 	preview: BangumiPreviewResult;
 	picks: Record<string, ImagePick[]>;
 	current: BangumiCurrentSnapshot;
-	downloaded: Map<string, string>;
+	/** 系列 id → 该系列本次下载得到的「远程项键 → 引用名」 */
+	downloaded: Map<string, Map<string, string>>;
+	/** 节点键 → 所属系列：主节点是主系列，季节点是季自己的系列 */
+	seriesIdOf: (nodeKey: string) => string;
 }): { input: BangumiApplyInput; unresolved: ImagePick[] } {
-	const { preview, picks, current, downloaded } = params;
+	const { preview, picks, current, downloaded, seriesIdOf } = params;
 	// 浅拷贝两层：`series` 与每个季项都要独立，避免写回源对象
 	const input: BangumiApplyInput = {
 		...params.input,
@@ -288,10 +315,12 @@ export function applyImagePicks(params: {
 	};
 	// 同一远程项可能被多个节点选中：失败时只提示一次，不然第 2 步会列出重复的行
 	const unresolved = new Map<string, ImagePick>();
+	/** 查某个节点这一轮的下载结果：没下过就是空表，远程项全部记为未解析 */
+	const downloadsOf = (nodeKey: string) => downloaded.get(seriesIdOf(nodeKey)) ?? new Map<string, string>();
 
 	const seriesPicks = picks[SERIES_IMAGE_NODE] ?? [];
 	if (seriesPicks.length) {
-		const resolved = resolvePicks(seriesPicks, downloaded);
+		const resolved = resolvePicks(seriesPicks, downloadsOf(SERIES_IMAGE_NODE));
 		for (const pick of resolved.unresolved) {
 			unresolved.set(pick.key, pick);
 		}
@@ -305,7 +334,7 @@ export function applyImagePicks(params: {
 		if (!seasonPicks.length) {
 			continue;
 		}
-		const resolved = resolvePicks(seasonPicks, downloaded);
+		const resolved = resolvePicks(seasonPicks, downloadsOf(season.seasonId));
 		for (const pick of resolved.unresolved) {
 			unresolved.set(pick.key, pick);
 		}

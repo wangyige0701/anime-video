@@ -60,16 +60,28 @@ export interface BangumiSyncScope {
 	/** 打开对话框时的本地快照，勾选与差异比较都基于它 */
 	snapshot: BangumiCurrentSnapshot;
 	/**
-	 * 图片所属的系列。
+	 * 主系列 id。
 	 *
-	 * 季级同步也要用它：封面全部落在系列目录的 `.img`，季本身没有独立目录。
+	 * 主节点的图片与系列字段都归它；季节点用自己的系列（预览里的 `seriesId`），
+	 * 合并组里成员季有自己的目录与 `.img`。
 	 */
 	seriesId: string;
+	/**
+	 * 主系列的目录绝对路径。
+	 *
+	 * 图片面板要把 `.img/x.jpg` 拼成可展示的地址；成员季用自己的目录（见预览里的
+	 * `seriesPath`），主节点才用这一个。
+	 */
+	seriesPath: string;
 	match(options: { hint?: string; searchPages?: number; memberKeywords?: string[] }): Promise<BangumiMatchResult>;
 	preview(mapping: Array<{ seasonId: string; subjectIds: number[] }>, hint?: string): Promise<BangumiPreviewResult>;
 	apply(input: BangumiApplyInput): Promise<unknown>;
-	/** 批量下载封面：只落文件，引用由随后的 `apply` 一起写入 */
-	downloadImages(subjectIds: number[], sizes: BangumiImageSize[]): Promise<BangumiImageDownloadResult>;
+	/** 批量下载封面：只落文件，引用由随后的 `apply` 一起写入。`seriesId` 是目标目录所属系列（成员季传自己的） */
+	downloadImages(
+		seriesId: string,
+		subjectIds: number[],
+		sizes: BangumiImageSize[],
+	): Promise<BangumiImageDownloadResult>;
 }
 
 /** 对话框传进来的入参：范围对象 */
@@ -487,6 +499,34 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	}
 
 	/**
+	 * 节点 → 图片的落盘目标（系列 id + 目录）。
+	 *
+	 * 主节点用主系列；季节点用它**自己**的系列——合并组的成员季有自己的目录与 `.img`，
+	 * 季图集引用相对自己那个目录。统一下到主系列时，成员季的引用在它自己的 `.img`
+	 * 里不存在，服务端 apply 会整次拒绝（「有图片引用不存在或不在该系列的 .img 内」）。
+	 * 预览里带 `seriesId` / `seriesPath` 就是为此；旧数据缺字段时回落主系列，行为与从前一致。
+	 */
+	function nodeTargetOf(nodeKey: string): { seriesId: string; seriesPath: string } {
+		const fallback = { seriesId: props.scope.seriesId, seriesPath: props.scope.seriesPath };
+		if (nodeKey === SERIES_IMAGE_NODE) {
+			return fallback;
+		}
+		const season = preview.value?.seasons.find((item) => item.seasonId === nodeKey);
+		if (!season) {
+			return fallback;
+		}
+		return {
+			seriesId: season.seriesId || fallback.seriesId,
+			seriesPath: season.seriesPath || fallback.seriesPath,
+		};
+	}
+
+	/** 只要系列 id：下载分组与提交时的引用解析都按它查 */
+	function nodeSeriesId(nodeKey: string) {
+		return nodeTargetOf(nodeKey).seriesId;
+	}
+
+	/**
 	 * 提交勾选的变更。
 	 *
 	 * @returns 写入项数；没有勾选任何内容或请求失败时为 `null`
@@ -501,14 +541,17 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		try {
 			// 先下载再写入：`apply` 只认已入库的引用，服务端对不存在的引用整次拒绝。
 			// 下载失败时提前返回，保持对话框打开——写一半图集比「什么都没写」更难收拾。
-			const groups = collectDownloadGroups(Object.values(imagePicks.value));
-			const downloaded = new Map<string, string>();
+			const groups = collectDownloadGroups(imagePicks.value, nodeSeriesId);
+			/** 系列 id → 该系列下载到的引用；引用同名但只存在于下过的系列 `.img` 里 */
+			const downloaded = new Map<string, Map<string, string>>();
 			for (const group of groups) {
-				// 按尺寸分开请求：合并成一个 `subjectIds × sizes` 的请求会下载出没人引用的组合
-				const part = await props.scope.downloadImages(group.subjectIds, [group.size]);
+				// 按「系列 + 尺寸」分开请求：合并成一个 `subjectIds × sizes` 的请求会下载出没人引用的组合
+				const part = await props.scope.downloadImages(group.seriesId, group.subjectIds, [group.size]);
+				const bucket = downloaded.get(group.seriesId) ?? new Map<string, string>();
 				for (const [key, reference] of mapDownloadResults(part)) {
-					downloaded.set(key, reference);
+					bucket.set(key, reference);
 				}
+				downloaded.set(group.seriesId, bucket);
 			}
 			const { input, unresolved } = applyImagePicks({
 				input: { ...applyInput.value },
@@ -516,6 +559,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 				picks: imagePicks.value,
 				current: props.scope.snapshot,
 				downloaded,
+				seriesIdOf: nodeSeriesId,
 			});
 			if (unresolved.length) {
 				imageFailures.value = unresolved.map(
@@ -649,6 +693,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		imagePicks,
 		imageFailures,
 		imageSubjectsOf,
+		nodeTargetOf,
 		setImagePicks,
 		mappedCount,
 		footer,

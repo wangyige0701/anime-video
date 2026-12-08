@@ -32,15 +32,25 @@ function fakeSeason(id: string, name: string, episodeIds: string[]) {
 		updateTitle: vi.fn(async () => {}),
 		updateProfile: vi.fn(async () => {}),
 		updateEntry: vi.fn(async () => {}),
+		updateImages: vi.fn(async () => {}),
 		rewriteEpisodeOrder: vi.fn(async () => {}),
 	};
 }
 
-function fakeSeries(title: string, seasons: ReturnType<typeof fakeSeason>[]) {
+function fakeSeries(
+	title: string,
+	seasons: ReturnType<typeof fakeSeason>[],
+	seriesId = 'series-1',
+	knownRefs: string[] = [],
+) {
 	const series = {
 		// 真实 Series 的字段 getter 都是 Promise，假对象保持同样形状才能抓到漏 await
 		title: Promise.resolve(title),
 		seasons,
+		getSeriesId: () => seriesId,
+		getDirectory: () => `E:////库////${title}`,
+		// 只有列在 knownRefs 里的引用才「存在于本系列的 .img」
+		filterImageRefs: vi.fn(async (refs: string[]) => refs.filter((ref) => knownRefs.includes(ref))),
 		updateTitle: vi.fn(async () => {}),
 		updateDescription: vi.fn(async () => {}),
 		updateDate: vi.fn(async () => {}),
@@ -64,11 +74,14 @@ function asGroup(list: FakeSeries[]) {
 describe('readLocalSeasons', () => {
 	it('把主系列与成员的季按顺序拼在一起', async () => {
 		const main = fakeSeries('微速前进', [fakeSeason('main-1', '正片', ['m1'])]);
-		const member = fakeSeries('微速前行！', [fakeSeason('member-1', '正片', ['x1', 'x2'])]);
+		const member = fakeSeries('微速前行！', [fakeSeason('member-1', '正片', ['x1', 'x2'])], 'series-2');
 
 		const result = await readLocalSeasons(asGroup([main, member]));
 
 		expect(result.map((season) => season.seasonId)).toEqual(['main-1', 'member-1']);
+		// 成员季的图片要落回它自己的系列，预览必须带上来源系列
+		expect(result.map((season) => season.seriesId)).toEqual(['series-1', 'series-2']);
+		expect(result[1]!.seriesPath).toBe('E:////库////微速前行！');
 		expect(result.map((season) => season.path)).toEqual(['正片', '微速前行！ / 正片']);
 		expect(result[1]!.episodes).toEqual([
 			{ id: 'x1', fileName: 'x1.mp4' },
@@ -110,6 +123,27 @@ describe('applyChangeSet 的合并范围', () => {
 		]);
 		// 成员的季被写过，保存不能只等主系列
 		expect(member.waitDataSave).toHaveBeenCalled();
+	});
+
+	it('成员季的图集引用按成员系列校验：主系列的图不能塞给成员季', async () => {
+		const memberSeason = fakeSeason('member-1', '正片', ['x1']);
+		const main = fakeSeries('主系列', [fakeSeason('main-1', '正片', ['m1'])], 'series-1', ['.img/main.jpg']);
+		const member = fakeSeries('成员系列', [memberSeason], 'series-2', ['.img/member.jpg']);
+
+		// 只存在于主系列 .img 的引用：成员季必须整次拒绝（这就是「同步到第三步才报
+		// 图片引用不存在或不在该系列的 .img 内」的成因——图被下到了主系列）
+		await expect(
+			applyChangeSet(asGroup([main, member]), {
+				seasons: [{ seasonId: 'member-1', images: ['.img/main.jpg'] }],
+			}),
+		).rejects.toMatchObject({ body: expect.stringContaining('图片引用不存在') });
+		expect(memberSeason.updateImages).not.toHaveBeenCalled();
+
+		// 存在于成员系列 .img 的引用照常写入
+		await applyChangeSet(asGroup([main, member]), {
+			seasons: [{ seasonId: 'member-1', images: ['.img/member.jpg'] }],
+		});
+		expect(memberSeason.updateImages).toHaveBeenCalledWith(['.img/member.jpg']);
 	});
 
 	it('不属于这个合并组的季仍然拒绝', async () => {

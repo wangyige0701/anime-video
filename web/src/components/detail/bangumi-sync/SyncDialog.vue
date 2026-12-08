@@ -131,8 +131,6 @@ const props = withDefaults(
 		dialog: DialogManager<number>;
 		/** 被合并系列的标题，说明页用它讲清检索范围；季级不传 */
 		mergedTitles?: string[];
-		/** 系列目录绝对路径：图片面板用它拼 `.img/x.jpg` 的展示地址 */
-		seriesPath: string;
 	}>(),
 	{
 		title: '',
@@ -167,6 +165,7 @@ const {
 	imagePicks,
 	imageFailures,
 	imageSubjectsOf,
+	nodeTargetOf,
 	setImagePicks,
 	start,
 	loadMatch,
@@ -202,13 +201,16 @@ const actions: Record<BangumiFooterKey, () => void> = {
  * 打开某个节点的图片选择面板。
  *
  * 面板是独立的应用（与对话框同一套 `openDialog`），只能拿到纯数据：
- * 可选条目、已选序列、系列目录。取消时返回 null，不改动现有选择。
+ * 可选条目、已选序列、目录。**目录按节点取**：合并组里成员季有自己的系列与
+ * `.img`，用主系列会让「已有图片」列表列出别人家的图，选出的引用在成员季
+ * 自己的目录里也不存在。取消时返回 null，不改动现有选择。
  */
 async function pickImages(nodeKey: string) {
 	const nodeTitle =
 		nodeKey === SERIES_IMAGE_NODE
 			? props.title || '系列主节点'
 			: (preview.value?.seasons.find((season) => season.seasonId === nodeKey)?.path ?? '这一季');
+	const target = nodeTargetOf(nodeKey);
 	const picked = await openDialog<ImagePick[]>({
 		component: ImagePicker,
 		title: `选择图片 · ${nodeTitle}`,
@@ -216,8 +218,8 @@ async function pickImages(nodeKey: string) {
 		componentProps: {
 			subjects: imageSubjectsOf(nodeKey),
 			picks: imagePicks.value[nodeKey] ?? [],
-			seriesId: props.scope.seriesId,
-			seriesPath: props.seriesPath,
+			seriesId: target.seriesId,
+			seriesPath: target.seriesPath,
 		},
 	}).catch(() => null);
 	if (picked) {

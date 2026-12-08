@@ -22,17 +22,23 @@ import type { BangumiSyncScope } from './useBangumiSync';
  * 放在单独模块而不是写在两个入口组件里：入口只负责「取快照 → 打开对话框 → 处理结果」，
  * 不需要知道接口形状。
  */
-export function createSeriesScope(seriesId: string, snapshot: BangumiCurrentSnapshot): BangumiSyncScope {
+export function createSeriesScope(
+	seriesId: string,
+	seriesPath: string,
+	snapshot: BangumiCurrentSnapshot,
+): BangumiSyncScope {
 	return {
 		kind: 'series',
 		key: seriesId,
 		seriesId,
+		seriesPath,
 		snapshot,
 		match: (options) => matchBangumi(seriesId, options),
 		preview: (mapping, hint) => previewBangumi(seriesId, mapping, hint),
 		apply: (input) => applyBangumi(seriesId, input),
-		// 封面都落在系列目录的 `.img`，系列级与季级用的是同一个入口
-		downloadImages: (subjectIds, sizes) => downloadSeriesImages(seriesId, subjectIds, sizes),
+		// 封面落到「这一季所属系列」的 `.img`：合并组里成员季有自己的目录，
+		// 季图集引用相对它自己的系列，统一放主系列会被服务端整次拒绝
+		downloadImages: (seriesId, subjectIds, sizes) => downloadSeriesImages(seriesId, subjectIds, sizes),
 	};
 }
 
@@ -45,12 +51,14 @@ export function createSeriesScope(seriesId: string, snapshot: BangumiCurrentSnap
 export function createSeasonScope(
 	seasonId: string,
 	seriesId: string,
+	seriesPath: string,
 	snapshot: BangumiCurrentSnapshot,
 ): BangumiSyncScope {
 	return {
 		kind: 'season',
 		key: seasonId,
 		seriesId,
+		seriesPath,
 		snapshot,
 		match: (options) => matchSeasonBangumi(seasonId, { hint: options.hint, searchPages: options.searchPages }),
 		preview: async (mapping, hint) => {
@@ -58,7 +66,7 @@ export function createSeasonScope(
 			const result = await previewSeasonBangumi(seasonId, subjectIds, hint);
 			return toSeriesPreviewResult(result);
 		},
-		downloadImages: (subjectIds, sizes) => downloadSeriesImages(seriesId, subjectIds, sizes),
+		downloadImages: (targetSeriesId, subjectIds, sizes) => downloadSeriesImages(targetSeriesId, subjectIds, sizes),
 		apply: async (input) => {
 			const item = flattenSeasonApply(input);
 			// 没有任何实际改动时不发请求：季级 apply 的请求体就是这一项，空项等于白写一次

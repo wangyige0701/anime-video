@@ -23,6 +23,14 @@ export const INIT_MARKER_NAME = '.initialized';
 export const LOCK_FILE_NAME = 'library.lock';
 
 /**
+ * 被替换下来的旧视频文件暂存目录（库根下）。
+ *
+ * 点开头，扫描不会把它当成系列；不提供 HTTP 删除入口，也不自动清理——删文件是用户的决定，
+ * 服务只保证「换源不会顺手毁掉旧片源」。
+ */
+export const TRASH_DIR_NAME = '.trash';
+
+/**
  * 旧格式库文件名（v1，根目录下的数组）。
  *
  * 只用于启动断言、库状态诊断与一次性迁移脚本；运行时从不读取它的内容。
@@ -47,6 +55,11 @@ export function backupDirOf(root: string) {
 
 export function idMapFileOf(root: string) {
 	return path.join(dataDirOf(root), ID_MAP_FILE_NAME);
+}
+
+/** 旧片源回收目录：换源时把被替换的文件移到这里，不删除 */
+export function trashEpisodesDirOf(root: string) {
+	return path.join(path.resolve(root), TRASH_DIR_NAME, 'episodes');
 }
 
 export function initMarkerOf(root: string) {

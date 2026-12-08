@@ -16,6 +16,9 @@ import { dropUploadSession, type UploadSession } from './session';
  * 一个点开头的 `.part`，库与已有集完全不受影响；改名之后才可能留下「文件在、库没登记」，
  * 那种情况由下一次扫描自愈，所以失败时只报 500 并提示刷新，**不回滚删文件**——
  * 删掉一个已经完整传完的视频，比让用户点一次刷新糟得多。
+ *
+ * 「新增一集」与「换源」共用这里的校验段（`validateVideoPart()`），只有改名之后的
+ * 落库方式不同：新增靠扫描登记，换源要走 id 迁移（见 `replace.ts`）。
  */
 
 const SERVER = __APP_CONFIG__.server;
@@ -26,10 +29,27 @@ export interface FinalizeVideoResult {
 	path: string;
 	fileName: string;
 	container: VideoContainer;
+	/** 换源时的附加信息；新增集时没有该字段 */
+	replace?: ReplacedVideoInfo;
+}
+
+/** 换源结果：旧 id、迁移后的集与新片的 id 映射 */
+export interface ReplacedVideoInfo {
+	oldEpisodeId: string;
+	episode: Awaited<ReturnType<Episode['getValue']>>;
+	/** 只含本次 old→new 的增量，`generatedAt` 用于前端判断是否需要应用 */
+	idMapPatch: {
+		generatedAt: string;
+		series: Record<string, string>;
+		seasons: Record<string, string>;
+		episodes: Record<string, string>;
+	};
+	/** 旧文件是否已移入回收目录；false 表示移动失败且旧文件留在原位 */
+	trashed: boolean;
 }
 
 /** 文件大小；不存在按 0，交给调用方判断「没传完」 */
-async function sizeOf(target: string) {
+export async function sizeOf(target: string) {
 	try {
 		return (await fs.stat(target)).size;
 	} catch {
@@ -55,7 +75,7 @@ async function readHeader(target: string) {
 }
 
 /** `lstat` 判存在：不跟随符号链接，也不能把悬空链接当成「不存在」 */
-async function exists(target: string) {
+export async function exists(target: string) {
 	try {
 		await fs.lstat(target);
 		return true;
@@ -69,13 +89,19 @@ function reject(message: string): never {
 }
 
 /** 容器不认或扩展名不在白名单：文件本身有问题，重试同一份文件没有意义，清掉临时文件 */
-async function discard(session: UploadSession, message: string): Promise<never> {
+export async function discardVideoPart(session: UploadSession, message: string): Promise<never> {
 	await fs.rm(session.partPath, { force: true }).catch(() => undefined);
 	dropUploadSession(session.uploadId);
 	return reject(message);
 }
 
-export async function finalizeVideoUpload(session: UploadSession): Promise<FinalizeVideoResult> {
+/**
+ * 落位前的校验：体积 → 扩展名 → 容器签名。
+ *
+ * 三条都在改名之前，失败时磁盘上只有 `.part`，库与已有集不受影响。体积不足保留 `.part`
+ * （续传即可）；扩展名/容器不对则连会话一起丢弃——同一个文件重试还是同样的结果。
+ */
+export async function validateVideoPart(session: UploadSession): Promise<VideoContainer> {
 	const actual = await sizeOf(session.partPath);
 	if (actual !== session.size) {
 		// 保留 `.part`：用户可能只是还没传完，续传即可
@@ -84,7 +110,7 @@ export async function finalizeVideoUpload(session: UploadSession): Promise<Final
 
 	const extension = path.extname(session.fileName).toLowerCase();
 	if (!SERVER.allowedVideoExtensions.includes(extension)) {
-		return discard(
+		return discardVideoPart(
 			session,
 			`不支持的扩展名 ${extension || '(无)'}：只接受 ${SERVER.allowedVideoExtensions.join(' / ')}`,
 		);
@@ -93,8 +119,14 @@ export async function finalizeVideoUpload(session: UploadSession): Promise<Final
 	const header = await readHeader(session.partPath);
 	const container = detectVideoContainer(header);
 	if (!container) {
-		return discard(session, `文件内容不是可识别的视频容器（${CONTAINER_HINT}）`);
+		return discardVideoPart(session, `文件内容不是可识别的视频容器（${CONTAINER_HINT}）`);
 	}
+
+	return container;
+}
+
+export async function finalizeVideoUpload(session: UploadSession): Promise<FinalizeVideoResult> {
+	const container = await validateVideoPart(session);
 
 	const target = path.join(session.targetDir, session.fileName);
 	assertUserWritablePath(target);
@@ -119,6 +151,12 @@ export async function finalizeVideoUpload(session: UploadSession): Promise<Final
 	for (const season of await Season.getAllSeasons(series)) {
 		for (const episode of await Episode.getAllEpisodes(season)) {
 			if (path.resolve(episode.getDirectory()) === path.resolve(target)) {
+				// 本地上传的片源标识固定为 `upload`：与网络片源一样留着追溯，也让「换源会不会重复」
+				// 这类判断有据可依。扫描给的默认值只是空串（来源未知）。
+				if (!episode.sourceId) {
+					await episode.updateSourceId('upload');
+					await episode.waitDataSave();
+				}
 				return {
 					episodeId: await episode.id,
 					path: episode.getDirectory(),

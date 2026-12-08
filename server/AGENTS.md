@@ -222,7 +222,7 @@ Series 还负责 title、description、date、types、status 更新。`addTypes(
 
 扫描完成后，Season 会从配置数组删除磁盘上已不存在的季，并级联回收属于当前 series 的失效 Season/Episode cache，然后等待所属 Data 保存。
 
-`Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内，并跳过点开头的临时文件（`.upload-*.part`）；其他文件、目录和链接文件不会登记。新 episode 的 ID 来自 `season.makeId(文件名)`，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename，`sourceId` 缺省为空串（来源未知）。结果按 sort 升序返回。
+`Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内，并跳过点开头的临时文件（`.upload-*.part`、`.replace-*.part`）；其他文件、目录和链接文件不会登记。新 episode 的 ID 来自 `season.makeId(文件名)`，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename，`sourceId` 缺省为空串（来源未知，本地上传落位后补写 `upload`）。结果按 sort 升序返回。
 
 扫描完成后，Episode 会删除配置中已不存在的剧集、回收当前 season 下失效的 Episode cache，并等待所属 Series Data 保存。文件系统新增、删除或重命名不会由普通缓存读取自动完整发现，必须通过刷新流程对账。
 
@@ -272,6 +272,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - `DirectoryController` 负责允许根目录读取和设置。
 - `LibraryController` 提供 `GET /data/library/id-map`（合并各库 `.data/idmap.json` 返回哈希映射，是 `.data` 对 HTTP 的唯一读例外；没有映射时 404）、`GET /data/library/roots`（允许根目录的 `{ index, path }` 选项，新建抽屉选根用）与两个创建接口。**不要**在这里加读库文件或写备份的接口。
 - `UploadController` 负责上传会话与分片（`POST /upload/sessions`、`GET|DELETE /upload/sessions/:uploadId`、`PUT /upload/sessions/:uploadId/chunks/:index`），见 [docs/modules/server/upload.md](../docs/modules/server/upload.md)。**目标只能由 `seasonId` / `seriesId` 反查**，解析后必须 `assertUserWritablePath()`；会话只存内存（重启后 410），磁盘只留点开头的 `.part`。分片接口的请求体是 `octet-stream` 裸流，`koa-body` 不解析、直接读 `ctx.req`——不要为了它关掉全局 `body()`。
+- **换源是同一链路的分支**：会话带 `replaceEpisodeId` 时走 `src/upload/replace.ts`，不是新增集。因为 `episode.id` 由文件名派生，换源必然改 id，**必须同时做三件事**：新文件落位（季内重名加 `-2` 后缀，绝不覆盖别的集或旧文件）、旧文件移入库根 `.trash/episodes/`（不删除、不自动清理）、向 `.data/idmap.json` 追加 `old→new` 并把 `idMapPatch` 随响应返回。旧行的 `title` / `kind` / `sort` 要显式搬到新行——扫描只会在末尾插一个默认值行。同一集同一时刻只允许一个换源会话（`replaceOwners` 占位，第二个 409）；进程重启留下的 `.replace-<集 id>.part` 在没有活会话时按垃圾清掉，否则新会话首片会因偏移不符被 409。
 - `SeriesController` 负责列表、详情、刷新及 series 可编辑字段、合并关系与图片库：`GET /series/:seriesId/images`（`.img` 文件与引用情况）、`PUT /series/:seriesId/images/order`（统一图序）、`PUT /series/:seriesId/images/:operation`（系列图集 add/remove/set，入参是 `.img/` 引用名）。季图集是 `PUT /season/:seasonId/images`（空数组 = 解绑，非法引用整次 400）。
 - series 的 title、description、date、status 字段端点保持「一个字段一个接口」，公共流程由 `SeriesController.commitSeries()` 统一完成「取实体 → 写入 → `waitDataSave()` → 日志」，参数模式集中在 `src/schema/series-fields.ts`。新增字段写接口时复用这两处，不要复制流程或另写一套校验。
 - `SeasonController`、`EpisodeController` 负责按父级/ID 读取和 title/sort 更新，参数模式分别位于 `src/schema/season-fields.ts`、`src/schema/episode-fields.ts`。季资料 `PUT /season/:seasonId/profile`（字段可选、只写传入项）与归属 `PUT /season/:seasonId/entry`（`asEntry` / `hostSeasonId`）走 `SeasonController.commitSeason()`，参数模式在 `src/schema/season-profile.ts`；两者都返回完整季 DTO，前端整体替换本地字段。三者共用的约定是：参数模式集中在 `src/schema/`（不写进装饰器）、`@Validate()` 只负责解析与校验、控制器不重复实现校验规则。

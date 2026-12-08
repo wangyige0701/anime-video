@@ -21,11 +21,14 @@ import { assertDiskSpace } from '~server/src/utils/disk';
 import { writeUploadChunk } from '~server/src/upload/chunks';
 import { finalizeVideoUpload } from '~server/src/upload/complete';
 import { finalizeImageUploads } from '~server/src/upload/images';
+import { replaceVideoSource } from '~server/src/upload/replace';
 import {
 	createUploadSession,
 	dropUploadSession,
 	expiresAtOf,
 	findUploadSession,
+	replaceOwnerOf,
+	replacePartPath,
 	requireUploadSession,
 } from '~server/src/upload/session';
 
@@ -59,7 +62,9 @@ export class UploadController {
 
 		const target =
 			input.kind === 'video'
-				? await resolveSeasonTarget(input.seasonId)
+				? input.replaceEpisodeId
+					? await resolveReplaceTarget(input.replaceEpisodeId, input.seasonId, input.sourceId)
+					: await resolveSeasonTarget(input.seasonId)
 				: await resolveImageTarget(input.seriesId);
 		await assertDiskSpace(target.dir);
 
@@ -67,6 +72,9 @@ export class UploadController {
 			kind: input.kind,
 			seriesId: target.seriesId,
 			...(input.kind === 'video' ? { seasonId: input.seasonId } : {}),
+			...(input.kind === 'video' && input.replaceEpisodeId
+				? { replaceEpisodeId: input.replaceEpisodeId, sourceId: input.sourceId ?? 'upload' }
+				: {}),
 			targetDir: target.dir,
 			fileName,
 			size: input.size,
@@ -80,6 +88,7 @@ export class UploadController {
 				kind: session.kind,
 				size: session.size,
 				chunkSize: session.chunkSize,
+				replaceEpisodeId: session.replaceEpisodeId,
 			},
 			'Upload session created',
 		);
@@ -95,7 +104,8 @@ export class UploadController {
 	/**
 	 * 完成并落位（仅 `kind=video`）。
 	 *
-	 * 校验顺序见 `finalizeVideoUpload()`：体积 → 扩展名 → 容器签名 → 同名冲突 → rename → 装配。
+	 * 校验顺序见 `validateVideoPart()`：体积 → 扩展名 → 容器签名 → 同名冲突 → rename → 装配。
+	 * 带 `replaceEpisodeId` 的会话走换源分支：落位后还要移走旧文件、搬旧行资料、写 id 映射。
 	 * 图片走另一条路（`POST /series/:id/images/upload`），因为它要写图集引用而不是登记集。
 	 */
 	@HttpMethod.Post('/upload/sessions/:uploadId/complete')
@@ -105,17 +115,23 @@ export class UploadController {
 			const message = '这个会话是图片上传：请用图片入库接口完成';
 			throw new ApiError(Status.Failed, message, message);
 		}
-		const result = await finalizeVideoUpload(session);
+		const result = session.replaceEpisodeId
+			? await replaceVideoSource(session, (message) =>
+					ctx.log.warn({ event: 'upload.replace.partial', message }, 'Source replacement partially failed'),
+				)
+			: await finalizeVideoUpload(session);
 		ctx.log.info(
 			{
-				event: 'upload.episode.created',
+				event: result.replace ? 'upload.episode.replaced' : 'upload.episode.created',
 				seriesId: session.seriesId,
 				seasonId: session.seasonId,
 				episodeId: result.episodeId,
+				oldEpisodeId: result.replace?.oldEpisodeId,
 				size: session.size,
 				container: result.container,
+				trashed: result.replace?.trashed,
 			},
-			'Upload episode created',
+			result.replace ? 'Episode source replaced' : 'Upload episode created',
 		);
 		return ctx.Success(result);
 	}
@@ -155,6 +171,7 @@ export class UploadController {
 			chunkSize: session.chunkSize,
 			uploadedBytes: session.received,
 			expiresAt: expiresAtOf(session),
+			replaceEpisodeId: session.replaceEpisodeId ?? null,
 		});
 	}
 
@@ -232,4 +249,33 @@ async function resolveImageTarget(seriesId: string): Promise<UploadTarget> {
 		throw new ApiError(Status.InternalServerError, message, message);
 	}
 	return { dir: directory, seriesId: await series.getSeriesId() };
+}
+
+/**
+ * 换源的目标季。
+ *
+ * 目录由**集反查的季**决定，不用客户端另给的路径；同时要求 `seasonId` 与反查结果一致，
+ * 否则一次伪造请求就能把某集换成另一季里的文件，而季内排序、id 前缀都会对不上。
+ *
+ * 上一次换源如果进程重启（会话表在内存里丢了），磁盘上会留下 `.replace-<集 id>.part`。
+ * 没有活会话时它就是垃圾：不清掉的话新会话的第一片会因「偏移不等于文件大小」被 409 拒掉。
+ */
+async function resolveReplaceTarget(episodeId: string, seasonId: string, sourceId?: string): Promise<UploadTarget> {
+	const episode = await Series.getEpisodeById(episodeId);
+	const season = episode.getSeason();
+	if ((await season.id) !== seasonId) {
+		const message = '这一集不属于目标季，请刷新页面后重试';
+		throw new ApiError(Status.Failed, message, message);
+	}
+	const nextSourceId = sourceId?.trim();
+	if (nextSourceId && nextSourceId !== 'upload' && nextSourceId === (await episode.sourceId)) {
+		const message = '这一集已经是该片源，不需要重复更换';
+		throw new ApiError(Status.Conflict, message, message);
+	}
+	const directory = season.getDirectory();
+	assertUserWritablePath(directory);
+	if (!replaceOwnerOf(episodeId)) {
+		await fs.rm(replacePartPath(directory, episodeId), { force: true });
+	}
+	return { dir: directory, seriesId: await season.getSeries().getSeriesId() };
 }

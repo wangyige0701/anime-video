@@ -6,20 +6,20 @@
 
 ## 端点
 
-| 方法 | 路径 | 入参 | 返回 |
-| --- | --- | --- | --- |
-| POST | `/data/upload/sessions` | `{ kind: 'video', seasonId, fileName, size }` 或 `{ kind: 'image', seriesId, fileName, size }` | `{ uploadId, chunkSize, expiresAt, uploadedBytes }` |
-| GET | `/data/upload/sessions/:uploadId` | — | `{ uploadId, kind, fileName, size, chunkSize, uploadedBytes, expiresAt }` |
-| PUT | `/data/upload/sessions/:uploadId/chunks/:index` | `application/octet-stream` 裸字节流 | `{ received }` |
-| POST | `/data/upload/sessions/:uploadId/complete` | —（仅 `kind=video`） | `{ episodeId, path, fileName, container }` |
-| POST | `/data/series/:seriesId/images/upload` | `{ uploadIds: [] }`（≤20） | `{ created: ['.img/...'], failed: [{ uploadId, fileName, message }] }` |
-| DELETE | `/data/upload/sessions/:uploadId` | — | `{ deleted: true }` |
+| 方法   | 路径                                            | 入参                                                                                                                         | 返回                                                                                        |
+| ------ | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| POST   | `/data/upload/sessions`                         | `{ kind: 'video', seasonId, fileName, size, replaceEpisodeId?, sourceId? }` 或 `{ kind: 'image', seriesId, fileName, size }` | `{ uploadId, chunkSize, expiresAt, uploadedBytes }`                                         |
+| GET    | `/data/upload/sessions/:uploadId`               | —                                                                                                                            | `{ uploadId, kind, fileName, size, chunkSize, uploadedBytes, expiresAt, replaceEpisodeId }` |
+| PUT    | `/data/upload/sessions/:uploadId/chunks/:index` | `application/octet-stream` 裸字节流                                                                                          | `{ received }`                                                                              |
+| POST   | `/data/upload/sessions/:uploadId/complete`      | —（仅 `kind=video`）                                                                                                         | `{ episodeId, path, fileName, container, replace? }`                                        |
+| POST   | `/data/series/:seriesId/images/upload`          | `{ uploadIds: [] }`（≤20）                                                                                                   | `{ created: ['.img/...'], failed: [{ uploadId, fileName, message }] }`                      |
+| DELETE | `/data/upload/sessions/:uploadId`               | —                                                                                                                            | `{ deleted: true }`                                                                         |
 
 `chunkSize` 由服务端下发（video 8MiB、image 1MiB），前端**必须**按它切：偏移是按 `index × chunkSize` 算的，前端自己换一个尺寸会让整条链路错位。
 
 ## 会话
 
-- **只在进程内存**（`server/src/upload/session.ts`），磁盘上只有 `<目标>/.upload-<uploadId>.part`。服务重启后旧 `uploadId` 一律 **410**，前端提示重新上传——设计里明确不做跨重启续传。
+- **只在进程内存**（`server/src/upload/session.ts`），磁盘上只有 `<目标>/.upload-<uploadId>.part`（换源是 `.replace-<集 id>.part`）。服务重启后旧 `uploadId` 一律 **410**，前端提示重新上传——设计里明确不做跨重启续传。
 - TTL 30 分钟，**从最后一次活动算**：每写成功一片就续期，一小时的大文件不会在中途失效。
 - 会话数上限 32，满了先清过期，仍满返回 **429**。没有这个上限等于允许脚本无限建会话把内存刷满。
 - 过期 → **410**，从未存在 → **404**。两者必须分开：前者前端该提示「重传」，后者说明客户端传错了 id。
@@ -62,7 +62,7 @@
 3. **容器签名**：读**前 16 字节**判容器（见下），认不出返回 400 并删临时文件。
 4. **同名冲突**：目标已存在返回 **409**，不自动加 `-1`（静默改名会让人找不到刚传的东西）。**保留 `.part`**，用户删掉同名文件后可原样重试。
 5. **rename**：`.part` → 季目录下的正式文件名。
-6. **装配**：`Series.updateSeries(seriesId)` 只刷新这个系列；随后按绝对路径从扫描结果里取回该集并返回 `episodeId`。
+6. **装配**：`Series.updateSeries(seriesId)` 只刷新这个系列；随后按绝对路径从扫描结果里取回该集并返回 `episodeId`。新集的 `sourceId` 写 `upload`——本地文件也有来源可追溯，空串留给「来源未知」的历史数据。
 
 改名之后若扫描没登记成集（理论不会发生，除非库配置被改），返回 500 并提示刷新——**不回滚删文件**：删掉一个已经完整传完的视频，比让用户点一次刷新糟得多。
 
@@ -70,12 +70,12 @@
 
 对齐扩展名白名单，只认四种，读 16 字节即可判定：
 
-| 容器 | 判据 | 对应扩展名 |
-| --- | --- | --- |
-| `mp4` | 偏移 4–8 是 `ftyp` | `.mp4` `.m4v` `.mov` |
-| `matroska` | 开头 `1A 45 DF A3`（EBML） | `.mkv` `.webm` |
-| `flv` | 开头 `FLV` | `.flv` |
-| `avi` | 开头 `RIFF` 且偏移 8–12 是 `AVI ` | `.avi` |
+| 容器       | 判据                              | 对应扩展名           |
+| ---------- | --------------------------------- | -------------------- |
+| `mp4`      | 偏移 4–8 是 `ftyp`                | `.mp4` `.m4v` `.mov` |
+| `matroska` | 开头 `1A 45 DF A3`（EBML）        | `.mkv` `.webm`       |
+| `flv`      | 开头 `FLV`                        | `.flv`               |
+| `avi`      | 开头 `RIFF` 且偏移 8–12 是 `AVI ` | `.avi`               |
 
 **只读文件头，绝不 `readFile`**：那会把整个文件读进内存，4GB 视频直接撑爆堆。用 `FileHandle.read(buf, 0, 16, 0)`。
 
@@ -102,11 +102,33 @@
 
 `koa-body` 的 `body()` 不解析 `application/octet-stream`，`ctx.req` 是完整的可读流。已用最小复现验证：1MiB 裸流经 `body()` 后仍能读出 `bytes: 1048576`，`ctx.request.body` 为 `undefined`。不要为了分片去关掉全局 `body()`，那会顺带弄丢 JSON 解析。
 
+## 换源（`replaceEpisodeId`）
+
+同一个上传链路，落位方式不同（`server/src/upload/replace.ts`）。触发方式是在创建会话时带上 `replaceEpisodeId`。
+
+**为什么不能只靠扫描**：`episode.id = md5(库前缀 + 系列/季/文件名)`，片源换了名字就变，id 必然跟着变。扫描只会「删旧行、插新行」，而播放进度、上次观看、收藏全挂在旧 id 上。因此换源必须显式迁移。
+
+顺序（失败语义与新增一致：改名之前任何一步失败，磁盘上只有 `.part`，库与已有集不动）：
+
+1. **校验目标**：集 id 与 `seasonId` 必须相互印证（防伪造把某集换成另一季的文件）；网络片源与集当前 `sourceId` 相同 → **409**「已经是该片源」（本地上传的 `upload` 不参与这个判断，否则同一集永远只能换一次）。
+2. **校验文件**：与新增共用 `validateVideoPart()`（体积 → 扩展名 → 容器签名）。
+3. **目标名**：季内已有文件（含旧文件）重名时加 `-2`/`-3` 后缀。**绝不覆盖别的集，也绝不覆盖旧文件**。
+4. **rename**：`.replace-<集 id>.part` → 新文件名。
+5. **旧文件入库根 `.trash/episodes/<yyyyMMddHHmmss>-<原文件名>`**：不删除、不自动清理、不提供 HTTP 入口。移动失败**不阻断换源**，只记 `upload.replace.partial` 并让旧文件留在原位。符号链接不动：移走链接不会带走目标文件。
+6. **扫描装配**：`Series.updateSeries()` 删掉旧行（文件已不在）、插入新行。
+7. **搬旧行资料**：`title` / `kind` / `sourceId` 写到新行；`sort` 用 `updateEpisodeSort()` 搬回旧位置——扫描默认把新集排在末尾，不搬就成了「多了一集」。
+8. **写 id 映射**：`appendIdMap()` 向 `<库根>/.data/idmap.json` 追加 `old→new` 并更新 `generatedAt`（**严格递增**，同一毫秒内连续换源也要保证前端能判定为更新）。
+9. **清 HLS 实例缓存**：旧路径与新路径都 `HlsManage.drop()`，否则播放器继续放旧分片（原生模块缺失时只记日志）。
+
+响应里的 `replace = { oldEpisodeId, episode, idMapPatch, trashed }` 三个用途：前端立刻 `applyIdMap()`（不等刷新）、详情页重取系列、提示旧文件是否进了回收目录。
+
+**同一集同时只允许一个换源任务**：`replaceOwners`（集 id → uploadId）在内存里占位，第二个会话 **409**。没有这把锁，两个任务的 `.part` 与 rename 会互相踩。进程重启后会话表丢失，磁盘上的 `.replace-<id>.part` 就是垃圾：下次创建会话时若没有活会话占用，直接删掉——不清的话新会话第一片会因「偏移不等于文件大小」被判 409。
+
 ## 日志
 
-创建与放弃各记一条：`upload.session.created`（含 `kind` / `size` / `chunkSize`）与 `upload.session.dropped`。分片不逐片记日志——一次上传几十条日志没有价值，失败原因在响应体里。
+创建与放弃各记一条：`upload.session.created`（含 `kind` / `size` / `chunkSize` / `replaceEpisodeId`）与 `upload.session.dropped`。落位成功后记 `upload.episode.created` 或 `upload.episode.replaced`（后者带 `oldEpisodeId` 与 `trashed`）。换源中的非致命失败记 `upload.replace.partial`。分片不逐片记日志——一次上传几十条日志没有价值，失败原因在响应体里。
 
 ## 未实现（后续批次）
 
-- 前端上传对话框（`UploadVideoDialog.vue`）。
-- 换源（路线图 P8b）：复用这里的容器校验与落位，但走 `idmap` 迁移而不是新增集，不在本模块。
+- 网络片源换源（P9）：`sourceId` 已经能写 `mikan:<infohash>`，缺的是「从磁力/下载引擎拿到文件」这一段。
+- 前端图片上传入口（服务端 `POST /series/:seriesId/images/upload` 已就绪，缺图集面板的挂载点）。

@@ -24,6 +24,28 @@ export class HlsManage {
 		return new HlsManage(inputPath);
 	}
 
+	/** 路径 → 缓存键。规范化必须与构造函数完全一致，否则「清理」会清到另一个实例。 */
+	private static hashOf(inputPath: string) {
+		return crypto.createHash('sha256').update(path.normalize(inputPath)).digest('hex');
+	}
+
+	/**
+	 * 立即丢弃某个路径的 Hls 实例。
+	 *
+	 * 换源之后旧文件已经不在原路径上，实例里缓存的分片与 m3u8 都是旧内容；
+	 * 只靠 5 分钟的闲置 GC 会让播放器在换源后继续放旧片。实例不存在时返回 false。
+	 */
+	public static drop(inputPath: string) {
+		const hashPath = HlsManage.hashOf(inputPath);
+		const instance = HlsManage.hlsBucket.get(hashPath);
+		if (!instance) {
+			return false;
+		}
+		HlsManage.hlsBucket.delete(hashPath);
+		instance.destroy();
+		return true;
+	}
+
 	/** 缓存单个 Hls 实例中已生成的分片 */
 	private cache!: Array<Promise<Buffer> | undefined>;
 	/** 按索引缓存已生成或正在生成的预览图 */
@@ -56,7 +78,7 @@ export class HlsManage {
 	private destroyImageDelay = 60 * 1000 * 30;
 
 	constructor(inputPath: string) {
-		const hashPath = crypto.createHash('sha256').update(path.normalize(inputPath)).digest('hex');
+		const hashPath = HlsManage.hashOf(inputPath);
 		// 如果缓存中已存在该 Hls 实例，则直接返回并重置清除定时器
 		if (HlsManage.hlsBucket.has(hashPath)) {
 			const hls = HlsManage.hlsBucket.get(hashPath)!;
@@ -285,20 +307,33 @@ export class HlsManage {
 	private gc() {
 		this.gcTimeout = setTimeout(() => {
 			this.log('info', `清除实例缓存`);
-
-			this.gcTimeout = null;
-			if (this.hls) {
-				this.hls.destroy();
-			}
-			this.hls = null as unknown as Hls;
-
-			this.cache = new Array(this.size);
-			this.waitToClear.clear();
-			this.imageWaitToClear.forEach(clearTimeout);
-			this.imageWaitToClear.clear();
-			this.imageCache = new Array(this.size);
-			HlsManage.hlsBucket.delete(this.hashPath);
+			this.destroy();
 		}, this.destroyDelay);
+	}
+
+	/**
+	 * 立刻销毁原生实例与全部缓存。
+	 *
+	 * `gc()` 与换源清理共用这一处：两边的清理项目必须完全一致，否则「提前清」会留下
+	 * 没被销毁的原生实例或定时器。
+	 */
+	private destroy() {
+		if (this.gcTimeout) {
+			clearTimeout(this.gcTimeout);
+			this.gcTimeout = null;
+		}
+		if (this.hls) {
+			this.hls.destroy();
+		}
+		this.hls = null as unknown as Hls;
+
+		this.cache = new Array(this.size);
+		this.waitToClear.forEach((timer) => clearTimeout(timer));
+		this.waitToClear.clear();
+		this.imageWaitToClear.forEach(clearTimeout);
+		this.imageWaitToClear.clear();
+		this.imageCache = new Array(this.size);
+		HlsManage.hlsBucket.delete(this.hashPath);
 	}
 
 	/**

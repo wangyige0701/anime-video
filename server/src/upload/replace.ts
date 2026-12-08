@@ -1,0 +1,232 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { Status } from '~shared/http-status';
+import type { Episode as IEpisode } from '~types/videos';
+import { Episode } from '~server/data/episode';
+import { Season } from '~server/data/season';
+import { Series } from '~server/data/series';
+import { ApiError } from '~server/src/error';
+import { appendIdMap } from '~server/src/library/id-map';
+import { assertUserWritablePath, trashEpisodesDirOf } from '~server/src/library/paths';
+import { exists, validateVideoPart, type FinalizeVideoResult, type ReplacedVideoInfo } from './complete';
+import { dropUploadSession, type UploadSession } from './session';
+
+/**
+ * 换源：用新文件替换某一集，并把旧 id 上的绑定迁到新 id。
+ *
+ * 为什么不像「新增一集」那样只靠扫描：`episode.id = md5(库前缀 + 系列/季/文件名)`，
+ * 片源换了文件名就变了，id 必然跟着变。扫描只会「删旧行、插新行」，播放进度、上次观看、
+ * 收藏全挂在旧 id 上，等于集体失联。因此这里显式做三件事：
+ *
+ * 1. 新文件落位（名字归一化 + 季内重名加后缀，绝不覆盖别的集，也绝不覆盖旧文件）；
+ * 2. 旧文件移入库根 `.trash/episodes/`（不删除，删是用户的决定）；
+ * 3. 向 `.data/idmap.json` 追加 old→new，并把结果随响应带回，前端立即重映射。
+ *
+ * 旧行的 `title` / `sort` / `kind` 原样搬到新行：用户改过的标题与特别篇标记不该因为换源丢失。
+ *
+ * 失败语义与新增一致：**改名之前**任何一步失败，磁盘上只有 `.part`，库与已有集不受影响。
+ * 改名之后才动旧文件与库，因此不会出现「旧文件没了、新文件也没落位」的中间态。
+ */
+export async function replaceVideoSource(
+	session: UploadSession,
+	log: (message: string) => void,
+): Promise<FinalizeVideoResult> {
+	const oldEpisodeId = session.replaceEpisodeId;
+	if (!oldEpisodeId || !session.seasonId) {
+		throw new ApiError(Status.Failed, '换源会话缺少目标集', '换源会话缺少目标集');
+	}
+
+	const season = await Series.getSeasonById(session.seasonId);
+	const oldEpisode = await Series.getEpisodeById(oldEpisodeId);
+	// 集 id 与季 id 必须相互印证：伪造请求不能拿别的季的集 id 来换源
+	if ((await oldEpisode.getSeason().id) !== (await season.id)) {
+		throw new ApiError(
+			Status.Failed,
+			'这一集不属于目标季，请刷新页面后重试',
+			'这一集不属于目标季，请刷新页面后重试',
+		);
+	}
+
+	const oldPath = oldEpisode.getDirectory();
+	const snapshot = {
+		title: await oldEpisode.title,
+		sort: await oldEpisode.sort,
+		kind: await oldEpisode.kind,
+		sourceId: await oldEpisode.sourceId,
+	};
+
+	const nextSourceId = session.sourceId?.trim() || 'upload';
+	// 本地文件永远可以再换一次（源标识都是 `upload`），只有网络片源才谈得上「已经是该源」
+	if (nextSourceId !== 'upload' && snapshot.sourceId && nextSourceId === snapshot.sourceId) {
+		throw new ApiError(Status.Conflict, '这一集已经是该片源，不需要重复更换', '这一集已经是该片源，不需要重复更换');
+	}
+
+	const container = await validateVideoPart(session);
+
+	// 目标名：先看季里已有什么（含旧文件），重名时加 -2/-3，绝不覆盖
+	const targetName = await resolveTargetName(session.targetDir, session.fileName);
+	const target = path.join(session.targetDir, targetName);
+	assertUserWritablePath(target);
+	if (await exists(target)) {
+		// readdir 之后才出现的同名文件（外部拷贝）：宁可报冲突，也不动别人的文件
+		throw new ApiError(Status.Conflict, `「${targetName}」已存在，无法落位`, `「${targetName}」已存在，无法落位`);
+	}
+
+	await fs.rename(session.partPath, target);
+	dropUploadSession(session.uploadId);
+
+	// 旧文件只在「已确认是季目录里的普通文件」时才移动；符号链接与外部路径按原样留着
+	const trashed = await moveToTrash(oldEpisode, log);
+
+	// 扫描登记新集：旧行因为文件消失被摘掉，新行按默认值插入
+	await Series.updateSeries(session.seriesId);
+
+	const refreshed = await Series.getSeasonById(session.seasonId);
+	const newEpisode = await findEpisodeByPath(refreshed, target);
+	if (!newEpisode) {
+		const message = '片源已落位，但扫描没有登记成集：请在详情页刷新查看';
+		throw new ApiError(Status.InternalServerError, message, message);
+	}
+
+	await restoreEpisodeProfile(newEpisode, snapshot, nextSourceId);
+
+	const newEpisodeId = await newEpisode.id;
+	const patch = { [oldEpisodeId]: newEpisodeId };
+	const merged = await appendIdMap((await Series.getSeriesById(session.seriesId)).getLibrary().root, {
+		episodes: patch,
+	}).catch((error: unknown) => {
+		const message = `片源已更换，但 id 映射写入失败：${error instanceof Error ? error.message : String(error)}`;
+		throw new ApiError(Status.InternalServerError, message, message);
+	});
+
+	await newEpisode.waitDataSave();
+	await dropHlsInstances([oldPath, target], log);
+
+	const episode = await newEpisode.getValue();
+	return {
+		episodeId: newEpisodeId,
+		path: newEpisode.getDirectory(),
+		fileName: targetName,
+		container,
+		replace: {
+			oldEpisodeId,
+			episode,
+			idMapPatch: { generatedAt: merged.generatedAt, series: {}, seasons: {}, episodes: patch },
+			trashed,
+		} satisfies ReplacedVideoInfo,
+	};
+}
+
+/**
+ * 季内不重名的目标文件名。
+ *
+ * 只看文件、不看目录：季目录里的子目录不是集，但同名也会让 `fs.rename` 覆盖失败，
+ * 所以一并算进占用集合。比较用小写——Windows 上 `A.mp4` 与 `a.mp4` 是同一个文件。
+ */
+async function resolveTargetName(directory: string, fileName: string): Promise<string> {
+	const occupied = new Set((await fs.readdir(directory)).map((name) => name.toLowerCase()));
+	if (!occupied.has(fileName.toLowerCase())) {
+		return fileName;
+	}
+	const extension = path.extname(fileName);
+	const base = fileName.slice(0, fileName.length - extension.length);
+	for (let index = 2; index <= 999; index++) {
+		const candidate = `${base}-${index}${extension}`;
+		if (!occupied.has(candidate.toLowerCase())) {
+			return candidate;
+		}
+	}
+	throw new ApiError(Status.Conflict, '同一季里同名文件过多，请改一个文件名', '同一季里同名文件过多，请改一个文件名');
+}
+
+/**
+ * 把旧文件移入回收目录。
+ *
+ * 失败不阻断换源：旧文件留在原位，扫描会把它当成另一集，用户仍能在详情页看到它。
+ * 这比「为了移走旧文件而让整次换源失败」合理——新文件已经落位、id 迁移也必须发生。
+ */
+async function moveToTrash(oldEpisode: Episode, log: (message: string) => void) {
+	const source = oldEpisode.getDirectory();
+	try {
+		const stats = await fs.lstat(source);
+		// 符号链接一律不动：移走链接不会带走目标文件，反而让「旧片源」指向神秘消失
+		if (!stats.isFile()) {
+			log(`旧片源不是普通文件，保持原位：${source}`);
+			return false;
+		}
+		const directory = trashEpisodesDirOf(oldEpisode.getSeason().getSeries().getLibrary().root);
+		await fs.mkdir(directory, { recursive: true });
+		const target = await unusedTrashPath(directory, path.basename(source));
+		await fs.rename(source, target);
+		return true;
+	} catch (error) {
+		log(
+			`旧片源移动到回收目录失败，保持原位：${source}（${error instanceof Error ? error.message : String(error)}）`,
+		);
+		return false;
+	}
+}
+
+/** 回收目录里的目标路径：`<yyyyMMddHHmmss>-<原文件名>`，同一秒内多次换源加序号 */
+async function unusedTrashPath(directory: string, fileName: string) {
+	const stamp = formatStamp(new Date());
+	let candidate = path.join(directory, `${stamp}-${fileName}`);
+	for (let index = 2; await exists(candidate); index++) {
+		candidate = path.join(directory, `${stamp}-${index}-${fileName}`);
+	}
+	return candidate;
+}
+
+function formatStamp(date: Date) {
+	const pad = (value: number) => String(value).padStart(2, '0');
+	return (
+		`${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
+		`${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+	);
+}
+
+/** 在季里按绝对路径找集；扫描刚写完，逐集比对是最稳的定位方式（id 已经变了） */
+async function findEpisodeByPath(season: Season, target: string) {
+	for (const episode of await Episode.getAllEpisodes(season)) {
+		if (path.resolve(episode.getDirectory()) === path.resolve(target)) {
+			return episode;
+		}
+	}
+	return null;
+}
+
+/**
+ * 旧行的资料搬到新行。
+ *
+ * 顺序固定：先写标题/类型/片源，最后重排——`updateEpisodeSort()` 会统一重编号 1..N，
+ * 先排后写也能得到同样结果，但中间态里集数是 N+1（新集排在末尾），排完再看更直观。
+ */
+async function restoreEpisodeProfile(
+	episode: Episode,
+	snapshot: { title: string; sort: number; kind: IEpisode['kind']; sourceId: string },
+	sourceId: string,
+) {
+	await episode.updateTitle(snapshot.title);
+	await episode.updateKind(snapshot.kind);
+	await episode.updateSourceId(sourceId);
+	const season = episode.getSeason();
+	// 扫描把新集排在末尾；搬到旧位置才是「同一集的片源变了」，而不是「多了一集」
+	await season.updateEpisodeSort(() => episode, snapshot.sort);
+}
+
+/**
+ * 清掉新旧路径的 HLS 实例。
+ *
+ * 旧路径的分片缓存全是旧内容；新路径若曾被同名文件占用过（不可能，重名会加后缀）
+ * 也要一起清。原生模块缺失时只记日志——换源本身不依赖播放缓存。
+ */
+async function dropHlsInstances(paths: string[], log: (message: string) => void) {
+	try {
+		const { HlsManage } = await import('~server/src/hls');
+		for (const target of paths) {
+			HlsManage.drop(target);
+		}
+	} catch (error) {
+		log(`清理 HLS 缓存失败：${error instanceof Error ? error.message : String(error)}`);
+	}
+}

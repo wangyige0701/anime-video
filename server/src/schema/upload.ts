@@ -22,6 +22,15 @@ const videoSessionField = z.object({
 	kind: z.literal('video'),
 	seasonId: idField,
 	fileName: fileNameField,
+	/**
+	 * 换源：要替换掉的集 id。
+	 *
+	 * 有值时这次上传**不新增集**，而是「同一次写入里删旧行、插新行、迁移 id」；
+	 * 目标季仍由 `seasonId` 给出，服务端会校验该集确实属于这一季。
+	 */
+	replaceEpisodeId: idField.optional(),
+	/** 新片源标识，形如 `mikan:<infohash>`；本地上传写 `upload`，缺省按 `upload` 处理 */
+	sourceId: z.string().trim().max(120).optional(),
 	size: z
 		.number()
 		.int('文件大小必须是整数')

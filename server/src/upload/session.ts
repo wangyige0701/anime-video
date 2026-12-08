@@ -24,9 +24,13 @@ export interface UploadSession {
 	seriesId: string;
 	/** 所属季：只有 `kind=video` 有；图片挂在系列上 */
 	seasonId?: string;
+	/** 换源时被替换的集 id；有值表示这次上传是「给这一集换片源」而不是「新增一集」 */
+	replaceEpisodeId?: string;
+	/** 新片源的标识（`mikan:<infohash>` / `upload`）；新增时写空串表示来源未知 */
+	sourceId?: string;
 	/** 落位目标目录（绝对路径，调用方已过 `assertUserWritablePath`） */
 	targetDir: string;
-	/** 临时文件完整路径：`<目标>/.upload-<uploadId>.part` */
+	/** 临时文件完整路径：`<目标>/.upload-<uploadId>.part` 或 `.replace-<集 id>.part` */
 	partPath: string;
 	/** 归一化后的最终文件名（不含目录） */
 	fileName: string;
@@ -45,6 +49,8 @@ export interface CreateUploadSessionInput {
 	kind: UploadKind;
 	seriesId: string;
 	seasonId?: string;
+	replaceEpisodeId?: string;
+	sourceId?: string;
 	targetDir: string;
 	fileName: string;
 	size: number;
@@ -52,6 +58,24 @@ export interface CreateUploadSessionInput {
 }
 
 const sessions = new Map<string, UploadSession>();
+
+/**
+ * 换源目标占用表：`episodeId → uploadId`。
+ *
+ * 同一集同时只允许一个换源任务。两个任务并行时，后一个的 `.part` 与 rename 会踩到
+ * 前一个刚写好的文件（旧文件已被移走、新名字又被占），结果两个都没法收尾。
+ */
+const replaceOwners = new Map<string, string>();
+
+/**
+ * 换源的临时文件名。
+ *
+ * 与普通上传用 `.upload-<uploadId>.part` 区分开：名字里带集 id 才能让「这一集正在被换源」
+ * 在目录里一眼可见（用户手工清理残留文件时也能对上号）。
+ */
+export function replacePartPath(targetDir: string, episodeId: string) {
+	return path.join(targetDir, `.replace-${episodeId}.part`);
+}
 
 /**
  * 每个会话一把串行锁。
@@ -77,10 +101,26 @@ export function pruneUploadSessions(now = Date.now()) {
 	for (const [id, session] of sessions) {
 		if (expired(session, now)) {
 			sessions.delete(id);
+			releaseReplaceOwner(id);
 			removed++;
 		}
 	}
 	return removed;
+}
+
+/** 会话结束后释放换源占用：只在占用者就是它自己时删，避免误删新会话 */
+function releaseReplaceOwner(uploadId: string) {
+	for (const [episodeId, owner] of replaceOwners) {
+		if (owner === uploadId) {
+			replaceOwners.delete(episodeId);
+		}
+	}
+}
+
+/** 这一集当前的换源占用者；返回 null 表示没有进行中的换源 */
+export function replaceOwnerOf(episodeId: string) {
+	const owner = replaceOwners.get(episodeId);
+	return owner && sessions.has(owner) ? owner : null;
 }
 
 /**
@@ -98,14 +138,25 @@ export function createUploadSession(input: CreateUploadSessionInput, now = Date.
 			'同时进行的上传过多，请等前面的上传结束或取消后再试',
 		);
 	}
+	if (input.replaceEpisodeId && replaceOwnerOf(input.replaceEpisodeId)) {
+		throw new ApiError(
+			Status.Conflict,
+			'这一集已经有一个换源任务在进行，请等它结束或先放弃',
+			'这一集已经有一个换源任务在进行，请等它结束或先放弃',
+		);
+	}
 	const uploadId = randomUUID().replace(/-/g, '');
 	const session: UploadSession = {
 		uploadId,
 		kind: input.kind,
 		seriesId: input.seriesId,
 		...(input.seasonId ? { seasonId: input.seasonId } : {}),
+		...(input.replaceEpisodeId ? { replaceEpisodeId: input.replaceEpisodeId } : {}),
+		...(input.sourceId ? { sourceId: input.sourceId } : {}),
 		targetDir: input.targetDir,
-		partPath: path.join(input.targetDir, `.upload-${uploadId}.part`),
+		partPath: input.replaceEpisodeId
+			? replacePartPath(input.targetDir, input.replaceEpisodeId)
+			: path.join(input.targetDir, `.upload-${uploadId}.part`),
 		fileName: input.fileName,
 		size: input.size,
 		chunkSize: input.chunkSize,
@@ -114,6 +165,9 @@ export function createUploadSession(input: CreateUploadSessionInput, now = Date.
 		lastActiveAt: now,
 	};
 	sessions.set(uploadId, session);
+	if (input.replaceEpisodeId) {
+		replaceOwners.set(input.replaceEpisodeId, uploadId);
+	}
 	return session;
 }
 
@@ -165,6 +219,7 @@ export function touchUploadSession(session: UploadSession, now = Date.now()) {
 /** 放弃会话：调用方负责删 `.part`，这里只管内存 */
 export function dropUploadSession(uploadId: string) {
 	locks.delete(uploadId);
+	releaseReplaceOwner(uploadId);
 	return sessions.delete(uploadId);
 }
 
@@ -194,4 +249,5 @@ export function uploadSessionCount() {
 export function resetUploadSessions() {
 	sessions.clear();
 	locks.clear();
+	replaceOwners.clear();
 }

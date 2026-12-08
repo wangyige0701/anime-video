@@ -2,7 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import { afterAll, describe, expect, it } from 'vitest';
-import { readIdMap } from '~server/src/library/id-map';
+import { appendIdMap, readIdMap } from '~server/src/library/id-map';
 import { idMapFileOf } from '~server/src/library/paths';
 
 const createdRoots: string[] = [];
@@ -62,5 +62,53 @@ describe('库 id 映射合并', () => {
 		);
 		const merged = await readIdMap([broken, healthy]);
 		expect(merged?.series).toEqual({ s: 'n' });
+	});
+});
+
+describe('追加 id 映射（换源）', () => {
+	it('没有映射文件时按「只有本次」新建', async () => {
+		const root = await makeRoot('append-new');
+		const merged = await appendIdMap(root, { episodes: { old: 'new' } });
+		expect(merged.episodes).toEqual({ old: 'new' });
+		expect(merged.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+		// 落盘内容与返回值一致：前端读的是文件，不是这次的内存对象
+		expect(JSON.parse(await fs.readFile(idMapFileOf(root), 'utf-8'))).toEqual(merged);
+	});
+
+	it('多次追加是合并而不是覆盖：迁移出的映射不能丢', async () => {
+		const root = await makeRoot(
+			'append-merge',
+			JSON.stringify({
+				generatedAt: '2026-12-06T19:00:00.000Z',
+				series: { s: 'n' },
+				seasons: { a: 'b' },
+				episodes: { e1: 'e2' },
+			}),
+		);
+		const first = await appendIdMap(root, { episodes: { e2: 'e3' } });
+		const second = await appendIdMap(root, { episodes: { e3: 'e4' } });
+		expect(second.series).toEqual({ s: 'n' });
+		expect(second.seasons).toEqual({ a: 'b' });
+		expect(second.episodes).toEqual({ e1: 'e2', e2: 'e3', e3: 'e4' });
+		// 严格递增：同一毫秒内连续换源时，前端才不会把第二次的映射当成「已应用」
+		expect(second.generatedAt > first.generatedAt).toBe(true);
+	});
+
+	it('历史文件损坏时按「只有本次」重建，不因为旧文件坏掉就拒绝换源', async () => {
+		const root = await makeRoot('append-broken', '{ not json');
+		const merged = await appendIdMap(root, { episodes: { old: 'new' } });
+		expect(merged.series).toEqual({});
+		expect(merged.episodes).toEqual({ old: 'new' });
+	});
+
+	it('连续的 generatedAt 严格递增，即使同一毫秒内追加两次', async () => {
+		const root = await makeRoot('append-monotonic');
+		const values: string[] = [];
+		for (let index = 0; index < 3; index++) {
+			values.push((await appendIdMap(root, { episodes: { [`id-${index}`]: `next-${index}` } })).generatedAt);
+		}
+		for (let index = 1; index < values.length; index++) {
+			expect(values[index]! > values[index - 1]!).toBe(true);
+		}
 	});
 });

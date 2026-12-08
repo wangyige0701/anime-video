@@ -7,9 +7,12 @@ import { Episode } from '~server/data/episode';
 import { Series } from '~server/data/series';
 import { LibraryRoot } from '~server/data/library';
 import { createSeason, createSeries, listLibraryRoots } from '~server/src/library/create';
+import { readIdMap } from '~server/src/library/id-map';
+import { trashEpisodesDirOf } from '~server/src/library/paths';
 import { writeUploadChunk } from '~server/src/upload/chunks';
 import { finalizeVideoUpload } from '~server/src/upload/complete';
 import { finalizeImageUploads } from '~server/src/upload/images';
+import { replaceVideoSource } from '~server/src/upload/replace';
 import {
 	createUploadSession,
 	dropUploadSession,
@@ -440,6 +443,194 @@ describe('上传落位', () => {
 		const { session } = await makeSeasonWithUpload('第 04 集.txt', MP4);
 		await expect(finalizeVideoUpload(session)).rejects.toMatchObject({ code: 400 });
 		await expect(fs.stat(session.partPath)).rejects.toThrow();
+	});
+});
+
+/**
+ * 换源。
+ *
+ * 与「新增一集」的关键差别：文件名变了 → 集 id 必然变 → 旧 id 上的绑定要迁到新 id。
+ * 因此每一条用例都同时看三处：磁盘（新文件在、旧文件进回收站）、库（行数与资料）、
+ * `.data/idmap.json`（old→new）。只测「文件换了」是不够的。
+ */
+describe('换源', () => {
+	// 与「上传落位」同一份最小 MP4 头：`ftyp` + 足够长度，容器识别只看前 16 字节
+	const MP4 = Buffer.from([
+		0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02,
+		0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+	]);
+
+	interface ReplaceFixture {
+		root: string;
+		seriesId: string;
+		seasonId: string;
+		seasonDirectory: string;
+		episodeIds: string[];
+	}
+
+	/** 建一个系列 + 一季，并逐份上传出若干集（真扫描、真写库） */
+	async function makeSeason(name: string, fileNames: string[]): Promise<ReplaceFixture> {
+		const root = await makeRoot(name);
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+		const season = await Series.getSeasonById(created.season.id);
+		const episodeIds: string[] = [];
+		for (const fileName of fileNames) {
+			const result = await finalizeVideoUpload(
+				await uploadSession(created.series.id, created.season.id, season.getDirectory(), fileName),
+			);
+			episodeIds.push(result.episodeId);
+		}
+		return {
+			root,
+			seriesId: created.series.id,
+			seasonId: created.season.id,
+			seasonDirectory: season.getDirectory(),
+			episodeIds,
+		};
+	}
+
+	/** 造一个已写完 `.part` 的会话；`overrides` 用来表达换源与非法内容 */
+	async function uploadSession(
+		seriesId: string,
+		seasonId: string,
+		directory: string,
+		fileName: string,
+		overrides: { replaceEpisodeId?: string; sourceId?: string; content?: Buffer; size?: number } = {},
+	) {
+		const content = overrides.content ?? MP4;
+		const session = createUploadSession({
+			kind: 'video',
+			seriesId,
+			seasonId,
+			...(overrides.replaceEpisodeId ? { replaceEpisodeId: overrides.replaceEpisodeId } : {}),
+			...(overrides.sourceId ? { sourceId: overrides.sourceId } : {}),
+			targetDir: directory,
+			fileName,
+			size: overrides.size ?? content.length,
+			chunkSize: 1024,
+		});
+		if (content.length) {
+			await writeUploadChunk(session.uploadId, 0, Readable.from([content]));
+		}
+		return session;
+	}
+
+	it('落位新文件、旧文件进回收站、旧行的标题与排序搬过去、id 映射写进 idmap', async () => {
+		const fixture = await makeSeason('replace-basic', ['第 01 集.mp4', '第 02 集.mp4']);
+		const [oldEpisodeId] = fixture.episodeIds;
+		const oldEpisode = await Series.getEpisodeById(oldEpisodeId!);
+		await oldEpisode.updateTitle('自定义标题');
+		await oldEpisode.updateKind('special');
+		await oldEpisode.waitDataSave();
+
+		const session = await uploadSession(
+			fixture.seriesId,
+			fixture.seasonId,
+			fixture.seasonDirectory,
+			'第 01 集 重制.mp4',
+			{ replaceEpisodeId: oldEpisodeId },
+		);
+		const result = await replaceVideoSource(session, noopLog);
+
+		// 新集是新 id，与旧 id 不同；响应带回旧 id 供前端迁移
+		expect(result.episodeId).not.toBe(oldEpisodeId);
+		expect(result.replace?.oldEpisodeId).toBe(oldEpisodeId);
+		expect(result.fileName).toBe('第 01 集 重制.mp4');
+		expect(result.replace?.trashed).toBe(true);
+
+		// 磁盘：新文件在季目录，旧文件进回收目录（不删除）
+		const entries = await fs.readdir(fixture.seasonDirectory);
+		expect(entries).toContain('第 01 集 重制.mp4');
+		expect(entries).not.toContain('第 01 集.mp4');
+		const trash = await fs.readdir(trashEpisodesDirOf(fixture.root));
+		expect(trash.some((name) => name.endsWith('-第 01 集.mp4'))).toBe(true);
+
+		// 库：仍然是两集，顺序与资料跟着旧行走
+		const season = await Series.getSeasonById(fixture.seasonId);
+		const episodes = await Episode.getAllEpisodes(season);
+		expect(episodes.map((episode) => episode.getEpisodeName())).toEqual(['第 01 集 重制.mp4', '第 02 集.mp4']);
+		const replaced = episodes[0]!;
+		expect(await replaced.title).toBe('自定义标题');
+		expect(await replaced.kind).toBe('special');
+		expect(await replaced.sort).toBe(1);
+		expect(await replaced.sourceId).toBe('upload');
+
+		// idmap：只追加这一对的增量，generatedAt 可用于前端判断「是否需要应用」
+		const map = await readIdMap([fixture.root]);
+		expect(map?.episodes).toEqual({ [oldEpisodeId!]: result.episodeId });
+		expect(result.replace?.idMapPatch.episodes).toEqual({ [oldEpisodeId!]: result.episodeId });
+		expect(result.replace?.idMapPatch.generatedAt).toBe(map?.generatedAt);
+	});
+
+	it('新文件名与季内其它集重名时加后缀，不覆盖任何已有文件', async () => {
+		const fixture = await makeSeason('replace-suffix', ['第 01 集.mp4', '第 02 集.mp4']);
+		const [oldEpisodeId] = fixture.episodeIds;
+
+		const session = await uploadSession(
+			fixture.seriesId,
+			fixture.seasonId,
+			fixture.seasonDirectory,
+			'第 02 集.mp4',
+			{ replaceEpisodeId: oldEpisodeId },
+		);
+		const result = await replaceVideoSource(session, noopLog);
+
+		expect(result.fileName).toBe('第 02 集-2.mp4');
+		// 另一集的文件保持原样：覆盖别的集比换源失败糟得多
+		expect(await fs.readFile(path.join(fixture.seasonDirectory, '第 02 集.mp4'))).toEqual(MP4);
+		expect(await fs.readFile(path.join(fixture.seasonDirectory, '第 02 集-2.mp4'))).toEqual(MP4);
+	});
+
+	it('同一集的第二个换源会话 409，不会两个任务互相 rename', async () => {
+		const fixture = await makeSeason('replace-busy', ['第 01 集.mp4']);
+		const [oldEpisodeId] = fixture.episodeIds;
+		await uploadSession(fixture.seriesId, fixture.seasonId, fixture.seasonDirectory, '第 01 集 A.mp4', {
+			replaceEpisodeId: oldEpisodeId,
+		});
+		await expect(
+			uploadSession(fixture.seriesId, fixture.seasonId, fixture.seasonDirectory, '第 01 集 B.mp4', {
+				replaceEpisodeId: oldEpisodeId,
+			}),
+		).rejects.toMatchObject({ code: 409 });
+	});
+
+	it('容器不认时 400：旧文件、旧行与 idmap 全部保持原样', async () => {
+		const fixture = await makeSeason('replace-invalid', ['第 01 集.mp4']);
+		const [oldEpisodeId] = fixture.episodeIds;
+		const session = await uploadSession(
+			fixture.seriesId,
+			fixture.seasonId,
+			fixture.seasonDirectory,
+			'第 01 集 坏文件.mp4',
+			{
+				replaceEpisodeId: oldEpisodeId,
+				content: Buffer.from('这不是视频，只是一段文本'.repeat(4)),
+			},
+		);
+
+		await expect(replaceVideoSource(session, noopLog)).rejects.toMatchObject({ code: 400 });
+		expect(await fs.readFile(path.join(fixture.seasonDirectory, '第 01 集.mp4'))).toEqual(MP4);
+		await expect(fs.stat(session.partPath)).rejects.toThrow();
+		expect(await readIdMap([fixture.root])).toBeNull();
+	});
+
+	it('换源会话的 .part 以集 id 命名，扫描不会把它当成集', async () => {
+		const fixture = await makeSeason('replace-part-name', ['第 01 集.mp4']);
+		const [oldEpisodeId] = fixture.episodeIds;
+		const session = await uploadSession(
+			fixture.seriesId,
+			fixture.seasonId,
+			fixture.seasonDirectory,
+			'第 01 集 重制.mp4',
+			{ replaceEpisodeId: oldEpisodeId },
+		);
+
+		expect(path.basename(session.partPath)).toBe(`.replace-${oldEpisodeId}.part`);
+		expect(await fs.readdir(fixture.seasonDirectory)).toContain(`.replace-${oldEpisodeId}.part`);
 	});
 });
 

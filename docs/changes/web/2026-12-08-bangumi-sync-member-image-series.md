@@ -76,12 +76,13 @@ downloadImages: (subjectIds, sizes) => downloadSeriesImages(seriesId, subjectIds
 - `test/server/bangumi-season-scope.test.ts` / `bangumi-merge-scope.test.ts`：`readSeasonInput()` 带出
   `seriesId` / `seriesPath`，合并组两个季分别指向 `series-1` / `series-2`。
 - 真实库（`9bb0636028f778d203804bea6f12661d`）跑 `match`：预览范围确认包含成员季
-  `d9a78a7b041db2fccbf523112b189735`（来源系列 `F:/动画/乡下大叔成为剑圣 第二季`）。
+  `d9a78a7b041db2fccbf523112b189735`；再对该季跑 `preview`，返回
+  `seriesId = 359631cfe631da21ccc3e07125ca3a93`、`seriesPath = F://动画//乡下大叔成为剑圣 第二季`
+  —— 与主系列 `I://番剧//乡下大叔成为剑圣` 不同，正是需要落盘的那一侧。
 - 全量 `vitest` 133 文件 / 1264 例、web type-check、server tsc、`check-vue-tags` 通过。
 
 ## 未验证
 
-- 真实 `preview` 本次返回 504（Bangumi 上游超时，既有行为见服务端文档「超时 → 504」），
-  因此 `preview.seasons[].seriesId` 只由单测与代码审查确认，未在真实响应里逐字段核对。
-- 没有在真实库里跑完整 apply（会改动用户的季图集与标题），修复点的落盘目标由单测与
-  `match` 的真实范围共同覆盖。
+- 没有在真实库里跑完整 `apply`（会改动用户的季图集与标题）。落盘目标由 `collectDownloadGroups()`
+  的单测、真实 `preview` 返回的来源系列、以及服务端「成员季图集按自己系列校验」的用例三面覆盖。
+- 没在真实库里实际下载一次成员季封面（会往用户目录写文件）；`writeImageFile()` 的写盘逻辑本次未改。

@@ -6,6 +6,11 @@
 			:started="started"
 		/>
 
+		<!--
+			检索参数单独一行、水平居中：它是「这次检索怎么查」的参数，
+			不属于下面三个步骤里的任何一步，所以摆在步骤条与内容之间居中，
+			而不是贴右侧——贴右时它和步骤条第三格、卡片右缘三者看起来都不齐。
+		-->
 		<div v-if="isSeries && step === 0 && !started" class="scope-row">
 			<SearchScope
 				v-model="searchPages"
@@ -246,13 +251,30 @@ watchEffect(() => {
 @use '@/scss/token.scss' as token;
 @use '@/scss/mixin/text.scss' as text;
 
+/**
+ * 检索参数行（搜索范围 / 额外关键词）。
+ *
+ * 位置仍是「步骤条下方、靠右」，但要在上下之间**垂直居中**：
+ * 步骤条与说明卡片之间留 5px + 行高 + 5px，行内用 `align-items: center` 让控件坐在这段空隙正中。
+ * 之前用 `margin-top: -2px` 贴住步骤条、下面却留 8px，控件明显偏上；直接加 padding 又会把总空隙撑大。
+ */
 .scope-row {
 	display: flex;
+	align-items: center;
 	justify-content: flex-end;
-	margin: -2px 0 8px;
+	// 文案盒只有 17px，汉字重心偏下：上方给 5px、下方给 8px，
+	// 视觉上才正好落在步骤条与卡片中间（等值时看起来贴着下面那张卡）
+	padding-top: 5px;
+}
+
+.scope-row + .body {
+	margin-top: 8px;
 }
 
 .body {
+	// 步骤条与内容之间必须有间隙：两者都是卡片，贴死会读成一块。
+	// 有检索参数行时由那一行自己撑开（见 `.scope-row + .body`），这里只管季级
+	margin-top: 10px;
 	min-height: 120px;
 }
 

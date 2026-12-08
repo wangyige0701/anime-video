@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isAllowedMikanBaseUrl } from '~shared/download-defaults';
 import { CONCURRENCY_MAX, CONCURRENCY_MIN, TIMEOUT_MAX, TIMEOUT_MIN } from '~shared/settings-limits';
 
 /**
@@ -18,6 +19,22 @@ const proxy = z
 	.trim()
 	.max(500)
 	.refine((value) => value === '' || /^https?:\/\//i.test(value), '代理必须是 http(s) 地址');
+
+/**
+ * 蜜柑基址。
+ *
+ * 空串是「恢复默认」的合法输入（保存时由 store 落成默认域名），但一旦给了地址，
+ * 就必须是白名单内的 https origin：这个值会被拼进真实请求，放开任意域名等于给接口
+ * 一个 SSRF 跳板。所以这里同时校验协议、host 与「不带路径/端口」。
+ */
+const mikanBaseUrl = z
+	.string()
+	.trim()
+	.max(500)
+	.refine(
+		(value) => value === '' || isAllowedMikanBaseUrl(value.replace(/\/+$/, '')),
+		'必须是 https://mikanime.tv 或 https://mikanani.me（留空恢复默认）',
+	);
 
 // 边界取自 `shared/settings-limits`：与配置归一化、设置页输入框共用同一份数字。
 // 提示里带上具体数值——装饰器只回传第一条问题，默认文案是英文的 "Too small"。
@@ -53,6 +70,20 @@ export const settingsUpdateSchema = z
 				proxy: proxy.optional(),
 				timeout: timeout.optional(),
 				concurrency: concurrency.optional(),
+			})
+			.strict()
+			.optional(),
+		download: z
+			.object({
+				mikan: z
+					.object({
+						baseUrl: mikanBaseUrl.optional(),
+						proxy: proxy.optional(),
+						timeout: timeout.optional(),
+						concurrency: concurrency.optional(),
+					})
+					.strict()
+					.optional(),
 			})
 			.strict()
 			.optional(),

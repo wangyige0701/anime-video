@@ -15,6 +15,12 @@ import path from 'node:path';
 import { Data } from '~server/data/data';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
 import {
+	DEFAULT_MIKAN_BASE_URL,
+	DEFAULT_MIKAN_CONCURRENCY,
+	DEFAULT_MIKAN_TIMEOUT,
+	normalizeMikanBaseUrl,
+} from '~shared/download-defaults';
+import {
 	CONCURRENCY_MAX,
 	CONCURRENCY_MIN,
 	DEFAULT_AI_CONCURRENCY,
@@ -42,21 +48,42 @@ export interface BangumiSettings {
 	concurrency: number;
 }
 
+/**
+ * 下载源（蜜柑）设置。
+ *
+ * `proxy` 与 `bangumi.proxy` / `ai.proxy` **互不继承**：三个服务的出网路径彼此独立，
+ * 换一个不会影响另一个；空串是「直连」，不是「回落到别的代理」。
+ */
+export interface DownloadSettings {
+	mikan: {
+		/** 基址；空值在写入与读取时都会归一化成默认域名 */
+		baseUrl: string;
+		proxy: string;
+		timeout: number;
+		/** 同时发给蜜柑的请求数上限 */
+		concurrency: number;
+	};
+}
+
 export interface AppSettings {
 	version: number;
 	ai: AiSettings;
 	bangumi: BangumiSettings;
+	download: DownloadSettings;
 }
 
 /** 字段均为 `undefined` 表示不修改；空字符串表示清空 */
 export interface SettingsPatch {
 	ai?: Partial<AiSettings>;
 	bangumi?: Partial<BangumiSettings>;
+	download?: { mikan?: Partial<DownloadSettings['mikan']> };
 }
 
 export interface SettingsView {
 	ai: Omit<AiSettings, 'apiKey'> & { hasApiKey: boolean; apiKeyMasked: string; configured: boolean };
 	bangumi: BangumiSettings & { configured: boolean };
+	/** 不加 `configured`：下载源总有默认域名，不存在「未配置不可用」的状态 */
+	download: DownloadSettings;
 	/** 同步功能同时依赖 Bangumi 与 AI，任一未配置时前端不展示入口 */
 	syncAvailable: boolean;
 }
@@ -77,6 +104,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
 		proxy: '',
 		timeout: DEFAULT_BANGUMI_TIMEOUT,
 		concurrency: DEFAULT_BANGUMI_CONCURRENCY,
+	},
+	download: {
+		mikan: {
+			baseUrl: DEFAULT_MIKAN_BASE_URL,
+			proxy: '',
+			timeout: DEFAULT_MIKAN_TIMEOUT,
+			concurrency: DEFAULT_MIKAN_CONCURRENCY,
+		},
 	},
 };
 
@@ -139,6 +174,10 @@ export async function updateSettings(patch: SettingsPatch): Promise<AppSettings>
 
 	applyPatch(next.ai, patch.ai);
 	applyPatch(next.bangumi, patch.bangumi);
+	applyPatch(next.download.mikan, patch.download?.mikan);
+	// 补丁可能把基址写成空串（「恢复默认地址」的语义）：写入时就落成默认域名，
+	// 不让文件里留下「地址为空所以永远搜不到」的半残状态
+	next.download = normalizeDownload(next.download);
 
 	// 整体替换子对象：老文件可能缺字段，逐键赋值会留下默认值以外的脏数据
 	Object.assign(raw, next);
@@ -167,6 +206,7 @@ export function toSettingsView(settings: AppSettings): SettingsView {
 			...settings.bangumi,
 			configured: bangumiConfigured,
 		},
+		download: settings.download,
 		syncAvailable: aiConfigured && bangumiConfigured,
 	};
 }
@@ -205,7 +245,34 @@ function normalize(raw: unknown): AppSettings {
 	const bangumi = { ...DEFAULT_SETTINGS.bangumi, ...pickKnownFields(source.bangumi, DEFAULT_SETTINGS.bangumi) };
 	ai.concurrency = normalizeConcurrency(ai.concurrency, DEFAULT_SETTINGS.ai.concurrency);
 	bangumi.concurrency = normalizeConcurrency(bangumi.concurrency, DEFAULT_SETTINGS.bangumi.concurrency);
-	return { version: DEFAULT_SETTINGS.version, ai, bangumi };
+	const download = normalizeDownload(source.download);
+	return { version: DEFAULT_SETTINGS.version, ai, bangumi, download };
+}
+
+/**
+ * 下载段的归一化。
+ *
+ * 手改 `settings.json` 可能写出空基址、0 超时或字符串数字，这里一次性兜住：
+ * - 基址：空值/纯空白 → 默认域名，结尾斜杠一律去掉（拼接时不再关心双斜杠）；
+ * - 超时：非正数 → 默认值（0 会让请求一发出就超时）；
+ * - 并发：与非并发字段同一套夹取。
+ */
+function normalizeDownload(raw: Partial<DownloadSettings> | undefined): DownloadSettings {
+	const defaults = DEFAULT_SETTINGS.download.mikan;
+	const mikan = { ...defaults, ...pickKnownFields(raw?.mikan, defaults) };
+	mikan.baseUrl = normalizeMikanBaseUrl(mikan.baseUrl);
+	mikan.proxy = mikan.proxy.trim();
+	mikan.timeout = normalizeTimeout(mikan.timeout, defaults.timeout);
+	mikan.concurrency = normalizeConcurrency(mikan.concurrency, defaults.concurrency);
+	return { mikan };
+}
+
+/** 手改文件可能把超时写成 0、负数或非数字，统一回退默认值 */
+export function normalizeTimeout(value: unknown, fallback: number) {
+	if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+		return fallback;
+	}
+	return Math.floor(value);
 }
 
 /** 只接受与默认值同类型的字段，避免手改文件把数字写成字符串后带崩请求 */

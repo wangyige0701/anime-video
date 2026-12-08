@@ -5,8 +5,9 @@
  * 失败时给出可操作的原因（密钥、地址、代理），而不是把上游的英文错误原样抛给用户。
  */
 import { Status } from '~shared/http-status';
+import { normalizeMikanBaseUrl, mikanHostOf } from '~shared/download-defaults';
 import { ApiError } from '~server/src/error';
-import { requestJson } from '~server/src/integrations/http';
+import { requestJson, requestText } from '~server/src/integrations/http';
 import { isAiConfigured, isBangumiConfigured, readSettings } from './store';
 import type { JsonRequestOptions } from '~server/src/integrations/http';
 
@@ -14,6 +15,10 @@ export interface ProbeResult {
 	ok: true;
 	latencyMs: number;
 	detail: string;
+	/** 上游状态码；网络失败时没有 */
+	status?: number;
+	/** 上游 host（只回显域名，不回显代理或完整配置） */
+	host?: string;
 }
 
 /** 探测超时上限：设置页是交互场景，等待超过 20s 不如直接报失败 */
@@ -77,6 +82,53 @@ export async function probeBangumi(): Promise<ProbeResult> {
 		return result(startedAt, `Bangumi 接口可用（HTTP ${response.status}）`);
 	}
 	throw probeError(describeStatus(response.status, 'Bangumi 接口'));
+}
+
+/**
+ * 蜜柑连通性：拉一次 `RSS/Classic` 的前若干字节。
+ *
+ * 判据比「HTTP 200」严一点：运营商劫持与登录页也会返回 200，所以再看一眼内容里
+ * 有没有 `<rss`。失败文案按场景区分——域名不可达提示换域名或配代理，代理不工作
+ * 提示检查代理，避免把两件事混成一句「连接失败」。
+ */
+export async function probeDownload(): Promise<ProbeResult> {
+	const settings = await readSettings();
+	const { mikan } = settings.download;
+	const base = normalizeMikanBaseUrl(mikan.baseUrl);
+	const host = mikanHostOf(base);
+	const startedAt = performance.now();
+	const timeout = Math.min(mikan.timeout, PROBE_TIMEOUT_MS);
+
+	let response: Awaited<ReturnType<typeof requestText>>;
+	try {
+		response = await requestText(`${base}/RSS/Classic`, {
+			timeout,
+			proxy: mikan.proxy,
+			maxBytes: 256 * 1024,
+		});
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		const hint = mikan.proxy
+			? `已配置代理，请确认代理可用（${reason}）`
+			: `可切换域名或为蜜柑单独配置代理（${reason}）`;
+		throw probeError(`无法连接 ${host}：${hint}`);
+	}
+
+	if (!isSuccess(response.status)) {
+		throw probeError(describeStatus(response.status, '蜜柑'));
+	}
+	// 只看开头：RSS 声明的命名空间、编码都在前面，不用把整份读完
+	if (!/<rss[\s>]/i.test(response.text.slice(0, 1024))) {
+		throw probeError(`${host} 返回的内容不是 RSS，可能被网络中间层改写了`);
+	}
+
+	return {
+		ok: true,
+		latencyMs: Math.round(performance.now() - startedAt),
+		status: response.status,
+		host,
+		detail: `${host} 可用（HTTP ${response.status}）`,
+	};
 }
 
 /** 网络层异常（超时、DNS、代理不通）转成可读文案，避免上游英文错误直接冒给用户 */

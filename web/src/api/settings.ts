@@ -30,9 +30,18 @@ export interface BangumiSettingsView {
 	configured: boolean;
 }
 
+/** 下载源（蜜柑）。没有 `configured`：总有默认域名，不存在「未配置不可用」的状态 */
+export interface MikanSettingsView {
+	baseUrl: string;
+	proxy: string;
+	timeout: number;
+	concurrency: number;
+}
+
 export interface SettingsView {
 	ai: AiSettingsView;
 	bangumi: BangumiSettingsView;
+	download: { mikan: MikanSettingsView };
 	/** AI 与 Bangumi 都可用时同步入口才展示 */
 	syncAvailable: boolean;
 }
@@ -54,12 +63,24 @@ export interface SettingsPatch {
 		timeout?: number;
 		concurrency?: number;
 	};
+	download?: {
+		mikan?: {
+			/** 空串表示恢复默认域名（服务端落盘时写成默认值） */
+			baseUrl?: string;
+			proxy?: string;
+			timeout?: number;
+			concurrency?: number;
+		};
+	};
 }
 
 export interface ProbeResult {
 	ok: boolean;
 	latencyMs: number;
 	detail: string;
+	/** 上游状态码与 host，蜜柑探测会带上（Bangumi / AI 不返回） */
+	status?: number;
+	host?: string;
 }
 
 const SETTINGS_URL = `${ServerRoot.DATA}/settings`;
@@ -88,4 +109,9 @@ export function probeAiSettings() {
 
 export function probeBangumiSettings() {
 	return API.post<any, ProbeResult>(`${SETTINGS_URL}/bangumi/probe`, null, {});
+}
+
+/** 探测已保存的蜜柑配置（域名 + 代理）；未保存的编辑不参与 */
+export function probeDownloadSettings() {
+	return API.post<any, ProbeResult>(`${SETTINGS_URL}/download/probe`, null, {});
 }

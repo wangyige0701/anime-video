@@ -241,6 +241,38 @@ export async function requestBinary(url: string, options: BinaryRequestOptions):
 	});
 }
 
+/**
+ * 发起一次文本请求（RSS / HTML）。
+ *
+ * 与二进制版本共用同一套隧道、体积上限与超时；差别只是按 UTF-8 解码并去掉 BOM。
+ * 蜜柑的 RSS 是 `application/xml; charset=utf-8`，条目页是 `text/html`，两者都用它。
+ */
+export async function requestText(url: string, options: BinaryRequestOptions): Promise<TextResponse> {
+	const response = await requestBinary(url, {
+		...options,
+		headers: {
+			Accept: 'application/rss+xml, application/xml;q=0.9, text/html;q=0.8, */*;q=0.5',
+			...options.headers,
+		},
+	});
+	return {
+		status: response.status,
+		headers: response.headers,
+		text: decodeUtf8(response.body),
+	};
+}
+
+export interface TextResponse {
+	status: number;
+	headers: http.IncomingHttpHeaders;
+	text: string;
+}
+
+function decodeUtf8(body: Buffer) {
+	const text = body.toString('utf8');
+	return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
 /** 仅对这些状态重试：限流与服务端抖动是可恢复的，4xx 重试没有意义 */
 function isRetryable(status: number) {
 	return status === 429 || (status >= 500 && status < 600);

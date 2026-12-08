@@ -28,7 +28,7 @@
 
 <script setup lang="ts">
 import type { Component } from 'vue';
-import { Brush, Cellphone, Connection, MagicStick, VideoPlay } from '@element-plus/icons-vue';
+import { Brush, Cellphone, Connection, Download, MagicStick, VideoPlay } from '@element-plus/icons-vue';
 import { useEditable } from '@/utils/permission';
 
 definePage({
@@ -48,7 +48,13 @@ definePage({
  * 「通用」放本机偏好（外观、播放器），「外部服务」放需要凭据的第三方接口；
  * 新增分组时往这里加一项即可，菜单按组渲染，不需要改模板。
  */
-type SettingRouteName = 'SettingAppearance' | 'SettingPlayer' | 'SettingClient' | 'SettingAi' | 'SettingBangumi';
+type SettingRouteName =
+	| 'SettingAppearance'
+	| 'SettingPlayer'
+	| 'SettingClient'
+	| 'SettingAi'
+	| 'SettingBangumi'
+	| 'SettingDownload';
 
 interface SettingGroup {
 	label: string;
@@ -69,6 +75,7 @@ const groups: SettingGroup[] = [
 		items: [
 			{ label: 'AI 接口', name: 'SettingAi', icon: MagicStick },
 			{ label: 'Bangumi', name: 'SettingBangumi', icon: Connection },
+			{ label: '下载源', name: 'SettingDownload', icon: Download },
 		],
 	},
 ];
@@ -81,7 +88,7 @@ const groups: SettingGroup[] = [
  * 看到「不可用」或一步一个 403，比看不到更让人困惑；服务端另有本机校验兜底
  * （`server/middlewares/local-only.ts`）。
  */
-const PC_ONLY_ROUTES: SettingRouteName[] = ['SettingClient', 'SettingAi', 'SettingBangumi'];
+const PC_ONLY_ROUTES: SettingRouteName[] = ['SettingClient', 'SettingAi', 'SettingBangumi', 'SettingDownload'];
 
 const editable = useEditable();
 const router = useRouter();

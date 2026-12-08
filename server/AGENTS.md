@@ -313,13 +313,14 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 
 ## 用户设置
 
-`src/settings/` 保存只属于当前用户的第三方服务配置（AI 接口、Bangumi 地址与代理），与随包分发的 `config.yaml` 分开：前者是「这个人用什么服务」，后者是「这台机器怎么跑」。
+`src/settings/` 保存只属于当前用户的第三方服务配置（AI 接口、Bangumi 地址与代理、蜜柑下载源），与随包分发的 `config.yaml` 分开：前者是「这个人用什么服务」，后者是「这台机器怎么跑」。
 
 - **存储位置**：应用数据目录下的 `settings.json`，与全局目录白名单（`<prefix>.video.json`）同一个目录、同一套规则，由 `src/utils/user-data-dir.ts` 的 `getDataDirectory()` 统一解析，不要另写一份。桌面端（`ANIME_VIDEO_DESKTOP=1`）是系统用户目录（Windows `%LOCALAPPDATA%\Anime Video`）；直接运行 server 项目时是服务目录，因此开发态不会覆盖已安装应用的凭据。`ANIME_VIDEO_DATA_DIR` 两种模式都优先，用于测试、多套配置隔离与迁移脚本。
-- **接口**：`GET/PUT /data/settings`、`POST /data/settings/{ai,bangumi}/probe`，参数模式在 `src/schema/settings.ts`。GET 只返回脱敏视图，密钥仅回显尾部四位，明文不出服务端，也不进日志。
+- **接口**：`GET/PUT /data/settings`、`POST /data/settings/{ai,bangumi,download}/probe`，参数模式在 `src/schema/settings.ts`。GET 只返回脱敏视图，密钥仅回显尾部四位，明文不出服务端，也不进日志；探测日志只记 host，代理地址与凭据不落日志。
 - **密钥三态**：字段缺省表示不修改，空字符串表示清空，有值表示替换。不要套用「空值恢复默认」的字段约定，否则清空输入框会误删凭据。
 - **并发字段**：`ai.concurrency` 与 `bangumi.concurrency` 控制同时发往上游的请求数，默认 2 / 3。边界与默认值只有一份定义：`shared/settings-limits.ts`；服务端由 `normalizeConcurrency()` 夹取并取整，`src/schema/settings.ts` 的校验与设置页的 `el-input-number` 都引用同一组常量。手改 `settings.json` 写出 0、负数或小数时按该函数兜底，不要在调用方各写一套。
 - **生效方式**：`readSettings()` 持有进程内快照，`updateSettings()` 写盘后自行更新，读取方不需要清缓存；手工编辑 `settings.json` 不会热加载，需重启服务。
+- **下载源（`download.mikan`）的语义与其它段不同**：`baseUrl` **空串 = 恢复默认**（写入时就落成 `shared/download-defaults.ts` 的默认域名，文件里不会存空值），只接受 `https` 且 host 限定 `MikanAllowedHosts` 白名单、不带路径与端口（这个值会拼进真实请求，放开就是 SSRF）；`proxy` 空串 = **直连**，且与 `bangumi.proxy` / `ai.proxy` **互不继承**。默认值与白名单只有 `shared/download-defaults.ts` 一份，设置页与校验都从它取。
 - **唯一配置来源**：`src/integrations/` 的 AI 与 Bangumi 配置只从这里读取，`config.yaml` 不再声明这些字段，运行时也不读 `.env`；不要再加环境变量回退，否则设置页的修改会被静默压住。
 
 ## 请求处理架构

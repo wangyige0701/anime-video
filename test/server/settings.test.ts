@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_MIKAN_BASE_URL } from '~shared/download-defaults';
+import { CONCURRENCY_MAX } from '~shared/settings-limits';
 import {
 	DEFAULT_SETTINGS,
 	clearSettingsCache,
@@ -101,5 +103,46 @@ describe('用户设置存储', () => {
 		expect(settings.ai.baseUrl).toBe('https://x/v1');
 		expect(settings.ai.timeout).toBe(DEFAULT_SETTINGS.ai.timeout);
 		expect(settings.bangumi).toEqual(DEFAULT_SETTINGS.bangumi);
+	});
+
+	it('下载源默认值与空值恢复默认', async () => {
+		const initial = await readSettings();
+		expect(initial.download.mikan.baseUrl).toBe(DEFAULT_MIKAN_BASE_URL);
+		expect(initial.download.mikan.proxy).toBe('');
+
+		await updateSettings({ download: { mikan: { baseUrl: 'https://mikanani.me' } } });
+		expect((await readSettings()).download.mikan.baseUrl).toBe('https://mikanani.me');
+
+		// 空串 = 恢复默认，不是「地址留空」：文件里必须落成默认域名
+		const cleared = await updateSettings({ download: { mikan: { baseUrl: '' } } });
+		expect(cleared.download.mikan.baseUrl).toBe(DEFAULT_MIKAN_BASE_URL);
+		const onDisk = JSON.parse(await fs.readFile(getSettingsFile(), 'utf8'));
+		expect(onDisk.download.mikan.baseUrl).toBe(DEFAULT_MIKAN_BASE_URL);
+	});
+
+	it('下载源的脏值按默认值兜底', async () => {
+		await fs.writeFile(
+			getSettingsFile(),
+			JSON.stringify({
+				download: { mikan: { baseUrl: '   ', proxy: 1, timeout: 0, concurrency: 99 } },
+			}),
+			'utf8',
+		);
+
+		const settings = await readSettings();
+		expect(settings.download.mikan.baseUrl).toBe(DEFAULT_MIKAN_BASE_URL);
+		expect(settings.download.mikan.proxy).toBe('');
+		expect(settings.download.mikan.timeout).toBe(DEFAULT_SETTINGS.download.mikan.timeout);
+		// 并发是「夹取」而不是「回落默认」：99 被压到上界，与 ai/bangumi 的处理保持一致
+		expect(settings.download.mikan.concurrency).toBe(CONCURRENCY_MAX);
+	});
+
+	it('保存下载源不会影响其它分组', async () => {
+		await updateSettings({ bangumi: { baseUrl: 'https://bgm.example' } });
+		const settings = await updateSettings({ download: { mikan: { timeout: 20000 } } });
+		expect(settings.bangumi.baseUrl).toBe('https://bgm.example');
+		expect(settings.download.mikan.timeout).toBe(20000);
+		// 对外视图原样带出下载段（这一段没有凭据，不需要脱敏）
+		expect(toSettingsView(settings).download).toEqual(settings.download);
 	});
 });

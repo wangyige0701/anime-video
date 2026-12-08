@@ -1,4 +1,5 @@
 import type { SettingsPatch, SettingsView } from '@/api/settings';
+import { DEFAULT_MIKAN_BASE_URL, DEFAULT_MIKAN_CONCURRENCY, DEFAULT_MIKAN_TIMEOUT } from '~shared/download-defaults';
 import {
 	DEFAULT_AI_CONCURRENCY,
 	DEFAULT_AI_TIMEOUT,
@@ -30,6 +31,13 @@ export interface BangumiFormValues {
 	concurrency: number;
 }
 
+export interface DownloadFormValues {
+	baseUrl: string;
+	proxy: string;
+	timeout: number;
+	concurrency: number;
+}
+
 /** `keep` 不改；`replace` 提交新值；`clear` 显式清空 */
 export type ApiKeyIntent = { type: 'keep' } | { type: 'clear' } | { type: 'replace'; value: string };
 
@@ -50,6 +58,15 @@ export function bangumiFormFrom(view: SettingsView | null): BangumiFormValues {
 		proxy: view?.bangumi.proxy ?? '',
 		timeout: view?.bangumi.timeout ?? DEFAULT_BANGUMI_TIMEOUT,
 		concurrency: view?.bangumi.concurrency ?? DEFAULT_BANGUMI_CONCURRENCY,
+	};
+}
+
+export function downloadFormFrom(view: SettingsView | null): DownloadFormValues {
+	return {
+		baseUrl: view?.download.mikan.baseUrl ?? DEFAULT_MIKAN_BASE_URL,
+		proxy: view?.download.mikan.proxy ?? '',
+		timeout: view?.download.mikan.timeout ?? DEFAULT_MIKAN_TIMEOUT,
+		concurrency: view?.download.mikan.concurrency ?? DEFAULT_MIKAN_CONCURRENCY,
 	};
 }
 
@@ -98,6 +115,31 @@ export function buildBangumiPatch(
 	assignIfChanged(patch, 'timeout', form.timeout, current.bangumi.timeout);
 	if (Number.isFinite(form.concurrency)) {
 		assignIfChanged(patch, 'concurrency', form.concurrency, current.bangumi.concurrency);
+	}
+	return patch;
+}
+
+/**
+ * 下载分组的补丁。
+ *
+ * 基址的比较与提交都要**去结尾斜杠**：服务端保存时会去掉，留着会让「看起来没改」
+ * 也被提交一次。清空输入框等于「恢复默认地址」，直接提交默认值而不是空串，
+ * 免得多一条「空值由服务端兜底」的隐含路径。
+ */
+export function buildDownloadPatch(
+	current: SettingsView | null,
+	form: DownloadFormValues,
+): NonNullable<NonNullable<SettingsPatch['download']>['mikan']> {
+	const patch: NonNullable<NonNullable<SettingsPatch['download']>['mikan']> = {};
+	if (!current) {
+		return patch;
+	}
+	const baseUrl = form.baseUrl.trim().replace(/\/+$/, '') || DEFAULT_MIKAN_BASE_URL;
+	assignIfChanged(patch, 'baseUrl', baseUrl, current.download.mikan.baseUrl);
+	assignIfChanged(patch, 'proxy', form.proxy, current.download.mikan.proxy);
+	assignIfChanged(patch, 'timeout', form.timeout, current.download.mikan.timeout);
+	if (Number.isFinite(form.concurrency)) {
+		assignIfChanged(patch, 'concurrency', form.concurrency, current.download.mikan.concurrency);
 	}
 	return patch;
 }

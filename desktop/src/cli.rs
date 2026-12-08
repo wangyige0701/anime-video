@@ -116,6 +116,15 @@ struct ConfigResponse {
     server: EndpointConfig,
     web: EndpointConfig,
     logging: LoggingConfig,
+    /// CLI 给出的运行时路径。旧版本 CLI 没有这一段，缺省时按 server 根目录自行解析。
+    #[serde(default)]
+    runtime: Option<RuntimePaths>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RuntimePaths {
+    log_root: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -188,10 +197,16 @@ pub fn load_snapshot() -> Result<Snapshot, String> {
 
 pub fn load_runtime_config() -> Result<RuntimeConfig, String> {
     let response: ConfigResponse = parse_json(&run_cli(&["config", "--json"])?)?;
+    // 日志根以 CLI 解析出的绝对路径为准：服务进程的工作目录是 server 根，
+    // 不是 exe 所在目录，桌面端自己拼会差一级。
+    let log_root = response
+        .runtime
+        .map(|runtime| runtime.log_root)
+        .unwrap_or_else(|| resolve_log_root(&response.logging.directory));
     Ok(RuntimeConfig {
         api_url: endpoint_url(&response.server),
         web_url: endpoint_url(&response.web),
-        log_root: resolve_log_root(&response.logging.directory),
+        log_root,
     })
 }
 
@@ -206,13 +221,15 @@ fn endpoint_url(endpoint: &EndpointConfig) -> String {
     format!("{}://{}:{}", endpoint.protocol, host, endpoint.port)
 }
 
-/// `logging.directory` 相对路径以服务进程的工作目录（应用根目录）为基准。
+/// `logging.directory` 相对路径以**服务进程的工作目录**为基准，也就是 server 根目录
+/// （安装后的 `应用目录/server`，开发态的 `仓库/server`），不是 exe 所在的应用根。
+/// 服务由 manager 以该目录为 cwd 拉起，日志因此写在 `应用目录/server/logs`。
 fn resolve_log_root(directory: &str) -> PathBuf {
     let path = PathBuf::from(directory);
     if path.is_absolute() {
         return path;
     }
-    application_root().join(path)
+    server_root().join(path)
 }
 
 pub fn stop_all_services() -> Result<(), String> {
@@ -312,7 +329,7 @@ pub fn log_directory(service: Service, runtime: Option<&RuntimeConfig>) -> PathB
     let root = runtime
         .map(|runtime| runtime.log_root.clone())
         // 配置还没读到时退回默认 `logs`，只用于「目录还没生成」这类无害判断。
-        .unwrap_or_else(|| application_root().join("logs"));
+        .unwrap_or_else(|| server_root().join("logs"));
     root.join(service.log_component())
 }
 
@@ -412,6 +429,12 @@ fn parse_json<T: for<'a> Deserialize<'a>>(output: &str) -> Result<T, String> {
         .map_err(|error| format!("无法读取服务状态: {error}"))
 }
 
+/// 服务进程的工作目录：安装态是 `应用目录/server`（安装包把 `dist/server` 搬到这里），
+/// 开发态是 `仓库/server`。CLI 入口也在这个目录下（`server/cli.js`），两者必须一致。
+fn server_root() -> PathBuf {
+    application_root().join("server")
+}
+
 fn application_root() -> PathBuf {
     if let Ok(root) = env::var("ANIME_VIDEO_ROOT") {
         return PathBuf::from(root);
@@ -468,10 +491,42 @@ mod tests {
     }
 
     #[test]
-    fn relative_log_directory_follows_application_root() {
+    fn relative_log_directory_follows_server_root() {
+        // 服务进程的 cwd 是 server 根，日志落在 `应用目录/server/logs`，不是应用根。
         assert_eq!(
             resolve_log_root("logs"),
-            application_root().join(Path::new("logs"))
+            application_root().join("server").join(Path::new("logs"))
+        );
+    }
+
+    #[test]
+    fn cli_runtime_log_root_wins_over_local_resolution() {
+        let payload = r#"{
+            "server": {"protocol": "https", "host": "0.0.0.0", "port": 47824},
+            "web": {"protocol": "https", "host": "0.0.0.0", "port": 47823},
+            "logging": {"directory": "logs"},
+            "runtime": {"serverRoot": "D:/app/server", "logRoot": "D:/app/server/logs"}
+        }"#;
+        let response: ConfigResponse = parse_json(payload).expect("配置应可解析");
+        assert_eq!(
+            response.runtime.map(|runtime| runtime.log_root),
+            Some(PathBuf::from("D:/app/server/logs"))
+        );
+    }
+
+    #[test]
+    fn missing_runtime_section_falls_back_to_server_root() {
+        // 旧版本 CLI 没有 runtime 段：不能因此加载失败，退回按 server 根解析。
+        let payload = r#"{
+            "server": {"protocol": "http", "host": "127.0.0.1", "port": 3020},
+            "web": {"protocol": "http", "host": "127.0.0.1", "port": 3021},
+            "logging": {"directory": "logs"}
+        }"#;
+        let response: ConfigResponse = parse_json(payload).expect("配置应可解析");
+        assert!(response.runtime.is_none());
+        assert_eq!(
+            resolve_log_root(&response.logging.directory),
+            application_root().join("server").join(Path::new("logs"))
         );
     }
 

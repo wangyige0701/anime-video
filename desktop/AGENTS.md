@@ -69,7 +69,8 @@ desktop/
 - 点 Web 入口打开浏览器后必须立即 `close()` 收起面板：此时鼠标停在按钮上，失焦检查会因「指针仍在面板内」而豁免，面板会一直盖住新页面。不要为了这个问题放宽失焦判据——同一段逻辑还服务于输入法候选框、目录选择器等「失活但不该关」的场景。
 - 「退出」在服务仍在运行时必须先走 `dialog::confirm_quit()` 的二次确认（系统 `MessageBoxW`，默认按钮为「否」）：一次误触会停掉全部服务。没有运行中的服务时直接放行，不打扰用户。`on_app_quit` 里的停服务逻辑保持不变。
 - 证书按钮位于头部刷新左侧，按 `cert status --json` 的三态决定动作：已信任只提示、已签发未信任只注册、还没签发先签再注册。可信注册必须由 Windows 的确认框完成，代码里不得绕过或直接写根存储；证书本身的签发由安装版首次 `start` 自动完成（`server/cli/ensure-certificates.ts`）。
-- 日志按钮打开 `logging.directory` 下对应 component 的目录（接口服务 `app`、网页服务 `web`），并且必须**进入**该目录：用 `open_with_system`，不能用 `reveal_path`——后者对目录是「在上一级里选中它」，资源管理器会停在父目录。目录不存在时不要 `create_dir_all`，只提示「还没有日志」；建空目录会让人以为日志位置错了（旧版的 `logs/web` 就是这么来的）。日志目录命名必须继续与 server 日志组件约定一致。
+- 日志按钮打开 `logging.directory` 下对应 component 的目录（接口服务 `app`、网页服务 `web`），并且必须**进入**该目录：用 `open_with_system`，不能用 `reveal_path`——后者对目录是「在上一级里选中它」，资源管理器会停在父目录。目录不存在时不要 `create_dir_all`，只提示「还没有日志」并**带上完整路径**；建空目录会让人以为日志位置错了（旧版的 `logs/web` 就是这么来的）。日志目录命名必须继续与 server 日志组件约定一致。
+- **日志根目录一律取 `config --json` 里的 `runtime.logRoot`**，不要在桌面端用 `application_root().join("logs")` 自己拼：`logging.directory` 相对**服务进程的工作目录**（安装态 `应用目录/server`、开发态 `仓库/server`）解析，比 exe 所在的应用根多一级 `server`。曾经按应用根拼，结果「打开日志」停在 `应用目录/logs/app` 这种空目录上。CLI 侧只有 `server/cli/manager/paths.ts` 的 `getServerRoot()` 一处定义，`runtime` 段缺失（旧版 CLI）时才退回 `server_root().join(directory)`。
 - 视频目录使用浅灰分区中的扁平单行展开触发区展示标题、紧随标题的目录数量与添加按钮，不再插入独立详情行或卡片；整行使用指针光标，悬浮或展开时以高对比浅色背景高亮并打开独立 Popup 详情面板，入口内容始终在分区内垂直居中。详情窗口的纵向中心与触发区中心对齐，并优先位于主面板右侧，当前显示器右侧空间不足时自动切换到左侧；详情窗口高度变化时必须重新计算位置，底部与主面板底部至少保留安全间距，新增目录导致高度增加时向上扩展；不得通过扩大主窗口制造透明占位区域。鼠标从触发区移向详情窗口时保持显示，移出主面板和详情窗口后延迟关闭。详情面板支持查看完整路径、删除目录和拖拽排序，限制最大高度并在目录较多时滚动；目录列表最后一行不绘制多余的底部分隔线；主面板高度按固定区块实际高度计算，不为目录列表预留空白。添加、删除或排序完成后必须立即刷新标题数量、已展开的详情面板和缓存顺序；删除与排序期间详情面板保持显示，并在对应位置持续展示加载状态。
 
 ## 目录选择器
@@ -87,7 +88,7 @@ desktop/
 - Release 构建使用 `cargo build --release --manifest-path desktop/Cargo.toml`，生成 `desktop/target/release/desktop.exe`；根目录的 `build:desktop` 脚本根据 `config.yaml` 的 `application.executableName` 将它复制为最终 EXE，`install:runtime` 会将配置版本的 Node.js 安装到 `dist/runtime/node.exe`。`build:installer` 负责复制发布目录，并只将 `hls.node` 与 DLL 放入安装包中的 `server/hls`，使用中文现代向导输出 `dist/动画管理服务安装程序.exe`；安装器负责创建带 AUMID 的快捷方式，桌面端不在运行时创建快捷方式。完整发布运行时仍以托盘 EXE 所在目录为应用根，执行同级 `runtime/node.exe server/cli.js <命令>` 并设置 `NODE_ENV=production` 与内部标记 `ANIME_VIDEO_DESKTOP=1`，不依赖 PATH、pnpm 或 tsx。完整发布目录必须保持配置名称对应的 EXE、`runtime/node.exe` 和 `server/cli.js` 的相对布局。
 - `ANIME_VIDEO_ROOT` 可覆盖默认应用根目录；未设置时 Debug 构建以 `CARGO_MANIFEST_DIR` 的父目录为根，Release 构建以当前 EXE 所在目录为根。
 - 桌面端日志由 `logging.rs` 在启动最早期初始化：Debug 写入仓库根 `logs/desktop.log`，Release 写入 EXE 同级 `logs/desktop.log`，可用 `ANIME_VIDEO_DESKTOP_LOG_DIR` 覆盖。日志包含 EXE、配置和资源路径、AUMID/Toast Windows API 结果、每次 CLI 命令及其标准输出/错误/退出码，以及未捕获异常；正式版无控制台时必须通过该文件排查启动失败。
-- 状态使用 `status --json`，目录使用 `dir list --json`，排序使用 `dir sort`，服务监听地址与日志目录使用 `config --json`。状态和目录查询彼此独立，当前并行执行以缩短首次加载时间。
+- 状态使用 `status --json`，目录使用 `dir list --json`，排序使用 `dir sort`，服务监听地址与日志目录使用 `config --json`（其中 `runtime.serverRoot` / `runtime.logRoot` 是 CLI 解析好的绝对路径，日志目录以它为准）。状态和目录查询彼此独立，当前并行执行以缩短首次加载时间。
 - CLI 可能在 stdout 前输出包管理器脚本文本；JSON 解析先尝试完整输出，再从末尾寻找以 `{` 或 `[` 开始的结构化行。改变 CLI 输出时必须同时验证该兼容逻辑。
 - 新增桌面功能若需要 server 数据，优先扩展正式 CLI 契约并同步文档，不在桌面端读取 server 内部文件或复制配置解析逻辑。
 

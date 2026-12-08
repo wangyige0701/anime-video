@@ -1152,7 +1152,9 @@ impl TrayPanel {
         // 目录为空说明这个服务还没写过日志。以前这里会顺手 create_dir_all，
         // 结果资源管理器停在一个空目录上，看起来就是「日志位置不对」。
         if !directory.is_dir() {
-            self.notice = format!("{}还没有日志", service.label());
+            // 带上完整路径：「还没有日志」如果不说位置，用户没法判断是服务没跑
+            // 还是路径算错了（后者正是日志目录曾经差一级时的表现）。
+            self.notice = format!("{}还没有日志：{}", service.label(), directory.display());
             cx.notify();
             return;
         }

@@ -89,6 +89,17 @@ anime-video pair reset [--json]
 逐行的 `section.key=value`，`config --json` 输出完整 JSON 对象，供桌面端等调用方读取
 Web 访问地址或其他运行参数；该命令只读取配置，不会启动服务管理器。
 
+`config --json` 比逐行格式多一个 `runtime` 段：
+
+```json
+{ "runtime": { "serverRoot": "…\\server", "logRoot": "…\\server\\logs" } }
+```
+
+`logging.directory` 是相对**服务进程工作目录**的值，而服务由 manager 以
+`getServerRoot()`（`server/cli/manager/paths.ts`）为 cwd 拉起，不是 CLI 或 exe 所在的目录。
+两个路径都由 CLI 解析成绝对路径给出，调用方（桌面端面板的「打开日志」）直接用，
+不要自己拿 `logging.directory` 去拼——两者差一级 `server`，拼错会停在空目录上。
+
 `config.yaml` 中每个一级区段的字段都会自动生成对应的长选项，字段名转换为 kebab-case：
 
 ```text

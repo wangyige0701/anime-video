@@ -1,3 +1,4 @@
+import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import config, { configComments } from '~shared/config-parser';
@@ -8,6 +9,7 @@ import { ensureDesktopCertificates } from './cli/ensure-certificates';
 import { addPairingCommands } from './cli/pair';
 import { addLibraryCommands } from './cli/library';
 import { request } from './cli/manager/client';
+import { getServerRoot } from './cli/manager/paths';
 import type { ManagerAction, ManagerResponse, ServiceName } from './cli/manager/protocol';
 
 type ActionName = Exclude<ManagerAction, 'status'>;
@@ -157,7 +159,7 @@ function printStatus(result: ManagerResponse, asJson: boolean) {
 
 function printConfig(asJson: boolean) {
 	if (asJson) {
-		process.stdout.write(`${JSON.stringify(config)}\n`);
+		process.stdout.write(`${JSON.stringify({ ...config, runtime: resolveRuntimePaths() })}\n`);
 		return;
 	}
 	for (const [section, sectionConfig] of Object.entries(config)) {
@@ -165,6 +167,23 @@ function printConfig(asJson: boolean) {
 			process.stdout.write(`${section}.${key}=${formatDefault(value)}\n`);
 		}
 	}
+}
+
+/**
+ * `config --json` 追加的运行时路径，专供桌面前端推算「日志到底写在哪」。
+ *
+ * `logging.directory` 是**相对服务进程工作目录**的值，而服务进程由 manager 以
+ * server 根目录为 cwd 拉起（`cli/manager/paths.ts` 的 `getServerRoot()`），
+ * 不是 exe 所在的应用根目录。两者差一级，让面板自己拼就会停在 `应用目录/logs`
+ * 这种空目录上。这里把解析结果一并给出，路径规则只有服务端一份。
+ */
+function resolveRuntimePaths() {
+	const serverRoot = getServerRoot();
+	const directory = config.logging.directory;
+	return {
+		serverRoot,
+		logRoot: isAbsolute(directory) ? directory : resolve(serverRoot, directory),
+	};
 }
 
 function stateIcon(state: string) {

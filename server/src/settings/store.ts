@@ -18,7 +18,11 @@ import {
 	DEFAULT_MIKAN_BASE_URL,
 	DEFAULT_MIKAN_CONCURRENCY,
 	DEFAULT_MIKAN_TIMEOUT,
+	isAllowedEngineUrl,
+	isDownloadEngineKind,
+	normalizeEngineUrl,
 	normalizeMikanBaseUrl,
+	type DownloadEngineKind,
 } from '~shared/download-defaults';
 import {
 	CONCURRENCY_MAX,
@@ -49,6 +53,21 @@ export interface BangumiSettings {
 }
 
 /**
+ * 可选下载引擎（qBittorrent / aria2）。
+ *
+ * 默认 `kind: 'none'`——服务不假装有下载能力，前端据此不渲染「交给下载器」。
+ * 凭据只存这里：`url` 会随日志与错误信息出现，因此不允许内嵌用户名密码
+ * （校验见 `isAllowedEngineUrl()`），账号走独立字段。
+ */
+export interface DownloadEngineSettings {
+	kind: DownloadEngineKind;
+	/** 下载器地址；空串表示还没配。允许 http（下载器通常在本机或局域网） */
+	url: string;
+	username: string;
+	password: string;
+}
+
+/**
  * 下载源（蜜柑）设置。
  *
  * `proxy` 与 `bangumi.proxy` / `ai.proxy` **互不继承**：三个服务的出网路径彼此独立，
@@ -63,6 +82,7 @@ export interface DownloadSettings {
 		/** 同时发给蜜柑的请求数上限 */
 		concurrency: number;
 	};
+	engine: DownloadEngineSettings;
 }
 
 export interface AppSettings {
@@ -76,14 +96,25 @@ export interface AppSettings {
 export interface SettingsPatch {
 	ai?: Partial<AiSettings>;
 	bangumi?: Partial<BangumiSettings>;
-	download?: { mikan?: Partial<DownloadSettings['mikan']> };
+	download?: {
+		mikan?: Partial<DownloadSettings['mikan']>;
+		engine?: Partial<DownloadEngineSettings>;
+	};
 }
 
 export interface SettingsView {
 	ai: Omit<AiSettings, 'apiKey'> & { hasApiKey: boolean; apiKeyMasked: string; configured: boolean };
 	bangumi: BangumiSettings & { configured: boolean };
 	/** 不加 `configured`：下载源总有默认域名，不存在「未配置不可用」的状态 */
-	download: DownloadSettings;
+	download: {
+		mikan: DownloadSettings['mikan'];
+		/** 引擎密码同样只回显尾部四位，明文不出服务端 */
+		engine: Omit<DownloadEngineSettings, 'password'> & {
+			hasPassword: boolean;
+			passwordMasked: string;
+			configured: boolean;
+		};
+	};
 	/** 同步功能同时依赖 Bangumi 与 AI，任一未配置时前端不展示入口 */
 	syncAvailable: boolean;
 }
@@ -111,6 +142,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
 			proxy: '',
 			timeout: DEFAULT_MIKAN_TIMEOUT,
 			concurrency: DEFAULT_MIKAN_CONCURRENCY,
+		},
+		engine: {
+			kind: 'none',
+			url: '',
+			username: '',
+			password: '',
 		},
 	},
 };
@@ -175,6 +212,7 @@ export async function updateSettings(patch: SettingsPatch): Promise<AppSettings>
 	applyPatch(next.ai, patch.ai);
 	applyPatch(next.bangumi, patch.bangumi);
 	applyPatch(next.download.mikan, patch.download?.mikan);
+	applyPatch(next.download.engine, patch.download?.engine);
 	// 补丁可能把基址写成空串（「恢复默认地址」的语义）：写入时就落成默认域名，
 	// 不让文件里留下「地址为空所以永远搜不到」的半残状态
 	next.download = normalizeDownload(next.download);
@@ -206,7 +244,17 @@ export function toSettingsView(settings: AppSettings): SettingsView {
 			...settings.bangumi,
 			configured: bangumiConfigured,
 		},
-		download: settings.download,
+		download: {
+			mikan: settings.download.mikan,
+			engine: {
+				kind: settings.download.engine.kind,
+				url: settings.download.engine.url,
+				username: settings.download.engine.username,
+				hasPassword: Boolean(settings.download.engine.password),
+				passwordMasked: maskSecret(settings.download.engine.password),
+				configured: isDownloadEngineConfigured(settings),
+			},
+		},
 		syncAvailable: aiConfigured && bangumiConfigured,
 	};
 }
@@ -218,6 +266,17 @@ export function isAiConfigured(settings: AppSettings) {
 
 export function isBangumiConfigured(settings: AppSettings) {
 	return Boolean(settings.bangumi.baseUrl);
+}
+
+/**
+ * 下载引擎是否可用。
+ *
+ * 只看「选了引擎且填了地址」：用户名密码可以为空（qB 允许免密登录、aria2 允许不开 secret），
+ * 密码对不对由「测试连接」回答，不在这里猜。
+ */
+export function isDownloadEngineConfigured(settings: AppSettings) {
+	const engine = settings.download.engine;
+	return engine.kind !== 'none' && Boolean(engine.url);
 }
 
 function maskSecret(secret: string) {
@@ -255,7 +314,9 @@ function normalize(raw: unknown): AppSettings {
  * 手改 `settings.json` 可能写出空基址、0 超时或字符串数字，这里一次性兜住：
  * - 基址：空值/纯空白 → 默认域名，结尾斜杠一律去掉（拼接时不再关心双斜杠）；
  * - 超时：非正数 → 默认值（0 会让请求一发出就超时）；
- * - 并发：与非并发字段同一套夹取。
+ * - 并发：与非并发字段同一套夹取；
+ * - 引擎：未知 `kind` → `none`（拼错的枚举值不该让服务按某个引擎去发请求），
+ *   非 http(s) 地址 → 空串（等同未配置），密码保持原样不 trim（首尾空格可能是密码本身）。
  */
 function normalizeDownload(raw: Partial<DownloadSettings> | undefined): DownloadSettings {
 	const defaults = DEFAULT_SETTINGS.download.mikan;
@@ -264,7 +325,19 @@ function normalizeDownload(raw: Partial<DownloadSettings> | undefined): Download
 	mikan.proxy = mikan.proxy.trim();
 	mikan.timeout = normalizeTimeout(mikan.timeout, defaults.timeout);
 	mikan.concurrency = normalizeConcurrency(mikan.concurrency, defaults.concurrency);
-	return { mikan };
+
+	const engineDefaults = DEFAULT_SETTINGS.download.engine;
+	const source = raw?.engine as Partial<DownloadEngineSettings> | undefined;
+	const rawUrl = typeof source?.url === 'string' ? normalizeEngineUrl(source.url) : '';
+	const engine: DownloadEngineSettings = {
+		kind: isDownloadEngineKind(source?.kind) ? source.kind : engineDefaults.kind,
+		// 手改文件写出 `file:` 之类时按「未配置」处理：这个地址会被拼成真实请求，
+		// 只靠接口校验挡不住绕过接口的直接写盘
+		url: rawUrl && isAllowedEngineUrl(rawUrl) ? rawUrl : '',
+		username: typeof source?.username === 'string' ? source.username.trim() : '',
+		password: typeof source?.password === 'string' ? source.password : '',
+	};
+	return { mikan, engine };
 }
 
 /** 手改文件可能把超时写成 0、负数或非数字，统一回退默认值 */

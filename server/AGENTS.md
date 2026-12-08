@@ -98,6 +98,7 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `src/security/local-host.ts`：本机主机名白名单（回环、网卡地址、计算机名、模拟器别名）与 `Host` 头解析，供 `middlewares/host-guard.ts` 判断请求是否指向本机，防 DNS rebinding。
 - `src/error/`：`ApiError`、`NotFoundError` 等 HTTP 错误类型。
 - `src/integrations/`：外部服务整合层。`http.ts` 是共用的 HTTP 基础设施（`requestJson*` 走 JSON、`requestText*` 走 RSS/HTML），`bangumi/`、`ai/`、`mikan/` 是互不引用的独立模块，配置都从 `src/settings/store.ts` 读取。`mikan/` 见 [docs/modules/server/download-source.md](../docs/modules/server/download-source.md)。集号解析（`parseEpisodeNumber`）上移到 `src/utils/episode-number.ts`，Bangumi 与蜜柑共用一份，不要复制第二份正则。
+- `src/downloader/`：可选下载器适配器（qBittorrent Web API / aria2 JSON-RPC），见 [docs/modules/server/download-engine.md](../docs/modules/server/download-engine.md)。**别和 `src/download/` 混**——后者是安装包下载页。三条硬约定：① 不实现 BT、不 `spawn` 下载器进程，只做客户端；② `savePath` 只能由服务端按季目录决定，不接受客户端传值，构造后仍要过 `assertWritableDirectory()`；③ 只支持同机下载器（`savePath` 是服务端视角的路径），跨机需要前缀映射，属于新功能。qB 加种必须 `autoTMM=false`，且登录失败是 **HTTP 200 + `Fails.`** 而不是 401。
 - `src/utils/`：文件系统和通用判断工具；`user-data-dir.ts` 是应用数据目录（`settings.json` 与目录白名单）的唯一解析入口。
 - `test/`：Vitest 测试和媒体目录 fixture。
 - `*.d.ts`：Koa context 扩展和原生 HLS 类型声明。

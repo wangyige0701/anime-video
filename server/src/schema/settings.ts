@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isAllowedMikanBaseUrl } from '~shared/download-defaults';
+import { DOWNLOAD_ENGINE_KINDS, isAllowedEngineUrl, isAllowedMikanBaseUrl } from '~shared/download-defaults';
 import { CONCURRENCY_MAX, CONCURRENCY_MIN, TIMEOUT_MAX, TIMEOUT_MIN } from '~shared/settings-limits';
 
 /**
@@ -50,6 +50,22 @@ const concurrency = z
 	.min(CONCURRENCY_MIN, `并发数不能小于 ${CONCURRENCY_MIN}`)
 	.max(CONCURRENCY_MAX, `并发数不能大于 ${CONCURRENCY_MAX}`);
 
+/**
+ * 下载器地址。
+ *
+ * 与蜜柑不同的信任前提：下载器在用户自己的机器或局域网里，host 无法预置白名单；
+ * 但仍只允许 http(s) origin——`file:` 之类是给本机开洞，内嵌 `user:pass@` 会把凭据
+ * 写进日志。空串表示「还没配」，是合法输入。
+ */
+const engineUrl = z
+	.string()
+	.trim()
+	.max(500)
+	.refine(
+		(value) => value === '' || isAllowedEngineUrl(value.replace(/\/+$/, '')),
+		'必须是不带路径的 http(s) 地址，例如 http://127.0.0.1:8080',
+	);
+
 export const settingsUpdateSchema = z
 	.object({
 		ai: z
@@ -81,6 +97,16 @@ export const settingsUpdateSchema = z
 						proxy: proxy.optional(),
 						timeout: timeout.optional(),
 						concurrency: concurrency.optional(),
+					})
+					.strict()
+					.optional(),
+				engine: z
+					.object({
+						kind: z.enum(DOWNLOAD_ENGINE_KINDS, { message: '未知的下载器类型' }).optional(),
+						url: engineUrl.optional(),
+						// 用户名密码不做字符集限制：qB / aria2 都允许任意字符串，收紧只会挡住合法配置
+						username: z.string().trim().max(200).optional(),
+						password: z.string().max(500).optional(),
 					})
 					.strict()
 					.optional(),

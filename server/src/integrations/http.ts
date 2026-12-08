@@ -18,6 +18,14 @@ import { ApiError } from '~server/src/error';
 export interface JsonRequestOptions {
 	method?: 'GET' | 'POST';
 	body?: unknown;
+	/**
+	 * 原样发送的请求体。
+	 *
+	 * 给了它就跳过 `JSON.stringify`、也不默认带 `application/json`：
+	 * qBittorrent 只收表单（`urls=…&savepath=…`），aria2 的 JSON-RPC 要自己拼 id。
+	 * 两者都能用 `body` 表达，但都会被序列化成 JSON，反而不对。
+	 */
+	rawBody?: string;
 	headers?: Record<string, string>;
 	timeout?: number;
 	/** http://host:port 形式的代理地址；空串表示直连 */
@@ -119,13 +127,19 @@ export async function requestJson<T>(url: string, options: JsonRequestOptions = 
 	const target = new URL(url);
 	assertNetworkAllowed(target);
 	const isHttps = target.protocol === 'https:';
-	const payload = isUndefined(options.body) ? void 0 : JSON.stringify(options.body);
+	const payload = options.rawBody ?? (isUndefined(options.body) ? void 0 : JSON.stringify(options.body));
 	const headers: Record<string, string | number> = {
 		// `host` 而不是 `hostname`：非默认端口必须带在 Host 里，否则虚拟主机路由会把它
 		// 判给另一个站点（自建的 Bangumi 服务常跑在 8080 之类）。默认端口时两者相同
 		Host: target.host,
 		Accept: 'application/json',
-		...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+		...(payload
+			? {
+					'Content-Length': Buffer.byteLength(payload),
+					// 原样体由调用方声明类型（表单 / JSON-RPC），这里不替它猜
+					...(options.rawBody ? {} : { 'Content-Type': 'application/json' }),
+				}
+			: {}),
 		...options.headers,
 	};
 	const timeout = options.timeout ?? 15000;

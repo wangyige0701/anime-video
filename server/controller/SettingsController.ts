@@ -9,6 +9,7 @@ import {
 	probeBangumi as probeBangumiEndpoint,
 	probeDownload as probeDownloadEndpoint,
 } from '~server/src/settings/probe';
+import { probeDownloadEngine as probeDownloadEngineEndpoint } from '~server/src/downloader/probe';
 import { readSettings, toSettingsView, updateSettings } from '~server/src/settings/store';
 import type { SettingsPatch } from '~server/src/settings/store';
 
@@ -64,12 +65,51 @@ export class SettingsController {
 		);
 		return ctx.Success(result);
 	}
+
+	/**
+	 * 下载器连通性（qBittorrent / aria2）。
+	 *
+	 * 探测会真的登录一次，因此密码错误在这一步就暴露，不用等第一次下载任务。
+	 * 日志只记 kind 与 host：用户名密码与被封 IP 的完整地址都不进日志。
+	 */
+	@HttpMethod.Post('/settings/download/engine/probe')
+	public async probeDownloadEngine(@Context() ctx: Koa.Context) {
+		const result = await probeDownloadEngineEndpoint();
+		ctx.log.info(
+			{
+				event: 'settings.download.engine.probed',
+				kind: result.kind,
+				host: result.host,
+				latencyMs: result.latencyMs,
+			},
+			'Download engine probed',
+		);
+		return ctx.Success(result);
+	}
 }
 
+/**
+ * 只记录改动了哪些字段，任何字段值（尤其是密钥）都不进日志。
+ *
+ * 递归到叶子：`download.engine.password` 才是运维想看到的粒度，写成
+ * `download.engine` 会把「改了密码」和「改了地址」混成一条。
+ */
 function changedFields(patch: SettingsPatch) {
-	return Object.entries(patch).flatMap(([section, values]) =>
-		Object.entries(values ?? {})
-			.filter(([, value]) => !isUndefined(value))
-			.map(([key]) => `${section}.${key}`),
-	);
+	const fields: string[] = [];
+	const walk = (value: unknown, prefix: string) => {
+		if (isUndefined(value)) {
+			return;
+		}
+		if (value && typeof value === 'object' && !Array.isArray(value)) {
+			for (const [key, child] of Object.entries(value)) {
+				walk(child, prefix ? `${prefix}.${key}` : key);
+			}
+			return;
+		}
+		if (prefix) {
+			fields.push(prefix);
+		}
+	};
+	walk(patch, '');
+	return fields;
 }

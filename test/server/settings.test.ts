@@ -142,7 +142,79 @@ describe('用户设置存储', () => {
 		const settings = await updateSettings({ download: { mikan: { timeout: 20000 } } });
 		expect(settings.bangumi.baseUrl).toBe('https://bgm.example');
 		expect(settings.download.mikan.timeout).toBe(20000);
-		// 对外视图原样带出下载段（这一段没有凭据，不需要脱敏）
-		expect(toSettingsView(settings).download).toEqual(settings.download);
+		// 蜜柑段没有凭据，原样带出；引擎段另有脱敏
+		expect(toSettingsView(settings).download.mikan).toEqual(settings.download.mikan);
+	});
+});
+
+describe('下载引擎设置', () => {
+	it('默认是「不用下载器」，且不会被误判为已配置', async () => {
+		const settings = await readSettings();
+		expect(settings.download.engine).toEqual({ kind: 'none', url: '', username: '', password: '' });
+		const view = toSettingsView(settings);
+		expect(view.download.engine.configured).toBe(false);
+	});
+
+	it('保存后落盘，视图只回显密码尾部四位', async () => {
+		const settings = await updateSettings({
+			download: {
+				engine: {
+					kind: 'qbittorrent',
+					url: 'http://127.0.0.1:8080/',
+					username: 'admin',
+					password: 'super-secret-pw',
+				},
+			},
+		});
+		// 地址结尾斜杠在归一化时去掉：适配器自己拼 `/api/v2`
+		expect(settings.download.engine.url).toBe('http://127.0.0.1:8080');
+
+		const onDisk = JSON.parse(await fs.readFile(getSettingsFile(), 'utf8'));
+		expect(onDisk.download.engine.password).toBe('super-secret-pw');
+
+		const view = toSettingsView(settings).download.engine;
+		expect(view.configured).toBe(true);
+		expect(view.hasPassword).toBe(true);
+		expect(view.passwordMasked).toBe('****t-pw');
+		expect(view).not.toHaveProperty('password');
+	});
+
+	it('补丁缺省密码时保留原值，传空串才清空', async () => {
+		await updateSettings({
+			download: { engine: { kind: 'aria2', url: 'http://127.0.0.1:6800', password: 'token-1' } },
+		});
+
+		const kept = await updateSettings({ download: { engine: { url: 'http://127.0.0.1:6801' } } });
+		expect(kept.download.engine.password).toBe('token-1');
+
+		const cleared = await updateSettings({ download: { engine: { password: '' } } });
+		expect(cleared.download.engine.password).toBe('');
+		expect(toSettingsView(cleared).download.engine.configured).toBe(true);
+	});
+
+	it('手改文件的脏值：未知类型回落到 none、非 http(s) 地址清空、密码原样保留', async () => {
+		await fs.writeFile(
+			getSettingsFile(),
+			JSON.stringify({
+				download: {
+					engine: {
+						kind: 'transmission',
+						url: 'file:///c:/windows',
+						username: 1,
+						// 首尾空格可能是密码的一部分，不能 trim
+						password: '  spaced  ',
+					},
+				},
+			}),
+			'utf8',
+		);
+
+		const settings = await readSettings();
+		expect(settings.download.engine.kind).toBe('none');
+		expect(settings.download.engine.url).toBe('');
+		expect(settings.download.engine.username).toBe('');
+		expect(settings.download.engine.password).toBe('  spaced  ');
+		// 类型回落成 none 之后一律视为未配置，避免按未知引擎发请求
+		expect(toSettingsView(settings).download.engine.configured).toBe(false);
 	});
 });

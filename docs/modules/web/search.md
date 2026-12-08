@@ -12,14 +12,14 @@
 
 ## 2. 分层与文件
 
-| 层次     | 文件                              | 职责                                                                          |
-| -------- | --------------------------------- | ----------------------------------------------------------------------------- |
-| 路由     | `views/search/[keyword].vue`      | 搜索结果页，读取 `:keyword` 并渲染列表                                        |
-| 路由常量 | `shared/web-route-config.ts`      | `WebRoute.SEARCH`                                                             |
-| 跳转规则 | `utils/search.ts`                 | `planSearchNavigation()`：push / replace / 回首页的纯函数判定                 |
-| 输入框   | `components/common/Search.vue`    | 输入、防抖、中文输入法组合态，调用跳转规则                                    |
-| 卡片     | `components/index/SeriesCard.vue` | 卡片模板与样式，`replace` 控制 `router-link` 是否替换历史                     |
-| 列表容器 | `components/index/IndexList.vue`  | 分页加载、月分割线、刷新同步，通过 `keyword` / `replace` 两个 prop 适配搜索页 |
+| 层次     | 文件                              | 职责                                                                                                                   |
+| -------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 路由     | `views/search/[keyword].vue`      | 搜索结果页，读取 `:keyword` 并渲染列表                                                                                 |
+| 路由常量 | `shared/web-route-config.ts`      | `WebRoute.SEARCH`                                                                                                      |
+| 跳转规则 | `utils/search.ts`                 | `planSearchNavigation()`：push / replace / 回首页的纯函数判定                                                          |
+| 输入框   | `components/common/Search.vue`    | 输入、防抖、中文输入法组合态，调用跳转规则；视觉是顶栏专属的胶囊（见 [element-theme](element-theme.md)「顶栏搜索框」） |
+| 卡片     | `components/index/SeriesCard.vue` | 卡片模板与样式，`replace` 控制 `router-link` 是否替换历史                                                              |
+| 列表容器 | `components/index/IndexList.vue`  | 分页加载、月分割线、刷新同步，通过 `keyword` / `replace` 两个 prop 适配搜索页                                          |
 
 ## 3. 数据流
 

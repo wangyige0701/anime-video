@@ -65,6 +65,7 @@
 						v-model="keyword"
 						class="search-input"
 						placeholder="中文名 / 原名，例如：进击的巨人"
+						:prefix-icon="SearchIcon"
 						clearable
 						@keyup.enter="runKeywordSearch"
 					/>
@@ -423,7 +424,7 @@ import type {
 import type { CreateEntryResult, LibraryRootOption } from '@/@types/library-create';
 import type { BangumiImageSize } from '@/@types/bangumi-sync';
 import type { DialogManager } from '@/utils/dialog';
-import { ArrowDown, Check, Close, Right } from '@element-plus/icons-vue';
+import { ArrowDown, Check, Close, Right, Search as SearchIcon } from '@element-plus/icons-vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import type { SeriesImageFile } from '~types/videos';
 import { createLibrarySeason, createLibrarySeries, getLibraryRoots } from '@/api/library';

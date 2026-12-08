@@ -199,6 +199,13 @@ $bg-panel: map.get(token.$theme, 'd-5');
 .search-input {
 	flex: 1;
 	min-width: 0;
+
+	// 放大镜与占位字同色：这里只是表单里的一格，不需要顶栏搜索那种强度，
+	// 只要让人一眼看出「这里能搜」
+	:deep(.el-input__prefix) {
+		margin-right: 6px;
+		font-size: 15px;
+	}
 }
 
 .search-meta {

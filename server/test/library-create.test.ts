@@ -9,6 +9,7 @@ import { LibraryRoot } from '~server/data/library';
 import { createSeason, createSeries, listLibraryRoots } from '~server/src/library/create';
 import { writeUploadChunk } from '~server/src/upload/chunks';
 import { finalizeVideoUpload } from '~server/src/upload/complete';
+import { finalizeImageUploads } from '~server/src/upload/images';
 import {
 	createUploadSession,
 	dropUploadSession,
@@ -439,5 +440,122 @@ describe('上传落位', () => {
 		const { session } = await makeSeasonWithUpload('第 04 集.txt', MP4);
 		await expect(finalizeVideoUpload(session)).rejects.toMatchObject({ code: 400 });
 		await expect(fs.stat(session.partPath)).rejects.toThrow();
+	});
+});
+
+describe('图片上传入库', () => {
+	/** 1×1 透明 PNG：magic bytes 与 IHDR 都合法，image-size 能读出 1×1 */
+	const PNG = Buffer.from(
+		'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
+		'base64',
+	);
+
+	/** 返回 Series 实例（DTO 没有 getDirectory，取绝对路径要用实例） */
+	async function makeSeriesForImage() {
+		const root = await makeRoot('upload-image');
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+		return await Series.getSeriesById(created.series.id);
+	}
+
+	async function uploadImage(seriesId: string, fileName: string, content: Buffer) {
+		const series = await Series.getSeriesById(seriesId);
+		const session = createUploadSession({
+			kind: 'image',
+			seriesId,
+			targetDir: path.join(series.getDirectory(), '.img'),
+			fileName,
+			size: content.length,
+			chunkSize: 1024,
+		});
+		await writeUploadChunk(session.uploadId, 0, Readable.from([content]));
+		return session;
+	}
+
+	it('落位成 .img/upload-<hash>.png 并写进系列图集', async () => {
+		const series = await makeSeriesForImage();
+		const session = await uploadImage(await series.id, '封面.png', PNG);
+
+		const result = await finalizeImageUploads(await series.id, [session.uploadId]);
+		expect(result.failed).toEqual([]);
+		expect(result.created).toHaveLength(1);
+		const reference = result.created[0]!;
+		expect(reference).toMatch(/^\.img\/upload-[0-9a-f]{16}\.png$/);
+
+		const refreshed = await Series.getSeriesById(await series.id);
+		// DTO 的 images 是**绝对路径**（store 里存 `.img/x.png` 引用，读取时拼上系列目录）
+		expect((await refreshed.getValue()).images).toContain(path.join(series.getDirectory(), reference));
+		// 临时文件已 rename，磁盘上只剩正式文件
+		const files = await fs.readdir(path.join(series.getDirectory(), '.img'));
+		expect(files.some((name) => name.endsWith('.part'))).toBe(false);
+		expect(files).toContain(path.basename(reference));
+	});
+
+	it('同一张图重复上传幂等：引用相同、不报 409', async () => {
+		const series = await makeSeriesForImage();
+		const first = await uploadImage(await series.id, '封面.png', PNG);
+		const second = await uploadImage(await series.id, '副本.png', PNG);
+
+		const a = await finalizeImageUploads(await series.id, [first.uploadId]);
+		const b = await finalizeImageUploads(await series.id, [second.uploadId]);
+		expect(a.created[0]).toBe(b.created[0]);
+
+		const files = await fs.readdir(path.join(series.getDirectory(), '.img'));
+		expect(files.filter((name) => name.startsWith('upload-'))).toHaveLength(1);
+	});
+
+	it('内容不是图片时记 failed 并清掉临时文件', async () => {
+		const series = await makeSeriesForImage();
+		const fake = await uploadImage(await series.id, '假的.jpg', Buffer.from('这其实是一段文本'.repeat(10)));
+
+		const result = await finalizeImageUploads(await series.id, [fake.uploadId]);
+		expect(result.created).toEqual([]);
+		expect(result.failed[0]?.message).toContain('图片');
+		await expect(fs.stat(fake.partPath)).rejects.toThrow();
+	});
+
+	it('跨系列的会话被拒绝，不影响同批其它图片', async () => {
+		// 同一个根下建两个系列：切白名单会让前一个系列查不到，跨系列场景必须同根
+		const root = await makeRoot('upload-image-foreign');
+		await useRoot(root);
+		const first = await createSeries(
+			{ rootIndex: 0, directoryName: '动画 A', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+		const second = await createSeries(
+			{ rootIndex: 0, directoryName: '动画 B', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+
+		// 会话属于 B，请求却指向 A
+		const foreign = await uploadImage(second.series.id, '别的.png', PNG);
+		const mine = await uploadImage(first.series.id, '我的.png', PNG);
+
+		const result = await finalizeImageUploads(first.series.id, [foreign.uploadId, mine.uploadId]);
+		expect(result.created).toHaveLength(1);
+		expect(result.failed[0]?.message).toContain('不属于这个系列');
+	});
+
+	it('还没传完时记 failed 并保留会话', async () => {
+		const series = await makeSeriesForImage();
+		const uploaded = await uploadImage(await series.id, '半张.png', PNG);
+		// 声明比实际大：模拟传了一半
+		const session = createUploadSession({
+			kind: 'image',
+			seriesId: await series.id,
+			targetDir: path.dirname(uploaded.partPath),
+			fileName: '半张.png',
+			size: PNG.length + 100,
+			chunkSize: 1024,
+		});
+		await writeUploadChunk(session.uploadId, 0, Readable.from([PNG]));
+
+		const result = await finalizeImageUploads(await series.id, [session.uploadId]);
+		expect(result.created).toEqual([]);
+		expect(result.failed[0]?.message).toContain('还没传完');
+		expect((await fs.stat(session.partPath)).size).toBe(PNG.length);
 	});
 });

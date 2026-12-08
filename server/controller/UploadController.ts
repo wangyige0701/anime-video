@@ -11,10 +11,16 @@ import { ApiError } from '~server/src/error';
 import { normalizeEntryName } from '~server/src/library/names';
 import { assertUserWritablePath } from '~server/src/library/paths';
 import { rateLimiter } from '~server/src/security/rate-limit';
-import { uploadSessionSchema, type UploadSessionInput } from '~server/src/schema/upload';
+import {
+	imageUploadCompleteSchema,
+	uploadSessionSchema,
+	type ImageUploadCompleteInput,
+	type UploadSessionInput,
+} from '~server/src/schema/upload';
 import { assertDiskSpace } from '~server/src/utils/disk';
 import { writeUploadChunk } from '~server/src/upload/chunks';
 import { finalizeVideoUpload } from '~server/src/upload/complete';
+import { finalizeImageUploads } from '~server/src/upload/images';
 import {
 	createUploadSession,
 	dropUploadSession,
@@ -110,6 +116,29 @@ export class UploadController {
 				container: result.container,
 			},
 			'Upload episode created',
+		);
+		return ctx.Success(result);
+	}
+
+	/**
+	 * 图片入库（`kind=image` 的完成段）。
+	 *
+	 * 与视频分两条路径的理由：视频要登记**集**（走扫描装配），图片只往图集里追加**引用**。
+	 * 单张失败不影响同批其它图片，返回的 `created` 顺序与 `uploadIds` 一致。
+	 */
+	@HttpMethod.Post('/series/:seriesId/images/upload')
+	@Validate(() => imageUploadCompleteSchema)
+	public async completeImages(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
+		const { uploadIds } = ctx.request.body as ImageUploadCompleteInput;
+		const result = await finalizeImageUploads(seriesId, uploadIds);
+		ctx.log.info(
+			{
+				event: 'upload.images.finalized',
+				seriesId,
+				created: result.created.length,
+				failed: result.failed.length,
+			},
+			'Upload images finalized',
 		);
 		return ctx.Success(result);
 	}

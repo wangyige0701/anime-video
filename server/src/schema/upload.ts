@@ -44,3 +44,15 @@ const imageSessionField = z.object({
 export const uploadSessionSchema = z.discriminatedUnion('kind', [videoSessionField, imageSessionField]);
 
 export type UploadSessionInput = z.infer<typeof uploadSessionSchema>;
+
+/**
+ * 图片入库：把一批已经传完的图片会话落位成系列图集里的引用。
+ *
+ * 一次最多 20 张，与「新建季复用已有图片」的上限一致；元素是会话 id，不是文件名——
+ * 目标与大小都在会话里记着，客户端给不了路径。
+ */
+export const imageUploadCompleteSchema = z.object({
+	uploadIds: z.array(z.string().trim().min(1).max(64)).min(1, '至少要给一个上传会话').max(20),
+});
+
+export type ImageUploadCompleteInput = z.infer<typeof imageUploadCompleteSchema>;

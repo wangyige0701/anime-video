@@ -1,6 +1,6 @@
 # 上传会话与分片
 
-分片上传：**把字节写进 `.part`，校验通过后落位成集**。图片入库是后续批次（`kind=image` 的 `complete` 会明确指向图片接口）。「传到一半」永远不会影响已有数据——落位之前的任何失败都只留下一个点开头的临时文件。
+分片上传：**把字节写进 `.part`，校验通过后落位**——视频变成季里的一集，图片变成系列图集里的一条引用。「传到一半」永远不会影响已有数据：落位之前的任何失败都只留下一个点开头的临时文件。
 
 设计来源：`.workbuddy/design/05-download-upload.md` 5.1 / 5.3。
 
@@ -12,6 +12,7 @@
 | GET | `/data/upload/sessions/:uploadId` | — | `{ uploadId, kind, fileName, size, chunkSize, uploadedBytes, expiresAt }` |
 | PUT | `/data/upload/sessions/:uploadId/chunks/:index` | `application/octet-stream` 裸字节流 | `{ received }` |
 | POST | `/data/upload/sessions/:uploadId/complete` | —（仅 `kind=video`） | `{ episodeId, path, fileName, container }` |
+| POST | `/data/series/:seriesId/images/upload` | `{ uploadIds: [] }`（≤20） | `{ created: ['.img/...'], failed: [{ uploadId, fileName, message }] }` |
 | DELETE | `/data/upload/sessions/:uploadId` | — | `{ deleted: true }` |
 
 `chunkSize` 由服务端下发（video 8MiB、image 1MiB），前端**必须**按它切：偏移是按 `index × chunkSize` 算的，前端自己换一个尺寸会让整条链路错位。
@@ -80,6 +81,23 @@
 
 不跑 ffprobe：这一步在请求里，一个 4GB 文件跑 ffprobe 要几十秒，而这里只需要挡住「改了扩展名的 txt」。
 
+## 图片入库
+
+图片走 `POST /series/:seriesId/images/upload`，不是 `complete`：视频要登记**集**（走扫描装配），图片只往图集里追加**引用**。
+
+每张的处理顺序（`server/src/upload/images.ts`）：
+
+1. 会话存在且 `kind=image`，且会话里记的 `seriesId` 与路径一致——**会话才是目标**，路径上的 seriesId 只用于确认；
+2. `.part` 大小等于声明值，否则记 `failed`「还没传完」并**保留会话**（可续传）；
+3. 读头部（最多 256KiB）做 `inspectImage()`：magic bytes 认类型 + `image-size` 读宽高 + 像素上限。不认则删临时文件、丢会话（同一份坏文件重试没有意义）；
+4. 按**内容 sha256 前 16 位**命名成 `.img/upload-<hash>.<ext>`，同内容已存在时直接复用（幂等，不是 409）；
+5. `rename` 落位，`drop` 会话，把引用塞进结果；
+6. 最后 `series.addImages(created)`（本身幂等、会过滤不存在引用）+ `waitDataSave()`。
+
+**单张失败只记 `failed`**，同批其它图片照常入库（与 Bangumi 图集下载同一套语义）：用户选了五张、其中一张是改了名的文本文件，另外四张没有理由跟着失败。
+
+只读 256KiB 而不是整个文件：PNG 的 IHDR、GIF 的逻辑屏描述符、WebP 的 VP8 头都在几十字节内，JPEG 的 SOF 通常也在 1KB 内，256KiB 给带大 EXIF 的相机图留足余量。
+
 ## 中间件实测结论
 
 `koa-body` 的 `body()` 不解析 `application/octet-stream`，`ctx.req` 是完整的可读流。已用最小复现验证：1MiB 裸流经 `body()` 后仍能读出 `bytes: 1048576`，`ctx.request.body` 为 `undefined`。不要为了分片去关掉全局 `body()`，那会顺带弄丢 JSON 解析。
@@ -90,6 +108,5 @@
 
 ## 未实现（后续批次）
 
-- `POST /series/:seriesId/images/upload`：图片入库与引用写入（`kind=image` 的 `complete` 会返回 400 指向它）。
 - 前端上传对话框（`UploadVideoDialog.vue`）。
 - 换源（路线图 P8b）：复用这里的容器校验与落位，但走 `idmap` 迁移而不是新增集，不在本模块。

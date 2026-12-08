@@ -2,6 +2,8 @@
 
 详情页每一季的标题行有一个低调的「上传」入口，点开是 `UploadVideoDialog`：选文件 → 分片上传 → 校验落位。
 
+同一个对话框还承担**换源**：集卡片的更多菜单 →「更换片源」。流程一模一样，只是多带一个目标集 id，落位后要应用服务端带回的 id 映射。
+
 服务端契约见 [docs/modules/server/upload.md](../server/upload.md)。
 
 ## 入口
@@ -12,18 +14,32 @@
 
 目标季由调用方给死（`seasonId`），对话框里**不提供「换个目录」**：上传是「给这一季补一集」，能选目录就变成另一个功能，还要重走一遍路径授权。
 
+换源入口在集卡片的集号行右侧：一个与「特别篇」标签同档的「更多」按钮（默认透明、悬停或激活才露出，触屏设备常显），菜单目前只有「更换片源」；P9 的「复制磁力 / 交给下载器」也会挂这里，不再往集号行堆按钮。
+
 ## 流程
 
 1. 选文件：点击或拖拽，`accept="video/*,.mkv,.flv,.avi,.m4v"`（浏览器认 `video/*`，mkv/flv 要显式列）。
 2. 文件名默认原名、可改，走 `sanitizeEntryName()`（与服务端 `normalizeEntryName()` 同一套规则的前端预检）。
-3. `POST /upload/sessions` 拿 `uploadId` 与 `chunkSize`（服务端下发 8MiB，**前端必须按它切**）。
+3. `POST /upload/sessions` 拿 `uploadId` 与 `chunkSize`（服务端下发 8MiB，**前端必须按它切**）。换源请求额外带 `replaceEpisodeId`。
 4. 顺序 `PUT .../chunks/:index`，单片失败重试 2 次（间隔 400/800ms）。
 5. 全部传完 `POST .../complete`，服务端校验容器并 rename 落位。
-6. 成功后 `dialog.confirm(result)`，详情页 `getSeriesDetail()` 重取（新集是扫描出来的，本地数组不会自己长）。
+6. 成功后 `dialog.confirm(result)`：新增时详情页 `getSeriesDetail()` 重取；换源时还要先应用 id 映射，见下。
+
+## 换源：为什么要立刻迁移 id
+
+换源后文件名来自新片源，`episode.id` 跟着变，浏览器里以 id 为主键的进度/收藏会失联。响应的 `replace.idMapPatch` 只含本次 `old→new` 与新的 `generatedAt`：
+
+- `DetailSeason` 拿到结果后 `emit('replaced', info)`，详情页在 `handleReplaced()` 里 `applyIdMap(database, info.idMapPatch)`——**不等刷新**，否则这一集播完写的还是旧 id；
+- 其它设备下次启动由 `applyPendingIdMap()` 读 `GET /data/library/id-map` 追平同一个 `generatedAt`；
+- 被替换的集如果正在播，先 `VideoBox.close()` 再重取系列：旧文件已经不在原位，继续播只能读到缓存；
+- 应用映射后重读一次「最后观看」，被换的正好是那一集时高亮要跟着新 id 走；
+- 提示语区分 `replace.trashed`：旧文件进了回收目录，或移动失败留在原处。
+
+`applyIdMap()` 会**顺着映射链走到底**（同一集换源两次得到 A→B、B→C 时不会停在中间的 B），环与断链都停在当前值。
 
 ## 续传
 
-`utils/uploadSessions.ts` 是一张**只在内存**的登记表，键是「季 id + 文件名 + 字节数」——三者一致才可能是同一份文件。
+`utils/uploadSessions.ts` 是一张**只在内存**的登记表，键是「季 id + 目标集 id + 文件名 + 字节数」——换源要按目标集分开，否则同一季里给两集换同一份文件会互相覆盖登记。
 
 - 关掉对话框不删会话，会话在服务端留 30 分钟；再次打开选同一个文件会 `GET` 会话，看到「继续上传」并从 `floor(uploadedBytes / chunkSize)` 续。
 - 不写 localStorage：为一份几分钟就过期的会话加一张业务表不划算，刷新即忘记是**有意行为**。

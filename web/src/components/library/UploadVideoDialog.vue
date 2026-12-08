@@ -21,7 +21,10 @@
 					<span class="picked-size">{{ formatBytes(file.size) }}</span>
 				</div>
 				<el-input v-model="fileName" maxlength="200" placeholder="文件名（可改，扩展名要保留）" />
-				<p class="hint">保存到「{{ seasonTitle }}」。同名文件不会自动改名，会提示冲突让你先处理。</p>
+				<p v-if="isReplace" class="hint">
+					替换「{{ replaceEpisodeTitle }}」的片源：旧文件会移到库的回收目录，播放进度与收藏跟着迁到新文件。
+				</p>
+				<p v-else class="hint">保存到「{{ seasonTitle }}」。同名文件不会自动改名，会提示冲突让你先处理。</p>
 				<p v-if="resumeBytes" class="hint resume">
 					检测到上次传到 {{ formatBytes(resumeBytes) }}，点「继续上传」从断点接着传。
 				</p>
@@ -102,7 +105,12 @@ const props = defineProps<{
 	dialog: DialogManager<FinalizeVideoResult>;
 	seasonId: string;
 	seasonTitle: string;
+	/** 换源：目标集 id 与展示用的集标题；有值时走「替换」而不是「新增」 */
+	replaceEpisodeId?: string;
+	replaceEpisodeTitle?: string;
 }>();
+
+const isReplace = computed(() => !!props.replaceEpisodeId);
 
 /** 与服务端 `allowedVideoExtensions` 对齐；浏览器认识 `video/*`，mkv/flv 需要显式列出 */
 const ACCEPT = 'video/*,.mkv,.flv,.avi,.m4v';
@@ -163,8 +171,8 @@ function adoptFile(next: File | null) {
 	fileName.value = next.name;
 	resumeBytes.value = 0;
 	error.value = '';
-	// 同一个文件重开对话框时认得上次的会话：键是「季 + 文件名 + 字节数」
-	const pending = findPending(props.seasonId, next.name, next.size);
+	// 同一个文件重开对话框时认得上次的会话：键是「季 + 目标集 + 文件名 + 字节数」
+	const pending = findPending(props.seasonId, next.name, next.size, props.replaceEpisodeId);
 	if (pending) {
 		void probeResume(pending.uploadId);
 	}
@@ -173,7 +181,13 @@ function adoptFile(next: File | null) {
 async function probeResume(id: string) {
 	try {
 		const view = await getUploadSession(id);
-		if (view.kind === 'video' && view.fileName === file.value?.name && view.size === file.value?.size) {
+		const sameTarget = (view.replaceEpisodeId ?? '') === (props.replaceEpisodeId ?? '');
+		if (
+			view.kind === 'video' &&
+			sameTarget &&
+			view.fileName === file.value?.name &&
+			view.size === file.value?.size
+		) {
 			uploadId = id;
 			resumeBytes.value = view.uploadedBytes;
 			doneBytes.value = view.uploadedBytes;
@@ -183,7 +197,7 @@ async function probeResume(id: string) {
 	} catch {
 		// 404/410：会话过期或服务重启，按新上传处理
 	}
-	forgetPending(props.seasonId, file.value?.name ?? '', file.value?.size ?? 0);
+	forgetPending(props.seasonId, file.value?.name ?? '', file.value?.size ?? 0, props.replaceEpisodeId);
 }
 
 function onChange(event: Event) {
@@ -240,6 +254,7 @@ async function start() {
 				seasonId: props.seasonId,
 				fileName: name,
 				size: picked.size,
+				...(props.replaceEpisodeId ? { replaceEpisodeId: props.replaceEpisodeId } : {}),
 			});
 			uploadId = created.uploadId;
 			chunkSize = created.chunkSize;
@@ -249,6 +264,7 @@ async function start() {
 				fileName: name,
 				size: picked.size,
 				chunkSize,
+				replaceEpisodeId: props.replaceEpisodeId,
 			});
 		}
 
@@ -283,7 +299,7 @@ async function start() {
 		const result = await completeVideoUpload(uploadId);
 		percent.value = 100;
 		doneBytes.value = picked.size;
-		forgetPending(props.seasonId, name, picked.size);
+		forgetPending(props.seasonId, name, picked.size, props.replaceEpisodeId);
 		phase.value = 'done';
 		uploadId = '';
 		finalResult = result;
@@ -322,7 +338,7 @@ async function abandon() {
 		await deleteUploadSession(id).catch(() => undefined);
 	}
 	if (file.value) {
-		forgetPending(props.seasonId, file.value.name, file.value.size);
+		forgetPending(props.seasonId, file.value.name, file.value.size, props.replaceEpisodeId);
 	}
 	props.dialog.cancel();
 }

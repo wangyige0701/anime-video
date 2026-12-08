@@ -43,6 +43,7 @@
 					:group-title="groupTitleOf.get(season.id) ?? ''"
 					@play="play($event, season, series.value)"
 					@uploaded="handleUploaded"
+					@replaced="handleReplaced"
 				></DetailSeason>
 			</template>
 		</el-collapse>
@@ -80,6 +81,7 @@ import { ElMessage } from 'element-plus';
 import { Fold } from '@element-plus/icons-vue';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
+import type { ReplaceVideoInfo } from '@/@types/upload';
 import { Series } from '@/data/series';
 import { useVideoStore } from '@/stores/video';
 import { WebRoute } from '~shared/web-route-config';
@@ -101,6 +103,8 @@ import { openDialog } from '@/utils/dialog';
 import { usePlayerStore } from '@/stores/player';
 import { useSettingsStore } from '@/stores/settings';
 import { useDraggable } from 'vue-draggable-plus';
+import { getStorageDatabase } from '@/storage';
+import { applyIdMap } from '@/utils/idMigration';
 
 definePage({
 	name: 'Detail',
@@ -535,6 +539,37 @@ async function handleUploaded() {
 	series.value = info;
 	await loadMembers(info);
 	ElMessage.success('视频已上传，已加入这一季');
+}
+
+/**
+ * 换源成功。
+ *
+ * 新文件的文件名变了，集 id 就跟着变——本地库里的播放进度/收藏还挂在旧 id 上，
+ * 因此必须**立刻**应用服务端带回的增量映射，否则这一集播完写的还是旧 id。
+ * 其它设备下次启动时由 `applyPendingIdMap()` 追平同一个 `generatedAt`。
+ */
+async function handleReplaced(info: ReplaceVideoInfo) {
+	try {
+		const database = await getStorageDatabase();
+		await applyIdMap(database, info.idMapPatch);
+	} catch {
+		// 映射失败只影响旧记录能否点开，不能让已经成功的换源变成「操作失败」
+	}
+	// 正在播的是被替换的那一集：旧文件已经不在原位，播下去只能读到旧缓存
+	if (activeEpisodeId.value === info.oldEpisodeId) {
+		void videoBoxRef.value?.close();
+	}
+	// 映射刚落库，重新读一次「最后观看」：被换的正好是那一集时，高亮要跟着新 id 走
+	const lastEpisodeIdValue = await playerStore.getLastEpisodeId();
+	if (lastEpisodeIdValue) {
+		storedLastEpisodeId.value = lastEpisodeIdValue;
+	}
+	const next = await useVideoStore().getSeriesDetail(seriesId);
+	series.value = next;
+	await loadMembers(next);
+	ElMessage.success(
+		info.trashed ? '片源已更换，旧文件已移入回收目录' : '片源已更换（旧文件移动失败，已保留在原目录）',
+	);
 }
 
 async function handleApplied(next: Series) {

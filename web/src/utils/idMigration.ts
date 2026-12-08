@@ -34,6 +34,9 @@ export interface IdMapApplyResult {
  * 另外 `settings` 表里的 `lastSeriesId` 也存的是系列 id（播放器恢复上次会话用），
  * 它不是表主键，需要单独改值——漏掉会让「上次播放」指向已不存在的 id。
  *
+ * 映射会**顺着链走到底**：同一集被换源两次会得到 A→B、B→C 两条记录，只用一跳的
+ * 实现会把离线两轮的设备停在 B 上。环（不该出现）与断链都停在当前值，不会死循环。
+ *
  * 幂等：`settings` 表记录 `idMapAppliedAt`，映射的 `generatedAt` 不比它新时直接跳过。
  * 失败不阻断使用——只影响旧历史能否点开，用户仍可正常浏览。
  */
@@ -76,6 +79,22 @@ interface SettingTableLike {
 	set(row: StorageRow): Promise<boolean>;
 }
 
+/**
+ * 顺着映射走到终点。
+ *
+ * 换源可以发生在同一集上多次（A→B、B→C），也可能与迁移链叠加；只认一跳会让离线
+ * 两轮的设备停在中间那个已经不存在的新 id 上。visited 兜住环，避免脏数据把页面卡死。
+ */
+function resolveId(map: Record<string, string>, id: string) {
+	let current = id;
+	const visited = new Set<string>([current]);
+	while (map[current] && !visited.has(map[current]!)) {
+		current = map[current]!;
+		visited.add(current);
+	}
+	return current;
+}
+
 /** 把 settings 里某个「值是 id」的键按映射改写；其它类型或未命中映射时保持原样 */
 async function migrateSettingValue(settings: SettingTableLike, key: string, keyMap: Record<string, string>) {
 	const row = await settings.get(key);
@@ -83,8 +102,8 @@ async function migrateSettingValue(settings: SettingTableLike, key: string, keyM
 	if (typeof current !== 'string') {
 		return 0;
 	}
-	const next = keyMap[current];
-	if (!next || next === current) {
+	const next = resolveId(keyMap, current);
+	if (next === current) {
 		return 0;
 	}
 	await settings.set({ ...row, key, value: next } as StorageRow);
@@ -123,16 +142,20 @@ async function migrateTable(
 		const next: StorageRow = { ...row };
 		let changed = false;
 
-		const nextKey = keyMap[row.key];
-		if (nextKey && nextKey !== row.key) {
+		const nextKey = resolveId(keyMap, row.key);
+		if (nextKey !== row.key) {
 			next.key = nextKey;
 			changed = true;
 		}
 
 		for (const [column, columnMap] of Object.entries(columns)) {
 			const value = row[column];
-			if (typeof value === 'string' && columnMap[value] && columnMap[value] !== value) {
-				next[column] = columnMap[value];
+			if (typeof value !== 'string') {
+				continue;
+			}
+			const mapped = resolveId(columnMap, value);
+			if (mapped !== value) {
+				next[column] = mapped;
 				changed = true;
 			}
 		}

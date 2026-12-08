@@ -158,4 +158,44 @@ describe('本地 id 重映射', () => {
 		await applyIdMap(database, map);
 		expect(tables.get(STORAGE_TABLE.history)!.rows.get('other-series')?.seriesId).toBe('other-series');
 	});
+
+	it('同一集换源两次（A→B→C）时顺着链走到终点，不停在中间 id', async () => {
+		// 离线两轮的设备：本地还是 A，服务端已经追加了 A→B、B→C
+		const chained: LibraryIdMap = {
+			generatedAt: '2026-12-08T20:00:00.000Z',
+			series: {},
+			seasons: {},
+			episodes: { 'episode-a': 'episode-b', 'episode-b': 'episode-c' },
+		};
+		const { database, tables } = createDatabase({
+			[STORAGE_TABLE.settings]: [] as StorageRow[],
+			[STORAGE_TABLE.episode]: [
+				{ key: 'episode-a', seriesId: 's', seasonId: 'sea', episodeId: 'episode-a', currentTime: 42 },
+			],
+		});
+
+		await applyIdMap(database, chained);
+		const rows = [...tables.get(STORAGE_TABLE.episode)!.rows.values()];
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ key: 'episode-c', episodeId: 'episode-c', currentTime: 42 });
+	});
+
+	it('映射出现环时停在当前值，不无限循环', async () => {
+		const cyclic: LibraryIdMap = {
+			generatedAt: '2026-12-08T20:00:00.000Z',
+			series: {},
+			seasons: {},
+			episodes: { a: 'b', b: 'a' },
+		};
+		const { database, tables } = createDatabase({
+			[STORAGE_TABLE.settings]: [] as StorageRow[],
+			[STORAGE_TABLE.episode]: [{ key: 'a', seriesId: 's', seasonId: 'sea', episodeId: 'a' }],
+		});
+
+		await applyIdMap(database, cyclic);
+		const rows = [...tables.get(STORAGE_TABLE.episode)!.rows.values()];
+		// b→a 会绕回起点：停在 b，只写一行，不产生 a 与 b 互相覆盖的抖动
+		expect(rows).toHaveLength(1);
+		expect(rows[0]!.key).toBe('b');
+	});
 });

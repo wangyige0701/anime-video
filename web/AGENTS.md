@@ -222,6 +222,7 @@
 - 什么时候用抽屉：内容需要滚动、步骤之间来回改、与页面内容并排看（「添加动画 / 添加季」，见 [docs/modules/web/create-entry.md](../docs/modules/web/create-entry.md)）。单纯的短确认仍用对话框。
 - 入口统一走 `components/common/FloatingTools.vue`：页面用 `utils/createEntry.ts` 的 `useCreateEntryAction()` 注册文案与动作，工具组只读注册结果；不要再在顶栏或标题行加平行按钮。
 - **上传**：入口在季标题行（`useEditable()` 同档），流程与续传见 [docs/modules/web/upload.md](../docs/modules/web/upload.md)。三条硬约定：① 上传接口一律带 `silentError: true`，错误由对话框内联显示（否则浮层与对话框各弹一次）；② 分片大小只能用服务端下发的 `chunkSize`，前端换尺寸会让偏移全错；③ 进度条自绘（`.track` / `.fill`），**不要用 `el-progress` 的 `status`**——它把完成态强制染成 Element 绿色，且条身颜色在对话框主题里改不动。
+- **换源走同一个对话框**：集卡片的「更多」菜单给 `UploadVideoDialog` 传 `replaceEpisodeId` / `replaceEpisodeTitle`，落位后服务端会改集 id。收到 `result.replace` 必须**立刻** `applyIdMap(getStorageDatabase(), info.idMapPatch)` 再重取系列——不等刷新，否则这一集播完写的还是旧 id。被替换的集正在播时先 `VideoBox.close()`；续传登记表的键要带上目标集 id，否则同一季里给两集换同一份文件会互相覆盖。
 - **不要露原生滚动条，也要给 `el-scrollbar` 的条子让位**：`el-scrollbar` 的竖条是覆盖层（`absolute`、宽 6px、`right: 2px`），不占布局；滚动区里若有贴右文字（「共 N 条」「N 部」之类），必须给 `__view` 留 8px，否则被啃掉最后一截，看起来像「这一块自己多了个滚动条」。局部横向条（如图片排序条）用 `scrollbar-width: none` + `::-webkit-scrollbar { display: none }` 藏掉原生灰条，不要只写 `scrollbar-width: thin`——Windows 上仍是一条与深色界面不搭的浅色轨道。
 - **图片顺序用排序条，不要在网格上拖**：`VueDraggable`（`vue-draggable-plus`）只绑「已选」数组，拖动直接改数组即改提交顺序；网格点选负责加入/取消，已加入的打勾。排序条上的移除钮靠 `filter=".remove"` 排除，否则按下 × 会先启动拖动。有多个图可选时（`imageSizes` / `imageRefs`）都按这套结构，不要为单个场景另造一套拖拽。
 

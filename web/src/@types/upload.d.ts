@@ -5,11 +5,25 @@
  * 这里只声明链路要用的字段，不复制校验规则。
  */
 
+import type { Episode, LibraryIdMap } from '~types/videos';
+
 export type UploadKind = 'video' | 'image';
 
-/** 创建会话：video 挂季，image 挂系列 */
+/**
+ * 创建会话：video 挂季，image 挂系列。
+ *
+ * `replaceEpisodeId` 有值表示「给这一集换片源」：不新增集，落位后旧文件进回收目录、
+ * 旧 id 上的绑定迁到新 id。`sourceId` 是片源标识（本地上传 `upload`，网络片源 `mikan:<infohash>`）。
+ */
 export type UploadSessionCreateInput =
-	| { kind: 'video'; seasonId: string; fileName: string; size: number }
+	| {
+			kind: 'video';
+			seasonId: string;
+			fileName: string;
+			size: number;
+			replaceEpisodeId?: string;
+			sourceId?: string;
+	  }
 	| { kind: 'image'; seriesId: string; fileName: string; size: number };
 
 export interface UploadSessionCreated {
@@ -28,10 +42,21 @@ export interface UploadSessionView {
 	chunkSize: number;
 	uploadedBytes: number;
 	expiresAt: number;
+	/** 换源会话的目标集；普通上传为 null */
+	replaceEpisodeId: string | null;
 }
 
 export interface UploadChunkResult {
 	received: number;
+}
+
+/** 换源结果：旧 id、迁移后的集与需要立刻应用的 id 映射 */
+export interface ReplaceVideoInfo {
+	oldEpisodeId: string;
+	episode: Episode;
+	idMapPatch: LibraryIdMap;
+	/** 旧文件是否已移入回收目录；false 表示移动失败且旧文件留在原位 */
+	trashed: boolean;
 }
 
 export interface FinalizeVideoResult {
@@ -39,6 +64,8 @@ export interface FinalizeVideoResult {
 	path: string;
 	fileName: string;
 	container: string;
+	/** 换源时才有；新增集时缺省 */
+	replace?: ReplaceVideoInfo;
 }
 
 export interface ImageUploadFailure {

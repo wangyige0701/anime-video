@@ -73,6 +73,27 @@
 								<LastViewedIcon />
 							</el-icon>
 						</el-tooltip>
+						<!--
+							更多操作：更换片源这类「改动这一集」的动作都收在这里，
+							P9 的「复制磁力 / 交给下载器」也挂同一个菜单，不再往集号行堆按钮。
+						-->
+						<el-dropdown
+							v-if="editable"
+							class="episode-more"
+							trigger="click"
+							placement="bottom-end"
+							@command="runEpisodeCommand($event, episode)"
+							@click.stop
+						>
+							<button class="more" type="button" title="更多操作" @click.stop>
+								<el-icon :size="14"><MoreFilled /></el-icon>
+							</button>
+							<template #dropdown>
+								<el-dropdown-menu>
+									<el-dropdown-item command="replace">更换片源</el-dropdown-item>
+								</el-dropdown-menu>
+							</template>
+						</el-dropdown>
 					</span>
 					<div class="episode-title" @click="stopEditClick">
 						<TextEditor
@@ -93,8 +114,8 @@
 import { isUndefined } from '@wang-yige/utils';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
-import { Rank, Upload } from '@element-plus/icons-vue';
-import type { FinalizeVideoResult } from '@/@types/upload';
+import { MoreFilled, Rank, Upload } from '@element-plus/icons-vue';
+import type { FinalizeVideoResult, ReplaceVideoInfo } from '@/@types/upload';
 import UploadVideoDialog from '@/components/library/UploadVideoDialog.vue';
 import { openDialog } from '@/utils/dialog';
 import { useEditable } from '@/utils/permission';
@@ -125,6 +146,8 @@ const emit = defineEmits<{
 	(e: 'play', episode: Episode): void;
 	/** 上传成功：详情页需要重取系列（新集是扫描出来的，本地数组不会自己长） */
 	(e: 'uploaded', result: FinalizeVideoResult): void;
+	/** 换源成功：新集换了 id，详情页要重取系列并应用 id 映射 */
+	(e: 'replaced', info: ReplaceVideoInfo): void;
 }>();
 
 /**
@@ -142,6 +165,36 @@ async function uploadVideo() {
 	}).catch(() => null);
 	if (result) {
 		emit('uploaded', result);
+	}
+}
+
+/** 集卡片的更多菜单：目前只有「更换片源」，后续动作也走这里分发 */
+async function runEpisodeCommand(command: string, episode: Episode) {
+	if (command === 'replace') {
+		await replaceEpisode(episode);
+	}
+}
+
+/**
+ * 更换某一集的片源。
+ *
+ * 同一套上传对话框，只是带上目标集 id：服务端会落位新文件、把旧文件移入回收目录，
+ * 并把旧 id 的绑定迁到新 id。结果里的 `replace` 由详情页处理（重取系列 + 应用 id 映射）。
+ */
+async function replaceEpisode(episode: Episode) {
+	const result = await openDialog<FinalizeVideoResult>({
+		component: UploadVideoDialog,
+		title: '更换片源',
+		dialogProps: { width: '560px', closeOnClickModal: false },
+		componentProps: {
+			seasonId: props.season.id,
+			seasonTitle: props.season.title,
+			replaceEpisodeId: episode.id,
+			replaceEpisodeTitle: episode.title,
+		},
+	}).catch(() => null);
+	if (result?.replace) {
+		emit('replaced', result.replace);
 	}
 }
 
@@ -564,6 +617,44 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	.kind--busy {
 		pointer-events: none;
 		opacity: 0.6;
+	}
+
+	/**
+	 * 更多操作入口。
+	 *
+	 * 与集类型标签同一档：默认透明，悬停或激活才露出——集卡片的主角是标题，
+	 * 每张都挂一个可见按钮会把列表变成工具条。触屏设备常显，否则 hover 不出来就点不到。
+	 */
+	.episode-more {
+		flex-shrink: 0;
+		opacity: 0;
+		transition: opacity 0.2s ease;
+	}
+
+	&:hover .episode-more,
+	&.active .episode-more {
+		opacity: 1;
+	}
+
+	@include device.coarse-pointer {
+		.episode-more {
+			opacity: 1;
+		}
+	}
+
+	.more {
+		display: flex;
+		align-items: center;
+		padding: 2px;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: map.get(token.$theme, 'l-7');
+		cursor: pointer;
+		transition: color 0.15s ease;
+		&:hover {
+			color: token.$text-color-primary;
+		}
 	}
 	.episode-title {
 		flex: 1;

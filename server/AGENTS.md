@@ -329,7 +329,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 1. `requestLog()`：生成 request ID、设置 `ctx.log` 和 `x-request-id`，请求完成后记录访问摘要。
 2. `error()`：捕获 `ApiError` 和未知异常，映射状态、类型与响应体。
 3. `koa-body`：解析请求体。
-4. `response()`：挂载 `ctx.Success()`、`ctx.Failed()` 等统一 JSON 响应辅助。
+4. `response()`：挂载 `ctx.Success()`、`ctx.Failed()` 等统一 JSON 响应辅助；方法清单见 `RESPONSE_HELPERS`，`success` 由状态码自行判定，`Ok` / `BadRequest` 只是别名。
 5. `hostGuard()`：`Host` 头必须是本机名字（开启 `trustProxy` 时额外接受 `allowedProxyHosts`），挡住 DNS rebinding，详见「Host 校验」。
 6. `cors()`：只回显与 API 同主机的来源；放在 CSRF 之前，被拒绝的响应也能带上来源头。
 7. `appToken()`：设备配对校验，回环与 `OPTIONS` 放行；`pairing.enabled=false` 时局域网全拒（仅放行 `/pair/status`）。
@@ -349,6 +349,8 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - path/query/body 参数优先通过 `@Inject()`、注入转换函数和 `@Validate()` 校验；复杂 body 使用 Zod schema。
 - 特殊响应使用 `@ResponseHeader()` 声明固定响应头。
 - 普通 API 返回 `ctx.Success(data)` 等统一结构；媒体、SSE、文件流等协议响应按现有接口直接返回或操作 ctx。
+- **响应码只有两处来源**：成功走 `ctx.<状态>` 辅助方法，失败 `throw new ApiError(Status.xxx, 原因)` 交给 `error()`。控制器/装饰器内不要自己拼 `new Response(...)`、不要直接写 `ctx.status = 4xx`，否则信封与 `content-type` 会和统一通道不一致（前端只认 `text/plain` 的业务原因）。
+- **新增 `Status` 成员必须三处同步**：`shared/http-status.ts` 的枚举值、`server/middlewares/response.ts` 的 `RESPONSE_HELPERS`、`server/koa-response.d.ts` 的 `DefaultContext` 声明。`test/server/response-helper.test.ts` 会比对枚举与两张清单，漏一处即失败；确实无 JSON 响应体的协议码（如 204、405）请写进该测试的 `PROTOCOL_ONLY` 并注明原因。
 
 参数校验应在进入数据/HLS 核心逻辑前完成。可复用校验放入装饰器或明确的校验函数；业务不存在使用 `ApiError`/`NotFoundError` 交给 error 中间件，不能在每个接口里自行拼接不同格式的错误响应。
 

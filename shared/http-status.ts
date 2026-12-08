@@ -1,9 +1,13 @@
 export enum Status {
 	Success = 200,
+	/** 无响应体：CORS 预检成功即结束，不需要 JSON 封装 */
+	NoContent = 204,
 	Failed = 400,
 	Unauthorized = 401,
 	Forbidden = 403,
 	NotFound = 404,
+	/** 路径存在但方法不被支持（下载页只认 GET/HEAD） */
+	MethodNotAllowed = 405,
 	/** 目标已存在或状态冲突（同名目录、上传文件名重复） */
 	Conflict = 409,
 	/** 资源曾经存在但已失效（上传会话过期或服务重启后丢失） */

@@ -1,4 +1,5 @@
 import type { Middleware } from 'koa';
+import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
 import { createLogger } from './logger';
 
@@ -36,7 +37,7 @@ export function error(): Middleware {
 
 			const error = caught instanceof Error ? caught : new Error(String(caught));
 			log.error({ event: 'http.request.failed', err: error }, 'Unhandled request error');
-			ctx.status = 500;
+			ctx.status = Status.InternalServerError;
 			ctx.type = 'text/plain';
 			ctx.body = 'Internal Server Error';
 		}

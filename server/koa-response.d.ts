@@ -15,7 +15,13 @@ declare module 'koa' {
 		Unauthorized: KoaResponse;
 		Forbidden: KoaResponse;
 		NotFound: KoaResponse;
+		Conflict: KoaResponse;
+		Gone: KoaResponse;
+		TooManyRequests: KoaResponse;
 		InternalServerError: KoaResponse;
 		BadGateway: KoaResponse;
+		ServiceUnavailable: KoaResponse;
+		GatewayTimeout: KoaResponse;
+		InsufficientStorage: KoaResponse;
 	}
 }

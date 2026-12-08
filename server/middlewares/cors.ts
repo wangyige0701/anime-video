@@ -1,4 +1,5 @@
 import type { Middleware } from 'koa';
+import { Status } from '~shared/http-status';
 import { CSRF_HEADER } from '~shared/csrf';
 import { APP_TOKEN_HEADER } from '~shared/pairing';
 import { isAllowedSource } from '~server/src/security/csrf';
@@ -42,6 +43,6 @@ export function cors(): Middleware {
 			ctx.get('access-control-request-headers') || `${CSRF_HEADER}, ${APP_TOKEN_HEADER}`,
 		);
 		ctx.set('Access-Control-Max-Age', MAX_AGE);
-		ctx.status = 204;
+		ctx.status = Status.NoContent;
 	};
 }

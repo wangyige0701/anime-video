@@ -1,4 +1,5 @@
 import type { Middleware } from 'koa';
+import { Status } from '~shared/http-status';
 import { openDownloadStream, readDownloadInfo } from './info';
 import { renderDownloadPage } from './page';
 
@@ -32,7 +33,7 @@ export function downloadFiles(): Middleware {
 			return await next();
 		}
 		if (ctx.method !== 'GET' && ctx.method !== 'HEAD') {
-			ctx.status = 405;
+			ctx.status = Status.MethodNotAllowed;
 			ctx.set('Allow', 'GET, HEAD');
 			ctx.body = 'Method Not Allowed';
 			return;
@@ -63,7 +64,7 @@ export function downloadFiles(): Middleware {
 		}
 
 		if (!info.available || !info.filePath) {
-			ctx.status = 404;
+			ctx.status = Status.NotFound;
 			ctx.body = '安装包尚未提供';
 			return;
 		}
@@ -80,10 +81,10 @@ export function downloadFiles(): Middleware {
 			// Koa 把 null body 归一成 204，HEAD 要的是「200 + 正确的 Content-Length」
 			ctx.body = Buffer.alloc(0);
 			ctx.set('Content-Length', String(info.sizeBytes));
-			ctx.status = 200;
+			ctx.status = Status.Success;
 			return;
 		}
-		ctx.status = 200;
+		ctx.status = Status.Success;
 		ctx.length = info.sizeBytes;
 		// 路径由 `readDownloadInfo()` 在服务端选定，URL 里没有文件名可拼
 		ctx.body = openDownloadStream(info.filePath);

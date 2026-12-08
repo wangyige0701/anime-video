@@ -1,6 +1,7 @@
 import type Koa from 'koa';
 import { createPromise } from '@wang-yige/utils';
 import { Context, Controller, HttpMethod, ResponseHeader, Singleton } from 'koa-use-decorator-router';
+import { Status } from '~shared/http-status';
 import { ServerRoot } from '~shared/server-route-config';
 import { EVENT_TYPES } from '~shared/events';
 import { eventBus } from '~server/src/event/bus';
@@ -28,8 +29,8 @@ export class EventsController {
 	@ResponseHeader('Connection', 'keep-alive')
 	@ResponseHeader('X-Accel-Buffering', 'no')
 	public async streamEvents(@Context() ctx: Koa.Context) {
-		// SSE 直接写原始响应流，不交给 Koa 的响应体处理
-		ctx.status = 200;
+		// SSE 直接写原始响应流，不交给 Koa 的响应体处理；状态码仍取 `Status`，不写字面量
+		ctx.status = Status.Success;
 		ctx.respond = false;
 		ctx.req.setTimeout(0);
 		ctx.res.flushHeaders();

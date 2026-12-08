@@ -1,7 +1,6 @@
 import { createMiddlewareDecorator } from 'koa-use-decorator-router';
 import z from 'zod';
 import { Status } from '~shared/http-status';
-import { Response } from '~server/middlewares/response';
 import { ApiError } from '~server/src/error';
 
 /** 只取校验结果里真正用得到的两项，不绑定 zod 的内部类型 */
@@ -37,7 +36,9 @@ export function Validate(getSchema: (zod: typeof z) => z.ZodSchema) {
 		const result = schema.safeParse(body);
 		if (!result.success) {
 			const message = formatValidationMessage(result.error.issues);
-			throw new ApiError(Status.Failed, new Response(null, Status.Failed, false, message));
+			// 走 ApiError 的纯文本响应体，和其余业务错误同一个通道；
+			// 自己拼 `new Response()` 会变成「text/plain 却装着 JSON」，前端读不出原因
+			throw new ApiError(Status.Failed, message);
 		}
 
 		ctx.request.body = result.data as any;

@@ -6,7 +6,6 @@ import { Status } from '~shared/http-status';
 import { ServerRoot } from '~shared/server-route-config';
 import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
-import { Response } from '~server/middlewares/response';
 import { ApiError } from '~server/src/error';
 import { isDirectory } from '~server/src/utils/fs';
 
@@ -55,5 +54,6 @@ async function normalizeDirectories(directories: string[]) {
 }
 
 function badDirectoryRequest(message: string) {
-	return new ApiError(Status.Failed, new Response(null, Status.Failed, false, message));
+	// 错误统一由 ApiError + error() 中间件产出纯文本响应体，控制器不再自己拼响应结构
+	return new ApiError(Status.Failed, message);
 }

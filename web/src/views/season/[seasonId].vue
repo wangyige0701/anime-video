@@ -81,6 +81,8 @@ import { usePlayerStore } from '@/stores/player';
 import { useSettingsStore } from '@/stores/settings';
 import { refreshEmitter } from '@/events/refresh';
 import { openDialog } from '@/utils/dialog';
+import { uploadSeriesImages, type ImageBatchProgress } from '@/utils/imageUpload';
+import { getSeriesImageName } from '@/utils/series';
 import { createSeasonProfile, emptyProfile, profileFallbackOf } from '@/utils/seasonProfile';
 
 definePage({
@@ -191,7 +193,23 @@ async function updateSeasonTitle(value: string) {
 	await season.value.updateTitle(title);
 }
 
-/** 打开图片排序面板：只调本季图集的顺序（空图集时按钮不会出现） */
+/**
+ * 上传图片。
+ *
+ * 图片一律落在**系列目录**的 `.img`（服务端按 `seriesId` 反查），季图集存的只是引用；
+ * 本页的面板上传后会立刻出现在顺序里，点「保存」才把引用写进本季图集。
+ */
+async function uploadImages(files: File[], onProgress: (progress: ImageBatchProgress) => void) {
+	return await uploadSeriesImages(seriesId.value, hostSeries.value?.path ?? '', files, onProgress);
+}
+
+/**
+ * 打开图片管理面板：上传 + 本季图集顺序。
+ *
+ * 面板里的图片是**绝对路径**（与展示层一致），而季图集接口收的是 `.img/` 引用，
+ * 提交前必须逐项转换——反斜杠形式的 `.img\a.jpg` 会被服务端的 `isImageReference()`
+ * 整条丢弃，请求仍返回 200，表现成「排完序刷新又回弹」。
+ */
 async function openImageManage() {
 	if (status.waiting) {
 		return;
@@ -199,13 +217,18 @@ async function openImageManage() {
 	try {
 		await openDialog<string[]>({
 			component: DetailImageManage,
-			title: '调整本季图片顺序',
+			title: '管理本季图片',
 			dialogProps: { width: '720px' },
 			componentProps: {
 				images: [...displayImages.value],
+				upload: uploadImages,
 				commit: async (images: string[]) => {
+					const directory = hostSeries.value?.path ?? '';
+					if (!directory) {
+						return false;
+					}
 					try {
-						await season.value.updateImages(images);
+						await season.value.updateImages(images.map((image) => getSeriesImageName(directory, image)));
 						return true;
 					} catch {
 						// 失败提示由 API 拦截器统一给出，面板保持打开

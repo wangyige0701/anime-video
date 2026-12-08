@@ -96,11 +96,13 @@ import DetailImageManage from '@/components/detail/DetailImageManage.vue';
 import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
 import { createPlaylist } from '@/player/playlist';
 import { orderDisplayImages, orderMergedSeasons } from '@/utils/seriesMerge';
+import { mergeUnique } from '@/utils/series';
 import { useEditable } from '@/utils/permission';
 import { useDeviceStore } from '@/stores/device';
 import { findSeasonIdOfEpisode } from '@/utils/lastWatched';
 import { refreshEmitter } from '@/events/refresh';
 import { openDialog } from '@/utils/dialog';
+import { uploadSeriesImages, type ImageBatchProgress } from '@/utils/imageUpload';
 import { usePlayerStore } from '@/stores/player';
 import { useSettingsStore } from '@/stores/settings';
 import { useDraggable } from 'vue-draggable-plus';
@@ -427,17 +429,36 @@ async function openImageManage() {
 	try {
 		await openDialog<string[]>({
 			component: DetailImageManage,
-			title: '调整图片顺序',
+			title: '管理图片',
 			dialogProps: { width: '720px' },
 			componentProps: {
 				images: [...displayImages.value],
 				merged: memberGroups.value.length > 0,
 				commit: commitImageOrder,
+				upload: uploadImages,
 			},
 		});
 	} catch {
 		// 取消/关闭是正常路径，写入失败由 API 拦截器统一提示
 	}
+}
+
+/**
+ * 上传图片到本系列。
+ *
+ * 上传目标是**主系列**的 `.img`：合并组的图片顺序本来就是「主系列 + 成员」的并集，
+ * 新图落在主系列即可，保存顺序时由统一图序接口分回各系列。
+ *
+ * 服务端已经写进图集，这里只需把本地图集对齐（不发请求）：面板要把新图挂进本地顺序，
+ * 首页与详情页的封面也才跟着变。
+ */
+async function uploadImages(files: File[], onProgress: (progress: ImageBatchProgress) => void) {
+	const result = await uploadSeriesImages(seriesId, series.value.path, files, onProgress);
+	if (result.images.length) {
+		series.value.syncImages(mergeUnique(series.value.images, result.images));
+		refreshEmitter.emit('series', await Series.getAllSeries());
+	}
+	return result;
 }
 
 /**

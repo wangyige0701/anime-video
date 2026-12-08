@@ -33,19 +33,23 @@
 						:hide-on-click-modal="true"
 					></el-image>
 				</template>
+				<!-- 空图集也要有明确说明：否则这里只是一个看不出是什么的灰块 -->
+				<span v-if="!props.images.length" class="empty">暂无图片</span>
 			</div>
 			<!--
-				排序入口贴在海报右上角：单张图片没有顺序可调，因此只在多图时出现。
+				图片管理入口贴在海报右上角：只要可编辑就出现（不限于多图），
+				否则 0 张或 1 张图的系列根本没有地方上传第二张。
 				必须 stop 掉 click，否则会同时触发 el-image 的大图预览。
 			-->
 			<button
-				v-if="props.images.length > 1 && editable"
+				v-if="editable"
 				type="button"
 				class="manage"
-				title="调整图片顺序"
+				title="管理图片（上传 / 排序）"
+				aria-label="管理图片"
 				@click.stop="$emit('manage')"
 			>
-				<el-icon :size="14"><Sort /></el-icon>
+				<el-icon :size="14"><Picture /></el-icon>
 			</button>
 		</div>
 		<div class="dots" v-if="props.images.length > 1">
@@ -63,7 +67,7 @@
 </template>
 
 <script setup lang="ts">
-import { Sort } from '@element-plus/icons-vue';
+import { Picture } from '@element-plus/icons-vue';
 import { useEditable } from '@/utils/permission';
 import { getSeriesPath } from '@/utils/series';
 import { getImageUrl } from '~shared/server-route-config';
@@ -80,7 +84,7 @@ const props = withDefaults(
 const editable = useEditable();
 
 defineEmits<{
-	/** 请求调整图片顺序，由详情页打开排序面板 */
+	/** 请求打开图片管理面板（上传 + 排序），由详情页负责 */
 	(e: 'manage'): void;
 }>();
 
@@ -160,6 +164,7 @@ function autoChangeImage() {
 
 <style scoped lang="scss">
 @use '@/scss/mixin/device.scss' as device;
+@use '@/scss/mixin/text.scss' as text;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 @use '@/scss/mixin/image.scss' as image;
@@ -194,7 +199,17 @@ function autoChangeImage() {
 	flex: auto;
 }
 
-// 悬停才露出排序入口：常驻会一直压在首图上，排序也不是高频操作
+// 空图集的说明：与海报同尺寸居中，界面不至于只剩一块灰色
+.empty {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	@include text.text(0.8125rem, 1.5, map.get(token.$theme, 'l-5'));
+}
+
+// 悬停才露出管理入口：常驻会一直压在首图上，改图集也不是高频操作
 .manage {
 	position: absolute;
 	top: 8px;

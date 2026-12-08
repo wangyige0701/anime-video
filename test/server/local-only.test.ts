@@ -61,6 +61,16 @@ describe('本机专属接口规则', () => {
 		expect(isLocalOnlyRequest('POST', '/data/series/123/bangumi/apply')).toBe(true);
 	});
 
+	it('上传链路整体纳管：会话、分片、完成、放弃与图片入库都在写操作里', () => {
+		expect(isLocalOnlyRequest('POST', '/data/upload/sessions')).toBe(true);
+		expect(isLocalOnlyRequest('PUT', '/data/upload/sessions/abc/chunks/0')).toBe(true);
+		expect(isLocalOnlyRequest('POST', '/data/upload/sessions/abc/complete')).toBe(true);
+		expect(isLocalOnlyRequest('DELETE', '/data/upload/sessions/abc')).toBe(true);
+		expect(isLocalOnlyRequest('POST', '/data/series/1/images/upload')).toBe(true);
+		// 会话状态是只读、无副作用的续传查询：同一台设备要能读回自己的进度
+		expect(isLocalOnlyRequest('GET', '/data/upload/sessions/abc')).toBe(false);
+	});
+
 	it('片库读操作不受限，写操作一律纳入', () => {
 		expect(isLocalOnlyRequest('GET', '/data/series')).toBe(false);
 		expect(isLocalOnlyRequest('GET', '/data/series/123')).toBe(false);
@@ -132,6 +142,18 @@ describe('拦截行为', () => {
 		await expect(run({ method: 'PUT', path: '/data/directories', address: '192.168.1.20' })).rejects.toMatchObject({
 			code: 403,
 		});
+	});
+
+	it('手机长按不了上传：写片库与上传分片都被拒', async () => {
+		await expect(
+			run({ method: 'POST', path: '/data/upload/sessions', address: '192.168.1.20' }),
+		).rejects.toMatchObject({ code: 403 });
+		await expect(
+			run({ method: 'PUT', path: '/data/upload/sessions/abc/chunks/0', address: '192.168.1.20' }),
+		).rejects.toMatchObject({ code: 403 });
+		await expect(
+			run({ method: 'POST', path: '/data/upload/sessions/abc/complete', address: '192.168.1.20' }),
+		).rejects.toMatchObject({ code: 403 });
 	});
 
 	it('管理码配对的局域网设备可以写：NAS 场景下的管理入口', async () => {

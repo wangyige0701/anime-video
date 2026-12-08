@@ -25,7 +25,8 @@ describe('mergeUnique', () => {
 describe('getSeriesImageName', () => {
 	it('Windows 绝对路径截掉系列目录前缀', () => {
 		expect(getSeriesImageName('D:\\video\\某系列', 'D:\\video\\某系列\\cover.jpg')).toBe('cover.jpg');
-		expect(getSeriesImageName('D:\\video\\某系列', 'D:\\video\\某系列\\sub\\cover.jpg')).toBe('sub\\cover.jpg');
+		// 分隔符统一成 `/`：引用会被原样回传给服务端，不能带着反斜杠
+		expect(getSeriesImageName('D:\\video\\某系列', 'D:\\video\\某系列\\sub\\cover.jpg')).toBe('sub/cover.jpg');
 	});
 
 	it('系列目录带尾部分隔符时同样能截断', () => {
@@ -38,7 +39,9 @@ describe('getSeriesImageName', () => {
 	});
 
 	it('.img 目录内的图片保留 `.img/` 前缀，可直接作为引用名回传', () => {
-		expect(getSeriesImageName('D:\\video\\某系列', 'D:\\video\\某系列\\.img\\cover.jpg')).toBe('.img\\cover.jpg');
+		// 必须是正斜杠：服务端 `isImageReference()` 只认 `.img/` 前缀，
+		// 反斜杠形式会被整条丢弃（请求 200、顺序却没写进去）
+		expect(getSeriesImageName('D:\\video\\某系列', 'D:\\video\\某系列\\.img\\cover.jpg')).toBe('.img/cover.jpg');
 		expect(getSeriesImageName('/mnt/video/某系列', '/mnt/video/某系列/.img/cover.jpg')).toBe('.img/cover.jpg');
 	});
 

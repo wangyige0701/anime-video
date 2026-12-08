@@ -24,8 +24,13 @@ export const RATE_LIMITS = {
 	/** 新建系列 / 新建季 */
 	createSeries: 10,
 	createSeason: 10,
-	/** 创建上传会话 */
-	uploadSession: 20,
+	/**
+	 * 创建上传会话。
+	 *
+	 * 一个文件一个会话：图片批量上传一次最多 20 张（`imageUploadCompleteSchema` 的上限），
+	 * 一整个批次就该在一个窗口里过完，所以留 40——20 张图 + 若干视频，再拦脚本与手滑。
+	 */
+	uploadSession: 40,
 	/** 批量下载 Bangumi 封面 */
 	imageDownload: 30,
 	/** 创建抽屉的候选检索（一次可能翻 5 页） */

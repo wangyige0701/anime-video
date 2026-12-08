@@ -42,6 +42,7 @@
 					:last-episode-id="lastEpisodeId"
 					:group-title="groupTitleOf.get(season.id) ?? ''"
 					@play="play($event, season, series.value)"
+					@uploaded="handleUploaded"
 				></DetailSeason>
 			</template>
 		</el-collapse>
@@ -75,6 +76,7 @@
 
 <script setup lang="ts">
 import { isUndefined } from '@wang-yige/utils';
+import { ElMessage } from 'element-plus';
 import { Fold } from '@element-plus/icons-vue';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
@@ -522,6 +524,19 @@ async function handleSeasonCreated() {
  * 优先读缓存，不主动刷新成员，页面上这些季的标题与顺序会一直停在同步前，
  * 必须整页重载才更新。成员刷新失败不阻断主系列：悬空引用会被下次扫描清理。
  */
+/**
+ * 上传完成后重取系列。
+ *
+ * 新集是扫描出来的，本地数组不会自己长；这里不复用 `handleApplied`（它接收一个
+ * 已经是新数据的 `Series`），因为上传只返回 `episodeId`。
+ */
+async function handleUploaded() {
+	const info = await useVideoStore().getSeriesDetail(seriesId);
+	series.value = info;
+	await loadMembers(info);
+	ElMessage.success('视频已上传，已加入这一季');
+}
+
 async function handleApplied(next: Series) {
 	series.value = next;
 	const memberIds = next.mergedIds ?? [];

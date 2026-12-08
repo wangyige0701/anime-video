@@ -17,6 +17,17 @@
 				<span class="count">（共 {{ seasonCount }} 集）</span>
 				<!-- 合并后的系列里，季可能来自不同目录，标出来源才分得清 -->
 				<span v-if="props.groupTitle" class="group">{{ props.groupTitle }}</span>
+				<!-- 上传是写操作，与标题编辑、集类型标记同一档：手机与只读设备不提供 -->
+				<button
+					v-if="editable"
+					class="upload-entry"
+					type="button"
+					title="上传视频到这一季"
+					@click.stop="uploadVideo"
+				>
+					<el-icon :size="14"><Upload /></el-icon>
+					<span>上传</span>
+				</button>
 			</div>
 		</template>
 		<div class="episode-panel" v-loading="status.sorting">
@@ -82,7 +93,10 @@
 import { isUndefined } from '@wang-yige/utils';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
-import { Rank } from '@element-plus/icons-vue';
+import { Rank, Upload } from '@element-plus/icons-vue';
+import type { FinalizeVideoResult } from '@/@types/upload';
+import UploadVideoDialog from '@/components/library/UploadVideoDialog.vue';
+import { openDialog } from '@/utils/dialog';
 import { useEditable } from '@/utils/permission';
 import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
 import { useDraggable } from 'vue-draggable-plus';
@@ -107,9 +121,29 @@ const props = withDefaults(
 /** 标题编辑、集类型标记都是写操作，手机与只读设备上只读 */
 const editable = useEditable();
 
-defineEmits<{
+const emit = defineEmits<{
 	(e: 'play', episode: Episode): void;
+	/** 上传成功：详情页需要重取系列（新集是扫描出来的，本地数组不会自己长） */
+	(e: 'uploaded', result: FinalizeVideoResult): void;
 }>();
+
+/**
+ * 上传视频到这一季。
+ *
+ * 目标季由这里给死（不提供「换个目录」）：上传的语义是「给这一季补一集」，
+ * 能选目录就变成另一个功能，还要重新走一遍路径授权。成功后由详情页重取系列。
+ */
+async function uploadVideo() {
+	const result = await openDialog<FinalizeVideoResult>({
+		component: UploadVideoDialog,
+		title: '上传视频',
+		dialogProps: { width: '560px', closeOnClickModal: false },
+		componentProps: { seasonId: props.season.id, seasonTitle: props.season.title },
+	}).catch(() => null);
+	if (result) {
+		emit('uploaded', result);
+	}
+}
 
 const seasonCount = computed(() => props.season.episodes.length);
 
@@ -371,6 +405,36 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		color: map.get(token.$theme, 'l-6');
 		font-size: 0.75rem;
 		line-height: 1.4;
+	}
+
+	/**
+	 * 上传入口常驻但低调，hover 才提亮。
+	 *
+	 * 每年番动辄两三季，每季都挂一个显眼按钮会把标题行变成工具条；
+	 * 需要它的人会悬停找，不需要的人看不见。
+	 */
+	.upload-entry {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 3px 8px;
+		border: 1px solid transparent;
+		border-radius: 10px;
+		background: none;
+		color: map.get(token.$theme, 'l-6');
+		cursor: pointer;
+		font-size: 0.75rem;
+		line-height: 1.4;
+		transition:
+			color 0.15s ease,
+			border-color 0.15s ease,
+			background-color 0.15s ease;
+
+		&:hover {
+			border-color: map.get(token.$theme, 'l-3');
+			background-color: map.get(token.$theme, 'd-4');
+			color: token.$text-color-primary;
+		}
 	}
 }
 

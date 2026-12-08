@@ -1,10 +1,13 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import { Readable } from 'node:stream';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Series } from '~server/data/series';
 import { LibraryRoot } from '~server/data/library';
 import { createSeason, createSeries, listLibraryRoots } from '~server/src/library/create';
+import { writeUploadChunk } from '~server/src/upload/chunks';
+import { createUploadSession, dropUploadSession, resetUploadSessions } from '~server/src/upload/session';
 import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/src/schema/library-create';
 
 /**
@@ -292,5 +295,59 @@ describe('复用已有图片', () => {
 				noopLog,
 			),
 		).rejects.toMatchObject({ code: 400 });
+	});
+});
+
+describe('上传会话落在季目录', () => {
+	beforeEach(() => {
+		resetUploadSessions();
+	});
+
+	it('临时文件出现在季目录且以点开头，不做 rename、不生成正式视频', async () => {
+		const root = await makeRoot('upload-session');
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+		const season = await Series.getSeasonById(created.season.id);
+
+		const session = createUploadSession({
+			kind: 'video',
+			targetDir: season.getDirectory(),
+			fileName: '第 01 集.mkv',
+			size: 8,
+			chunkSize: 8,
+		});
+		await writeUploadChunk(session.uploadId, 0, Readable.from([Buffer.alloc(8)]));
+
+		const entries = await fs.readdir(season.getDirectory());
+		// 点开头 → 扫描不登记；此刻也不该出现同名正式文件（落位在 P8②）
+		expect(entries.some((name) => name === '第 01 集.mkv')).toBe(false);
+		expect(entries.some((name) => name.startsWith('.upload-') && name.endsWith('.part'))).toBe(true);
+		expect((await fs.stat(session.partPath)).size).toBe(8);
+	});
+
+	it('放弃上传后季目录回到原样', async () => {
+		const root = await makeRoot('upload-drop');
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+		const season = await Series.getSeasonById(created.season.id);
+
+		const session = createUploadSession({
+			kind: 'video',
+			targetDir: season.getDirectory(),
+			fileName: '第 01 集.mkv',
+			size: 8,
+			chunkSize: 8,
+		});
+		await writeUploadChunk(session.uploadId, 0, Readable.from([Buffer.alloc(8)]));
+		await fs.rm(session.partPath, { force: true });
+		dropUploadSession(session.uploadId);
+
+		expect(await fs.readdir(season.getDirectory())).toEqual([]);
 	});
 });

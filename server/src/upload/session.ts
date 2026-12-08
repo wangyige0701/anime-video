@@ -1,0 +1,189 @@
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { Status } from '~shared/http-status';
+import { UPLOAD_ACTIVE_SESSION_MAX, UPLOAD_SESSION_TTL_MS } from '~shared/upload-limits';
+import { ApiError } from '~server/src/error';
+
+/**
+ * 上传会话表（**只在进程内存**）。
+ *
+ * 磁盘上只有 `.part` 临时文件，没有会话状态：服务重启后旧 `uploadId` 一律 410，
+ * 前端提示重新上传。不做跨重启续传是设计里定过的取舍——落盘状态要维护版本、清理与
+ * 半死会话，而用户重开一次上传的成本远低于此。
+ *
+ * 会话不碰数据层：目标目录由 controller 解析后传进来，这样「解析目标 + 越权拒绝」
+ * 能单独测，会话表也能单独测。
+ */
+
+export type UploadKind = 'video' | 'image';
+
+export interface UploadSession {
+	uploadId: string;
+	kind: UploadKind;
+	/** 落位目标目录（绝对路径，调用方已过 `assertUserWritablePath`） */
+	targetDir: string;
+	/** 临时文件完整路径：`<目标>/.upload-<uploadId>.part` */
+	partPath: string;
+	/** 归一化后的最终文件名（不含目录） */
+	fileName: string;
+	/** 声明的总字节数 */
+	size: number;
+	/** 单片字节数，由服务端决定，前端必须按它切 */
+	chunkSize: number;
+	/** 已累计写入的字节数 */
+	received: number;
+	createdAt: number;
+	/** 最后一次活动时间；TTL 从这里算，长上传不会中途过期 */
+	lastActiveAt: number;
+}
+
+export interface CreateUploadSessionInput {
+	kind: UploadKind;
+	targetDir: string;
+	fileName: string;
+	size: number;
+	chunkSize: number;
+}
+
+const sessions = new Map<string, UploadSession>();
+
+/**
+ * 每个会话一把串行锁。
+ *
+ * 分片写入是「读 received → 写盘 → 更新 received」，两个并发 PUT 会读到同一个 received，
+ * 结果两片都通过偏移校验、文件里却按到达顺序拼接。前端是顺序传的，但网络重试、
+ * 用户开两个标签页都能造出并发——这里用 Promise 链把同一会话的写入排队。
+ */
+const locks = new Map<string, Promise<unknown>>();
+
+/** 会话有效期：从最后一次活动算 */
+export function expiresAtOf(session: UploadSession) {
+	return session.lastActiveAt + UPLOAD_SESSION_TTL_MS;
+}
+
+function expired(session: UploadSession, now: number) {
+	return now >= expiresAtOf(session);
+}
+
+/** 清掉过期会话并返回删除数量；写分片与创建会话时顺手调用，不需要定时器 */
+export function pruneUploadSessions(now = Date.now()) {
+	let removed = 0;
+	for (const [id, session] of sessions) {
+		if (expired(session, now)) {
+			sessions.delete(id);
+			removed++;
+		}
+	}
+	return removed;
+}
+
+/**
+ * 创建会话。
+ *
+ * `targetDir` 必须先由调用方校验（存在、可写、不是 `.data`）；这里只负责生成 id 与临时路径。
+ * 超过上限时先清过期，仍然满就 429——不是「配额」，是防止无界内存。
+ */
+export function createUploadSession(input: CreateUploadSessionInput, now = Date.now()): UploadSession {
+	pruneUploadSessions(now);
+	if (sessions.size >= UPLOAD_ACTIVE_SESSION_MAX) {
+		throw new ApiError(
+			Status.TooManyRequests,
+			'同时进行的上传过多，请等前面的上传结束或取消后再试',
+			'同时进行的上传过多，请等前面的上传结束或取消后再试',
+		);
+	}
+	const uploadId = randomUUID().replace(/-/g, '');
+	const session: UploadSession = {
+		uploadId,
+		kind: input.kind,
+		targetDir: input.targetDir,
+		partPath: path.join(input.targetDir, `.upload-${uploadId}.part`),
+		fileName: input.fileName,
+		size: input.size,
+		chunkSize: input.chunkSize,
+		received: 0,
+		createdAt: now,
+		lastActiveAt: now,
+	};
+	sessions.set(uploadId, session);
+	return session;
+}
+
+/**
+ * 取会话。
+ *
+ * 过期与「从来没有过」必须区分：前者 410（重传即可），后者 404（客户端传错了 id）。
+ * 混成一个码会让前端无法决定是「提示续传失败」还是「程序出错」。
+ */
+export function requireUploadSession(uploadId: string, now = Date.now()): UploadSession {
+	const session = sessions.get(uploadId);
+	if (!session) {
+		throw new ApiError(Status.NotFound, '上传会话不存在', '上传会话不存在');
+	}
+	if (expired(session, now)) {
+		sessions.delete(uploadId);
+		throw new ApiError(
+			Status.Gone,
+			'上传会话已过期（30 分钟无活动），请重新开始上传',
+			'上传会话已过期（30 分钟无活动），请重新开始上传',
+		);
+	}
+	return session;
+}
+
+/**
+ * 取会话（不抛错版本）。
+ *
+ * 只给「放弃上传」用：会话过期后用户仍可能点「取消」，那时不该回 410 让前端以为
+ * 取消失败——要删的东西本来就不在了，按成功处理。
+ */
+export function findUploadSession(uploadId: string, now = Date.now()): UploadSession | null {
+	const session = sessions.get(uploadId);
+	if (!session) {
+		return null;
+	}
+	if (expired(session, now)) {
+		sessions.delete(uploadId);
+		return null;
+	}
+	return session;
+}
+
+/** 续期：写分片成功后调用，避免长上传在 30 分钟处被判过期 */
+export function touchUploadSession(session: UploadSession, now = Date.now()) {
+	session.lastActiveAt = now;
+}
+
+/** 放弃会话：调用方负责删 `.part`，这里只管内存 */
+export function dropUploadSession(uploadId: string) {
+	locks.delete(uploadId);
+	return sessions.delete(uploadId);
+}
+
+/**
+ * 同一会话的写入串行化。
+ *
+ * 前一个任务失败不影响后一个继续排队（`then(task, task)`），否则一次失败会让后续分片
+ * 全部吊死在 rejected 链上。
+ */
+export function withUploadSessionLock<T>(uploadId: string, task: () => Promise<T>): Promise<T> {
+	const previous = locks.get(uploadId) ?? Promise.resolve();
+	const next = previous.then(task, task);
+	// 锁本身不抛出：否则 unhandled rejection；错误由 `next` 的调用方拿
+	locks.set(
+		uploadId,
+		next.catch(() => undefined),
+	);
+	return next;
+}
+
+/** 当前会话数（测试与诊断用，不对外暴露） */
+export function uploadSessionCount() {
+	return sessions.size;
+}
+
+/** 清空会话表；测试用例之间必须调用，否则会话跨用例泄漏 */
+export function resetUploadSessions() {
+	sessions.clear();
+	locks.clear();
+}

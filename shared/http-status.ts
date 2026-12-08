@@ -6,6 +6,8 @@ export enum Status {
 	NotFound = 404,
 	/** 目标已存在或状态冲突（同名目录、上传文件名重复） */
 	Conflict = 409,
+	/** 资源曾经存在但已失效（上传会话过期或服务重启后丢失） */
+	Gone = 410,
 	/** 短时间内的重复操作超过上限（新建、上传会话、下载），响应里带剩余秒数 */
 	TooManyRequests = 429,
 	InternalServerError = 500,

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Series } from '~server/data/series';
 import { inspectImage } from '~server/src/integrations/bangumi/images';
+import { assertWritableDirectory } from '~server/src/library/paths';
 import { dropUploadSession, findUploadSession } from './session';
 
 /**
@@ -106,10 +107,17 @@ export async function finalizeImageUploads(seriesId: string, uploadIds: string[]
 			continue;
 		}
 
-		const actual = await fs.stat(session.partPath).then(
-			(stats) => stats.size,
-			() => 0,
-		);
+		const stats = await fs.lstat(session.partPath).catch(() => null);
+		if (!stats || !stats.isFile()) {
+			// 临时文件被删/被换成符号链接：不删会话，用户还能「放弃」或重传
+			result.failed.push({
+				uploadId,
+				fileName: session.fileName,
+				message: '临时文件不存在或不是普通文件，请重新上传',
+			});
+			continue;
+		}
+		const actual = stats.size;
 		if (actual !== session.size) {
 			// 还没传完：保留会话与 `.part`，用户可以续传后再提交
 			result.failed.push({
@@ -137,6 +145,21 @@ export async function finalizeImageUploads(seriesId: string, uploadIds: string[]
 
 		const reference = `.img/upload-${await contentHash(session.partPath)}${extension}`;
 		const target = path.join(session.targetDir, path.basename(reference));
+		// 落位前复核目标目录：会话可能存活 30 分钟，期间 `.img` 被换成指向根外的链接只能在这里拦住
+		if (path.dirname(path.resolve(target)) !== path.resolve(session.targetDir)) {
+			result.failed.push({ uploadId, fileName: session.fileName, message: '图片路径超出目标目录' });
+			continue;
+		}
+		try {
+			await assertWritableDirectory(session.targetDir);
+		} catch (error) {
+			result.failed.push({
+				uploadId,
+				fileName: session.fileName,
+				message: error instanceof Error ? error.message : String(error),
+			});
+			continue;
+		}
 		// 同内容已经存在时直接复用：重复上传同一张图应该幂等，而不是 409
 		if (!(await exists(target))) {
 			await fs.rename(session.partPath, target);

@@ -1,45 +1,53 @@
+import { fileTypeFromFile } from 'file-type';
+
 /**
  * 视频容器嗅探。
  *
- * 上传的「可播放性」检查只做**容器签名**：读文件头几字节判容器，不解析编码、
- * 不调用 ffprobe。理由是这一步发生在请求里，一个 4GB 文件跑 ffprobe 要几秒到几十秒，
+ * 上传的「可播放性」检查只做**容器签名**：识别文件类型，不解析编码、不调用 ffprobe。
+ * 理由是这一步发生在请求里，一个 4GB 文件跑 ffprobe 要几秒到几十秒，
  * 而用户要的只是「别把改了扩展名的 txt 当成视频塞进库里」。
  *
+ * 判定交给 `file-type`（维护中的成熟库，解析各容器的合法头部结构）而不是自己比几个
+ * magic bytes：自己写的版本能认出「看起来像 EBML 的四字节」，认不出「是不是真的 Matroska」。
+ * `fileTypeFromFile()` 只按需读取头部（实测 200MB 文件 1ms），不会把整个视频读进内存。
+ *
  * 认得的容器严格对齐 `config.yaml` 的 `allowedVideoExtensions`：
- * `.mp4/.m4v/.mov` 都是 ftyp、`.mkv/.webm` 都是 EBML、`.flv`、`.avi`。
+ * `.mp4/.m4v/.mov` 都是 ftyp 家族、`.mkv/.webm` 都是 Matroska、`.flv`、`.avi`。
  * 认不出就拒绝——「先落位再发现问题」的代价比一次误拒高得多（库里多出一条永远播不了的集）。
  */
 
 export type VideoContainer = 'mp4' | 'matroska' | 'flv' | 'avi';
 
-/** `ftyp` 在偏移 4，`RIFF....AVI ` 要读到偏移 12，取 16 字节刚好覆盖所有判据 */
-const HEADER_BYTES = 16;
+/**
+ * `file-type` 给出的 MIME → 项目里的容器分组。
+ *
+ * 只映射白名单内的四组：其它视频类型（MPEG-TS、ASF 等）同样会被 `file-type` 认出来，
+ * 但它们不在 `allowedVideoExtensions` 里，落位后播不了，必须当作「认不出」拒绝。
+ */
+const CONTAINER_BY_MIME: ReadonlyMap<string, VideoContainer> = new Map([
+	['video/mp4', 'mp4'],
+	['video/x-m4v', 'mp4'],
+	['video/quicktime', 'mp4'],
+	['video/x-matroska', 'matroska'],
+	['video/webm', 'matroska'],
+	['video/x-flv', 'flv'],
+	['video/vnd.avi', 'avi'],
+	['video/x-msvideo', 'avi'],
+]);
 
 /**
- * 从文件头判容器；不认识的返回 `null`。
+ * 从文件判容器；不认识的返回 `null`。
  *
- * 纯函数，方便单测直接喂字节：不要在这里读文件，I/O 与判定分开才能把边界写全。
+ * 读取异常（文件不存在、中途被删）同样返回 `null`，交给调用方的错误文案统一处理：
+ * 这里不需要区分「不是视频」和「读不到」，两者对用户都是「这份文件不能用」。
  */
-export function detectVideoContainer(header: Buffer): VideoContainer | null {
-	if (header.length < HEADER_BYTES) {
+export async function detectVideoContainer(target: string): Promise<VideoContainer | null> {
+	try {
+		const type = await fileTypeFromFile(target);
+		return type ? (CONTAINER_BY_MIME.get(type.mime) ?? null) : null;
+	} catch {
 		return null;
 	}
-	// MP4 家族：box 长度（4 字节）+ 'ftyp'（含 .m4v / .mov）
-	if (header.toString('latin1', 4, 8) === 'ftyp') {
-		return 'mp4';
-	}
-	// Matroska 的 EBML 头，14 42 86 81 之后才是 doctype（mkv / webm）
-	if (header[0] === 0x1a && header[1] === 0x45 && header[2] === 0xdf && header[3] === 0xa3) {
-		return 'matroska';
-	}
-	if (header.toString('latin1', 0, 3) === 'FLV') {
-		return 'flv';
-	}
-	// RIFF + 4 字节长度 + 'AVI '：长度是变长的，只能按固定偏移比
-	if (header.toString('latin1', 0, 4) === 'RIFF' && header.toString('latin1', 8, 12) === 'AVI ') {
-		return 'avi';
-	}
-	return null;
 }
 
 /** 容器名给人看的形式，错误文案里用 */

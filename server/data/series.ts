@@ -13,6 +13,7 @@ import { ApiError } from '~server/src/error';
 import { NotFoundError } from '~server/src/error/notFound';
 import { isDirectory, isFileExist } from '~server/src/utils/fs';
 import { normalizeMergeGroups } from '~server/src/utils/merge-groups';
+import { assertWritableDirectory } from '~server/src/library/paths';
 import { applyExplicitOrder } from '~shared/series-order';
 import { Season } from './season';
 import { Episode } from './episode';
@@ -1118,6 +1119,9 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			throw new ApiError(Status.Failed, message, message);
 		}
 		const directory = path.join(this.directory, '.img');
+		// `.img` 可能是指向库外的 Junction（用户手工换过、同步工具误建）：
+		// 写之前按 realpath 复核，图片不能落到配置目录以外
+		await assertWritableDirectory(directory);
 		await fs.mkdir(directory, { recursive: true });
 		const target = path.join(this.directory, reference);
 		const temporary = path.join(

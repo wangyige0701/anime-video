@@ -33,12 +33,17 @@ function reject(message: string): never {
 	throw new ApiError(Status.Failed, message, message);
 }
 
-/** 文件大小；不存在按 0 算（首片之前还没有 `.part`） */
-async function fileSizeOf(target: string) {
+/**
+ * 临时文件状态：不存在返回 null。
+ *
+ * 用 `lstat` 而不是 `stat`：`.part` 可能被人换成指向别处的符号链接，`stat` 会看到目标文件
+ * 的大小并把偏移校验放过去，随后 `open('a')` 直接把分片追加到那个文件上。
+ */
+async function partStats(target: string) {
 	try {
-		return (await fs.stat(target)).size;
+		return await fs.lstat(target);
 	} catch {
-		return 0;
+		return null;
 	}
 }
 
@@ -72,7 +77,11 @@ async function appendChunk(
 
 	// 先探测再 open：偏移不对时不该顺手创建一个空 `.part`（那会让「还没开始传」
 	// 和「传错了位置」都留下同一个空文件，清理时也分不清）
-	const actual = await fileSizeOf(session.partPath);
+	const stats = await partStats(session.partPath);
+	if (stats && !stats.isFile()) {
+		return reject('临时文件不是普通文件：请放弃这次上传后重试');
+	}
+	const actual = stats?.size ?? 0;
 	session.received = actual;
 	if (actual !== expected) {
 		return conflict(`分片顺序不对：第 ${index} 片应从第 ${expected} 字节开始，当前文件已有 ${actual} 字节`);

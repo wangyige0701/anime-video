@@ -5,11 +5,14 @@ import { afterAll, describe, expect, it } from 'vitest';
 import {
 	DATA_DIR_NAME,
 	LIBRARY_FILE_NAME,
+	TRASH_DIR_NAME,
 	assertUserReadablePath,
 	assertUserWritablePath,
 	dataDirOf,
 	isDataDirPath,
+	isInternalDirPath,
 	libraryFileOf,
+	trashEpisodesDirOf,
 } from '~server/src/library/paths';
 
 describe('库内数据目录路径判定', () => {
@@ -47,6 +50,39 @@ describe('库内数据目录路径判定', () => {
 		const root = path.resolve(os.tmpdir(), 'anime-video-paths');
 		expect(dataDirOf(root)).toBe(path.join(root, DATA_DIR_NAME));
 		expect(libraryFileOf(root)).toBe(path.join(root, DATA_DIR_NAME, LIBRARY_FILE_NAME));
+		expect(trashEpisodesDirOf(root)).toBe(path.join(root, TRASH_DIR_NAME, 'episodes'));
+	});
+});
+
+/**
+ * 内部目录不是「所有点目录」：`.img` 是用户的图片库，必须可读写；
+ * `.trash` 是换源留下的旧文件，任何 HTTP 读写入口都不该进去。
+ */
+describe('内部目录边界', () => {
+	it('.data 与 .trash 都算内部目录，.img 不算', () => {
+		expect(isInternalDirPath('/media/.data/library.json')).toBe(true);
+		expect(isInternalDirPath('/media/.trash/episodes/a.mp4')).toBe(true);
+		expect(isInternalDirPath('/media/.TRASH/episodes/a.mp4')).toBe(true);
+		expect(isInternalDirPath('/media/某动画/.img/cover.jpg')).toBe(false);
+		expect(isInternalDirPath('/media/某动画/.trashcan/a.mp4')).toBe(false);
+	});
+
+	it('.trash 既不可写也不可读（读按不存在处理）', () => {
+		const trashed = path.join('D:', 'media', '.trash', 'episodes', '20261208201500-第 01 集.mp4');
+		try {
+			assertUserWritablePath(trashed);
+			throw new Error('应当抛出 403');
+		} catch (error) {
+			expect((error as { code?: number }).code).toBe(403);
+		}
+		try {
+			assertUserReadablePath(trashed);
+			throw new Error('应当抛出 404');
+		} catch (error) {
+			expect((error as { code?: number }).code).toBe(404);
+		}
+		// `.img` 里的图片仍然可读：它是用户内容
+		expect(() => assertUserReadablePath(path.join('D:', 'media', '某动画', '.img', 'cover.jpg'))).not.toThrow();
 	});
 });
 

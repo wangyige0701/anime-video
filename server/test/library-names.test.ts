@@ -31,9 +31,14 @@ describe('目录名策略', () => {
 		for (const name of ['CON', 'con', 'Con.txt', 'PRN', 'AUX', 'NUL', 'COM1', 'LPT9']) {
 			expect(() => normalizeEntryName(name)).toThrow('保留名');
 		}
+		// 点前带空格、以及设备控制台名同样被 Windows 当成保留名
+		for (const name of ['CON .txt', 'CON.', 'conin$', 'CONOUT$.mp4', 'LPT1 .mkv']) {
+			expect(() => normalizeEntryName(name)).toThrow('保留名');
+		}
 		// 只是前缀相同不算保留名
 		expect(normalizeEntryName('CONAN')).toBe('CONAN');
 		expect(normalizeEntryName('COM10')).toBe('COM10');
+		expect(normalizeEntryName('COM1 特别篇.mp4')).toBe('COM1 特别篇.mp4');
 	});
 
 	it('拒绝超长名称，按字符数而不是字节数', () => {

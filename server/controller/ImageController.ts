@@ -13,6 +13,9 @@ const SERVER = __APP_CONFIG__.server;
 @Singleton()
 @Controller(ServerRoot.IMAGE)
 @ResponseHeader('Cache-Control', 'public, max-age=86400')
+// 图片一律按扩展名映射出的 MIME 返回：`nosniff` 让浏览器不要改猜类型，
+// 用户手工塞进 `.img` 的 HTML/脚本不会被当成页面执行
+@ResponseHeader('X-Content-Type-Options', 'nosniff')
 export class ImageController {
 	@HttpMethod.Get('/:path')
 	public async getImage(@Context() ctx: Koa.Context, @Inject('path', checkDirectory) imagePath: string) {

@@ -28,7 +28,7 @@ export interface UploadSession {
 	replaceEpisodeId?: string;
 	/** 新片源的标识（`mikan:<infohash>` / `upload`）；新增时写空串表示来源未知 */
 	sourceId?: string;
-	/** 落位目标目录（绝对路径，调用方已过 `assertUserWritablePath`） */
+	/** 落位目标目录（绝对路径，调用方已过 `assertWritableDirectory`） */
 	targetDir: string;
 	/** 临时文件完整路径：`<目标>/.upload-<uploadId>.part` 或 `.replace-<集 id>.part` */
 	partPath: string;

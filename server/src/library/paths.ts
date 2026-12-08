@@ -81,16 +81,29 @@ export function isDataDirPath(target: string): boolean {
 	return parts.some((part) => part.toLowerCase() === DATA_DIR_NAME);
 }
 
-/** 写操作前的统一拒绝：`.data` 是内部数据，任何 HTTP 写入口都不能落进去 */
+/**
+ * 不属于用户内容的内部目录：`.data`（库文件/备份/idmap）与 `.trash`（换源下来的旧文件）。
+ *
+ * 两者都不参与扫描、不该有 HTTP 读写入口。`.img` 虽然也是点目录，但它是**用户的图片库**，
+ * 必须在可读列表里——所以这里只列内部目录，不能写成「所有点目录」。
+ */
+const INTERNAL_DIR_NAMES = new Set([DATA_DIR_NAME, TRASH_DIR_NAME]);
+
+export function isInternalDirPath(target: string): boolean {
+	const parts = path.resolve(target).split(path.sep).filter(Boolean);
+	return parts.some((part) => INTERNAL_DIR_NAMES.has(part.toLowerCase()));
+}
+
+/** 写操作前的统一拒绝：`.data` / `.trash` 是服务端内部目录，任何 HTTP 写入口都不能落进去 */
 export function assertUserWritablePath(target: string): void {
-	if (isDataDirPath(target)) {
-		throw new ApiError(Status.Forbidden, '内部数据目录不可写', '内部数据目录不可写');
+	if (isInternalDirPath(target)) {
+		throw new ApiError(Status.Forbidden, '内部目录不可写', '内部目录不可写');
 	}
 }
 
-/** 读操作（图片流）统一走这里：命中 `.data` 按「文件不存在」处理，不泄漏存在性 */
+/** 读操作（图片流、视频流）统一走这里：命中内部目录按「文件不存在」处理，不泄漏存在性 */
 export function assertUserReadablePath(target: string): void {
-	if (isDataDirPath(target)) {
+	if (isInternalDirPath(target)) {
 		throw new ImageNotFoundError('文件不存在');
 	}
 }
@@ -212,4 +225,22 @@ export async function resolveCreateTarget(
 async function defaultIsAllowedDirectory(target: string) {
 	const { Common } = await import('~server/data/common');
 	return await Common.isAllowedDirectory(target);
+}
+
+/**
+ * 写入类操作的目录复核：必须在允许的根目录内，且不是内部目录。
+ *
+ * 只做 `assertUserWritablePath()` 是不够的——那只挡 `.data`，一个指向根外的目录链接
+ * （库被手工改过、`.img` 被换成 Junction、目录在会话创建后被替换）仍然会让文件落到
+ * 配置目录之外。`Common.isAllowedDirectory()` 用 realpath 判定，链接会解析到真实位置，
+ * 判断的是「最终写到哪」，而不是「看起来在哪」。
+ *
+ * 上传链路在两处调用：**创建会话时**（尽早拒绝）与**落位前**（会话可能存活 30 分钟，
+ * 中间目录被换掉的情况只能在写之前再判一次）。
+ */
+export async function assertWritableDirectory(directory: string): Promise<void> {
+	assertUserWritablePath(directory);
+	if (!(await defaultIsAllowedDirectory(directory))) {
+		throw new ApiError(Status.Forbidden, '目标目录不在允许访问的范围内', '目标目录不在允许访问的范围内');
+	}
 }

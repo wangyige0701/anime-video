@@ -5,7 +5,7 @@ import { Episode } from '~server/data/episode';
 import { Season } from '~server/data/season';
 import { Series } from '~server/data/series';
 import { ApiError } from '~server/src/error';
-import { assertUserWritablePath } from '~server/src/library/paths';
+import { assertUserWritablePath, assertWritableDirectory } from '~server/src/library/paths';
 import { CONTAINER_HINT, detectVideoContainer, type VideoContainer } from './container';
 import { dropUploadSession, type UploadSession } from './session';
 
@@ -48,32 +48,6 @@ export interface ReplacedVideoInfo {
 	trashed: boolean;
 }
 
-/** 文件大小；不存在按 0，交给调用方判断「没传完」 */
-export async function sizeOf(target: string) {
-	try {
-		return (await fs.stat(target)).size;
-	} catch {
-		return 0;
-	}
-}
-
-/**
- * 只读文件头 16 字节。
- *
- * **不能用 `fs.readFile`**：那会把整个文件读进内存，一个 4GB 视频直接撑爆堆。
- * 用句柄按位置读，读多少取多少。
- */
-async function readHeader(target: string) {
-	const handle = await fs.open(target, 'r');
-	try {
-		const buffer = Buffer.alloc(16);
-		const { bytesRead } = await handle.read(buffer, 0, 16, 0);
-		return buffer.subarray(0, bytesRead);
-	} finally {
-		await handle.close();
-	}
-}
-
 /** `lstat` 判存在：不跟随符号链接，也不能把悬空链接当成「不存在」 */
 export async function exists(target: string) {
 	try {
@@ -100,12 +74,21 @@ export async function discardVideoPart(session: UploadSession, message: string):
  *
  * 三条都在改名之前，失败时磁盘上只有 `.part`，库与已有集不受影响。体积不足保留 `.part`
  * （续传即可）；扩展名/容器不对则连会话一起丢弃——同一个文件重试还是同样的结果。
+ *
+ * 用 `lstat` 而不是 `stat`：`.part` 必须是**普通文件**。有人把临时文件换成指向系统文件的
+ * 符号链接时，`stat` 看到的是目标文件（大小可能正好对上），rename 会把链接搬进季目录。
  */
 export async function validateVideoPart(session: UploadSession): Promise<VideoContainer> {
-	const actual = await sizeOf(session.partPath);
-	if (actual !== session.size) {
+	const stats = await fs.lstat(session.partPath).catch(() => null);
+	if (!stats) {
+		return reject(`临时文件不存在（可能已被清理）：请放弃后重新上传`);
+	}
+	if (!stats.isFile()) {
+		return reject('临时文件不是普通文件：请放弃这次上传后重试');
+	}
+	if (stats.size !== session.size) {
 		// 保留 `.part`：用户可能只是还没传完，续传即可
-		return reject(`文件还没传完（已收 ${actual} / ${session.size} 字节）`);
+		return reject(`文件还没传完（已收 ${stats.size} / ${session.size} 字节）`);
 	}
 
 	const extension = path.extname(session.fileName).toLowerCase();
@@ -116,8 +99,7 @@ export async function validateVideoPart(session: UploadSession): Promise<VideoCo
 		);
 	}
 
-	const header = await readHeader(session.partPath);
-	const container = detectVideoContainer(header);
+	const container = await detectVideoContainer(session.partPath);
 	if (!container) {
 		return discardVideoPart(session, `文件内容不是可识别的视频容器（${CONTAINER_HINT}）`);
 	}
@@ -130,6 +112,12 @@ export async function finalizeVideoUpload(session: UploadSession): Promise<Final
 
 	const target = path.join(session.targetDir, session.fileName);
 	assertUserWritablePath(target);
+	// 文件名已在会话创建时归一化（不含分隔符），这里再确认一次「拼出来仍落在目标目录」
+	if (path.dirname(path.resolve(target)) !== path.resolve(session.targetDir)) {
+		throw new ApiError(Status.Failed, '文件路径超出目标目录', '文件路径超出目标目录');
+	}
+	// 会话可能存活 30 分钟，期间目标目录被换成指向根外的链接只能在这里拦住
+	await assertWritableDirectory(session.targetDir);
 
 	if (await exists(target)) {
 		// 不自动加 `-1`：静默改名会让用户找不到刚传的东西。保留 `.part`，

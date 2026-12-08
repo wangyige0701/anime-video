@@ -749,4 +749,84 @@ describe('图片上传入库', () => {
 		expect(result.failed[0]?.message).toContain('还没传完');
 		expect((await fs.stat(session.partPath)).size).toBe(PNG.length);
 	});
+
+	it('落位前复核 .img：会话指向白名单外的目录时记 failed，不写文件', async () => {
+		const series = await makeSeriesForImage();
+		const outside = await makeRoot('upload-image-outside');
+		const session = createUploadSession({
+			kind: 'image',
+			seriesId: await series.id,
+			targetDir: outside,
+			fileName: '越界.png',
+			size: PNG.length,
+			chunkSize: 1024,
+		});
+		await writeUploadChunk(session.uploadId, 0, Readable.from([PNG]));
+
+		const result = await finalizeImageUploads(await series.id, [session.uploadId]);
+		expect(result.created).toEqual([]);
+		expect(result.failed[0]?.message).toContain('不在允许访问的范围内');
+		// 只留下 `.part`，目标目录里没有新的图片文件
+		expect(await fs.readdir(outside)).toEqual([path.basename(session.partPath)]);
+	});
+});
+
+/**
+ * 上传的路径边界。
+ *
+ * 会话里的 `targetDir` 正常情况下由控制器反查后给出，但会话能存活 30 分钟，
+ * 期间目录可能被换成指向根外的链接；这里直接造「越界会话」验证落位前那道复核，
+ * 确保「写不进去」而不是「写进去了才发现」。
+ */
+describe('上传路径边界', () => {
+	const MP4 = Buffer.from([
+		0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02,
+		0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+	]);
+
+	it('落位前复核目标目录：白名单外 403，`.part` 原样保留', async () => {
+		// 白名单是 A 根，会话却指向 B 根（未配置）
+		await useRoot(await makeRoot('bounds-allowed'));
+		const outside = await makeRoot('bounds-outside');
+		const session = createUploadSession({
+			kind: 'video',
+			seriesId: 'series-test',
+			seasonId: 'season-test',
+			targetDir: outside,
+			fileName: '第 01 集.mp4',
+			size: MP4.length,
+			chunkSize: 1024,
+		});
+		await writeUploadChunk(session.uploadId, 0, Readable.from([MP4]));
+
+		await expect(finalizeVideoUpload(session)).rejects.toMatchObject({ code: 403 });
+		expect((await fs.stat(session.partPath)).size).toBe(MP4.length);
+		expect(await fs.readdir(outside)).toEqual([path.basename(session.partPath)]);
+	});
+
+	it('临时文件被换成目录：写分片与落位都按 400 拒绝，不会把别的东西搬进季目录', async () => {
+		const root = await makeRoot('bounds-part');
+		await useRoot(root);
+		const created = await createSeries(
+			{ rootIndex: 0, directoryName: '某动画', season: { directoryName: '第 1 季', subjectIds: [] } },
+			noopLog,
+		);
+		const season = await Series.getSeasonById(created.season.id);
+		const session = createUploadSession({
+			kind: 'video',
+			seriesId: created.series.id,
+			seasonId: created.season.id,
+			targetDir: season.getDirectory(),
+			fileName: '第 01 集.mp4',
+			size: MP4.length,
+			chunkSize: 1024,
+		});
+		// 用目录占住 `.part` 的路径：lstat 不是普通文件，必须拒绝（等价于符号链接被换掉）
+		await fs.mkdir(session.partPath);
+
+		await expect(writeUploadChunk(session.uploadId, 0, Readable.from([MP4]))).rejects.toMatchObject({ code: 400 });
+		await expect(finalizeVideoUpload(session)).rejects.toMatchObject({ code: 400 });
+		// 季目录里只有那个占位目录，没有正式文件
+		expect(await fs.readdir(season.getDirectory())).toEqual([path.basename(session.partPath)]);
+	});
 });

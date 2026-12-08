@@ -91,7 +91,7 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `decorators/`：项目自定义装饰器，当前 `Validate` 使用 Zod 校验并替换解析后的 request body。**替换意味着未在 schema 里声明的字段会被静默丢弃**（Zod 默认 strip）：新增请求字段必须同时改 `src/schema/`，否则表现是「前端传了、写入结果里没有」，而且不报错。改 schema 后至少留一条 `safeParse` 往返用例把字段钉住。校验失败的响应 `message` 由 `formatValidationMessage()` 组装成「字段路径：中文原因」一行，只取第一条问题——`ZodError.message` 是整段 issues 的 JSON，直接回传会让前端弹出一大段 JSON；因此参数模式里每个约束都要带中文提示，不要依赖 Zod 的默认英文文案。
 - `middlewares/`：请求日志、统一异常映射和 JSON 响应辅助。
 - `data/`：扫描允许的视频目录，构建 Series/Season/Episode 数据树，维护实例缓存、排序与库文件（`<库根>/.data/library.json`）持久化；`data/library/` 是库文件门面（前缀、id、图序编解码），`data/entity.ts` 提供字段派生、写入与失效的公共基类。
-- `src/library/paths.ts`：库内数据目录 `.data` 的常量、路径段判定（`isDataDirPath`）、读写拒绝与 Windows 隐藏属性；`resolveCreateTarget()` 是「父目录 + 目录名 → 新目录」的唯一实现（名称策略、父目录授权、逃逸检查、`.data` 保护、已存在检查、建后复核）。
+- `src/library/paths.ts`：库内内部目录的常量（`.data`、`.trash`）、路径段判定（`isDataDirPath` / `isInternalDirPath`）、读写拒绝、`assertWritableDirectory()`（内部目录 + realpath 白名单，写入口用它而不是只判 `.data`）与 Windows 隐藏属性；`resolveCreateTarget()` 是「父目录 + 目录名 → 新目录」的唯一实现（名称策略、父目录授权、逃逸检查、`.data` 保护、已存在检查、建后复核）。
 - `src/library/create.ts`：新建系列 / 新建季的编排。顺序固定为「限流 → 磁盘余量 → 建系列目录 → 建季目录 → 建 `.img` → 扫描 → 写资料/归属/图集 → 落盘」；失败按「先季、再 `.img`、后系列」`rmdir` 回滚（只删空目录）。目录名只当名字用，路径一律由 `resolveCreateTarget()` 拼，**任何创建入口都不接受绝对路径**。
 - `src/hls.ts`：原生 HLS 实例、分片预加载、TS/图片缓存和生命周期管理。
 - `src/security/csrf.ts`：CSRF 来源规则与令牌校验中间件；令牌签发在 `shared/csrf-secret.ts`。
@@ -157,7 +157,7 @@ Series 只扫描允许根目录的直接子目录；Season 只扫描 series 的�
 
 授权判断使用 `path.relative(root, target)`，只有目标等于根目录或相对路径未逃逸到 `..` 且不是绝对路径时才允许。新增文件写入、配置文件或资源路由必须复用该判断，不要仅依赖字符串前缀。
 
-`isAllowedDirectory()` 还**按路径段拒绝 `.data`**：它虽然在根目录内，但属于内部数据，`ImageController` / `VideoController` 与所有写入口共享这一道边界。`src/library/paths.ts` 的 `assertUserWritablePath()` / `assertUserReadablePath()` 供新增读写入口统一调用；隐藏属性只防误触，不是安全措施。
+`isAllowedDirectory()` 还**按路径段拒绝内部目录**（`.data` 库文件/备份/idmap、`.trash` 换源下来的旧文件）：它们在根目录内，但属于服务端内部数据，`ImageController` / `VideoController` 与所有写入口共享这一道边界。`.img` 虽是点目录，却是用户的图片库，**必须在可读可写范围内**——不要把判断写成「所有点目录」。`src/library/paths.ts` 的 `assertUserWritablePath()` / `assertUserReadablePath()` 供新增读写入口统一调用；写入目录还要用 `assertWritableDirectory()` 过一遍 realpath 白名单。隐藏属性只防误触，不是安全措施。
 
 ### Data JSON 持久化
 
@@ -271,8 +271,9 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 
 - `DirectoryController` 负责允许根目录读取和设置。
 - `LibraryController` 提供 `GET /data/library/id-map`（合并各库 `.data/idmap.json` 返回哈希映射，是 `.data` 对 HTTP 的唯一读例外；没有映射时 404）、`GET /data/library/roots`（允许根目录的 `{ index, path }` 选项，新建抽屉选根用）与两个创建接口。**不要**在这里加读库文件或写备份的接口。
-- `UploadController` 负责上传会话与分片（`POST /upload/sessions`、`GET|DELETE /upload/sessions/:uploadId`、`PUT /upload/sessions/:uploadId/chunks/:index`），见 [docs/modules/server/upload.md](../docs/modules/server/upload.md)。**目标只能由 `seasonId` / `seriesId` 反查**，解析后必须 `assertUserWritablePath()`；会话只存内存（重启后 410），磁盘只留点开头的 `.part`。分片接口的请求体是 `octet-stream` 裸流，`koa-body` 不解析、直接读 `ctx.req`——不要为了它关掉全局 `body()`。
+- `UploadController` 负责上传会话与分片（`POST /upload/sessions`、`GET|DELETE /upload/sessions/:uploadId`、`PUT /upload/sessions/:uploadId/chunks/:index`），见 [docs/modules/server/upload.md](../docs/modules/server/upload.md)。**目标只能由 `seasonId` / `seriesId` / `replaceEpisodeId` 反查**，解析后必须 `assertWritableDirectory()`（内部目录 + realpath 白名单，只判 `.data` 不够）并在**落位前再判一次**——会话能活 30 分钟，目录中途被换成链接只能在写之前发现。`.part` 一律 `lstat` 要求普通文件（防符号链接被 rename 进库）。会话只存内存（重启后 410），磁盘只留点开头的 `.part`。分片接口的请求体是 `octet-stream` 裸流，`koa-body` 不解析、直接读 `ctx.req`——不要为了它关掉全局 `body()`。
 - **换源是同一链路的分支**：会话带 `replaceEpisodeId` 时走 `src/upload/replace.ts`，不是新增集。因为 `episode.id` 由文件名派生，换源必然改 id，**必须同时做三件事**：新文件落位（季内重名加 `-2` 后缀，绝不覆盖别的集或旧文件）、旧文件移入库根 `.trash/episodes/`（不删除、不自动清理）、向 `.data/idmap.json` 追加 `old→new` 并把 `idMapPatch` 随响应返回。旧行的 `title` / `kind` / `sort` 要显式搬到新行——扫描只会在末尾插一个默认值行。同一集同一时刻只允许一个换源会话（`replaceOwners` 占位，第二个 409）；进程重启留下的 `.replace-<集 id>.part` 在没有活会话时按垃圾清掉，否则新会话首片会因偏移不符被 409。
+- **容器识别用 `file-type`**（`src/upload/container.ts`）：不要退回手写 magic bytes，那只能认出「四个字节像 EBML」，认不出「是不是真的 Matroska」；`fileTypeFromFile()` 只按需读头部（200MB 实测 1ms），不会把大文件读进内存。只映射白名单内的四组 MIME，其它视频类型按「认不出」拒绝。图片仍走 `inspectImage()`（magic bytes + `image-size` + 像素上限），格式与 `allowedImageExtensions` 对齐。文件路由（`ImageController` / `VideoController`）带 `X-Content-Type-Options: nosniff`，不要让浏览器按内容改猜类型。
 - `SeriesController` 负责列表、详情、刷新及 series 可编辑字段、合并关系与图片库：`GET /series/:seriesId/images`（`.img` 文件与引用情况）、`PUT /series/:seriesId/images/order`（统一图序）、`PUT /series/:seriesId/images/:operation`（系列图集 add/remove/set，入参是 `.img/` 引用名）。季图集是 `PUT /season/:seasonId/images`（空数组 = 解绑，非法引用整次 400）。
 - series 的 title、description、date、status 字段端点保持「一个字段一个接口」，公共流程由 `SeriesController.commitSeries()` 统一完成「取实体 → 写入 → `waitDataSave()` → 日志」，参数模式集中在 `src/schema/series-fields.ts`。新增字段写接口时复用这两处，不要复制流程或另写一套校验。
 - `SeasonController`、`EpisodeController` 负责按父级/ID 读取和 title/sort 更新，参数模式分别位于 `src/schema/season-fields.ts`、`src/schema/episode-fields.ts`。季资料 `PUT /season/:seasonId/profile`（字段可选、只写传入项）与归属 `PUT /season/:seasonId/entry`（`asEntry` / `hostSeasonId`）走 `SeasonController.commitSeason()`，参数模式在 `src/schema/season-profile.ts`；两者都返回完整季 DTO，前端整体替换本地字段。三者共用的约定是：参数模式集中在 `src/schema/`（不写进装饰器）、`@Validate()` 只负责解析与校验、控制器不重复实现校验规则。

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { Data } from './data';
 import { RestElements } from '@wang-yige/utils';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
-import { isDataDirPath } from '~server/src/library/paths';
+import { isInternalDirPath } from '~server/src/library/paths';
 
 const SERVER = __APP_CONFIG__.server;
 
@@ -152,13 +152,14 @@ export abstract class Common {
 	/**
 	 * 检查目录是否被允许，所有视频、图片资源文件目录必须在允许的目录中
 	 *
-	 * 库级内部数据目录 `.data` 虽然在根目录内，但不属于用户内容：按路径段直接拒绝，
+	 * 库级内部目录（`.data`、`.trash`）虽然在根目录内，但不属于用户内容：按路径段直接拒绝，
 	 * 让 `ImageController` / `VideoController` 与所有写入口共享同一道边界。
+	 * `.img` 是用户的图片库，不在这个集合里。
 	 *
 	 * @param directory 视频系列目录绝对路径
 	 */
 	public static async isAllowedDirectory(directory: string) {
-		if (isDataDirPath(directory)) {
+		if (isInternalDirPath(directory)) {
 			return false;
 		}
 		// 已存在的资源使用真实路径；待创建文件则从真实祖先恢复路径，避免符号链接或 Junction 绕过限制。

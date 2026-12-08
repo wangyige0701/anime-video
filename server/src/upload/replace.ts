@@ -7,7 +7,7 @@ import { Season } from '~server/data/season';
 import { Series } from '~server/data/series';
 import { ApiError } from '~server/src/error';
 import { appendIdMap } from '~server/src/library/id-map';
-import { assertUserWritablePath, trashEpisodesDirOf } from '~server/src/library/paths';
+import { assertUserWritablePath, assertWritableDirectory, trashEpisodesDirOf } from '~server/src/library/paths';
 import { exists, validateVideoPart, type FinalizeVideoResult, type ReplacedVideoInfo } from './complete';
 import { dropUploadSession, type UploadSession } from './session';
 
@@ -67,6 +67,11 @@ export async function replaceVideoSource(
 	const targetName = await resolveTargetName(session.targetDir, session.fileName);
 	const target = path.join(session.targetDir, targetName);
 	assertUserWritablePath(target);
+	if (path.dirname(path.resolve(target)) !== path.resolve(session.targetDir)) {
+		throw new ApiError(Status.Failed, '文件路径超出目标目录', '文件路径超出目标目录');
+	}
+	// 落位前复核目标目录：会话可能存活 30 分钟，期间目录被换成指向根外的链接只能在这里拦住
+	await assertWritableDirectory(session.targetDir);
 	if (await exists(target)) {
 		// readdir 之后才出现的同名文件（外部拷贝）：宁可报冲突，也不动别人的文件
 		throw new ApiError(Status.Conflict, `「${targetName}」已存在，无法落位`, `「${targetName}」已存在，无法落位`);

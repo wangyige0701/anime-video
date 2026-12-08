@@ -11,6 +11,9 @@ const HLS = __APP_CONFIG__.hls;
 
 @Singleton()
 @Controller(ServerRoot.VIDEO)
+// 播放响应同样声明 nosniff：类型由路由写死（m3u8 / mp2t / mp4 / vtt），
+// 不允许浏览器按内容改猜，避免「用户放进库里的文件」被当成别的类型渲染
+@ResponseHeader('X-Content-Type-Options', 'nosniff')
 export class VideoController {
 	@HttpMethod.Get(`/:path/${HLS.masterM3u8Name}.m3u8`)
 	@ResponseHeader('Content-Type', 'application/vnd.apple.mpegurl')

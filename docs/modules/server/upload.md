@@ -36,7 +36,7 @@
 另外：
 
 - **先探测再 open**：偏移不对时不会顺手创建一个空 `.part`（否则「还没开始传」和「传错位置」留下同一个空文件）。首片之前文件不存在按 0 算。
-- **磁盘是唯一事实**：进入临界区先 `stat`，以文件实际大小校验偏移并回写内存值。内存与磁盘不一致（进程重启、用户手工删文件）时以文件为准。
+- **磁盘是唯一事实**：进入临界区先 `lstat`，要求 `.part` 是普通文件（不存在按 0 算），以文件实际大小校验偏移并回写内存值。内存与磁盘不一致（进程重启、用户手工删文件）时以文件为准；`.part` 被换成符号链接时直接 400——`open('a')` 会顺着链接把分片写进别人的文件。
 - **空片拒绝**（400）：空片不推进偏移，允许它只会让前端重试逻辑打转。
 - **同会话串行**：每个 `uploadId` 一把 Promise 链锁。并发 PUT 会读到同一个 `received`，两片都通过校验却按到达顺序拼接——前端顺序传也挡不住网络重试与多标签页。
 
@@ -44,42 +44,47 @@
 
 目标**不接受客户端给路径**：
 
-- `kind=video`：`seasonId` → `Series.getSeasonById()` → `season.getDirectory()`
+- `kind=video`：`seasonId` / `replaceEpisodeId` → `Series.getSeasonById()` / `Series.getEpisodeById()` → 季目录
 - `kind=image`：`seriesId` → `series.getDirectory()/.img`（不存在时建出来）
 
-两者解析后立刻 `assertUserWritablePath()`，`.data` 永远不是合法落位。`.img` 本身是点目录但它是合法的图片容器，只拒 `.data` 不会误伤。
+两者解析后立刻 `assertWritableDirectory()`：先拒内部目录（`.data`、`.trash`），再按 **realpath** 判白名单。`resolveRealPath()` 会把目录链接解析到真实位置，所以「看起来在库内、实际指向库外」的 Junction 也会被拒；`.img` 是合法图片容器，不在内部目录集合里，不会误伤。
+
+只判 `.data` 是不够的（那正是这一轮修掉的缺口）：目录链接、会话存活期间目标目录被替换，都能让文件写到配置目录之外。因此**创建会话时判一次，落位前再判一次**——会话可以活 30 分钟，中间目录被换掉只能在写之前发现。
+
+`.img`（图片上传、Bangumi 图床下载）与季目录（视频）都走同一个判定。
 
 创建会话前先 `assertDiskSpace()`（阈值 `server.diskFreeMinBytes`）：空间不够当场拒绝，不该让用户传完 1GB 才发现。
 
-文件名走 `normalizeEntryName()`（与新建目录同一入口）：非法字符、Windows 保留名、结尾点空格、80 字符上限。
+文件名走 `normalizeEntryName()`（与新建目录同一入口）：非法字符、Windows 保留名（`CON .txt`、`CONIN$` 这类点前带空格的也算）、结尾点空格、80 字符上限。
 
 ## 落位（`complete`）
 
 顺序是刻意的：**先验证、再改名、最后装配**。改名之前任何一步失败，磁盘上只有一个点开头的 `.part`，库与已有集完全不受影响。
 
-1. **体积**：`.part` 实际大小必须等于声明的 `size`，否则 400「还没传完」，**保留 `.part`**（可以续传）。
+1. **体积与文件类型**：`.part` 必须是**普通文件**（`lstat`，防被换成符号链接后 rename 进季目录），大小必须等于声明的 `size`，否则 400「还没传完」，**保留 `.part`**（可以续传）。
 2. **扩展名**：必须命中 `config.yaml` 的 `allowedVideoExtensions`；不在白名单返回 400 并删除临时文件（同一份文件重试没有意义）。
-3. **容器签名**：读**前 16 字节**判容器（见下），认不出返回 400 并删临时文件。
+3. **容器识别**：用 `file-type` 识别真实类型（见下），认不出返回 400 并删临时文件。
 4. **同名冲突**：目标已存在返回 **409**，不自动加 `-1`（静默改名会让人找不到刚传的东西）。**保留 `.part`**，用户删掉同名文件后可原样重试。
-5. **rename**：`.part` → 季目录下的正式文件名。
-6. **装配**：`Series.updateSeries(seriesId)` 只刷新这个系列；随后按绝对路径从扫描结果里取回该集并返回 `episodeId`。新集的 `sourceId` 写 `upload`——本地文件也有来源可追溯，空串留给「来源未知」的历史数据。
+5. **路径复核**：`path.dirname(目标)` 必须仍是目标目录，且目录再过一次 `assertWritableDirectory()`。
+6. **rename**：`.part` → 季目录下的正式文件名。
+7. **装配**：`Series.updateSeries(seriesId)` 只刷新这个系列；随后按绝对路径从扫描结果里取回该集并返回 `episodeId`。新集的 `sourceId` 写 `upload`——本地文件也有来源可追溯，空串留给「来源未知」的历史数据。
 
 改名之后若扫描没登记成集（理论不会发生，除非库配置被改），返回 500 并提示刷新——**不回滚删文件**：删掉一个已经完整传完的视频，比让用户点一次刷新糟得多。
 
-### 容器签名
+### 容器识别（`file-type`）
 
-对齐扩展名白名单，只认四种，读 16 字节即可判定：
+判定交给 `file-type`，不再自己比 magic bytes：手写的版本能认出「看起来像 EBML 的四字节」，认不出「是不是真的 Matroska」。`fileTypeFromFile()` 只按需读取头部（实测 200MB 文件 1ms、4GB 同理），不会把整个视频读进内存，也不需要 ffprobe——这一步发生在请求里，跑 ffprobe 要几十秒。
 
-| 容器       | 判据                              | 对应扩展名           |
-| ---------- | --------------------------------- | -------------------- |
-| `mp4`      | 偏移 4–8 是 `ftyp`                | `.mp4` `.m4v` `.mov` |
-| `matroska` | 开头 `1A 45 DF A3`（EBML）        | `.mkv` `.webm`       |
-| `flv`      | 开头 `FLV`                        | `.flv`               |
-| `avi`      | 开头 `RIFF` 且偏移 8–12 是 `AVI ` | `.avi`               |
+映射只收白名单内的四组，其它类型（MPEG-TS、ASF 等）即使被 `file-type` 认出也按「认不出」拒绝，因为扩展名白名单里没有它们：
 
-**只读文件头，绝不 `readFile`**：那会把整个文件读进内存，4GB 视频直接撑爆堆。用 `FileHandle.read(buf, 0, 16, 0)`。
+| 容器       | `file-type` MIME                              | 对应扩展名           |
+| ---------- | --------------------------------------------- | -------------------- |
+| `mp4`      | `video/mp4`、`video/x-m4v`、`video/quicktime` | `.mp4` `.m4v` `.mov` |
+| `matroska` | `video/x-matroska`、`video/webm`              | `.mkv` `.webm`       |
+| `flv`      | `video/x-flv`                                 | `.flv`               |
+| `avi`      | `video/vnd.avi`、`video/x-msvideo`            | `.avi`               |
 
-不跑 ffprobe：这一步在请求里，一个 4GB 文件跑 ffprobe 要几十秒，而这里只需要挡住「改了扩展名的 txt」。
+代价是比手写签名严格：只有 EBML 头、没有合法 DocType 的截断文件会被拒。这类文件本来也播不了，按「可播放性优先」拒绝即可。
 
 ## 图片入库
 
@@ -88,11 +93,12 @@
 每张的处理顺序（`server/src/upload/images.ts`）：
 
 1. 会话存在且 `kind=image`，且会话里记的 `seriesId` 与路径一致——**会话才是目标**，路径上的 seriesId 只用于确认；
-2. `.part` 大小等于声明值，否则记 `failed`「还没传完」并**保留会话**（可续传）；
+2. `.part` 必须是普通文件（`lstat`）且大小等于声明值，否则记 `failed`「还没传完」并**保留会话**（可续传）；
 3. 读头部（最多 256KiB）做 `inspectImage()`：magic bytes 认类型 + `image-size` 读宽高 + 像素上限。不认则删临时文件、丢会话（同一份坏文件重试没有意义）；
 4. 按**内容 sha256 前 16 位**命名成 `.img/upload-<hash>.<ext>`，同内容已存在时直接复用（幂等，不是 409）；
-5. `rename` 落位，`drop` 会话，把引用塞进结果；
-6. 最后 `series.addImages(created)`（本身幂等、会过滤不存在引用）+ `waitDataSave()`。
+5. 落位前复核 `.img` 与目标路径（`assertWritableDirectory` + 目录一致性），不通过就记 `failed` 并保留会话；
+6. `rename` 落位，`drop` 会话，把引用塞进结果；
+7. 最后 `series.addImages(created)`（本身幂等、会过滤不存在引用）+ `waitDataSave()`。
 
 **单张失败只记 `failed`**，同批其它图片照常入库（与 Bangumi 图集下载同一套语义）：用户选了五张、其中一张是改了名的文本文件，另外四张没有理由跟着失败。
 

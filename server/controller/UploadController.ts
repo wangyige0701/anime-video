@@ -9,7 +9,7 @@ import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
 import { ApiError } from '~server/src/error';
 import { normalizeEntryName } from '~server/src/library/names';
-import { assertUserWritablePath } from '~server/src/library/paths';
+import { assertWritableDirectory } from '~server/src/library/paths';
 import { rateLimiter } from '~server/src/security/rate-limit';
 import {
 	imageUploadCompleteSchema,
@@ -39,9 +39,9 @@ import {
  * （见设计 `05` 5.1 的取舍）。这一批只实现「把字节安全写进临时文件」，落位（complete）
  * 与图片入库在后续批次，所以这里**没有任何 rename 与库写入**。
  *
- * 目标不接受客户端给路径：video 用 `seasonId` 反查季目录、image 用 `seriesId` 反查
- * 系列的 `.img`，解析后立刻过 `assertUserWritablePath()`。这样即使请求被伪造，
- * 也写不进 `.data`。
+ * 目标不接受客户端给路径：video 用 `seasonId` / `replaceEpisodeId` 反查季目录、image 用
+ * `seriesId` 反查系列的 `.img`，解析后立刻过 `assertWritableDirectory()`（内部目录 + 真实
+ * 路径白名单）。这样即使请求被伪造、库被手工改过，也写不进 `.data` / `.trash` 或根目录以外。
  */
 @Singleton()
 @Controller(ServerRoot.DATA)
@@ -212,7 +212,7 @@ export class UploadController {
 }
 
 interface UploadTarget {
-	/** 目标目录（绝对路径，已过 `assertUserWritablePath`） */
+	/** 目标目录（绝对路径，已过 `assertWritableDirectory`） */
 	dir: string;
 	/** 落位后要用它触发装配，所以创建会话时就记下来 */
 	seriesId: string;
@@ -221,13 +221,14 @@ interface UploadTarget {
 /**
  * 季目录。
  *
- * `Series.getSeasonById()` 已确认「在白名单内且真实是目录」，再走一次
- * `assertUserWritablePath()` 是防 `.data` 被伪装成季（库文件被手工改过的情况）。
+ * `Series.getSeasonById()` 已确认「在白名单内且真实是目录」，这里再过一次
+ * `assertWritableDirectory()`：它会按 realpath 判一次（防 `.data` 被伪装成季、
+ * 也防季目录被替换成指向根外的链接），库文件被手工改过时也能拦住。
  */
 async function resolveSeasonTarget(seasonId: string): Promise<UploadTarget> {
 	const season = await Series.getSeasonById(seasonId);
 	const directory = season.getDirectory();
-	assertUserWritablePath(directory);
+	await assertWritableDirectory(directory);
 	return { dir: directory, seriesId: await season.getSeries().getSeriesId() };
 }
 
@@ -236,18 +237,21 @@ async function resolveSeasonTarget(seasonId: string): Promise<UploadTarget> {
  *
  * 图片上传落在系列目录下，不存在时建出来（新系列可能在建目录时 `.img` 已存在，
  * 但被用户删过就要能恢复）。`.img` 本身是点目录，这是合法的图片容器，
- * `assertUserWritablePath()` 只拒 `.data`，不会误伤它。
+ * `assertWritableDirectory()` 只拒内部目录，不会误伤它。
+ *
+ * **先建目录再复核真实路径**：`.img` 可能被换成指向根外的 Junction，只有建完后按
+ * realpath 判定才知道最终写到哪。复核失败时目录已经存在（不是我们建的），不删。
  */
 async function resolveImageTarget(seriesId: string): Promise<UploadTarget> {
 	const series = await Series.getSeriesById(seriesId);
 	const directory = path.join(series.getDirectory(), '.img');
-	assertUserWritablePath(directory);
 	try {
 		await fs.mkdir(directory, { recursive: true });
 	} catch (error) {
 		const message = `无法创建图片目录：${error instanceof Error ? error.message : String(error)}`;
 		throw new ApiError(Status.InternalServerError, message, message);
 	}
+	await assertWritableDirectory(directory);
 	return { dir: directory, seriesId: await series.getSeriesId() };
 }
 
@@ -273,7 +277,7 @@ async function resolveReplaceTarget(episodeId: string, seasonId: string, sourceI
 		throw new ApiError(Status.Conflict, message, message);
 	}
 	const directory = season.getDirectory();
-	assertUserWritablePath(directory);
+	await assertWritableDirectory(directory);
 	if (!replaceOwnerOf(episodeId)) {
 		await fs.rm(replacePartPath(directory, episodeId), { force: true });
 	}

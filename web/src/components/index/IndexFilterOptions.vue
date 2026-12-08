@@ -3,6 +3,7 @@
 		ref="root"
 		class="filter-options"
 		:class="{ expandable: canExpand, expanded, 'is-compact': compact }"
+		:style="fullHeightStyle"
 		@pointerenter="onPointerEnter"
 		@pointerleave="onPointerLeave"
 	>
@@ -29,9 +30,9 @@
  * 由调用方传入选项集合与当前选中值。
  *
  * 两种版面两种行为：
- * - 桌面：标签只露一行，放不下时右侧渐隐，鼠标悬浮在栏上方浮出完整标签；
- * - 紧凑版面（窄屏 / 触屏）：不裁切、不浮出，标签全部铺开，由过滤栏自己滚动。
- *   手机上不叠浮层——浮层会盖住过滤栏里的分段控件，层级也说不清。
+ * - 桌面：标签只露一行，放不下时右侧渐隐，鼠标悬浮后**过滤栏整体向上长高**，
+ *   把剩下的标签行补出来——不是弹一层浮层去盖列表；
+ * - 紧凑版面（窄屏 / 触屏）：不裁切、不靠悬停，标签全部铺开，由过滤栏自己滚动。
  */
 import { useCompactLayout } from '@/utils/device';
 
@@ -52,6 +53,15 @@ const row = useTemplateRef('row');
 const hovering = ref(false);
 /** 标签是否超过一行，只有超过时才需要悬浮展开 */
 const expandable = ref(false);
+/**
+ * 展开后的完整高度（像素）。
+ *
+ * 高度要能从 26px 过渡到「刚好放下所有行」——`height: auto` 无法做过渡，
+ * 所以这里量出实际值写成 CSS 变量。收起态下 `scrollHeight` 返回的仍是内容总高
+ * （被 `overflow: hidden` 裁掉的部分照样算），一次测量两个状态都能用。
+ */
+const fullHeight = ref(0);
+const fullHeightStyle = computed(() => ({ '--row-full-h': `${fullHeight.value}px` }));
 
 /**
  * 紧凑版面：窄屏或触屏。
@@ -76,18 +86,26 @@ function onPointerLeave() {
 }
 
 /**
- * 判断标签是否换行。
+ * 量高度 + 判断是否换行。
  *
- * 收起态使用「允许换行 + 最大高度一行 + 溢出隐藏」，
- * 因此 `scrollHeight` 大于可视高度就说明存在第二行；展开态是绝对定位，
- * 测量结果没有意义，直接跳过。
+ * 收起态容器高度固定一行（26px）且 `overflow: hidden`，所以：
+ * - 行内容的 `scrollHeight` = 完整高度 → 写进 `--row-full-h` 供展开过渡；
+ * - 它大于容器 `clientHeight` 就说明有第二行 → 需要展开。
+ *
+ * 展开态不做「是否换行」的判定：那时容器高度已经等于内容高度，再判必然得到「不换行」，
+ * 会在悬停中途把面板收回去。完整高度仍然更新，宽度变化后展开高度才不会停在旧值。
  */
 function measure() {
 	const element = row.value;
-	if (!element || expanded.value || compact.value) {
+	const container = root.value;
+	if (!element || !container) {
 		return;
 	}
-	expandable.value = element.scrollHeight > element.clientHeight + 1;
+	fullHeight.value = element.scrollHeight;
+	if (compact.value || expanded.value) {
+		return;
+	}
+	expandable.value = element.scrollHeight > container.clientHeight + 1;
 }
 
 let observer: ResizeObserver | undefined;
@@ -132,10 +150,28 @@ function toggle(id: number) {
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
+/** 一行标签的高度；展开态从这个值过渡到实测完整高度 */
+$row-h: 26px;
+/** 回弹曲线：过滤栏向上长高时带一点过冲，读起来像「被顶起来」而不是硬切 */
+$rise: cubic-bezier(0.22, 1.32, 0.36, 1);
+
 .filter-options {
 	position: relative;
 	width: 100%;
-	height: 26px;
+	height: $row-h;
+	// 收起态只露一行，多出来的行被这里裁掉
+	overflow: hidden;
+	transition: height 0.36s $rise;
+}
+
+/**
+ * 展开：容器高度长到实测的完整高度。
+ *
+ * 容器在过滤栏内部、过滤栏贴底定位，因此「长高」在视觉上就是**整条工具栏向上抬高**：
+ * 补出来的标签行占住新增的高度，列表不被浮层遮挡（旧实现是绝对定位的浮层盖上去）。
+ */
+.filter-options.expanded {
+	height: var(--row-full-h, auto);
 }
 
 .row {
@@ -144,27 +180,6 @@ function toggle(id: number) {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
-	overflow: hidden;
-	// 收起态只允许一行，超出部分被裁掉
-	max-height: 26px;
-}
-
-// 超过一行时悬浮展开，向上浮出完整标签，不推挤列表
-// 与时间轴面板保持一致：不透明深色底，避免透出封面干扰标签识读
-.filter-options.expanded .row {
-	position: absolute;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	max-height: none;
-	overflow: visible;
-	padding: 8px;
-	background-color: map.get(token.$theme, 'd-8');
-	border: 1px solid map.get(token.$theme, 'd-5');
-	border-radius: 8px;
-	box-shadow:
-		0 -10px 28px rgba(#000, 0.42),
-		0 0 0 1px rgba(#000, 0.24);
 }
 
 // 被裁掉的一侧加渐隐，提示还有更多标签可以悬浮查看
@@ -174,7 +189,7 @@ function toggle(id: number) {
 	top: 0;
 	right: 0;
 	width: 48px;
-	height: 26px;
+	height: $row-h;
 	background: linear-gradient(90deg, transparent, map.get(token.$theme, 'sidebar-bg'));
 	pointer-events: none;
 }
@@ -214,6 +229,8 @@ function toggle(id: number) {
 .filter-options.is-compact {
 	position: static;
 	height: auto;
+	overflow: visible;
+	transition: none;
 
 	.row {
 		max-height: none;

@@ -204,16 +204,16 @@ async function locate(seriesId: string) {
 	flex: 1;
 	// 桌面工具栏是 fixed 的悬浮条，不占文档流：留出它的高度 + 离底间距，
 	// 否则最后一行卡片会被压在栏下面。高度由 `IndexFilterBar` 实测后发布到 `--filter-sheet-h`
-	padding-bottom: calc(var(--filter-sheet-h, 76px) + var(--filter-float-gap, 20px) + 16px);
+	padding-bottom: calc(var(--filter-sheet-h, 76px) + var(--filter-float-gap, 12px) + 16px);
 }
 
 .filter {
 	// 桌面工具栏以**整个屏幕**为基准，但要留出四周间隙：
 	// 横向用与页面外框一致的 `$main-padding`（左侧对齐侧边栏/顶栏，右侧对齐内容列右沿），
-	// 离底另留 `--filter-float-gap`。不能改用负 margin 铺出滚动容器——
+	// 离底另留 `--filter-float-gap`（12px，与「回到顶部」的避让公式同步）。不能改用负 margin 铺出滚动容器——
 	// `el-scrollbar__wrap` 有 padding-left 且 `overflow: auto`，超出部分会被裁掉
 	// （实测左侧一截控件被切在半路），脱离文档流的 fixed 才能真正跨出这一层。
-	--filter-float-gap: 20px;
+	--filter-float-gap: 12px;
 	position: fixed;
 	left: #{token.$main-padding};
 	right: #{token.$main-padding};

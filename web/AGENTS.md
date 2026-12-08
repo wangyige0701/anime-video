@@ -142,7 +142,7 @@
 首页的过滤与排序全部在前端本地完成，状态集中在 `stores/indexFilter.ts`，判定规则集中在 `utils/seriesQuery.ts` 与 `utils/timeAxis.ts`（纯函数，均有单元测试）：
 
 - `IndexFilterBar.vue` 是底部工具条，**桌面两段式**：上段三组「小标签 + 分段控件」（展示 = 按系列 / 按季、筛选 = 标签 / 状态 / 时间、排序 = 上线时间 / 名称，排序靠右），下段是当前筛选方式的选项（标签组或时间轴）整行铺开。标签放控件**左侧**而不是上方：压在控件上方的写法要额外留一行高度，条高被迫到 88px，右侧两组还会被挤成上下两截。
-- 标签与状态共用 `IndexFilterOptions.vue`（多选标签组），选项直接来自 `~shared/series-types`、`~shared/series-status`；标签超过一行时默认只显示一行，悬浮才向上浮出完整标签。
+- 标签与状态共用 `IndexFilterOptions.vue`（多选标签组），选项直接来自 `~shared/series-types`、`~shared/series-status`；标签超过一行时默认只露一行，指针悬停后**过滤栏整体向上长高**补出其余行（容器高度 26px → 实测完整高度过渡），**不要再做成绝对定位的浮层**——浮层会整块盖在列表上（用户否过）。
 - 时间过滤由 `IndexFilterDate.vue`（内联刻度条 + 固定宽度操作位 + 文字「清除」按钮）与 `IndexTimeAxis.vue`（连续月份刻度、收起态波形概览、悬浮展开完整面板、拖动划选、滚轮缩放）组成，划选逻辑在 `useTimeAxisSelection.ts`。
 - 时间轴维护**可见窗口** `AxisWindow { start, count }` 并只渲染窗口内月份：不要改回原生横向滚动，也不要硬编码刻度宽度（宽度 = `可视区宽度 / count`）。缩放用 `zoomAxisWindow()`（锚点为鼠标位置）、平移用 `panAxisWindow()`，两者都必须收敛在数据范围内。
 - 拖动必须保留 `setPointerCapture` 与 `pointerdown.preventDefault()`：否则浏览器会接管拖拽手势，出现「按下没反应 / 拖不出选区」；拖到可视区外沿时由 `onAutoPan` 按帧平移窗口。
@@ -151,7 +151,7 @@
 - `IndexList.vue` 的月分割线是深色背景上的提示层：细线与文字都必须亮于背景（当前 `l-5` 线条与数量、`l-6` 月份标题），不要用 `d-*` 深色梯度。
 - 收起态柱体只能用白色半透明（选中月份纯白、空档月份更淡），不要用 `d-*` 深色：过滤栏底衬是浅紫半透明，深色柱体会被看成一道脏黑条纹。收起态也不需要深色轨道，靠一条 `rgba(#fff, 0.2)` 基线定位即可。
 - `IndexList.vue` 按 `sortMode` 决定渲染片段：按上线时间时用 `groupSeriesByMonth()` 展开成「通栏分割线 + 该月卡片」，按名称时是平铺列表，此时不渲染分割线。
-- 桌面过滤栏是 `position: fixed` 的**悬浮条**：以整个屏幕为基准，但四周留白——横向用 `$main-padding`（左对齐侧边栏/顶栏、右对齐内容列右沿，1380px @1440），离底 `--filter-float-gap`（20px），四角 12px 圆角 + 描边 + 柔投影，看起来是一块浮起来的控制面板而不是贴着屏幕边的横条。**不要让它贴满屏幕**（用户否过）。也不能改用负 margin 去铺：`.el-scrollbar__wrap` 有 `padding-left` 且 `overflow: auto`，超出部分会被裁掉（实测左侧一截控件被切在半路），只有脱离文档流的 `fixed` 能跨出这一层。固定定位不占文档流，因此 `.list` 用 `padding-bottom: calc(var(--filter-sheet-h, 76px) + var(--filter-float-gap, 20px) + 16px)` 补位。窄屏回到文档流的 `sticky`（`bottom` 让开标签栏）、圆角收一档、贴边内缩。
+- 桌面过滤栏是 `position: fixed` 的**悬浮条**：以整个屏幕为基准，但四周留白——横向用 `$main-padding`（左对齐侧边栏/顶栏、右对齐内容列右沿，1380px @1440），离底 `--filter-float-gap`（12px），四角 12px 圆角 + 描边 + 柔投影，看起来是一块浮起来的控制面板而不是贴着屏幕边的横条。**不要让它贴满屏幕**（用户否过）。也不能改用负 margin 去铺：`.el-scrollbar__wrap` 有 `padding-left` 且 `overflow: auto`，超出部分会被裁掉（实测左侧一截控件被切在半路），只有脱离文档流的 `fixed` 能跨出这一层。固定定位不占文档流，因此 `.list` 用 `padding-bottom: calc(var(--filter-sheet-h, 76px) + var(--filter-float-gap, 12px) + 16px)` 补位。窄屏回到文档流的 `sticky`（`bottom` 让开标签栏）、圆角收一档、贴边内缩。
 - 过滤栏的 `z-index` 必须高于卡片内部的所有层级（`.link` 10、`.drop-target::after` 30、`.merge-badge` 40，当前 100）：`.series-card` 没有自己的层叠上下文，这些子元素的层级会直接与外层比较，过滤栏给太小就会被滚到底部的卡片盖住。同时不能高过拖拽浮层（2600）与 `el-popover`，否则浮层和成员面板会被压到下面。
 
 状态写入 `localStorage`（键见 `config/constants.ts` 的 `INDEX_FILTER_STORAGE_KEY`），刷新页面后保持上次选择；读取时对过滤方式、排序方式、数组与时间范围逐项校验，脏数据回退到默认值。规则细节、状态流与已知限制见 `docs/modules/web/index-filter.md`。
@@ -220,7 +220,7 @@
 - 宽度传「理想值」（`size: '720px'`），上限与窄屏由 `assets/elements/drawer.scss` 收口：`max-width: 82vw`，手机铺满。不要在每个调用点算视口。
 - `router.afterEach` 同时调 `closeAllDialogs()` 与 `closeAllDrawers()`。
 - 什么时候用抽屉：内容需要滚动、步骤之间来回改、与页面内容并排看（「添加动画 / 添加季」，见 [docs/modules/web/create-entry.md](../docs/modules/web/create-entry.md)）。单纯的短确认仍用对话框。
-- 入口统一走 `components/common/FloatingTools.vue`：页面用 `utils/createEntry.ts` 的 `useCreateEntryAction()` 注册文案与动作，工具组只读注册结果；不要再在顶栏或标题行加平行按钮。
+- 入口统一走 `components/common/FloatingTools.vue`：页面用 `utils/createEntry.ts` 的 `useCreateEntryAction()` 注册文案与动作，工具组只读注册结果；不要再在顶栏或标题行加平行按钮。**工具组不做「展开菜单」**：「添加」是单动作，点了直接执行；「回到顶部」滚过阈值后自己从添加按钮**下方**弹出来（`padding-bottom` 预留一格 + `Transition` 弹性入场），不需要先展开——展开式浮层比收起态高出一截，会压住首页底部工具栏（用户否过）。
 - **下载任务**：抽屉里的「本季下载」块 + `api/download.ts`，见 [docs/modules/web/source-search.md](../docs/modules/web/source-search.md)。三条硬约定：① **进度不会自己动**——服务端没有轮询，只有「刷新进度」按钮触发 `POST /data/downloads/refresh`，刷新时下完的任务顺手入库；② `subscribeDownloadProgress()` 只用于合并服务端推来的快照（自动落位、其它窗口），别当实时进度条用；③ 入库通知按 taskId 去重，`onTaskPlaced` 会触发详情页重取系列（换源还会 `applyIdMap`）。
 - **从网络获取**：与上传同一个「新增」下拉（`el-dropdown`：上传本地文件 / 从网络获取），抽屉是 `SourceSearchDrawer`，流程与边界见 [docs/modules/web/source-search.md](../docs/modules/web/source-search.md)。三条硬约定：① 列表接口不含磁力，磁力在点动作时才 `POST /data/sources/resolve`（服务端按 hash 缓存 10 分钟）；② 分组与排序在 `utils/sourceList.ts` 里做纯函数处理，「未标注字幕组」永远排最后；③ 「上次来源」写 `settings` 表、按**系列**存（`download.source.<seriesId>`），脏记录逐字段兜底。
 - **上传（只做电脑端）**：视频入口在季标题行、图片入口在海报右上角的图片管理面板，一律 `useEditable()`（电脑形态 **且** 管理权限）——用户明确要求所有文件上传不考虑移动端，手机与只读设备上连入口都不渲染。**不要改用 `useCanManage()`**：它只回答权限，手机配了管理码也会显示。流程、续传与图片上传见 [docs/modules/web/upload.md](../docs/modules/web/upload.md)。四条硬约定：① 上传接口一律带 `silentError: true`，错误由对话框内联显示（否则浮层与对话框各弹一次）；② 分片大小只能用服务端下发的 `chunkSize`，前端换尺寸会让偏移全错；③ 进度条自绘（`.track` / `.fill`），**不要用 `el-progress` 的 `status`**——它把完成态强制染成 Element 绿色，且条身颜色在对话框主题里改不动；④ 图片上传返回的是 `.img/` 引用，挂进图集顺序前必须用 `imageRefToPath()` 转绝对路径，反向则用 `getSeriesImageName()` 转引用——**引用一律用 `/`**，反斜杠形式的 `.img\a.jpg` 会被服务端 `isImageReference()` 整条丢弃（请求 200、顺序却没写进去）。
@@ -557,7 +557,7 @@ tooltip 使用实现 `Measurable` 的 `virtualTrigger`，位置来源于鼠标�
 - 恢复要 `await nextTick()` 之后再做；内容还没渲染够高时 `scrollTop` 会被截断，`restore()` 会逐帧重试（上限 20 帧）。
 - 同一序号换了地址（replace，如搜索页跳详情）不算回退：删掉该序号的记录并回到顶部。
 - **`afterEach` 必须先判 `failure`**：vue-router 对重复导航（已在首页再点侧边栏「首页」）、被守卫取消的导航也会调 `triggerAfterEach`，这时历史记录没变，跟着恢复位置等于把用户刚滚到的位置拉回去。这类导航应当什么都不做。
-- 回到顶部按钮是 `components/common/BackToTop.vue`，固定在右下角 `bottom: max(88px, calc(5px + var(--filter-sheet-h, 0px) + 16px))`——首页底部那条整屏工具条的高度是量出来的（桌面约 76px、窄屏展开态更高），写死数字必然被它压住；别的页面没有这条栏，回落到 88px。显示阈值 400px 在 `App.vue` 的 `BACK_TO_TOP_THRESHOLD`，滚动量由 `el-scrollbar` 的 `scroll` 事件提供。
+- 回到顶部并入了 `components/common/FloatingTools.vue`（不再有独立的 `BackToTop.vue`）：有「添加」时排在添加按钮下方，没有时自己就是主按钮。位置是 `bottom: max(88px, calc(var(--filter-sheet-h, 0px) + 28px))`——28px = 工具栏离底 12px + 16px 呼吸；首页那条工具条的高度是量出来的（桌面 87px、展开标签后 150px+），写死数字必然被它压住。**12px 必须与 `views/index.vue` 的 `--filter-float-gap` 一致**，这条变量挂在 `.filter` 上，浮动件读不到，只能各写一份。显示阈值 400px 在 `App.vue` 的 `BACK_TO_TOP_THRESHOLD`，滚动量由 `el-scrollbar` 的 `scroll` 事件提供。
 - 容器由 `App.vue` 挂载后经 `setScrollTarget()` 注入，直接写原生 `wrap.scrollTop`：同步生效并照常派发 `scroll` 事件；实例的 `setScrollTop` 是异步的，逐帧重试会读不到刚设进去的值。
 - **首页必须被缓存**：`<keep-alive :include="[WebRoute.INDEX]">` 按组件名严格比较，而 `<script setup>` 默认用文件名推断出 `index`，因此 `views/index.vue` 显式 `defineOptions({ name: WebRoute.INDEX })`。不匹配时后退会重建列表、分页回到第一页，翻到第 N 页的位置就再也恢复不了。
 

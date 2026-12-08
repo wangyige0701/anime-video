@@ -5,9 +5,10 @@ import { ServerRoot } from '~shared/server-route-config';
 import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
 import { searchMikan } from '~server/src/integrations/mikan/search';
+import { resolveMikanSource } from '~server/src/integrations/mikan/resolve';
 import { rateLimiter } from '~server/src/security/rate-limit';
 import { ApiError } from '~server/src/error';
-import { sourceSearchSchema } from '~server/src/schema/source';
+import { sourceResolveSchema, sourceSearchSchema } from '~server/src/schema/source';
 
 /**
  * 新增视频的「从网络获取」数据来源。
@@ -50,6 +51,32 @@ export class SourceController {
 				count: result.items.length,
 			},
 			'Source search completed',
+		);
+		return ctx.Success(result);
+	}
+
+	/**
+	 * 条目页 → 磁力（按需解析，结果缓存 10 分钟）。
+	 *
+	 * 入参只有 `providerId + hash`：地址由服务端按白名单自己拼，客户端给不了 URL。
+	 * 页面抓不到时返回只含 `xt` 的磁力（`source: 'hash'`），仍可复制，但前端要提示
+	 * 「未取到 tracker，可能影响下载速度」。
+	 */
+	@HttpMethod.Post('/sources/resolve')
+	@Validate(() => sourceResolveSchema)
+	public async resolve(@Context() ctx: Koa.Context) {
+		const { hash } = ctx.request.body as { providerId: 'mikan'; hash: string };
+		rateLimiter.consume('sourceSearch');
+		const result = await resolveMikanSource(hash);
+		ctx.log.info(
+			{
+				event: 'source.resolved',
+				provider: 'mikan',
+				hash: hash.slice(0, 8),
+				source: result.source,
+				publishGroupId: result.publishGroup?.id ?? null,
+			},
+			'Source resolved',
 		);
 		return ctx.Success(result);
 	}

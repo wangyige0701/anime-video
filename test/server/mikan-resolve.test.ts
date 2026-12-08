@@ -1,0 +1,122 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearSettingsCache } from '~server/src/settings/store';
+
+/**
+ * 条目页解析磁力：不真的出网，出网层换成可控的假上游。
+ *
+ * 三条要守住的行为：
+ * 1. 页面里有多条磁力时**只取 hash 匹配的那条**（推荐位、广告位会混进来）；
+ * 2. `&amp;` 必须解码，否则第一个 tracker 之后的参数全被拼坏；
+ * 3. 页面抓不到时回落成仅含 `xt` 的磁力，而不是让「复制磁力」直接失败。
+ */
+const requestTextWithRetry = vi.hoisted(() => vi.fn());
+vi.mock('~server/src/integrations/http', () => ({ requestTextWithRetry }));
+
+const { parseMikanEpisodePage, isValidMagnet, resolveMikanSource, clearMikanResolveCache } =
+	await import('~server/src/integrations/mikan/resolve');
+
+const html = await fs.readFile(new URL('./fixtures/mikan-episode.html', import.meta.url), 'utf8');
+const hash = '7bfe1076c29d621e57c7271b18080ba8bf545766';
+let directory: string;
+
+beforeEach(async () => {
+	directory = await fs.mkdtemp(path.join(os.tmpdir(), 'anime-mikan-resolve-'));
+	process.env.ANIME_VIDEO_DATA_DIR = directory;
+	clearSettingsCache();
+	clearMikanResolveCache();
+	requestTextWithRetry.mockReset();
+});
+
+afterEach(async () => {
+	clearSettingsCache();
+	clearMikanResolveCache();
+	delete process.env.ANIME_VIDEO_DATA_DIR;
+	await fs.rm(directory, { recursive: true, force: true });
+});
+
+describe('条目页解析', () => {
+	it('取到与 hash 匹配的磁力并解码实体', () => {
+		const parsed = parseMikanEpisodePage(html, hash);
+
+		expect(parsed.magnet).toBeDefined();
+		// 推荐位那条（1234…）必须被跳过
+		expect(parsed.magnet).toContain(`urn:btih:${hash}`);
+		// 实体已解码：否则 `&amp;tr=` 会让后续 tracker 失效
+		expect(parsed.magnet).not.toContain('&amp;');
+		expect(parsed.magnet).toContain('&tr=');
+		expect(parsed.magnet!.startsWith('magnet:?xt=urn:btih:')).toBe(true);
+	});
+
+	it('取到字幕组 id 与名称', () => {
+		expect(parseMikanEpisodePage(html, hash).publishGroup).toEqual({ id: 338, name: 'NC-Raws' });
+	});
+
+	it('页面里没有目标磁力时不硬塞别的资源', () => {
+		const parsed = parseMikanEpisodePage(html, 'f'.repeat(40));
+		expect(parsed.magnet).toBeUndefined();
+		// 字幕组与磁力无关，仍然可以取到
+		expect(parsed.publishGroup).toEqual({ id: 338, name: 'NC-Raws' });
+	});
+
+	it('非法磁力被拒绝', () => {
+		expect(isValidMagnet(`magnet:?xt=urn:btih:${hash}`)).toBe(true);
+		expect(isValidMagnet(`magnet:?xt=urn:btih:${hash}&tr=http%3a%2f%2fx`)).toBe(true);
+		expect(isValidMagnet('magnet:?xt=urn:btih:short')).toBe(false);
+		expect(isValidMagnet('magnet:?dn=name')).toBe(false);
+		expect(isValidMagnet('https://mikanime.tv/Home/Episode/x')).toBe(false);
+	});
+});
+
+describe('解析磁力（带缓存与回落）', () => {
+	it('取到页面磁力，返回 source=page 与字幕组', async () => {
+		requestTextWithRetry.mockResolvedValue({ status: 200, headers: {}, text: html });
+
+		const result = await resolveMikanSource(hash);
+
+		expect(result.source).toBe('page');
+		expect(result.magnet).toContain(`urn:btih:${hash}`);
+		expect(result.publishGroup).toEqual({ id: 338, name: 'NC-Raws' });
+		const [url, options] = requestTextWithRetry.mock.calls[0]!;
+		expect(url).toBe(`https://mikanime.tv/Home/Episode/${hash}`);
+		expect(options.maxBytes).toBe(1024 * 1024);
+	});
+
+	it('同一 hash 10 分钟内只抓一次页面', async () => {
+		requestTextWithRetry.mockResolvedValue({ status: 200, headers: {}, text: html });
+
+		await resolveMikanSource(hash);
+		await resolveMikanSource(hash);
+
+		expect(requestTextWithRetry).toHaveBeenCalledTimes(1);
+	});
+
+	it('页面 404 时回落成只含 xt 的磁力', async () => {
+		requestTextWithRetry.mockResolvedValue({ status: 404, headers: {}, text: '' });
+
+		const result = await resolveMikanSource(hash);
+		expect(result).toEqual({ hash, source: 'hash', magnet: `magnet:?xt=urn:btih:${hash}` });
+	});
+
+	it('页面抓取抛错（超时/代理不通）同样回落', async () => {
+		requestTextWithRetry.mockRejectedValue(new Error('请求超时（15000ms）'));
+
+		const result = await resolveMikanSource(hash);
+		expect(result.source).toBe('hash');
+	});
+
+	it('页面里没有目标磁力时回落，且不缓存回落结果', async () => {
+		requestTextWithRetry.mockResolvedValue({ status: 200, headers: {}, text: '<html></html>' });
+
+		const first = await resolveMikanSource(hash);
+		expect(first.source).toBe('hash');
+
+		// 回退结果不缓存：网络恢复后应能重新拿到 tracker
+		requestTextWithRetry.mockResolvedValue({ status: 200, headers: {}, text: html });
+		const second = await resolveMikanSource(hash);
+		expect(second.source).toBe('page');
+		expect(requestTextWithRetry).toHaveBeenCalledTimes(2);
+	});
+});

@@ -61,7 +61,10 @@
 					<el-button :loading="searching" @click="runKeywordSearch">搜索</el-button>
 				</div>
 				<div class="search-meta">
-					<!-- 时间范围：本季 + 最近五年。点一下就换范围，不再走「复选框 + 隐藏状态」 -->
+					<!--
+						时间范围：本季 + 最近五年 + 「更早」年份下拉。点一下就换范围，
+						不再走「复选框 + 隐藏状态」；胶囊摆最近几年，更早的年份走下拉。
+					-->
 					<div class="range-chips" role="group" aria-label="检索范围">
 						<button
 							v-for="range in RANGE_CHOICES"
@@ -73,6 +76,76 @@
 						>
 							{{ range.label }}
 						</button>
+						<!--
+							精确时间：任意年份 + 具体季度。胶囊只摆最近五年，
+							「更早的年份」与「某一季」都在这个面板里选；
+							选中后触发器直接显示实际范围（如「2016 年 4 月」）。
+						-->
+						<el-popover
+							v-model:visible="preciseVisible"
+							trigger="click"
+							placement="bottom-start"
+							popper-class="precise-time-popper"
+							:show-arrow="false"
+							:width="244"
+							@show="syncPickerYear"
+						>
+							<template #reference>
+								<button
+									class="range-chip precise-chip"
+									:class="{ active: isPreciseRange }"
+									type="button"
+									aria-haspopup="dialog"
+								>
+									{{ preciseLabel }}
+									<el-icon class="precise-arrow"><ArrowDown /></el-icon>
+								</button>
+							</template>
+							<div class="precise-panel">
+								<div class="precise-head">
+									<!--
+										年份下拉**不 teleport**：弹层挂在 body 上时，点选项会被 popover
+										判成「点击外部」而把面板关掉，于是「选完年再点季度」断成两截。
+										留在面板内，点选项仍属于面板内部，面板只有选季度/全年才收起。
+									-->
+									<el-select
+										v-model="pickerYear"
+										class="precise-year"
+										size="small"
+										filterable
+										:teleported="false"
+									>
+										<el-option
+											v-for="year in YEAR_CHOICES"
+											:key="year"
+											:label="`${year} 年`"
+											:value="year"
+										/>
+									</el-select>
+									<span class="precise-tip">点季度立即检索</span>
+								</div>
+								<div class="quarter-grid" role="group" aria-label="季度">
+									<button
+										type="button"
+										class="quarter"
+										:class="{ active: isYearActive }"
+										@click="applyPrecise()"
+									>
+										全年
+									</button>
+									<button
+										v-for="item in QUARTERS"
+										:key="item.quarter"
+										type="button"
+										class="quarter"
+										:class="{ active: isQuarterActive(item.quarter) }"
+										@click="applyPrecise(item.quarter)"
+									>
+										{{ item.label }}
+									</button>
+								</div>
+							</div>
+						</el-popover>
 					</div>
 					<span class="search-hint">{{ searchHint }}</span>
 				</div>
@@ -329,7 +402,7 @@ import type {
 import type { CreateEntryResult, LibraryRootOption } from '@/@types/library-create';
 import type { BangumiImageSize } from '@/@types/bangumi-sync';
 import type { DialogManager } from '@/utils/dialog';
-import { Check, Close, Right } from '@element-plus/icons-vue';
+import { ArrowDown, Check, Close, Right } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import type { SeriesImageFile } from '~types/videos';
 import { createLibrarySeason, createLibrarySeries, getLibraryRoots } from '@/api/library';
@@ -338,7 +411,14 @@ import { getImageUrl } from '~shared/server-route-config';
 import { getSeriesPath } from '@/utils/series';
 import { getBangumiSubjects, searchBangumi } from '@/api/bangumi';
 import { defaultSeasonName, ellipsisPath, joinPathPreview, sanitizeEntryName } from '@/utils/entryName';
-import { rangeChoices } from '@/utils/bangumiRange';
+import {
+	quarterKeyOf,
+	rangeChoice,
+	rangeChoices,
+	yearChoices,
+	yearKeyOf,
+	type BangumiRangeKey,
+} from '@/utils/bangumiRange';
 import StepBar from '@/components/common/StepBar.vue';
 import { VueDraggable } from 'vue-draggable-plus';
 
@@ -502,22 +582,72 @@ const seriesPreview = computed(() => {
 const seasonPreview = computed(() => joinPathPreview(seriesPreview.value, seasonName.value));
 
 /**
- * 时间范围胶囊：本季 + 最近五年。
+ * 时间范围胶囊：本季 + 最近五年，外加一个「精确时间」面板（任意年份 / 具体月份）。
  *
  * 每次打开抽屉重算（`rangeChoices()` 默认取 `new Date()`），跨年后不会停在上一年；
- * 区间计算与文案都在 `utils/bangumiRange.ts`，那里有单测守着季度边界。
+ * 区间计算与文案都在 `utils/bangumiRange.ts`，那里有单测守着季度与月份边界。
+ *
+ * 打开抓一次 `NOW` 而不是每个 computed 各自 `new Date()`：季度末/年末跨点时，
+ * 「本季」的胶囊与结果区的文案会来自两个不同时刻。
  */
-const RANGE_CHOICES = rangeChoices();
+const NOW = new Date();
+const RANGE_CHOICES = rangeChoices(NOW);
+/** 精确时间面板的年份：今年 → 1960，由近到远 */
+const YEAR_CHOICES = yearChoices(NOW);
 /**
- * 当前范围：`season`（本季）、某一年，或 `null`。
+ * 面板里的季度按钮。
+ *
+ * 用季度而不是月份：番剧按「1 / 4 / 7 / 10 月新番」分季，用户说的「2016 年 4 月」
+ * 指的就是这一季的全部作品；把 12 个月平铺出来反而要自己去凑三个月。
+ */
+const QUARTERS = [1, 2, 3, 4].map((quarter) => ({ quarter, label: `${(quarter - 1) * 3 + 1} 月` }));
+/**
+ * 当前范围：`season`（本季）、`2024`（整年）、`2024-04`（某年某月），或 `null`。
  *
  * `null` 表示「这次结果与范围无关」（按关键词搜的）：胶囊全部熄掉，
  * 否则会摆着一个高亮的「2024 年」而结果里全是别的年份。
  */
-const selectedRange = ref<'season' | number | null>('season');
-const activeRange = computed(
-	() => RANGE_CHOICES.find((range) => range.key === selectedRange.value) ?? RANGE_CHOICES[0],
+const selectedRange = ref<BangumiRangeKey | null>('season');
+const activeRange = computed(() => rangeChoice(selectedRange.value ?? 'season', NOW));
+
+/** 当前范围不在胶囊里 = 用户在精确时间面板选的（更早的年份或具体季度） */
+const isPreciseRange = computed(
+	() => selectedRange.value !== null && !RANGE_CHOICES.some((range) => range.key === selectedRange.value),
 );
+/** 选中后触发器直接显示范围，否则只提示这里还能继续精确 */
+const preciseLabel = computed(() => (isPreciseRange.value ? activeRange.value.label : '精确时间'));
+
+/** 面板状态：年份选择器的当前值 + 弹层开关 */
+const preciseVisible = ref(false);
+const pickerYear = ref(NOW.getFullYear());
+
+/** 打开面板时把年份对齐到当前范围：已在「2016 年 4 月」就不该还停在今年 */
+function syncPickerYear() {
+	const key = selectedRange.value;
+	if (!key || key === 'season') {
+		pickerYear.value = NOW.getFullYear();
+		return;
+	}
+	const year = Number(key.slice(0, 4));
+	pickerYear.value = Number.isInteger(year) ? year : NOW.getFullYear();
+}
+
+const isYearActive = computed(() => selectedRange.value === yearKeyOf(pickerYear.value));
+
+function isQuarterActive(quarter: number) {
+	return selectedRange.value === quarterKeyOf(pickerYear.value, quarter);
+}
+
+/**
+ * 应用面板里的整年或某季度。
+ *
+ * 不传季度 = 整年。改年份本身不触发检索、也不关面板：用户往往是「先挑年、再点季度」，
+ * 每动一下年份就查一次会多打几次上游。季度按钮与「全年」才是最终动作。
+ */
+function applyPrecise(quarter?: number) {
+	preciseVisible.value = false;
+	pickRange(quarter ? quarterKeyOf(pickerYear.value, quarter) : yearKeyOf(pickerYear.value));
+}
 
 /**
  * 步骤 1 允许**系列目录名先留空**：默认值来自选中的条目（步骤 2 自动填充），
@@ -664,7 +794,7 @@ function runRangeSearch() {
 }
 
 /** 换范围：立刻重查，不要求用户再点一次「搜索」；重复点当前范围不重复请求 */
-function pickRange(key: 'season' | number) {
+function pickRange(key: BangumiRangeKey) {
 	if (key === selectedRange.value && searched.value) {
 		return;
 	}
@@ -807,3 +937,22 @@ onMounted(() => {
 </script>
 
 <style scoped lang="scss" src="./create-entry.scss"></style>
+
+<style lang="scss">
+@use 'sass:map';
+@use '@/scss/token.scss' as token;
+
+/**
+ * 「精确时间」面板的外壳主题。
+ *
+ * 弹层挂在 `body` 上（teleport），`scoped` 匹配不到 `.el-popover.el-popper` 这一层，
+ * 与 `DetailMetadata.vue` 的 `detail-metadata-popover` 同一套做法：
+ * 面板内容（年份选择器、月份按钮）仍写在 scoped 的 `create-entry.scss` 里。
+ */
+body .el-popover.el-popper.precise-time-popper {
+	padding: 10px;
+	border-color: #{map.get(token.$theme, 'l-3')};
+	background: map.get(token.$theme, 'd-5');
+	box-shadow: 0 0 10px map.get(token.$theme, 'd-4');
+}
+</style>

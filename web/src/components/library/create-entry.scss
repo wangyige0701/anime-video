@@ -228,6 +228,77 @@ $bg-panel: map.get(token.$theme, 'd-5');
 	}
 }
 
+/**
+ * 「精确时间」触发器与面板。
+ *
+ * 触发器本身仍是 `.range-chip`，这里只补「文字 + 箭头」的横排，不改胶囊外观。
+ * 季度用按钮行而不是第二个下拉：四项平铺一眼扫完、一下点中，不用为「选完再确认」
+ * 多一层交互；年份有 62 项，才需要下拉 + 可搜索。
+ */
+.precise-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+}
+
+.precise-arrow {
+	/* 跟文字同尺寸：14px 默认图标会显得比文字大一圈 */
+	font-size: 0.75rem;
+}
+
+.precise-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.precise-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.precise-year {
+	width: 96px;
+}
+
+.precise-tip {
+	@include hint(0.6875rem);
+}
+
+.quarter-grid {
+	display: flex;
+	gap: 4px;
+}
+
+.quarter {
+	/* 五个按钮（全年 + 四季）平分一行 */
+	flex: 1;
+	padding: 4px 0;
+	border: 1px solid $line;
+	border-radius: 4px;
+	background: none;
+	color: $text-7;
+	cursor: pointer;
+	font-size: 0.75rem;
+	transition:
+		color 0.15s ease,
+		border-color 0.15s ease,
+		background-color 0.15s ease;
+
+	&:hover {
+		border-color: $primary;
+		color: $text-9;
+	}
+
+	&.active {
+		border-color: $primary;
+		background-color: $primary;
+		color: #fff;
+		font-weight: 500;
+	}
+}
+
 /** 翻页：放在分组末尾，与列表同一条竖轴居中 */
 .more {
 	display: flex;

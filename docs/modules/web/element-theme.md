@@ -23,6 +23,10 @@ Element Plus 的默认变量按亮色主题取值：
 
 只有少数组件（`el-input`、`el-segmented`、`el-popover`）在项目里被单独适配过，其余组件在深色界面上会露出亮斑。逐个页面覆盖会带来两个后果：同一个组件在不同页面长得不一样；改一次配色要翻遍所有页面。
 
+### 下拉菜单（`el-dropdown`）
+
+`assets/elements/dropdown.scss`：菜单面板与 `el-select` 同一个病——`--el-bg-color-overlay` 是白色，箭头描边单独取 `--el-border-color-light`。菜单挂在 `body` 上（teleport），业务组件里写 `:deep()` 命中不到，只能在全局层改一次：面板底色 `d-5`、描边 `l-3`、条目文字 `l-8`（14px→13px、28px 行高、4px 圆角），hover/focus 换 `d-3` + `l-9`。抽屉「更早年份」下拉与季标题行「新增」下拉共用这一套。
+
 ### 分段选择器（`el-segmented`）
 
 `assets/elements/segmented.scss` 把它统一成**深色内凹槽 + 主题色实底滑块**，PC 与手机共用一套视觉：
@@ -105,7 +109,7 @@ simple 模式的三个状态各自要能一眼分辨，且都不能出现「纯�
 
 ## 8. 已覆盖的组件
 
-`button`、`input`、`input-number`、`slider`、`select`、`checkbox`、`switch`、`segmented`、`dialog`、`popover`、`tooltip`、`scrollbar`、`loading`。
+`button`、`input`、`input-number`、`slider`、`select`、`dropdown`、`checkbox`、`switch`、`segmented`、`dialog`、`popover`、`tooltip`、`scrollbar`、`loading`。
 
 新增适配时：在 `elements/` 下建 `<组件名>.scss` → 只写变量映射与默认尺寸 → 在 `elements.scss` 里 `@use` → 补一条变更记录。
 

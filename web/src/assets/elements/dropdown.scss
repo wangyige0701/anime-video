@@ -1,0 +1,48 @@
+@use 'sass:map';
+@use '@/scss/token.scss' as token;
+
+/**
+ * Element Plus 下拉菜单（`el-dropdown`）的全局主题覆盖。
+ *
+ * 与 `select.scss` 同一个问题：菜单面板用 `--el-bg-color-overlay`（白），在深紫主题下
+ * 是一整块亮斑；箭头描边又单独取 `--el-border-color-light`，不跟着面板走。
+ *
+ * 菜单挂在 `body` 上（teleport），与触发器不共享作用域，所以只能在这里按全局选择器改；
+ * 业务组件里不要再用 `:deep()` 覆盖一次。
+ */
+body {
+	.el-dropdown__popper.el-popper {
+		--el-bg-color-overlay: #{map.get(token.$theme, 'd-5')};
+		--el-text-color-regular: #{map.get(token.$theme, 'l-8')};
+		border-color: map.get(token.$theme, 'l-3');
+		background: map.get(token.$theme, 'd-5');
+
+		.el-popper__arrow::before {
+			border-color: map.get(token.$theme, 'l-3');
+			background: map.get(token.$theme, 'd-5');
+		}
+	}
+
+	.el-dropdown-menu {
+		padding: 4px;
+		background: map.get(token.$theme, 'd-5');
+	}
+
+	.el-dropdown-menu__item {
+		border-radius: 4px;
+		color: map.get(token.$theme, 'l-8');
+		font-size: 0.8125rem;
+		line-height: 28px;
+
+		&:not(.is-disabled):hover,
+		&:not(.is-disabled):focus {
+			background-color: map.get(token.$theme, 'd-3');
+			color: map.get(token.$theme, 'l-9');
+		}
+	}
+
+	.el-dropdown-menu__item--divided {
+		// 分隔线默认取浅色边框色，深色面板上是一条刺眼的白线
+		border-color: map.get(token.$theme, 'l-3');
+	}
+}

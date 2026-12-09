@@ -736,7 +736,7 @@ describe('Video Data Config', () => {
 			const applied = controllerContext({ seasonId: memberSeasonId }, { seriesId: mainId });
 			await new SeriesController().updateSeriesMainSeason(applied.ctx, mainId);
 			expect(applied.read()).toMatchObject({ mainSeasonId: memberSeasonId, description: '第二季简介' });
-			// 季标题默认是季目录名（`第二季`），不会把合并组的标题改掉：仍是系列自身标题
+			// 标题不参与投影：指向成员季也只改简介/日期/类型/状态，合并组仍用系列自身标题
 			expect(applied.read().title).toBe((await main.getConfig()).title);
 			expect(await main.date).toEqual([2024, 1]);
 			expect(await main.status).toBe(4);
@@ -759,7 +759,7 @@ describe('Video Data Config', () => {
 			const ownSeason = (await main.seasons)[0]!;
 			await main.setMainSeason(await ownSeason.id);
 			expect(await main.mainSeasonId).toBe(await ownSeason.id);
-			expect(await main.title).toBe(await ownSeason.title);
+			expect(await main.title).toBe((await main.getConfig()).title);
 			expect(await main.description).not.toBe('统一写成员季');
 
 			// 不属于这个合并组的季仍然拒绝
@@ -1262,15 +1262,19 @@ describe('Video Data Config', () => {
 		});
 		await series.setMainSeason(seasonId);
 		expect(await series.mainSeasonId).toBe(seasonId);
-		expect(await series.title).toBe('官方第一季');
+		// 标题不参与投影：季标题（「官方第一季」）不覆盖系列自有标题
+		expect(await series.title).toBe('系列自有标题');
 		expect(await series.description).toBe('官方简介');
 		expect(await series.date).toEqual([2023, 9]);
 		expect(await series.types).toEqual([1]);
 		expect(await series.status).toBe(2);
 
 		// 季写入必须让系列的投影缓存失效，否则详情页永远停在同步前的值
-		await season.updateTitle('再改一次');
-		expect(await series.title).toBe('再改一次');
+		await season.updateProfile({ description: '再改一次' });
+		expect(await series.description).toBe('再改一次');
+		// 改季标题同样只影响季自己
+		await season.updateTitle('季标题再改一次');
+		expect(await series.title).toBe('系列自有标题');
 
 		// 删除主季等价于清空指针：系列恢复自身默认值，不需要任何迁移
 		await series.clearMainSeason();
@@ -1311,14 +1315,17 @@ describe('Video Data Config', () => {
 		// 季没有被写过：两条写路径互斥，不会出现「一处改了、另一处不知道」
 		expect(await season.title).toBe(seasonTitleBefore);
 
-		// 设为主季之后，系列端点实际写的是季
-		await season.updateProfile({ subjectIds: [4058] });
+		// 设为主季之后，标题仍然只写系列自身：标题与季标题互相独立
+		// 切换端点要求候选季有四项资料之一，先补一条简介
+		await season.updateProfile({ subjectIds: [4058], description: '主季自己的简介' });
 		await series.setMainSeason(seasonId);
+		const seasonTitleBeforeWrite = await season.title;
 		const titleResult = controllerContext({ title: '通过系列端点写入' }, { seriesId });
 		await new SeriesController().updateSeriesTitle(titleResult.ctx, seriesId);
-		expect(await season.title).toBe('通过系列端点写入');
 		expect(titleResult.read()).toBe('通过系列端点写入');
 		expect(await series.title).toBe('通过系列端点写入');
+		// 主季存在也不改季标题：两个字段各有各的编辑入口
+		expect(await season.title).toBe(seasonTitleBeforeWrite);
 
 		// main-season 端点返回投影后的摘要，前端据此直接刷新页头
 		const mainResult = controllerContext({ seasonId }, { seriesId });
@@ -1329,16 +1336,16 @@ describe('Video Data Config', () => {
 			title: '通过系列端点写入',
 		});
 
-		// 切换端点要求候选季有资料可投影：资料清空后拒绝（绑定与否不再影响判定）
+		// 切换端点要求候选季有资料可投影：四个字段清空后拒绝（绑定与否不再影响判定）
 		await season.updateProfile({ title: '', description: '', date: null, types: [], status: 0 });
 		await expect(
 			new SeriesController().updateSeriesMainSeason(controllerContext({ seasonId }, { seriesId }).ctx, seriesId),
 		).rejects.toThrow('资料');
 		// 只清 subjectIds 不影响切换：季资料可以是手填的，不要求已绑定 Bangumi
-		await season.updateProfile({ subjectIds: [], title: '某季自己的标题' });
+		await season.updateProfile({ subjectIds: [], description: '某季自己的简介' });
 		const unbound = controllerContext({ seasonId }, { seriesId });
 		await new SeriesController().updateSeriesMainSeason(unbound.ctx, seriesId);
-		expect(unbound.read()).toMatchObject({ mainSeasonId: seasonId, title: '某季自己的标题' });
+		expect(unbound.read()).toMatchObject({ mainSeasonId: seasonId, description: '某季自己的简介' });
 		// 指向别的季同样拒绝
 		await expect(series.setMainSeason('not-a-season')).rejects.toThrow('本系列');
 

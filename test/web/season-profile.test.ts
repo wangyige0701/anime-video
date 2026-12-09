@@ -122,18 +122,17 @@ describe('profileFallbackOf', () => {
 		});
 	});
 });
-
 /**
  * 主季候选。
  *
- * 判据与服务端投影共用 `shared/season-profile.ts`：能进下拉的季，切完页头一定会有变化。
+ * 判据与服务端投影共用 `shared/season-profile.ts`：能进列表的季，切完页头那四项一定会有变化。
+ * **标题不参与**：系列标题与季标题互相独立，只有标题的季切过去页头一字不会变。
  * 早先只认「已绑定 Bangumi 的季」，导致 42 个多季系列一个候选都没有、入口全库不渲染。
  */
 function fakeSeasonSource(patch: Partial<MainSeasonSource> = {}): MainSeasonSource {
 	return {
 		id: 's1',
 		path: 'E:\\动画\\葬送的芙莉莲\\第 1 季',
-		// 目录名的默认标题，等价于「没填过」
 		title: '第 1 季',
 		description: '',
 		date: [],
@@ -144,16 +143,15 @@ function fakeSeasonSource(patch: Partial<MainSeasonSource> = {}): MainSeasonSour
 }
 
 describe('isMainSeasonSelectable', () => {
-	it('只有默认标题、其余全空时不算候选', () => {
+	it('四项全空时不算候选', () => {
 		expect(isMainSeasonSelectable(fakeSeasonSource())).toBe(false);
 	});
 
-	it('标题等于季目录名视为默认标题（Windows 反斜杠路径同样能取到目录名）', () => {
-		expect(isMainSeasonSelectable(fakeSeasonSource({ path: 'I:/番剧/某系列/正片', title: '正片' }))).toBe(false);
+	it('只有标题不算候选：标题不参与投影，切过去页头一字不变', () => {
+		expect(isMainSeasonSelectable(fakeSeasonSource({ title: '葬送的芙莉莲 第一季' }))).toBe(false);
 	});
 
 	it('手填的任一资料字段就能当候选，不要求绑定 Bangumi', () => {
-		expect(isMainSeasonSelectable(fakeSeasonSource({ title: '葬送的芙莉莲 第一季' }))).toBe(true);
 		expect(isMainSeasonSelectable(fakeSeasonSource({ description: '官方简介' }))).toBe(true);
 		expect(isMainSeasonSelectable(fakeSeasonSource({ date: [2023, 9] }))).toBe(true);
 		expect(isMainSeasonSelectable(fakeSeasonSource({ types: [1] }))).toBe(true);
@@ -164,23 +162,10 @@ describe('isMainSeasonSelectable', () => {
 		expect(isMainSeasonSelectable(fakeSeasonSource({ date: [2023], description: '  ' }))).toBe(false);
 	});
 
-	it('成员季只有「等于所属系列名」的标题时不算候选：服务端投影也把它当默认标题', () => {
-		const member = fakeSeasonSource({
-			path: 'F:/动画/B/2',
-			title: '某作品 第二季',
-			ownerTitle: '某作品 第二季',
-		});
-		expect(isMainSeasonSelectable(member)).toBe(false);
-	});
-
-	it('成员季还有别的资料时仍是候选', () => {
-		const member = fakeSeasonSource({
-			path: 'F:/动画/B/2',
-			title: '某作品 第二季',
-			ownerTitle: '某作品 第二季',
-			description: '第二季简介',
-		});
-		expect(isMainSeasonSelectable(member)).toBe(true);
+	it('合并成员的季按同一套四项判定，不看标题', () => {
+		const onlyTitle = fakeSeasonSource({ path: 'F:/动画/B/2', title: '某作品 第二季' });
+		expect(isMainSeasonSelectable(onlyTitle)).toBe(false);
+		expect(isMainSeasonSelectable({ ...onlyTitle, description: '第二季简介' })).toBe(true);
 	});
 });
 
@@ -197,6 +182,14 @@ describe('mainSeasonOptions', () => {
 		]);
 	});
 
+	it('只有标题的季不进列表：选项名再好看，切过去页头也不会变', () => {
+		const list = [
+			fakeSeasonSource({ id: 's1', title: '很有辨识度的季标题' }),
+			fakeSeasonSource({ id: 's2', description: '有简介' }),
+		];
+		expect(mainSeasonOptions(list).map((option) => option.id)).toEqual(['s2']);
+	});
+
 	it('季标题为空时退回位置编号', () => {
 		const list = [
 			fakeSeasonSource({ id: 's1', path: '/lib/A/正片', title: '  ', description: '有简介' }),
@@ -205,8 +198,7 @@ describe('mainSeasonOptions', () => {
 		expect(mainSeasonOptions(list).map((option) => option.label)).toEqual(['第 1 季', '第二季']);
 	});
 
-	it('合并成员的季同样能选：标题就是它自己那一季的标题', () => {
-		// 第一个是本系列的季，第二个是合并成员系列的季（独立目录，标题是它所属系列的名字）
+	it('合并成员的季同样能选，选项名就是它自己那一季的标题', () => {
 		const list = [
 			fakeSeasonSource({ id: 'own', path: 'I:/番剧/A/正片', title: '正片', description: '第一季简介' }),
 			fakeSeasonSource({
@@ -222,7 +214,7 @@ describe('mainSeasonOptions', () => {
 		]);
 	});
 
-	it('指针指向的那一季即使没资料也留在选项里：否则下拉会把 id 原样显示出来', () => {
+	it('指针指向的那一季即使没资料也留在选项里：否则触发器找不到匹配项', () => {
 		const list = [
 			fakeSeasonSource({ id: 's1', path: '/lib/A/第 1 季' }),
 			fakeSeasonSource({ id: 's2', path: '/lib/A/第 2 季', description: '有简介' }),

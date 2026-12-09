@@ -21,7 +21,6 @@ import {
 	pickSeriesDate,
 	pickSeriesDescription,
 	pickSeriesStatus,
-	pickSeriesTitle,
 	pickSeriesTypes,
 	type MainSeasonSource,
 } from './main-season';
@@ -433,12 +432,13 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 				.sort((a, b) => a.sort - b.sort)
 				.map((image) => path.join(this.directory, image.path)),
 		mergedImageOrder: (store) => this.library.decodeImageOrder(store.mergedImageOrder),
-		// 以下五个字段是主季的投影：主季「设置过」才取主季值，否则保留系列自身默认值。
+		// 以下四个字段是主季的投影：主季「设置过」才取主季值，否则保留系列自身默认值。
 		// 派生只发生在读取层，配置里的系列字段永远不被同步改写。
 		//
+		// **标题不投影**：系列标题与季标题互相独立，详情页/首页卡片始终用系列自己的标题。
+		//
 		// 主季可以指向合并成员系列的季，所以资料源要异步解析一次（`mainSeasonSource` 带缓存），
-		// 五个字段共用同一个 Promise：`field()` 的 `.then` 会把它拍平，DTO 拿到的仍是值。
-		title: (store) => this.mainSeasonSource.then((season) => pickSeriesTitle(store, season)),
+		// 四个字段共用同一个 Promise：`field()` 的 `.then` 会把它拍平，DTO 拿到的仍是值。
 		description: (store) => this.mainSeasonSource.then((season) => pickSeriesDescription(store, season)),
 		date: (store) => this.mainSeasonSource.then((season) => pickSeriesDate(store, season)),
 		types: (store) => this.mainSeasonSource.then((season) => pickSeriesTypes(store, season)),
@@ -656,8 +656,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			const found = memberStore.seasons.find((season) => season.id === mainSeasonId);
 			if (found) {
 				holdMainSeason(mainSeasonId, this);
-				// 成员季的标题默认值是它所属系列的名字：拿它当主季不该把组标题改成「XX 第二季」
-				return mainSeasonSourceOf(found, memberStore.title);
+				return mainSeasonSourceOf(found);
 			}
 		}
 		return void 0;

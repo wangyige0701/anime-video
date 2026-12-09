@@ -1,9 +1,13 @@
 /**
  * 主季投影：系列展示字段的来源解析。
  *
- * 系列自身的标题/简介/日期/类型/状态只是「默认值」，真正的来源是它指向的主季
+ * 系列自身的**简介 / 日期 / 类型 / 状态**只是「默认值」，真正的来源是它指向的主季
  * （`Series.mainSeasonId`）。这里把「怎么取、取不到怎么回落」收敛成一组纯函数，
  * 数据层的 `readers` 只负责把它们接到 DTO 上，避免规则散落到 controller 与前端。
+ *
+ * **标题不在这张表里**：系列标题与季标题互相独立，详情页、首页卡片、导航一律用系列
+ * 自己的标题，编辑也只写系列自身。季标题没有「等于目录名」还是「等于系列名」之分，
+ * 那一整类特判因此不存在。
  *
  * 四条不变式：
  * 1. **只读派生**：投影永不写回系列配置，主季被删/指针悬空时系列自动回到自身默认值，
@@ -13,15 +17,10 @@
  * 4. **来源可以跨系列**：指针允许指向合并成员系列的季（`mergedIds` 里的系列），
  *    此时由 `Series.resolveMainSeasonSource()` 把那一季的资料解析成本文件的
  *    `MainSeasonSource`，纯函数本身不加载别的系列。
- *
- * 跨系列带来的额外规则：成员季的标题通常就是**它所属系列的名字**（同步写进去的
- * 「XX 第二季」），那不是「这一季自己的名字」。`MainSeasonSource.defaultTitles` 因此是
- * 一个列表（季目录名 + 所属系列标题），标题等于其中任何一个都视为默认值——
- * 否则把「第二季」设为主季会让合并组的标题、首页卡片标题一起变成「XX 第二季」。
  */
 import type { SeasonStoreStruct, SeriesStoreStruct } from '~types/videos';
 import type { ProfileDate } from '~shared/season-profile';
-import { hasSeasonDate, isSeasonTitleSet } from '~shared/season-profile';
+import { hasSeasonDate } from '~shared/season-profile';
 
 /**
  * 「这个字段算不算设置过」的判据在共享层（`shared/season-profile.ts`）：
@@ -29,39 +28,28 @@ import { hasSeasonDate, isSeasonTitleSet } from '~shared/season-profile';
  * 这里只负责把它们接到投影上，不再重复定义。
  */
 
-/** 投影需要读取的季配置字段 */
-export type MainSeasonFields = Pick<SeasonStoreStruct, 'title' | 'description' | 'date' | 'types' | 'status'>;
+/** 投影需要读取的季配置字段（标题不在其中） */
+export type MainSeasonFields = Pick<SeasonStoreStruct, 'description' | 'date' | 'types' | 'status'>;
 
 /** 投影的资料来源：可以是本系列的季，也可以是合并成员系列的季（已解析成纯数据） */
-export interface MainSeasonSource extends MainSeasonFields {
-	/**
-	 * 判定标题是否为「默认值」的基准。
-	 *
-	 * 本系列的季：只有季目录名；合并成员的季：季目录名 + 该季所属系列的标题。
-	 */
-	defaultTitles: string[];
-}
+export type MainSeasonSource = MainSeasonFields;
 
 /**
- * 投影需要读取的系列配置字段（不含季与集）。
+ * 投影需要读取的系列配置字段（不含标题、季与集）。
  *
- * 调用方传的是**系列默认值**：`Series` 负责把指针解析成 `MainSeasonSource`
- * （可能在合并成员系列里），纯函数只做逐字段覆盖与回落。
+ * 调用方传的是**系列默认值**：`Series` 负责把指针解析成 `MainSeasonSource`，
+ * 纯函数只做逐字段覆盖与回落。
  */
-export type SeriesProfileStore = Pick<SeriesStoreStruct, 'title' | 'description' | 'date' | 'types' | 'status'>;
+export type SeriesProfileStore = Pick<SeriesStoreStruct, 'description' | 'date' | 'types' | 'status'>;
 
-/** 把季配置包装成投影来源 */
-export function mainSeasonSourceOf(season: MainSeasonFields & { path: string }, ...defaultTitles: string[]) {
-	return { ...season, defaultTitles: [season.path, ...defaultTitles] } satisfies MainSeasonSource;
-}
-
-/** 标题是否真的被这一季设置过（不是目录名、也不是所属系列的名字） */
-function hasOwnTitle(season: MainSeasonSource) {
-	return isSeasonTitleSet(season.title, ...season.defaultTitles);
-}
-
-export function pickSeriesTitle(store: Pick<SeriesStoreStruct, 'title'>, season?: MainSeasonSource) {
-	return season && hasOwnTitle(season) ? season.title : store.title;
+/** 把季配置包装成投影来源：只挑投影要用的四个字段，标题留在季自己那边 */
+export function mainSeasonSourceOf(season: MainSeasonFields): MainSeasonSource {
+	return {
+		description: season.description,
+		date: season.date,
+		types: season.types,
+		status: season.status,
+	};
 }
 
 export function pickSeriesDescription(store: Pick<SeriesStoreStruct, 'description'>, season?: MainSeasonSource) {

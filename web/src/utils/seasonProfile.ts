@@ -134,8 +134,11 @@ export function descriptionTargetOf(profile: EditableProfile): DescriptionTarget
 /**
  * 主季候选的判定。
  *
- * 详情页顶部的标题/简介/日期/类型/状态来自主季（服务端逐字段投影），所以下拉里能选的季
- * 必须**至少有一个字段会覆盖系列默认值**——列一个全空的季，切过去页头一字不变，是个假选项。
+ * 详情页顶部的**简介 / 日期 / 类型 / 状态**来自主季（服务端逐字段投影），所以能选的季
+ * 必须**至少有一项会覆盖系列默认值**——列一个全空的季，切过去页头一字不变，是个假选项。
+ *
+ * **标题不参与**：系列标题与季标题互相独立，页头标题永远是系列自己的，编辑也只写系列。
+ * 因此只有标题的季被切过去什么都不会变，不该出现在候选里。
  *
  * 判据（`hasSeasonProfile`）与服务端投影、接口校验共用同一份实现，不在这里另写一套：
  * 前端认为是空、服务端能投影出东西，就会出现「下拉里没有它、页头却显示它的资料」。
@@ -146,40 +149,23 @@ export function descriptionTargetOf(profile: EditableProfile): DescriptionTarget
  */
 export interface MainSeasonSource {
 	id: string;
-	/** 季目录绝对路径：目录名要从最后一段取，服务端手里存的才是目录名 */
+	/** 季目录绝对路径（服务端手里存的是目录名），只用于调试与展示顺序判断 */
 	path: string;
+	/** 季标题：仅用于选项名，不参与候选判定 */
 	title: string;
 	description: string;
 	date: [number?, number?];
 	types: number[];
 	status: number;
-	/**
-	 * 季所属系列的名字（合并成员的季才有）。
-	 *
-	 * 成员季的标题常常就是它所属系列的名字（同步写进去的「XX 第二季」），那不是
-	 * 「这一季自己的名字」：服务端投影会把它当默认标题。这里必须用同一套判据，
-	 * 否则下拉里会出现一个「选了也什么都不变」的选项。
-	 */
-	ownerTitle?: string;
 }
 
-/** 绝对路径的最后一段就是季目录名，用于判「标题是不是还是默认值」 */
-function directoryNameOf(path: string) {
-	const segments = path.split(/[\\/]/).filter(Boolean);
-	return segments[segments.length - 1] ?? '';
-}
-
-/** 这一季有没有资料可投影（判据与服务端接口、投影同一份，含「标题等于所属系列名」的情况） */
+/** 这一季有没有资料可投影（判据与服务端接口、投影同一份） */
 export function isMainSeasonSelectable(season: MainSeasonSource) {
-	const defaults = [directoryNameOf(season.path)];
-	if (season.ownerTitle) {
-		defaults.push(season.ownerTitle);
-	}
-	return hasSeasonProfile(season, ...defaults);
+	return hasSeasonProfile(season);
 }
 
 /**
- * 主季下拉的选项。
+ * 主季切换器的选项。
  *
  * 入参是**详情页上能看到的全部季**（本系列 + 合并成员系列）：合并组的成员季同样可以被选，
  * 服务端按 `mergedIds` 认归属，资料仍写回那一季自己的文件。
@@ -187,8 +173,8 @@ export function isMainSeasonSelectable(season: MainSeasonSource) {
  * 选项名用**季标题**，不用「第 N 季」：季里不全是按顺序编的正片，OVA / 特别篇 / 剧场版
  * 常常单独占一季，编号既排不出它们的关系，也看不出那是哪一季。标题为空时才退回位置编号。
  *
- * 指针当前指向的那一季即使没资料也保留：否则 `el-select` 找不到匹配项，会把季 id
- * 原样显示在框里。顺序沿用传入顺序（季的展示顺序），不重排。
+ * 指针当前指向的那一季即使没资料也保留：否则触发器找不到匹配项，会把季 id 原样显示出来。
+ * 顺序沿用传入顺序（季的展示顺序），不重排。
  */
 export function mainSeasonOptions(seasons: MainSeasonSource[], mainSeasonId = '') {
 	return seasons

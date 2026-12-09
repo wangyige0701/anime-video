@@ -435,7 +435,8 @@ export class Series extends Common implements SeriesValue {
 	/** 标题允许为空：服务端会还原为默认标题，并用返回值纠正本地值 */
 	public async updateTitle(title: string) {
 		const next = title.trim();
-		const ok = await patchField(
+		// 系列标题与季标题互相独立：服务端只写系列自身，本地也没有季标题需要跟着改
+		await patchField(
 			this.values,
 			this.requestStatus,
 			'title',
@@ -443,11 +444,6 @@ export class Series extends Common implements SeriesValue {
 			() => updateSeriesTitle(this.id, next),
 			serverTitle,
 		);
-		// 有主季时服务端写的是主季标题：本地季标题也要改，否则切换器上还是旧名字
-		const mainSeason = this.mainSeasonId ? this.seasons.find((season) => season.id === this.mainSeasonId) : void 0;
-		if (ok && mainSeason && mainSeason.title !== this.title) {
-			mainSeason.syncTitle(this.title);
-		}
 	}
 	// endregion
 

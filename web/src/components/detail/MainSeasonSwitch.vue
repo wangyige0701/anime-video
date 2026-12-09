@@ -22,7 +22,7 @@
 					<el-icon class="chevron" :size="12"><ArrowDown /></el-icon>
 				</button>
 			</template>
-			<p class="list-hint">资料取自哪一季</p>
+			<p class="list-hint">简介、日期、类型与状态取自这一季</p>
 			<ul class="season-list">
 				<li v-for="item in options" :key="item.id">
 					<button
@@ -56,7 +56,10 @@ import type { MainSeasonSource } from '@/utils/seasonProfile';
 import { mainSeasonOptions } from '@/utils/seasonProfile';
 
 /**
- * 主季切换：系列展示字段（标题/简介/日期/类型/状态）取自哪一季。
+ * 主季切换：系列资料里**简介 / 日期 / 类型 / 状态**取自哪一季。
+ *
+ * **标题不在其中**：系列标题与季标题互相独立，页头标题永远是系列自己的，编辑也只写系列
+ * 自身。切换主季只改那四个字段，列表里因此也不必提「标题会/不会跟着变」。
  *
  * 候选 = 详情页上**有资料可投影的季**（`mainSeasonOptions()`），范围是本系列 + 合并成员系列：
  * 合并组的第二季往往是**另一个系列**（独立目录），不把它算进来，用户就会看到
@@ -119,9 +122,9 @@ const visible = computed(() => props.editable && (pickable.value || shownSeasons
 /** 悬停说明：讲清「资料是什么」「怎样才会出现入口」 */
 const hint = computed(() =>
 	[
-		'标题、简介、日期、类型与状态都取自主季。',
+		'简介、日期、类型与状态取自主季；标题不随主季变化。',
 		'页面上有 2 个以上季带资料（同步过 Bangumi 或手填过任一字段）时，这里会出现入口。',
-		'合并进来的季也能选；它的标题就是所属系列的名字时，页头标题仍用本系列名。',
+		'合并进来的季也能选。',
 	].join('<br>'),
 );
 
@@ -236,8 +239,8 @@ function choose(seasonId: string) {
  * 弹层被 teleport 到 body，但内容元素仍带着本组件的 scope 标记，所以这些选择器
  * 不能挂在 `.main-season-picker` 下面（那时它已经不在祖先链里）。
  *
- * 标题行只留一句「资料取自哪一季」：完整一句「详情页的标题、简介、日期、类型与状态
- * 取自这一季」在这个宽度里要折两行，读起来像说明文档，而这里只需要一个列表表头。
+ * 表头只说明「哪四个字段来自这一季」：系列标题是独立的，写「资料取自这一季」会让人
+ * 以为标题也会变。
  */
 .list-hint {
 	margin: 0 0 6px;

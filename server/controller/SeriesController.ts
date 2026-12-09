@@ -197,16 +197,18 @@ export class SeriesController {
 	}
 
 	/**
-	 * 系列展示字段的写入目标。
+	 * 系列资料里**除标题之外**四项的写入目标。
 	 *
 	 * 有主季 → 写主季（系列字段是它的投影，读到的就是刚写的值）；
 	 * 没有主季 → 写系列自身字段（老数据与「还没绑任何条目」的系列，编辑就是改源数据）。
+	 *
+	 * **标题不走这里**：系列标题与季标题互相独立，`updateSeriesTitle()` 一律写系列自身。
 	 *
 	 * 两者互斥且由同一个指针决定，所以永远不会出现「一份资料写两处」：
 	 * 主季一旦绑定，系列自身字段就退化成删除主季后的回退值，不再被写。
 	 *
 	 * 主季可能指向合并成员的季：那时写的是**另一个系列目录下的季**，两个系列各存各的资料，
-	 * 提交后会重新读当前系列的投影（`getValueOmitSeasons()`），页头仍是本系列的名字。
+	 * 提交后会重新读当前系列的投影（`getValueOmitSeasons()`）。
 	 */
 	private async profileTarget(series: Series) {
 		return await series.getMainSeason();
@@ -229,23 +231,16 @@ export class SeriesController {
 			const message = '主季必须是本系列或合并组内的季';
 			throw new ApiError(Status.Failed, message, message);
 		}
-		const [title, description, date, types, status] = await Promise.all([
-			target.title,
+		const [description, date, types, status] = await Promise.all([
 			target.description,
 			target.date,
 			target.types,
 			target.status,
 		]);
-		const owner = target.getSeries();
 		// 判据与投影共用同一份（`shared/season-profile.ts`）：列进下拉就等于切完页头会变。
-		// 成员季的标题默认值是它所属系列的名字（「XX 第二季」），不算这一季自己的名字——
-		// 否则把成员季设为主季会把合并组的标题改成「XX 第二季」。
-		const defaultTitles =
-			owner === current
-				? [target.getSeasonName()]
-				: [target.getSeasonName(), (await owner.getConfig()).title];
-		if (!hasSeasonProfile({ title, description, date, types, status }, ...defaultTitles)) {
-			const message = '主季必须有资料（标题、简介、日期、类型、状态至少填一项）';
+		// **标题不参与判定**：标题是系列自己的字段，不随主季走；只有标题的季切过去什么都不会变。
+		if (!hasSeasonProfile({ description, date, types, status })) {
+			const message = '主季必须有资料（简介、日期、类型或状态至少填一项）';
 			throw new ApiError(Status.Failed, message, message);
 		}
 		const series = await this.commitSeries(ctx, seriesId, (item) => item.setMainSeason(seasonId), {
@@ -265,12 +260,9 @@ export class SeriesController {
 			ctx,
 			seriesId,
 			async (series) => {
-				const season = await this.profileTarget(series);
-				if (season) {
-					await season.updateProfile({ title });
-				} else {
-					await series.updateTitle(title);
-				}
+				// 标题永远写系列自身，不转发给主季：两者互相独立，
+				// 改系列名不该改到某一季的标题上（合并成员的季尤其如此）。
+				await series.updateTitle(title);
 			},
 			{
 				event: 'series.title.updated',
@@ -278,7 +270,7 @@ export class SeriesController {
 				details: { title },
 			},
 		);
-		// 空标题会被数据层还原为季目录名，投影层再回落系列默认标题；返回实际值供前端同步。
+		// 空标题会被数据层还原为系列目录名；返回实际值供前端同步。
 		return ctx.Success(await series.title);
 	}
 

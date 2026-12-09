@@ -196,12 +196,12 @@ const seasonOptions = computed(() => seasons.value.map((season) => ({ id: season
 /**
  * 传给主季切换器的季列表。
  *
- * 两个要点：
- * 1. **必须是新数组**：`seasons` 是 shallowRef，`rebuildSeasons()` 用 `splice` 原地替换再
- *    `triggerRef`，数组引用始终不变。直接传它，子组件里读 `props.seasons.length` 的 computed
- *    会停在首帧的空数组上（引用没变 → props 不更新 → 不重算），入口永远不出现。
- * 2. **带上所属系列名**：合并成员的季标题常常就是它所属系列的名字，服务端投影会把它当
- *    默认标题；判据不带上这个名字，下拉里就会出现「选了也什么都不变」的选项。
+ * **必须是新数组**：`seasons` 是 shallowRef，`rebuildSeasons()` 用 `splice` 原地替换再
+ * `triggerRef`，数组引用始终不变。直接传它，子组件里读 `props.seasons.length` 的 computed
+ * 会停在首帧的空数组上（引用没变 → props 不更新 → 不重算），入口永远不出现。
+ *
+ * 只挑切换器要用的字段：候选判定只看简介/日期/类型/状态（标题不参与投影，
+ * 系列标题与季标题互相独立），选项名才用季标题。
  */
 const mainSeasonSeasons = computed(() =>
 	seasons.value.map((season) => ({
@@ -212,7 +212,6 @@ const mainSeasonSeasons = computed(() =>
 		date: season.date,
 		types: season.types,
 		status: season.status,
-		ownerTitle: groupTitleOf.value.get(season.id) ?? '',
 	})),
 );
 
@@ -623,13 +622,11 @@ provide(
  *
  * 允许清空：服务端会还原为默认标题（系列目录名），数据层用返回值同步本地值，
  * 因此这里既不做非空校验，也不需要额外提示。
+ *
+ * 标题与季标题互相独立：写完不需要、也不应该把值同步给主季。
  */
 async function updateSeriesTitle(value: string) {
 	await series.value.updateTitle(value);
-	// 数据层只能同步本系列内的季实例；主季在合并成员系列里时，切换器的标题由这里补
-	if (mainSeasonOf.value) {
-		mainSeasonOf.value.syncTitle(series.value.title);
-	}
 }
 
 /**

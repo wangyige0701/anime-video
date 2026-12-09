@@ -335,14 +335,17 @@ export async function createSeries(input: SeriesCreateInput, log: (message: stri
 		await season.updateEntry(entry.asEntry, entry.hostSeasonId ?? '');
 		await applyImages(series, season, input.season, warnings);
 
-		// 系列展示字段是主季的投影：抽屉里填的「系列标题」等资料写进首季，
-		// 首季再成为主季，系列跟着显示。系列自身不再保存一份资料。
+		// 抽屉里填的「系列资料」：**标题写系列自身**（与季标题互相独立，作者会把它当作品名），
+		// 简介 / 日期 / 类型 / 状态写首季，再由主季投影给系列。
+		//
+		// 标题不取 Bangumi 条目标题：那是季的名字（「XX 第二季」），系列名只认用户填的值；
+		// 没填就保持目录名，之后同步会在「标题等于目录名」时补上（见 `bangumi/sync.ts`）。
 		if (input.seriesProfile) {
-			await applyProfile(
-				season,
-				await resolveProfile(input.seriesProfile, input.season.subjectIds),
-				input.season.subjectIds,
-			);
+			const profile = await resolveProfile(input.seriesProfile, input.season.subjectIds);
+			if (input.seriesProfile.title) {
+				await series.updateTitle(input.seriesProfile.title);
+			}
+			await applyProfile(season, { ...profile, title: void 0 }, input.season.subjectIds);
 		}
 		await series.setMainSeason(await season.id);
 		await series.waitDataSave();

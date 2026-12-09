@@ -274,7 +274,9 @@ describe('summarizeSelection', () => {
 		const summary = summarizeSelection(buildApplyInput(data, createSelection(data)));
 		expect(summary).toEqual({
 			seasons: 2,
-			// 两季各一个季标题：系列字段不再参与同步，标题数就是季标题数
+			// 系列标题不在这里产生：`buildApplyInput()` 只拼季，系列标题由对话框单独传
+			seriesTitle: 0,
+			// 两季各一个季标题
 			titles: 2,
 			// 预览里没有季资料，profiles 为 0；两个季默认独立，各算一项
 			profiles: 0,
@@ -286,9 +288,16 @@ describe('summarizeSelection', () => {
 		});
 	});
 
+	it('系列标题单独计一项：与季标题分开，页脚文案也说得出是哪一个', () => {
+		const summary = summarizeSelection({ series: { title: '葬送的芙莉莲' } });
+		expect(summary).toMatchObject({ seriesTitle: 1, titles: 0, total: 1 });
+		expect(describeSelectionSummary(summary)).toBe('将写入 1 项：系列标题');
+	});
+
 	it('空提交的 total 为 0', () => {
 		expect(summarizeSelection({})).toEqual({
 			seasons: 0,
+			seriesTitle: 0,
 			titles: 0,
 			orders: 0,
 			episodes: 0,
@@ -532,6 +541,7 @@ describe('buildCurrentSnapshot', () => {
 describe('describeSelectionSummary', () => {
 	const empty = {
 		seasons: 0,
+		seriesTitle: 0,
 		titles: 0,
 		orders: 0,
 		episodes: 0,

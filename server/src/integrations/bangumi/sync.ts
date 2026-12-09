@@ -174,6 +174,13 @@ export interface PreviewResult {
 /** 应用时前端回传的结构；字段缺省表示不修改 */
 export interface ApplyInput {
 	series?: {
+		/**
+		 * 系列标题。
+		 *
+		 * 由用户在确认页自己填写/修改，写系列自身：标题与季标题互相独立，
+		 * 既不参与主季投影，也不从条目标题自动推断。缺省表示不修改。
+		 */
+		title?: string;
 		/** 主节点图集（有序，`.img/x.jpg`）；提供即覆盖，空数组表示清空 */
 		images?: string[];
 	};
@@ -199,7 +206,7 @@ export interface ApplyInput {
 }
 
 export interface ApplyResult {
-	/** 本次写入的系列字段；现在只可能是 `images`（系列展示字段归主季，同步不再写） */
+	/** 本次写入的系列字段：`title`（用户填的系列名）与 `images`（主节点图集） */
 	series: string[];
 	seasons: Array<{
 		seasonId: string;
@@ -1149,8 +1156,16 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		}
 	}
 
-	// 系列主节点只剩图集：展示字段（标题/简介/日期/状态/类型）是主季的投影，
-	// 同步只写季，不再产出一份独立的系列字段。
+	// 系列标题由用户在确认页自己确认：只在提交了非空值时才写系列自身。
+	// 不从条目标题推断——那是季的名字（「XX 第二季」），而系列名是编辑决定的事，
+	// 推断错了会把首页卡片、导航标题一起改掉。
+	if (input.series?.title) {
+		await main.updateTitle(input.series.title);
+		result.series.push('title');
+	}
+
+	// 系列主节点除标题外只剩图集：展示字段里的简介/日期/状态/类型是主季的投影，
+	// 同步只写季，不再产出一份独立的系列资料。
 	if (input.series?.images) {
 		await main.replaceImages(input.series.images);
 		result.series.push('images');

@@ -69,8 +69,12 @@
 					:show-series="isSeries"
 					:rows="profileRows"
 					:summary-text="summaryText"
+					:series-title="seriesTitle"
+					:series-title-initial="props.title ?? ''"
+					:series-title-suggestions="seriesTitleSuggestions"
 					:series-image-urls="seriesImageUrls"
 					:image-failures="imageFailures"
+					@update-series-title="setSeriesTitle"
 					@update-field="setSeasonProfileField"
 					@update-entry="setSeasonEntry"
 					@pick-images="pickImages"
@@ -153,6 +157,9 @@ const {
 	preview,
 	diff,
 	selection,
+	seriesTitle,
+	seriesTitleSuggestions,
+	setSeriesTitle,
 	profileRows,
 	summaryText,
 	seriesImageUrls,

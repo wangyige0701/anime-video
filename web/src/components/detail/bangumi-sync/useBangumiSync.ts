@@ -79,9 +79,11 @@ export interface BangumiSyncScope {
 	): Promise<BangumiImageDownloadResult>;
 }
 
-/** 对话框传进来的入参：范围对象 */
+/** 对话框传进来的入参：范围对象与当前名字 */
 export interface BangumiSyncInput {
 	scope: BangumiSyncScope;
+	/** 打开时的名字：系列标题（系列级）或季标题（季级），同时作为系列标题输入框的初值 */
+	title?: string;
 }
 
 /** 季资料一行的字段（`title` 与其余资料字段共用同一套展示） */
@@ -183,6 +185,16 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	const imagePicks = ref<Record<string, ImagePick[]>>({});
 	/** 上次提交里没能下载下来的图片说明；非空时留在对话框提示重试 */
 	const imageFailures = ref<string[]>([]);
+	/**
+	 * 系列标题：用户在确认页自己填写或修改。
+	 *
+	 * 初值是打开对话框时的系列标题——用户不动就不提交，避免每次同步都白写一遍；
+	 * 改了才写系列自身。留空表示**不修改**，不是「清空标题」：清空要回默认值
+	 * （系列目录名），走详情页标题框。
+	 *
+	 * 标题与季标题互相独立，也不参与主季投影：这里改的只是系列自己的名字。
+	 */
+	const seriesTitle = ref(props.title ?? '');
 
 	/** 任何一步请求进行中都算忙碌：此时关闭对话框会让请求结果无处落地 */
 	const busy = computed(() => status.matching || status.previewing || status.applying);
@@ -190,7 +202,35 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	const mappedCount = computed(() => seasons.value.filter((season) => season.subjectIds.length).length);
 	/** 进度文案：字符串拼装在纯函数里，组件只负责渲染 */
 	const progressText = computed(() => describeSearchProgress(progress.value));
-	const applyInput = computed(() => (preview.value ? buildApplyInput(preview.value, selection.value) : {}));
+	const applyInput = computed(() => {
+		if (!preview.value) {
+			return {};
+		}
+		const input = buildApplyInput(preview.value, selection.value);
+		const title = seriesTitle.value.trim();
+		// 只有系列级能写系列标题；且只在真的改过时才提交（初值就是当前标题）
+		if (props.scope.kind !== 'series' || !title || title === (props.title ?? '').trim()) {
+			return input;
+		}
+		return { ...input, series: { ...input.series, title } };
+	});
+
+	/**
+	 * 「用条目名」的候选：本次预览里各季条目的标题。
+	 *
+	 * 只做快捷填入，不自动应用：条目标题常常是「XX 第二季」，而系列名该由用户决定。
+	 *
+	 * 不去掉「打开时的标题」：用户改成别的季之后，想换回来最自然的动作就是点回那一条，
+	 * 这里恰好是它的条目名。真正的退路另有「恢复原标题」按钮（见 `ProfileStep`），
+	 * 应对原标题是自定义值、不等于任何条目标题的情况。
+	 */
+	const seriesTitleSuggestions = computed(() => {
+		const current = seriesTitle.value.trim();
+		const titles = (preview.value?.seasons ?? [])
+			.map((season) => season.profile.title.trim())
+			.filter((title) => title && title !== current);
+		return [...new Set(titles)];
+	});
 	const summary = computed(() => {
 		const base = summarizeSelection(applyInput.value);
 		// 图片选区和当前图集一样时不算写入：预填之后每个节点都有选择，
@@ -591,6 +631,10 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		}
 	}
 
+	function setSeriesTitle(value: string) {
+		seriesTitle.value = value;
+	}
+
 	return {
 		status,
 		started,
@@ -608,6 +652,9 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		preview,
 		diff,
 		selection,
+		seriesTitle,
+		seriesTitleSuggestions,
+		setSeriesTitle,
 		seriesImageUrls,
 		profileRows,
 		summary,

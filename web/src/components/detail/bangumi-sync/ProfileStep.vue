@@ -9,9 +9,52 @@
 
 		<div v-if="showSeriesGroup" class="group">
 			<header class="group-head">
-				<span class="group-title">系列封面</span>
-				<span class="group-stat">系列展示资料取自主季，这里只改封面</span>
+				<span class="group-title">系列资料</span>
+				<span class="group-stat">标题属于系列自己，其余四项取自主季</span>
 			</header>
+
+			<!--
+				系列标题单独一行、可编辑：它与季标题互相独立，不从条目标题自动推断。
+				初值是当前标题，用户不动就不提交；「用条目名」只是把条目标题填进输入框，仍需用户确认。
+			-->
+			<div class="row" :class="{ changed: seriesTitleChanged }">
+				<span class="row-check"></span>
+				<span class="row-label">系列标题</span>
+				<div class="row-body title-body">
+					<el-input
+						class="title-input"
+						:model-value="props.seriesTitle ?? ''"
+						placeholder="留空则不修改"
+						@update:model-value="onSeriesTitleChange"
+					/>
+					<div v-if="seriesTitleChanged || props.seriesTitleSuggestions?.length" class="suggest">
+						<span v-if="props.seriesTitleSuggestions?.length" class="suggest-label">用条目名</span>
+						<button
+							v-for="suggestion in props.seriesTitleSuggestions"
+							:key="suggestion"
+							type="button"
+							class="suggest-item"
+							:title="suggestion"
+							@click="onSeriesTitleChange(suggestion)"
+						>
+							{{ suggestion }}
+						</button>
+						<!-- 候选只列条目标题，切不回去时（原标题是自定义值）还需要一条明确的退路 -->
+						<button
+							v-if="seriesTitleChanged"
+							type="button"
+							class="suggest-item reset"
+							:title="`恢复为「${props.seriesTitleInitial || '默认标题'}」`"
+							@click="restoreTitle"
+						>
+							恢复原标题
+						</button>
+					</div>
+				</div>
+				<span class="state" :class="seriesTitleChanged ? 'state--diff' : 'state--same'">
+					{{ seriesTitleChanged ? '将替换' : '保持当前值' }}
+				</span>
+			</div>
 
 			<!-- 封面图片：缩略图直接铺在行内，添加/修改都从这里进弹窗 -->
 			<div class="row image-row">
@@ -154,6 +197,12 @@ const props = defineProps<{
 	showSeries?: boolean;
 	rows: BangumiSeasonProfileRow[];
 	summaryText: string;
+	/** 系列标题输入框的值；空串表示不修改 */
+	seriesTitle?: string;
+	/** 打开对话框时的系列标题：用来判断「将替换 / 保持当前值」 */
+	seriesTitleInitial?: string;
+	/** 「用条目名」候选：本次预览里各季条目的标题 */
+	seriesTitleSuggestions?: string[];
 	/** 主节点已选图片的缩略图地址（顺序即最终顺序） */
 	seriesImageUrls?: string[];
 	/** 上次提交时下载失败的图片；非空说明提交被拦下 */
@@ -163,11 +212,27 @@ const props = defineProps<{
 const emit = defineEmits<{
 	(e: 'update-field', index: number, key: BangumiProfileFieldKey, value: boolean): void;
 	(e: 'update-entry', index: number, value: boolean): void;
+	(e: 'update-series-title', value: string): void;
 	(e: 'pick-images', nodeKey: string): void;
 }>();
 
 /** 是否渲染系列信息分组；未显式传入时按「是系列级」处理，保持既有行为 */
 const showSeriesGroup = computed(() => props.showSeries !== false);
+
+/** 标题真的被改过才提交：初值就是当前标题，不动不该白写一遍 */
+const seriesTitleChanged = computed(() => {
+	const value = (props.seriesTitle ?? '').trim();
+	return Boolean(value) && value !== (props.seriesTitleInitial ?? '').trim();
+});
+
+function onSeriesTitleChange(value: string) {
+	emit('update-series-title', value);
+}
+
+/** 恢复成打开对话框时的标题：改了才显示这个按钮，没改时它只会是噪音 */
+function restoreTitle() {
+	onSeriesTitleChange(props.seriesTitleInitial ?? '');
+}
 
 /** 这一季有多少处会变化：资料字段 + 归属 */
 /**
@@ -390,6 +455,69 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 }
 
 /**
+ * 系列标题行：输入框 + 「用条目名」候选。
+ *
+ * 输入框占满 body 列：标题常常很长，这里不做截断；候选做成小胶囊，长标题用省略号，
+ * 悬停看全名——它们只是快捷填入，不承担展示完整标题的职责。
+ */
+.title-body {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+}
+
+.title-input {
+	width: 100%;
+	// 与同页其它行的高度配合：默认 40px 会把这一行撑得比资料行高一头
+	--el-component-size: 32px;
+}
+
+.suggest {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.suggest-label {
+	flex-shrink: 0;
+	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-6'));
+}
+
+.suggest-item {
+	max-width: 22em;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 4px;
+	// 弱底胶囊：与「共 N 张」同档，不抢输入框的注意力
+	background-color: rgba(255, 255, 255, 0.06);
+	color: map.get(token.$theme, 'l-8');
+	font-size: 0.75rem;
+	line-height: 22px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background-color 0.15s ease;
+
+	&:hover {
+		background-color: rgba(255, 255, 255, 0.12);
+	}
+
+	// 退路按钮：虚线描边、无底色，与「条目名」这类可选项在视觉上分开
+	&.reset {
+		border: 1px dashed rgba(255, 255, 255, 0.2);
+		background-color: transparent;
+		color: map.get(token.$theme, 'l-7');
+
+		&:hover {
+			border-color: rgba(255, 255, 255, 0.32);
+			background-color: rgba(255, 255, 255, 0.06);
+		}
+	}
+}
+
+/**
  * 图片行：与资料行同一套网格，勾选列留空。
  *
  * 缩略图 32×42（与季卡比例一致）：它只用来确认「选了哪几张、第一张是什么」，
@@ -399,6 +527,16 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 	align-items: center;
 	// 与下面第一行资料留一点缝：图片行的内容更高，贴太紧会让人觉得「标题」是它的附属
 	margin-bottom: 4px;
+}
+
+/**
+ * 大行与小行之间要留出比 2px 更明显的间距。
+ *
+ * `.row + .row` 的 2px 是给小资料行用的；标题行（含输入框）与封面行（缩略图）都更高，
+ * 2px 在深色底上几乎看不见，两行 hover 高亮会连成一块，看着像同一行被切了一刀。
+ */
+.row + .image-row {
+	margin-top: 6px;
 }
 
 .row-check {

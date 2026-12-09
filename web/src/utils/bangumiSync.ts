@@ -167,6 +167,8 @@ export function buildCurrentSnapshot(
 export interface BangumiSelectionSummary {
 	/** 涉及的季数 */
 	seasons: number;
+	/** 系列标题是否要写（0/1）：它是系列自身字段，与季标题分开计数 */
+	seriesTitle: number;
 	/** 季标题数 */
 	titles: number;
 	/** 需要重排的季数 */
@@ -410,6 +412,7 @@ export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSu
 		(input.series?.images?.length ?? 0) +
 		seasons.reduce((total, season) => total + (season.images?.length ?? 0), 0);
 	const seasonTitles = seasons.filter((season) => season.title).length;
+	const seriesTitle = input.series?.title ? 1 : 0;
 	const orders = seasons.filter((season) => season.order).length;
 	const episodes = seasons.reduce((total, season) => total + (season.episodes?.length ?? 0), 0);
 	const profiles = seasons.reduce((total, season) => {
@@ -424,13 +427,14 @@ export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSu
 	const entries = seasons.filter((season) => season.asEntry === true).length;
 	return {
 		seasons: seasons.length,
+		seriesTitle,
 		titles: seasonTitles,
 		orders,
 		episodes,
 		profiles,
 		entries,
 		images,
-		total: seasonTitles + orders + episodes + profiles + entries + images,
+		total: seriesTitle + seasonTitles + orders + episodes + profiles + entries + images,
 	};
 }
 
@@ -442,6 +446,7 @@ export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSu
  */
 export function describeSelectionSummary(summary: BangumiSelectionSummary) {
 	const parts = [
+		summary.seriesTitle ? '系列标题' : '',
 		summary.titles ? `季标题 ${summary.titles}` : '',
 		summary.profiles ? `季资料 ${summary.profiles}` : '',
 		summary.entries ? `独立展示 ${summary.entries} 季` : '',

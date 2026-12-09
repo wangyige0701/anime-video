@@ -135,8 +135,14 @@ export interface BangumiPreviewResult {
 
 /** 提交时的结构，字段缺省表示不修改 */
 export interface BangumiApplyInput {
-	/** 系列主节点只剩图集：展示字段是主季的投影，同步不再单独写一份 */
+	/** 系列自身：标题（用户确认的系列名）与主节点图集 */
 	series?: {
+		/**
+		 * 系列标题：提供即覆盖系列自身，缺省表示不修改。
+		 *
+		 * 与季标题互相独立，也不参与主季投影；留空时不提交该字段。
+		 */
+		title?: string;
 		/** 主节点图集（有序，`.img/x.jpg`）；提供即覆盖，空数组表示清空 */
 		images?: string[];
 	};

@@ -55,7 +55,9 @@
 
 		<p class="hint">
 			目标季：{{ props.seasonTitle
-			}}<template v-if="props.replaceEpisodeTitle"> ，第 {{ props.replaceEpisodeTitle }} 集换成新片源</template>。
+			}}<template v-if="props.replaceEpisodeTitle"> ，第 {{ props.replaceEpisodeTitle }} 集换成新片源</template
+			><template v-if="slotTargetText">，补到{{ slotTargetText }}</template
+			>。
 		</p>
 		<!--
 			数据源写在正文里，不只写在标题上：换了镜像或代理之后，用户要能分辨这批条目到底是谁给的、
@@ -185,6 +187,9 @@ const props = defineProps<{
 	/** 有值时任务走「换源」而不是「新增一集」 */
 	replaceEpisodeId?: string;
 	replaceEpisodeTitle?: string;
+	/** 绑定空集占位：交给下载器时带上，落位的文件名由占位生成 */
+	slotId?: string;
+	slotTitle?: string;
 	/** 入库成功后通知详情页刷新（换源还会带上 id 映射） */
 	onTaskPlaced?: (task: DownloadTaskView) => void;
 }>();
@@ -206,6 +211,8 @@ const busyTask = ref('');
 /** 站点字幕组列表的顺序（服务端从番剧页读来）；取不到时为空，分组退回按条目数排 */
 const groupOrder = ref<string[]>([]);
 const groups = computed(() => groupSourceItems(items.value, groupOrder.value));
+/** 绑占位时写明补到哪一集：用户点的是「第 5 集」的添加，落位后必须还是第 5 集 */
+const slotTargetText = computed(() => (props.slotTitle ? `「${props.slotTitle}」` : ''));
 const lastSourceText = computed(() => {
 	const record = lastSource.value;
 	if (!record) {

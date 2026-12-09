@@ -55,6 +55,8 @@ export interface DownloadTask {
 	seasonId: string;
 	/** 仅 `kind=replace` */
 	episodeId?: string;
+	/** 空集占位 id：落位时按占位的集号/标题命名，落完把占位消掉 */
+	slotId?: string;
 	magnet: string;
 	infohash: string;
 	/** 展示用标题（来自搜索结果），不参与命名 */
@@ -97,6 +99,8 @@ export interface DownloadTaskView {
 	seriesId: string;
 	seasonId: string;
 	episodeId?: string;
+	/** 绑定中的空集占位（没有绑定时缺省） */
+	slotId?: string;
 	title: string;
 	state: DownloadTaskState;
 	progress: number;
@@ -117,6 +121,7 @@ export function toTaskView(task: DownloadTask): DownloadTaskView {
 		seriesId: task.seriesId,
 		seasonId: task.seasonId,
 		...(task.episodeId ? { episodeId: task.episodeId } : {}),
+		...(task.slotId ? { slotId: task.slotId } : {}),
 		title: task.title,
 		state: task.state,
 		progress: task.progress,

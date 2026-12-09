@@ -14,12 +14,16 @@
 					:show-edit-icon="editable"
 					@blur="updateSeasonTitle"
 				/>
-				<span class="count">（共 {{ seasonCount }} 集）</span>
+				<span class="count">
+					（共 {{ totalCount }} 集<template v-if="hasSlots"
+						>，待补 {{ props.season.slots.length }} 集</template
+					>）
+				</span>
 				<!-- 合并后的系列里，季可能来自不同目录，标出来源才分得清 -->
 				<span v-if="props.groupTitle" class="group">{{ props.groupTitle }}</span>
 				<!-- 新增是写操作，与标题编辑、集类型标记同一档：手机与只读设备不提供 -->
 				<el-dropdown
-					v-if="editable"
+					v-if="desktopEditable"
 					class="ingest-entry"
 					trigger="click"
 					placement="bottom-end"
@@ -34,6 +38,13 @@
 						<el-dropdown-menu>
 							<el-dropdown-item command="upload">上传本地文件</el-dropdown-item>
 							<el-dropdown-item command="network">从网络获取（蜜柑）</el-dropdown-item>
+							<!--
+								只在绑定了条目时提供：集数只能来自 Bangumi 剧集，不许按集数估算。
+								新建季时服务端已经自动补过一次，这里是「之后才发现缺集」的补救入口。
+							-->
+							<el-dropdown-item v-if="props.season.subjectIds.length" command="slots" divided>
+								按 Bangumi 补齐集数
+							</el-dropdown-item>
 						</el-dropdown-menu>
 					</template>
 				</el-dropdown>
@@ -42,36 +53,57 @@
 		<div class="episode-panel" v-loading="status.sorting">
 			<div ref="episodesRef" class="episodes">
 				<div
-					v-for="(episode, index) in episodes"
-					:key="episode.id"
+					v-for="(row, index) in rows"
+					:key="seasonRowKey(row)"
 					class="episode"
-					:class="{ active: props.activeEpisodeId === episode.id }"
-					@click.stop="$emit('play', episode)"
+					:class="{
+						active: row.kind === 'episode' && props.activeEpisodeId === row.episode.id,
+						'episode--slot': row.kind === 'slot',
+					}"
+					@click.stop="playRow(row)"
 				>
 					<span class="index">
-						<!-- 手柄独立拦截点击，避免拖动结束时误触发播放 -->
-						<el-icon v-if="editable" class="drag-handle" :size="16" @click.stop><Rank /></el-icon>
+						<!--
+							手柄独立拦截点击，避免拖动结束时误触发播放。
+							有占位时不给手柄：行里混着两类节点，拖拽的下标与集数组对不上。
+						-->
+						<el-icon
+							v-if="editable && !hasSlots && row.kind === 'episode'"
+							class="drag-handle"
+							:size="16"
+							@click.stop
+						>
+							<Rank />
+						</el-icon>
 						第 {{ index + 1 }} 集
 						<!--
-								集类型切换：特别篇常驻显示，正片只在悬停时露出提示，
-								避免每张卡片都挂一个「标为特别篇」显得吵。
-							-->
-						<!-- 集类型标记是写操作，手机与只读设备不提供 -->
+							空集占位：Bangumi 里存在、本地还没有文件的集。
+							「待补」是状态而不是按钮：可点的只有右侧添加与删除。
+						-->
+						<span v-if="row.kind === 'slot'" class="slot-tag">待补</span>
+						<!--
+							集类型切换：特别篇常驻显示，正片只在悬停时露出提示，
+							避免每张卡片都挂一个「标为特别篇」显得吵。
+							集类型标记是写操作，手机与只读设备不提供。
+						-->
 						<span
-							v-if="editable"
+							v-if="row.kind === 'episode' && editable"
 							class="kind"
-							:class="{ 'kind--special': episode.kind === 'special', 'kind--busy': episode.kindRef }"
-							:title="episode.kind === 'special' ? '点击标为正片' : '点击标为特别篇'"
-							@click.stop="toggleEpisodeKind(episode)"
+							:class="{
+								'kind--special': row.episode.kind === 'special',
+								'kind--busy': row.episode.kindRef,
+							}"
+							:title="row.episode.kind === 'special' ? '点击标为正片' : '点击标为特别篇'"
+							@click.stop="toggleEpisodeKind(row.episode)"
 						>
-							{{ episode.kind === 'special' ? '特别篇' : '+ 特别篇' }}
+							{{ row.episode.kind === 'special' ? '特别篇' : '+ 特别篇' }}
 						</span>
 						<!--
-								最后观看标记跟在集类型标签之后：类型标签是常驻的，
-								绝对定位到卡片右上角会和「特别篇」重叠。
-							-->
+							最后观看标记跟在集类型标签之后：类型标签是常驻的，
+							绝对定位到卡片右上角会和「特别篇」重叠。
+						-->
 						<el-tooltip
-							v-if="episode.id === props.lastEpisodeId"
+							v-if="row.kind === 'episode' && row.episode.id === props.lastEpisodeId"
 							content="最后观看"
 							placement="top"
 							:show-after="300"
@@ -83,15 +115,38 @@
 							</el-icon>
 						</el-tooltip>
 						<!--
+							占位的动作：补文件的两条路径与「删掉这条占位」收在一个菜单里，
+							不额外占用行内的横向空间。
+						-->
+						<el-dropdown
+							v-if="row.kind === 'slot' && desktopEditable"
+							class="episode-more slot-actions"
+							trigger="click"
+							placement="bottom-end"
+							@command="runSlotCommand($event, row.slot)"
+							@click.stop
+						>
+							<button class="more" type="button" title="给这一集补文件" @click.stop>
+								<el-icon :size="14"><Plus /></el-icon>
+							</button>
+							<template #dropdown>
+								<el-dropdown-menu>
+									<el-dropdown-item command="upload">上传本地文件</el-dropdown-item>
+									<el-dropdown-item command="network">从蜜柑获取</el-dropdown-item>
+									<el-dropdown-item command="remove" divided>删除这条占位</el-dropdown-item>
+								</el-dropdown-menu>
+							</template>
+						</el-dropdown>
+						<!--
 							更多操作：更换片源这类「改动这一集」的动作都收在这里，
 							P9 的「复制磁力 / 交给下载器」也挂同一个菜单，不再往集号行堆按钮。
 						-->
 						<el-dropdown
-							v-if="editable"
+							v-if="row.kind === 'episode' && editable"
 							class="episode-more"
 							trigger="click"
 							placement="bottom-end"
-							@command="runEpisodeCommand($event, episode)"
+							@command="runEpisodeCommand($event, row.episode)"
 							@click.stop
 						>
 							<button class="more" type="button" title="更多操作" @click.stop>
@@ -105,14 +160,18 @@
 							</template>
 						</el-dropdown>
 					</span>
-					<div class="episode-title" @click="stopEditClick">
+					<div v-if="row.kind === 'episode'" class="episode-title" @click="stopEditClick">
 						<TextEditor
-							:value="episode.title"
-							:loading="episode.titleRef"
+							:value="row.episode.title"
+							:loading="row.episode.titleRef"
 							:disabled="!editable"
 							:show-edit-icon="editable"
-							@blur="updateEpisodeTitle(episode, $event)"
+							@blur="updateEpisodeTitle(row.episode, $event)"
 						/>
+					</div>
+					<!-- 占位没有文件可编辑标题：标题来自 Bangumi，等文件落位后才会变成集 -->
+					<div v-else class="episode-title slot-title" :title="slotTitleOf(row.slot)">
+						{{ slotTitleOf(row.slot) }}
 					</div>
 				</div>
 			</div>
@@ -122,16 +181,21 @@
 
 <script setup lang="ts">
 import { isUndefined } from '@wang-yige/utils';
+import type { SeasonSlot } from '~types/videos';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
-import { MoreFilled, Rank, Upload } from '@element-plus/icons-vue';
+import { MoreFilled, Plus, Rank, Upload } from '@element-plus/icons-vue';
 import type { FinalizeVideoResult, ReplaceVideoInfo } from '@/@types/upload';
 import type { DownloadTaskView } from '@/api/download';
 import UploadVideoDialog from '@/components/library/UploadVideoDialog.vue';
 import SourceSearchDrawer from '@/components/library/SourceSearchDrawer.vue';
 import { openDialog } from '@/utils/dialog';
 import { openDrawer } from '@/utils/drawer';
+import { useCompactLayout } from '@/utils/device';
 import { useEditable } from '@/utils/permission';
+import { buildSeasonRows, seasonRowKey, slotTitleOf, type SeasonRow } from '@/utils/seasonTimeline';
+import { deleteSeasonSlot, syncSeasonSlots } from '@/api/season';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
 import { useDraggable } from 'vue-draggable-plus';
 
@@ -155,6 +219,19 @@ const props = withDefaults(
 /** 标题编辑、集类型标记都是写操作，手机与只读设备上只读 */
 const editable = useEditable();
 
+/**
+ * 「写入口」在桌面端的可见性：季标题行的「新增」与集占位的「补文件」共用。
+ *
+ * 比 `editable` 再严一档：**手机上连按钮都不渲染**（用户明确要求，上传/占位只做电脑端）。
+ * `useEditable()` 只回答「是不是电脑 + 有没有管理权限」，UA 可以被定制、平板也可能报桌面 UA，
+ * 所以再叠一层版面/指针判定（窄屏或 `hover: none` 都算移动端形态）。
+ *
+ * 手机上不渲染不只是「点不动」：这两个按钮都在季标题行内，占着位置会让标题被挤成两行
+ * （「新增」+「共 N 集」换行），关掉之后标题行自然回到单行。
+ * 服务端仍以 `localOnly` 为最终裁判，这里只是不给入口。
+ */
+const desktopEditable = computed(() => editable.value && !useCompactLayout().value);
+
 const emit = defineEmits<{
 	(e: 'play', episode: Episode): void;
 	/** 上传成功：详情页需要重取系列（新集是扫描出来的，本地数组不会自己长） */
@@ -163,6 +240,8 @@ const emit = defineEmits<{
 	(e: 'replaced', info: ReplaceVideoInfo): void;
 	/** 下载任务入库：详情页重取系列；换源时带回的 id 映射由详情页应用 */
 	(e: 'download-placed', task: DownloadTaskView): void;
+	/** 占位被填上文件：新集是扫描出来的，详情页要重取系列 */
+	(e: 'slot-filled', result: FinalizeVideoResult): void;
 }>();
 
 /**
@@ -171,15 +250,73 @@ const emit = defineEmits<{
  * 目标季由这里给死（不提供「换个目录」）：上传的语义是「给这一季补一集」，
  * 能选目录就变成另一个功能，还要重新走一遍路径授权。成功后由详情页重取系列。
  */
-async function uploadVideo() {
+async function uploadVideo(slot?: SeasonSlot) {
 	const result = await openDialog<FinalizeVideoResult>({
 		component: UploadVideoDialog,
-		title: '上传视频',
+		title: slot ? `补第 ${slot.number} 集` : '上传视频',
 		dialogProps: { width: '560px', closeOnClickModal: false },
-		componentProps: { seasonId: props.season.id, seasonTitle: props.season.title },
+		componentProps: {
+			seasonId: props.season.id,
+			seasonTitle: props.season.title,
+			// 带占位时文件名由服务端按集号与官方标题生成，用户选的文件名只用来取扩展名
+			...(slot ? { slotId: slot.id, slotTitle: slotTitleOf(slot) } : {}),
+		},
 	}).catch(() => null);
-	if (result) {
+	if (!result) {
+		return;
+	}
+	if (slot) {
+		emit('slot-filled', result);
+	} else {
 		emit('uploaded', result);
+	}
+}
+
+/**
+ * 占位行的动作。
+ *
+ * 「补文件」与「删掉这条占位」的语义完全不同：前者会真的落一个文件并登记成集，
+ * 后者只是承认「这一集我不准备下载」。删除会记进 `dismissedSlots`，再同步也不会补回来。
+ */
+async function runSlotCommand(command: string, slot: SeasonSlot) {
+	if (command === 'upload') {
+		await uploadVideo(slot);
+		return;
+	}
+	if (command === 'network') {
+		await searchFromNetwork(void 0, slot);
+		return;
+	}
+	if (command === 'remove') {
+		await removeSlot(slot);
+	}
+}
+
+async function removeSlot(slot: SeasonSlot) {
+	const confirmed = await ElMessageBox.confirm(
+		`删除「${slotTitleOf(slot)}」这条空集占位？之后再按 Bangumi 补齐也不会把它补回来。`,
+		'删除占位',
+		{ type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+	)
+		.then(() => true)
+		.catch(() => false);
+	if (!confirmed) {
+		return;
+	}
+	try {
+		const result = await deleteSeasonSlot(props.season.id, slot.id);
+		// 占位只是本地列表的一部分，删掉后直接替换，不必重取季与集
+		props.season.setSlots(result.slots);
+		ElMessage.success('占位已删除');
+	} catch (caught) {
+		ElMessage.warning(caught instanceof Error ? caught.message : '删除失败，请稍后重试');
+	}
+}
+
+/** 点击行：只有真实集能播放；占位是「还没有内容」，点在空白处不应有任何动作 */
+function playRow(row: SeasonRow) {
+	if (row.kind === 'episode') {
+		emit('play', row.episode);
 	}
 }
 
@@ -191,6 +328,33 @@ async function runIngestCommand(command: string) {
 	}
 	if (command === 'network') {
 		await searchFromNetwork();
+		return;
+	}
+	if (command === 'slots') {
+		await syncSlots();
+	}
+}
+
+/**
+ * 按 Bangumi 补齐空集占位。
+ *
+ * 集数只认条目里真实存在的剧集：已有文件的集、已有占位、用户删掉的占位都不会重复补，
+ * 所以反复点也只会补上真正缺的那些。
+ */
+async function syncSlots() {
+	try {
+		status.onSorting();
+		const result = await syncSeasonSlots(props.season.id);
+		props.season.setSlots(result.slots);
+		ElMessage.success(
+			result.added
+				? `已按 Bangumi 补 ${result.added} 个空集占位（应为 ${result.expected} 集）`
+				: `没有需要补的集：Bangumi 记 ${result.expected} 集，其余已有文件或已删过占位`,
+		);
+	} catch (caught) {
+		ElMessage.warning(caught instanceof Error ? caught.message : '补齐失败，请稍后重试');
+	} finally {
+		status.offSorting();
 	}
 }
 
@@ -200,17 +364,19 @@ async function runIngestCommand(command: string) {
  * 只产出磁力（复制 / 唤起客户端），不直接写库：落位要等 P10 的下载引擎或换源流程。
  * 抽屉关闭不需要刷新详情页——这一步还没有任何磁盘或库变化。
  */
-async function searchFromNetwork(episode?: Episode) {
+async function searchFromNetwork(episode?: Episode, slot?: SeasonSlot) {
 	await openDrawer<void>({
 		component: SourceSearchDrawer,
 		// 标题直接写数据源：抽屉里是蜜柑的条目，不写成泛泛的「从网络获取」
-		title: episode ? '从蜜柑更换片源' : '从蜜柑获取',
+		title: slot ? `补第 ${slot.number} 集 · 从蜜柑获取` : episode ? '从蜜柑更换片源' : '从蜜柑获取',
 		drawerProps: { size: '720px', direction: 'rtl', closeOnClickModal: false },
 		componentProps: {
 			seasonId: props.season.id,
 			seasonTitle: props.season.title,
 			seriesId: props.season.seriesId,
 			...(episode ? { replaceEpisodeId: episode.id, replaceEpisodeTitle: episode.title } : {}),
+			// 绑定时任务带占位 id：落位的文件名由占位生成，下完就是这一集
+			...(slot ? { slotId: slot.id, slotTitle: slotTitleOf(slot) } : {}),
 			// 任务入库（含刷新后的自动落位）时详情页要重取系列；换源还会带回 id 映射
 			onTaskPlaced: (task: DownloadTaskView) => emit('download-placed', task),
 		},
@@ -251,7 +417,17 @@ async function replaceEpisode(episode: Episode) {
 	}
 }
 
-const seasonCount = computed(() => props.season.episodes.length);
+/**
+ * 行列表：真实集 + 空集占位。
+ *
+ * 排序逻辑在 `utils/seasonTimeline.ts`（纯函数，有单测）：没有占位时**原样返回**，
+ * 因此已有季的显示顺序不受这次改动影响。
+ */
+const rows = computed(() => buildSeasonRows(episodes.value, props.season.slots));
+const hasSlots = computed(() => props.season.slots.length > 0);
+
+/** 标题里的「共 N 集」把占位也算上：它们同样是这一季应有的集，只是还没文件 */
+const totalCount = computed(() => rows.value.length);
 
 /**
  * 标题是否已经吸在全局 header 下方。
@@ -724,6 +900,51 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		&.push-right {
 			margin-left: auto;
 		}
+	}
+}
+
+/**
+ * 空集占位行。
+ *
+ * 与真实集的区分只靠「虚线边 + 待补标签 + 淡化的标题」：颜色一多会把列表花掉，
+ * 而这张卡片本身不能点（没有文件可播），所以连 hover 的高亮也不给。
+ * 编辑动作收在右侧同一个「+」菜单里，不额外占横向空间。
+ */
+.episode--slot {
+	cursor: default;
+	border-style: dashed;
+	border-color: rgba(#fff, 0.24);
+	background-color: transparent;
+
+	&:hover {
+		border-color: rgba(#fff, 0.4);
+		background-color: rgba(#fff, 0.05);
+		box-shadow: none;
+	}
+
+	.slot-tag {
+		flex-shrink: 0;
+		padding: 0 6px;
+		font-size: 0.75rem;
+		line-height: 1.5em;
+		border-radius: 100px;
+		color: map.get(token.$theme, 'l-7');
+		background-color: rgba(#fff, 0.08);
+	}
+
+	.slot-title {
+		color: map.get(token.$theme, 'l-6');
+	}
+
+	.episode-more {
+		// 占位的主要动作就是「补文件」，不必等悬停才出现
+		opacity: 1;
+	}
+
+	.more {
+		// 加号是这一行唯一的动作，给一个可见的圆底，避免看起来像装饰符号
+		border-radius: 100px;
+		background-color: rgba(#fff, 0.12);
 	}
 }
 

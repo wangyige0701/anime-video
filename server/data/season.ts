@@ -1,8 +1,9 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { isUndefined, createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
-import type { Season as ISeason, SeasonIndexItem, SeasonStoreStruct } from '~types/videos';
+import type { Season as ISeason, SeasonIndexItem, SeasonSlot, SeasonStoreStruct } from '~types/videos';
 import { Status } from '~shared/http-status';
+import type { EpisodeKind } from '~shared/episode-kind';
 import { ApiError } from '~server/src/error';
 import { normalizeHostSeasonId, normalizeSubjectIds } from '~shared/season-entry';
 import type { SeriesImagesStoreStruct } from '~types/videos';
@@ -24,6 +25,17 @@ export interface SeasonProfilePatch {
 	subjectIds?: number[];
 }
 
+/**
+ * 一条待补的占位（来自 Bangumi 剧集，`number` 是季内集号）。
+ *
+ * 独立于 `SeasonSlot`：占位的 id 由集号派生，调用方只需要给「第几集、叫什么」。
+ */
+export interface SeasonSlotInput {
+	number: number;
+	title: string;
+	kind: EpisodeKind;
+}
+
 export class Season extends Entity<SeasonStore, SeasonValue> implements ServerToPromise<SeasonValue> {
 	protected static cache: Map<string, Season> = new Map();
 
@@ -42,6 +54,7 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		'asEntry',
 		'hostSeasonId',
 		'seriesId',
+		'slots',
 	] as const;
 
 	/** 列表摘要字段：与 DTO 同形，只额外补 `cover` / `imageCount` / `seriesTitle` */
@@ -318,6 +331,11 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	public get episodes() {
 		return (this.episodePromise ??= this.store.then(() => Episode.getAllEpisodes(this)));
 	}
+
+	/** 空集占位（DTO 字段，按集号升序） */
+	public get slots() {
+		return this.field('slots');
+	}
 	// endregion
 
 	/** 配置被原地改写后，季字段与集关系都需要重新派生 */
@@ -555,6 +573,81 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	}
 	// endregion
 
+	// region 空集占位
+	/** 当前占位列表，按集号升序；空数组表示「没有已知的缺集」 */
+	public async getSlots(): Promise<SeasonSlot[]> {
+		return await this.field('slots');
+	}
+
+	/** 按占位 id 取一条；绑定文件前用它算目标文件名 */
+	public async findSlot(slotId: string): Promise<SeasonSlot | undefined> {
+		const slots = await this.getSlots();
+		return slots.find((slot) => slot.id === slotId);
+	}
+
+	/**
+	 * 按官方剧集补齐占位。
+	 *
+	 * 只做加法：已有占位、用户删掉的占位、已经有文件的集号都不会再补。
+	 * 返回真正新增的部分，调用方据此决定要不要提示。
+	 */
+	public async syncSlots(rows: SeasonSlotInput[], covered: Set<number>): Promise<SeasonSlot[]> {
+		const store = await this.store;
+		const existing = new Set(store.slots.map((slot) => slot.number));
+		const dismissed = new Set(store.dismissedSlots);
+		const added: SeasonSlot[] = [];
+		for (const row of rows) {
+			if (existing.has(row.number) || dismissed.has(row.number) || covered.has(row.number)) {
+				continue;
+			}
+			added.push({ id: `slot-${row.number}`, number: row.number, title: row.title, kind: row.kind });
+		}
+		if (!added.length) {
+			return added;
+		}
+		const next = normalizeSeasonSlots([...store.slots, ...added]);
+		await this.write('slots', next);
+		return added;
+	}
+
+	/**
+	 * 删掉一条占位。
+	 *
+	 * 集号记进 `dismissedSlots`：这是用户明确说「这一集我不准备下」，
+	 * 下次同步不能又把它补回来。返回是否真的删掉了（已被删过时 false）。
+	 */
+	public async removeSlot(slotId: string): Promise<boolean> {
+		const store = await this.store;
+		const slots = store.slots;
+		const index = slots.findIndex((slot) => slot.id === slotId);
+		if (index < 0) {
+			return false;
+		}
+		const [removed] = slots.splice(index, 1);
+		store.dismissedSlots = normalizeSlotNumbers([...store.dismissedSlots, removed!.number]);
+		await this.write('slots', normalizeSeasonSlots(slots));
+		return true;
+	}
+
+	/**
+	 * 绑定成功后消费占位（文件已经落进季目录、并且已登记成集）。
+	 *
+	 * 返回被消费的那条占位；占位在落位前被删掉时返回 undefined，调用方按普通新增处理，
+	 * 不因为「占位没了」就把已经下好的文件丢掉。
+	 */
+	public async consumeSlot(slotId: string): Promise<SeasonSlot | undefined> {
+		const store = await this.store;
+		const slots = store.slots;
+		const index = slots.findIndex((slot) => slot.id === slotId);
+		if (index < 0) {
+			return void 0;
+		}
+		const [removed] = slots.splice(index, 1);
+		await this.write('slots', normalizeSeasonSlots(slots));
+		return removed;
+	}
+	// endregion
+
 	private async initialize(resolve: PromiseResolve<SeasonStore>, reject: PromiseReject) {
 		if (!(await isFileExist(this.directory))) {
 			return reject(new Error(`季目录 ${this.directory} 不存在`));
@@ -591,6 +684,8 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 				asEntry: false,
 				hostSeasonId: '',
 				episodes: [],
+				slots: [],
+				dismissedSlots: [],
 			} satisfies SeasonStore);
 		}
 		const config = configs.find((item) => item.id === id)!;
@@ -615,6 +710,8 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		}
 
 		config.episodes = config.episodes || [];
+		config.slots = normalizeSeasonSlots((config as { slots?: unknown }).slots);
+		config.dismissedSlots = normalizeSlotNumbers((config as { dismissedSlots?: unknown }).dismissedSlots);
 		resolve(config);
 	}
 }
@@ -646,4 +743,47 @@ function normalizeSeasonImages(value: unknown): SeriesImagesStoreStruct {
 		});
 	}
 	return images;
+}
+
+/**
+ * 归一化空集占位配置。
+ *
+ * 与图集同一策略：逐项丢弃脏值，不阻断整个季。`number` 必须是 0 以上的整数——
+ * 占位的唯一意义是「第几集」，集号不可信的占位没有任何用处（文件名也从它生成）。
+ */
+function normalizeSeasonSlots(value: unknown): SeasonSlot[] {
+	if (!Array.isArray(value)) {
+		return [];
+	}
+	const slots: SeasonSlot[] = [];
+	const seen = new Set<number>();
+	for (const item of value) {
+		if (!item || typeof item !== 'object') {
+			continue;
+		}
+		const number = (item as { number?: unknown }).number;
+		if (typeof number !== 'number' || !Number.isInteger(number) || number < 0 || seen.has(number)) {
+			continue;
+		}
+		seen.add(number);
+		const title = (item as { title?: unknown }).title;
+		slots.push({
+			id: `slot-${number}`,
+			number,
+			title: typeof title === 'string' ? title.trim().slice(0, 120) : '',
+			kind: 'main',
+		});
+	}
+	return slots.sort((a, b) => a.number - b.number);
+}
+
+/** 归一化「用户删掉的占位集号」：只接受非负整数，去重 */
+function normalizeSlotNumbers(value: unknown): number[] {
+	if (!Array.isArray(value)) {
+		return [];
+	}
+	const numbers = value.filter(
+		(item): item is number => typeof item === 'number' && Number.isInteger(item) && item >= 0,
+	);
+	return [...new Set(numbers)];
 }

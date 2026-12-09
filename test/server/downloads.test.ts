@@ -153,6 +153,16 @@ describe('下载任务入参', () => {
 		expect(downloadCreateSchema.safeParse({ ...base, kind: 'replace', episodeId: 'e1' }).success).toBe(true);
 	});
 
+	it('空集占位只允许和新增一起用，且 id 必须是 slot-<集号>', () => {
+		const base = { seasonId: 's1', magnet: MAGNET };
+		expect(downloadCreateSchema.safeParse({ ...base, kind: 'ingest', slotId: 'slot-5' }).success).toBe(true);
+		// 换源已经有目标集，再给占位就是两个目标
+		expect(
+			downloadCreateSchema.safeParse({ ...base, kind: 'replace', episodeId: 'e1', slotId: 'slot-5' }).success,
+		).toBe(false);
+		expect(downloadCreateSchema.safeParse({ ...base, kind: 'ingest', slotId: '5' }).success).toBe(false);
+	});
+
 	it('拒绝不是磁力的输入', () => {
 		expect(
 			downloadCreateSchema.safeParse({ kind: 'ingest', seasonId: 's1', magnet: 'https://x/a.torrent' }).success,
@@ -356,6 +366,58 @@ describe('下载落位', () => {
 		expect(await episodes[0]!.sourceId).toBe(`mikan:${HASH}`);
 		// 下载器本来就把它下在季目录里：落位只是认领，不该因为「自己占着这个名字」加 -2
 		expect(await fs.readdir((await Series.getSeasonById(seasonId)).getDirectory())).toEqual(['第 01 集.mp4']);
+	});
+
+	it('绑定空集占位：按集号重命名、官方标题写进集、占位消失', async () => {
+		const control = await startQb();
+		const { seasonId } = await makeSeason();
+		const season = await Series.getSeasonById(seasonId);
+		await season.syncSlots([{ number: 5, title: '第五集的官方标题', kind: 'main' }], new Set());
+		await season.waitDataSave();
+
+		await submitDownload({ kind: 'ingest', seasonId, magnet: MAGNET, slotId: 'slot-5', title: '某资源' });
+		// 发布组的命名解析出来是第 0 话；落位必须按占位走，不能跟着它变成另一集
+		await downloadInto(seasonId, '[组名] 作品 - 00 [1080p].mp4');
+
+		control.set({ progress: 1, state: 'uploading' });
+		const outcome = await refreshDownloadTasks();
+		expect(outcome.failures).toEqual([]);
+
+		const task = (await listDownloadTasks())[0]!;
+		expect(task.state).toBe('done');
+
+		const next = await Series.getSeasonById(seasonId);
+		expect(await fs.readdir(next.getDirectory())).toEqual(['第 05 集 第五集的官方标题.mp4']);
+		const episodes = await Episode.getAllEpisodes(next);
+		expect(episodes).toHaveLength(1);
+		expect(await episodes[0]!.title).toBe('第五集的官方标题');
+		expect(await episodes[0]!.sourceId).toBe(`mikan:${HASH}`);
+		// 占位被文件填上，扫描时已清掉
+		expect(await next.getSlots()).toEqual([]);
+	});
+
+	it('占位在下载期间被删掉：文件仍然入库，任务上写明去向', async () => {
+		const control = await startQb();
+		const { seasonId } = await makeSeason();
+		const season = await Series.getSeasonById(seasonId);
+		await season.syncSlots([{ number: 5, title: '', kind: 'main' }], new Set());
+		await season.waitDataSave();
+
+		await submitDownload({ kind: 'ingest', seasonId, magnet: MAGNET, slotId: 'slot-5' });
+		await season.removeSlot('slot-5');
+		await season.waitDataSave();
+
+		await downloadInto(seasonId, '[组名] 作品 - 05.mp4');
+		control.set({ progress: 1, state: 'uploading' });
+		await refreshDownloadTasks();
+
+		const task = (await listDownloadTasks())[0]!;
+		expect(task.state).toBe('done');
+		expect(task.message).toContain('占位已被删除');
+		// 不因为占位没了就把下好的文件丢掉
+		expect(await fs.readdir((await Series.getSeasonById(seasonId)).getDirectory())).toEqual([
+			'[组名] 作品 - 05.mp4',
+		]);
 	});
 
 	it('找不到刚下好的文件时停在 completed 并说明原因', async () => {

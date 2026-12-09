@@ -22,6 +22,8 @@ export type UploadSessionCreateInput =
 			fileName: string;
 			size: number;
 			replaceEpisodeId?: string;
+			/** 绑定空集占位：落位时文件名由占位生成，完成后占位消失 */
+			slotId?: string;
 			sourceId?: string;
 	  }
 	| { kind: 'image'; seriesId: string; fileName: string; size: number };

@@ -33,6 +33,12 @@ export async function submitDownload(input: DownloadCreateInput): Promise<Downlo
 	const savePath = season.getDirectory();
 	await assertWritableDirectory(savePath);
 
+	// 空集占位：必须属于目标季，否则落位会找不到目标（占位 id 是 `slot-<集号>`，可猜但不可越季）
+	if (input.slotId && !(await season.findSlot(input.slotId))) {
+		const message = '这条空集占位已经不存在，请刷新后重试';
+		throw new ApiError(Status.Failed, message, message);
+	}
+
 	let episodeId: string | undefined;
 	if (input.kind === 'replace') {
 		const episode = await Series.getEpisodeById(input.episodeId!);
@@ -80,6 +86,7 @@ export async function submitDownload(input: DownloadCreateInput): Promise<Downlo
 		seriesId: await season.getSeries().getSeriesId(),
 		seasonId: input.seasonId,
 		...(episodeId ? { episodeId } : {}),
+		...(input.slotId ? { slotId: input.slotId } : {}),
 		magnet: input.magnet,
 		infohash,
 		title: input.title ?? '',

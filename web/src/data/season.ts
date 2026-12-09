@@ -1,4 +1,4 @@
-import type { Season as ISeason } from '~types/videos';
+import type { Season as ISeason, SeasonSlot } from '~types/videos';
 import type { Fn } from '@wang-yige/utils';
 import { ref, unref } from 'vue';
 import { Common, patchField, serverTitle, type FieldRefs } from './common';
@@ -31,6 +31,7 @@ export class Season extends Common implements SeasonValue {
 		asEntry: ref(false),
 		hostSeasonId: ref(''),
 		seriesId: ref(''),
+		slots: ref<SeasonSlot[]>([]),
 	};
 
 	private requestStatus = this.createStatus('title', 'sort', 'profile', 'entry', 'images');
@@ -49,6 +50,8 @@ export class Season extends Common implements SeasonValue {
 		for (const key of Object.keys(this.values) as Array<keyof SeasonValue>) {
 			(this.values[key] as Ref<unknown>).value = season[key];
 		}
+		// 旧服务端没有占位字段：缺省成空数组，模板里不必到处判空
+		this.values.slots.value = Array.isArray(season.slots) ? season.slots : [];
 
 		if (!Season.hasBindCache(season.id)) {
 			const { ref, track, update } = Season.createRef<Episode>();
@@ -68,6 +71,16 @@ export class Season extends Common implements SeasonValue {
 
 	public setEpisodes(episodes: Episode[]) {
 		this.episodesUpdate(episodes);
+	}
+
+	/**
+	 * 替换占位列表（同步/删除接口都直接回传最新值）。
+	 *
+	 * 不整页重取的理由：占位只是一组数字与标题，重取会把集与季全部重建，
+	 * 正在播放的选集列表也会跟着闪一次。
+	 */
+	public setSlots(slots: SeasonSlot[]) {
+		this.values.slots.value = slots;
 	}
 
 	// region 属性访问器
@@ -128,6 +141,11 @@ export class Season extends Common implements SeasonValue {
 	public get episodes() {
 		this.episodesTrack();
 		return unref(this._episodes);
+	}
+
+	/** 空集占位：Bangumi 有、本地还没有文件的集 */
+	public get slots() {
+		return this.values.slots.value;
 	}
 	// endregion
 
@@ -303,6 +321,8 @@ export class Season extends Common implements SeasonValue {
 		for (const key of Object.keys(this.values) as Array<keyof SeasonValue>) {
 			(this.values[key] as Ref<unknown>).value = season[key];
 		}
+		// 旧服务端没有占位字段：缺省成空数组，模板里不必到处判空
+		this.values.slots.value = Array.isArray(season.slots) ? season.slots : [];
 	}
 	// endregion
 }

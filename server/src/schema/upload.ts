@@ -29,6 +29,19 @@ const videoSessionField = z.object({
 	 * 目标季仍由 `seasonId` 给出，服务端会校验该集确实属于这一季。
 	 */
 	replaceEpisodeId: idField.optional(),
+	/**
+	 * 绑定到空集占位（`slot-5`）。
+	 *
+	 * 有值时这次上传的文件名由占位的集号与标题生成，落位后占位消失——用户点的是
+	 * 「给第 5 集补一个文件」，不该因为选的文件叫 `[组名] 作品 - 00.mkv` 就变成第 0 话。
+	 */
+	slotId: z
+		.string()
+		.trim()
+		.min(1)
+		.max(64)
+		.refine((value) => /^slot-\d+$/.test(value), '占位 id 不合法')
+		.optional(),
 	/** 新片源标识，形如 `mikan:<infohash>`；本地上传写 `upload`，缺省按 `upload` 处理 */
 	sourceId: z.string().trim().max(120).optional(),
 	size: z

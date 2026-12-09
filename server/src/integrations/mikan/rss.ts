@@ -27,7 +27,7 @@ import { isUndefined } from '@wang-yige/utils';
 import { XMLParser } from 'fast-xml-parser';
 import { z } from 'zod';
 import { isAllowedMikanHost } from '~shared/download-defaults';
-import { parseEpisodeNumber } from '~server/src/utils/episode-number';
+import { parseEpisodeNumber } from '~shared/episode-number';
 
 /** 搜索 RSS 的体积上限；`RSS/Classic` 实测约 83 KB，2MB 已经很宽松 */
 export const MIKAN_RSS_MAX_BYTES = 2 * 1024 * 1024;

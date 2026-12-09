@@ -14,9 +14,28 @@
 | 标题     | 季标题，可编辑（空标题 = 恢复季目录名，用服务端返回值纠正本地值）                                                                               |
 | 资料区   | `DetailMetadata` + `DetailDescription`，写入走季资料聚合端点                                                                                    |
 | 集列表   | 复用 `DetailSeason`（`sortable=false` 去掉季拖拽手柄），整页一个季、进入即展开；**折叠标题保留**（季名 + 集数），它同时是集列表的标题行与吸顶行 |
+| 空集占位 | 见下节：一键补齐 Bangumi 的缺集，占位行可上传/下载绑定；**手机端不渲染入口**                                                                    |
 | 同步     | `SeasonBangumiSync.vue`（`useEditable()` + `syncAvailable` 才显示，**只面向电脑端**），走季级三段接口                                           |
 | 播放     | `VideoBox.openAndPlay()`；`PLAYER_PLAYLIST` **只含本季**，跨季连播属于系列详情页的语义                                                          |
 | 找不到季 | `router.replace` 回首页，不落到系列详情页（那里没有这个季）                                                                                     |
+
+## 空集占位（详情页这一侧）
+
+季里可能有一批「Bangumi 有、本地还没文件」的集。它们以**占位行**的形式与真实集混排
+（同一张网格、同一套序号），数据与接口见
+[docs/modules/server/episode-slots.md](../server/episode-slots.md)。
+
+- 合并与排序在 `web/src/utils/seasonTimeline.ts` 的 `buildSeasonRows()`：**有占位才按集号混排**，
+  没有占位时原样返回——已有季的显示顺序（用户拖出来的）不受这次功能影响。
+- 占位行不可播放、不可拖拽；有占位时整季隐藏集拖拽手柄（行里混着两类节点，拖拽下标与集数组对不上）。
+- 右侧「+」菜单：上传本地文件 / 从蜜柑获取 / 删除这条占位。删除会记进 `dismissedSlots`，
+  再补齐也不会补回来，所以确认框要写明这一点。
+- 季节标题行的「新增 → 按 Bangumi 补齐集数」只在**已绑定条目**时出现；集数只认条目里真实存在的
+  正片，不按 `eps` 估算。
+- **手机端不渲染这两个入口**：`desktopEditable = useEditable() && !useCompactLayout()`。
+  除了「绑定只做电脑端」这条产品约束，还有排版原因——按钮都挤在季标题行内，手机上会把标题顶成两行。
+  服务端 `localOnly` 是最终裁判，前端只是不给入口。
+- 入库（上传或下载器落位）后走 `refreshSeries()` 重取：新集是扫描出来的，读缓存不会自己长出来。
 
 ## 资料字段的回落
 

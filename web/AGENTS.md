@@ -124,6 +124,8 @@
 
 季详情页的骨架（头图回落、资料回落、集列表复用、播放列表只含本季）见 `docs/modules/web/season-detail.md`；它不新增第二套集列表，`DetailSeason` 通过 `sortable` 开关复用（只有一季，不需要季拖拽）；折叠标题栏保留，它同时是集列表的标题行与吸顶行。
 
+- **空集占位（Bangumi 有、本地没文件）只做电脑端**：占位行与真实集在 `web/src/utils/seasonTimeline.ts` 里混排，**没有占位时原样返回**（不许重排已有季，那个顺序是用户拖出来的）；有占位时整季隐藏集拖拽手柄——行里混着两类节点，拖拽下标与集数组对不上。占位行的「补文件」入口用 `desktopEditable = useEditable() && !useCompactLayout()`，**手机与窄屏一律不渲染**（用户明确要求只做电脑端；这两个按钮在季标题行里，手机上占位会把标题顶成两行）。服务端 `localOnly` 是最终裁判。数据与接口见 [docs/modules/server/episode-slots.md](../docs/modules/server/episode-slots.md)。
+
 季与集的拖拽排序遵循同一套约定：以 `updateSort()` 的布尔返回值判断服务端是否成功，成功后对同容器其余项调用 `syncSort()` 对齐本地 `sort`，再通过 `series.setSeasons()` / `season.setEpisodes()` 回写关系数组；列表必须先复制为本地镜像，不能把 `series.seasons` / `season.episodes` 直接交给拖拽库。
 
 合并组的顺序不能走 `updateSort()`：`updateMergedSeasonOrder()` / `updateMergedImageOrder()` 接收**完整顺序**（季 id、图片绝对路径），服务端会把各系列自己的 `sort` 重编为子序并用返回值纠正本地值；它们同样走 `patchField()` 的乐观更新与失败回滚。仅用于本地对齐的方法只有 `syncSort()`、`syncImages()`，两者都不发请求。`useDraggable` 必须显式传 `clone: (item) => item`：库默认用 JSON 深拷贝被拖拽项，而领域对象内部持有 `Ref`（循环引用）会在 `onStart` 抛错并让失败快照失效。实现细节见 `docs/modules/web/detail-episode-sort.md` 与 `docs/modules/web/detail-season-sort.md`。

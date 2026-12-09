@@ -1,9 +1,14 @@
 import type Koa from 'koa';
 import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
+import { Status } from '~shared/http-status';
 import { Series } from '~server/data/series';
 import type { Season } from '~server/data/season';
 import { Validate } from '~server/decorators/validate';
+import { ApiError } from '~server/src/error';
+import { rateLimiter } from '~server/src/security/rate-limit';
+import { coveredEpisodeNumbers } from '~server/src/library/slots';
+import { buildSeasonSlotRows } from '~server/src/integrations/bangumi/sync';
 import { seasonSortSchema, seasonTitleSchema } from '~server/src/schema/season-fields';
 import { seasonEntrySchema, seasonProfileSchema } from '~server/src/schema/season-profile';
 import { imageRefsSchema } from '~server/src/schema/images';
@@ -99,6 +104,67 @@ export class SeasonController {
 			},
 		);
 		return ctx.Success(await season.getValue());
+	}
+
+	/**
+	 * 按 Bangumi 条目补齐空集占位。
+	 *
+	 * 「以 Bangumi 存在的集数为准」：只对条目里真实存在的正片剧集建占位，不按 `eps` 估算。
+	 * 已有文件的集号、已有占位、用户删掉的占位都不会重复补。这一步会出网，因此挂限流。
+	 */
+	@HttpMethod.Post('/season/:seasonId/slots/sync')
+	public async syncSeasonSlots(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
+		rateLimiter.consume('seasonSlots');
+		const season = await Series.getSeasonById(seasonId);
+		const subjectIds = await season.subjectIds;
+		if (!subjectIds.length) {
+			const message = '这一季还没有绑定 Bangumi 条目，无法确定集数';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		const rows = await buildSeasonSlotRows(subjectIds);
+		// 文件已经覆盖的集号不算缺集：先扫一遍（同时会清掉被文件覆盖的旧占位）
+		const covered = await coveredEpisodeNumbers(season);
+		const added = await season.syncSlots(rows, covered);
+		if (added.length) {
+			await season.waitDataSave();
+		}
+		ctx.log.info(
+			{
+				event: 'season.slots.synced',
+				seasonId,
+				subjects: subjectIds.length,
+				expected: rows.length,
+				added: added.length,
+			},
+			'Season slots synced',
+		);
+		return ctx.Success({ added: added.length, expected: rows.length, slots: await season.getSlots() });
+	}
+
+	/**
+	 * 删除一条空集占位。
+	 *
+	 * 这是「这一集我不准备下」的明确表达：集号会记进 `dismissedSlots`，下次同步不会补回来。
+	 */
+	@HttpMethod.Delete('/season/:seasonId/slots/:slotId')
+	public async removeSeasonSlot(
+		@Context() ctx: Koa.Context,
+		@Inject('seasonId') seasonId: string,
+		@Inject('slotId') slotId: string,
+	) {
+		const season = await this.commitSeason(
+			ctx,
+			seasonId,
+			async (season) => {
+				const removed = await season.removeSlot(slotId);
+				if (!removed) {
+					const message = '这条占位已经不存在，请刷新后重试';
+					throw new ApiError(Status.NotFound, message, message);
+				}
+			},
+			{ event: 'season.slot.removed', message: 'Season slot removed', details: { slotId } },
+		);
+		return ctx.Success({ slots: await season.getSlots() });
 	}
 
 	/**

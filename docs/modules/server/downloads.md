@@ -20,6 +20,7 @@
   "kind": "ingest" | "replace",
   "seasonId": "…",
   "episodeId": "…",   // kind=replace 必填，ingest 不能带
+  "slotId": "slot-5", // 可选：绑定空集占位，只能和 ingest 一起用
   "magnet": "magnet:?xt=urn:btih:…",
   "title": "…"        // 仅展示，不参与命名
 }
@@ -27,6 +28,9 @@
 
 - `savePath` **不接受客户端传值**：一律取目标季目录，并过 `assertWritableDirectory()`。
 - `kind=replace` 时会校验「集属于这个季」，两个 id 必须互相印证。
+- `slotId` 会校验「占位存在于这个季」；落位时文件名**由占位生成**（`第 05 集 标题.ext`），
+  并把官方标题/类型写进集、消费掉占位。占位在下载期间被删掉时文件仍然入库（退回原名），
+  任务消息说明去向。规则见 [episode-slots.md](./episode-slots.md)。
 - 同一 infohash 已有未结束的任务时返回 **409**。
 
 ## 没有后台轮询

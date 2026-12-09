@@ -19,6 +19,7 @@ import { Status } from '~shared/http-status';
 import { Series } from '~server/data/series';
 import { ApiError } from '~server/src/error';
 import { normalizeEntryName } from '~server/src/library/names';
+import { extensionOf, slotTargetName } from '~server/src/library/slots';
 import { assertWritableDirectory } from '~server/src/library/paths';
 import { CONTAINER_HINT, detectVideoContainer } from '~server/src/upload/container';
 import {
@@ -75,7 +76,8 @@ export async function placeDownloadTask(task: DownloadTask): Promise<DownloadTas
 			const updated = await patchDownloadTask(task.taskId, {
 				state: 'done',
 				progress: 1,
-				message: void 0,
+				// 正常入库没有留言；占位在下载期间被删掉时说明文件去了哪
+				message: placed.notice ?? void 0,
 				placedEpisodeId: placed.episodeId,
 				...(placed.idMapPatch ? { idMapPatch: placed.idMapPatch } : {}),
 			});
@@ -91,7 +93,14 @@ export async function placeDownloadTask(task: DownloadTask): Promise<DownloadTas
 	});
 }
 
-async function place(task: DownloadTask) {
+/** 落位结果：新集 id、换源的 id 映射、以及需要留在任务上的说明（占位被删等） */
+export interface PlaceResult {
+	episodeId: string;
+	idMapPatch?: DownloadTask['idMapPatch'];
+	notice?: string;
+}
+
+async function place(task: DownloadTask): Promise<PlaceResult> {
 	await assertWritableDirectory(task.savePath);
 
 	const source = await findDownloadedFile(task);
@@ -127,9 +136,16 @@ async function place(task: DownloadTask) {
 		return { episodeId: result.episodeId, idMapPatch: result.replace?.idMapPatch };
 	}
 
+	const season = await Series.getSeasonById(task.seasonId);
+	// 绑定占位：文件名由占位生成（`第 05 集 标题.ext`），落位后能反查回同一集。
+	// 占位在下载期间被删掉时**不丢文件**：按普通新增落位，只在任务上留一句说明。
+	const slot = task.slotId ? await season.findSlot(task.slotId) : void 0;
+	const notice = task.slotId && !slot ? '原空集占位已被删除，文件已作为新的一集入库' : void 0;
+
 	// 新增集：季内重名时加 -2 后缀。这里和上传不同——用户没机会预先改名，
 	// 而「下到同一季里两集同名」在多文件种子里很常见，报冲突只会让人卡在这里
-	const targetName = await resolveTargetName(task.savePath, fileName, source);
+	const seed = slot ? slotTargetName(slot, extensionOf(fileName)) : fileName;
+	const targetName = await resolveTargetName(task.savePath, seed, source);
 	const target = path.join(task.savePath, targetName);
 	// 源就在目标位置（下载器直接下到季目录）时什么都不用搬
 	if (path.resolve(source) !== path.resolve(target)) {
@@ -137,7 +153,6 @@ async function place(task: DownloadTask) {
 	}
 
 	await Series.updateSeries(task.seriesId);
-	const season = await Series.getSeasonById(task.seasonId);
 	const episode = await findEpisodeByPath(season, target);
 	if (!episode) {
 		const message = '文件已保存，但扫描没有登记成集：请在详情页刷新查看';
@@ -145,9 +160,17 @@ async function place(task: DownloadTask) {
 	}
 	// 网络片源标识：`mikan:<infohash>`，与上传的 `upload` 一起构成「这一集从哪来」
 	await episode.updateSourceId(sourceId);
+	if (slot) {
+		// 官方标题/类型先写，再消占位：扫描是按文件名登记集的，标题不跟着文件名走
+		if (slot.title) {
+			await episode.updateTitle(slot.title);
+		}
+		await episode.updateKind(slot.kind);
+		await season.consumeSlot(slot.id);
+	}
 	await episode.waitDataSave();
 
-	return { episodeId: await episode.id };
+	return { episodeId: await episode.id, ...(notice ? { notice } : {}) };
 }
 
 /**

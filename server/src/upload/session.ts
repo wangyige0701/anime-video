@@ -26,6 +26,8 @@ export interface UploadSession {
 	seasonId?: string;
 	/** 换源时被替换的集 id；有值表示这次上传是「给这一集换片源」而不是「新增一集」 */
 	replaceEpisodeId?: string;
+	/** 绑定到空集占位；落位时文件名由占位生成，完成后占位被消掉 */
+	slotId?: string;
 	/** 新片源的标识（`mikan:<infohash>` / `upload`）；新增时写空串表示来源未知 */
 	sourceId?: string;
 	/** 落位目标目录（绝对路径，调用方已过 `assertWritableDirectory`） */
@@ -50,6 +52,7 @@ export interface CreateUploadSessionInput {
 	seriesId: string;
 	seasonId?: string;
 	replaceEpisodeId?: string;
+	slotId?: string;
 	sourceId?: string;
 	targetDir: string;
 	fileName: string;
@@ -152,6 +155,7 @@ export function createUploadSession(input: CreateUploadSessionInput, now = Date.
 		seriesId: input.seriesId,
 		...(input.seasonId ? { seasonId: input.seasonId } : {}),
 		...(input.replaceEpisodeId ? { replaceEpisodeId: input.replaceEpisodeId } : {}),
+		...(input.slotId ? { slotId: input.slotId } : {}),
 		...(input.sourceId ? { sourceId: input.sourceId } : {}),
 		targetDir: input.targetDir,
 		partPath: input.replaceEpisodeId

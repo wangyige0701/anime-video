@@ -443,6 +443,8 @@ describe('Video Data Config', () => {
 				'asEntry',
 				'hostSeasonId',
 				'seriesId',
+				// 空集占位：DTO 里排在集之前，前端据此把占位插进列表
+				'slots',
 				'episodes',
 			]);
 			expect(Object.keys(seasonDetail.episodes[0]!)).toEqual([

@@ -5,6 +5,8 @@ export type DownloadCreateInput = {
 	kind: 'ingest' | 'replace';
 	seasonId: string;
 	episodeId?: string;
+	/** 空集占位：落位时按占位的集号/标题命名，落完把占位消掉 */
+	slotId?: string;
 	magnet: string;
 	title?: string;
 };
@@ -23,6 +25,19 @@ export const downloadCreateSchema = z
 		kind: z.enum(['ingest', 'replace']),
 		seasonId: z.string().trim().min(1).max(200),
 		episodeId: z.string().trim().min(1).max(200).optional(),
+		/**
+		 * 空集占位 id（`slot-5`）。
+		 *
+		 * 只允许和 `ingest` 一起用：换源已经有目标集，再给占位就是两个目标。
+		 * 落位时用它算文件名，因此「下到第 5 集」不会变成「多出第 0 话」。
+		 */
+		slotId: z
+			.string()
+			.trim()
+			.min(1)
+			.max(64)
+			.refine((value) => /^slot-\d+$/.test(value), '占位 id 不合法')
+			.optional(),
 		magnet: z
 			.string()
 			.trim()
@@ -46,6 +61,13 @@ export const downloadCreateSchema = z
 				code: 'custom',
 				path: ['episodeId'],
 				message: '新增集不应带 episodeId',
+			});
+		}
+		if (value.kind === 'replace' && value.slotId) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['slotId'],
+				message: '换源不应带空集占位',
 			});
 		}
 	});

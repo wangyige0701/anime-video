@@ -45,6 +45,7 @@
 					@uploaded="handleUploaded"
 					@replaced="handleReplaced"
 					@download-placed="handleDownloadPlaced"
+					@slot-filled="handleSlotFilled"
 				></DetailSeason>
 			</template>
 		</el-collapse>
@@ -569,9 +570,19 @@ async function handleUploaded() {
  * 提示语由调用方给：上传、换源、下载入库的措辞不同，放在这里会出现两句话。
  */
 async function reloadSeriesAfterUpload() {
-	const info = await useVideoStore().getSeriesDetail(seriesId);
+	// 必须**重取**而不是读缓存：新集是扫描出来的，缓存里不会自己长出来。
+	// 失败时退回缓存版本，界面至少还是可用的（与「新建季」同样的降级思路）。
+	const info = await useVideoStore()
+		.refreshSeries(seriesId)
+		.catch(() => useVideoStore().getSeriesDetail(seriesId));
 	series.value = info;
 	await loadMembers(info);
+}
+
+/** 空集占位被填上文件（上传）：新集要靠重取，占位由服务端消掉 */
+async function handleSlotFilled() {
+	await reloadSeriesAfterUpload();
+	ElMessage.success('已补上这一集');
 }
 
 /**

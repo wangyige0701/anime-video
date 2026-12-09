@@ -18,7 +18,7 @@ import {
 	DEFAULT_BANGUMI_SEARCH_PAGES,
 } from '~shared/bangumi-search';
 import type { Series } from '~server/data/series';
-import type { Season, SeasonProfilePatch } from '~server/data/season';
+import type { Season, SeasonProfilePatch, SeasonSlotInput } from '~server/data/season';
 import type { Episode } from '~server/data/episode';
 import { seriesTypes } from '~shared/series-types';
 import { isWritableSeriesStatus } from '~shared/series-status';
@@ -31,7 +31,7 @@ import { getSubject, getSubjectEpisodes, searchSubjects } from './client';
 import type { SearchProgressEvent } from './progress';
 import { alignByRules, collectOfficialEpisodes, orderLocalFiles } from './align';
 import type { OfficialEpisode, OfficialPart } from './align';
-import { parseEpisodeNumber } from '~server/src/utils/episode-number';
+import { parseEpisodeNumber } from '~shared/episode-number';
 import { buildAlignMessages, buildMatchMessages, parseAlignResult, parseMatchResult } from './prompts';
 import type { LocalSeasonSummary, MatchCandidate } from './prompts';
 import { buildTagMessages, matchTagsByRules, parseTagResult } from './tags';
@@ -548,6 +548,46 @@ export async function loadSubjects(subjectIds: number[]) {
 		episodes.set(entry.id, entry.episodes);
 	}
 	return { details, episodes };
+}
+
+/**
+ * 把官方剧集转成空集占位（正片）。
+ *
+ * 集号取官方 `sort`：单条目时就是官方集号，`sort=0` 的第 0 话也保留；一个季绑定多个条目
+ * （split cour）时，后一个条目的 `sort` 从 1 重新数，会与前一个条目撞车——这里按播出顺序
+ * 递推成连续集号，保证季内唯一。特别篇不占位：它没有稳定位置，也不属于「这一季缺了第几集」。
+ *
+ * **不猜**：只对 Bangumi 实际存在的剧集建占位，条目说 12 集就 12 个，不按集数估算。
+ */
+export function numberOfficialSlots(official: OfficialEpisode[]): SeasonSlotInput[] {
+	const rows: SeasonSlotInput[] = [];
+	let last = -1;
+	for (const episode of official) {
+		if (episode.kind !== 'main') {
+			continue;
+		}
+		let number = Number.isInteger(episode.sort) ? episode.sort : Math.floor(episode.sort);
+		if (!Number.isFinite(number) || number < 0) {
+			continue;
+		}
+		if (number <= last) {
+			number = last + 1;
+		}
+		last = number;
+		rows.push({ number, title: episode.title, kind: 'main' });
+	}
+	return rows;
+}
+
+/**
+ * 按绑定的条目算出这一季应有的剧集位置。
+ *
+ * 与预览共用同一套「条目排序 → 剧集拼接」，所以预览里看到的缺集与真正补出来的占位一致。
+ */
+export async function buildSeasonSlotRows(subjectIds: number[]): Promise<SeasonSlotInput[]> {
+	const { details, episodes } = await loadSubjects(subjectIds);
+	const ordered = orderSubjects(subjectIds, details);
+	return numberOfficialSlots(collectOfficialEpisodes(buildOfficial(ordered, episodes)));
 }
 
 /**

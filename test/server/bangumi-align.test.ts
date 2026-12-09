@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { alignByRules, collectOfficialEpisodes, orderLocalFiles } from '~server/src/integrations/bangumi/align';
 import { hasSpecialMarker } from '~server/src/integrations/bangumi/filenames';
-import { parseEpisodeNumber } from '~server/src/utils/episode-number';
+import { parseEpisodeNumber } from '~shared/episode-number';
 import type { BangumiEpisode } from '~server/src/integrations/bangumi/types';
 
 /**

@@ -1,9 +1,10 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
+import { isUndefined, createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
 import type { Episode as IEpisode } from '~types/videos';
 import type { EpisodeKind } from '~shared/episode-kind';
 import { isEpisodeKind } from '~shared/episode-kind';
+import { parseEpisodeNumber } from '~shared/episode-number';
 import type { Season } from './season';
 import { isDirectory, isFileExist } from '~server/src/utils/fs';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
@@ -44,9 +45,26 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		}
 		result.sort((a, b) => a.sort - b.sort);
 
+		const config = await season.getConfig();
+		// 占位与文件同步：集号已经被文件覆盖的占位不再是「缺集」，扫描时顺手清掉。
+		// 手工把文件拷进季目录、以及绑定流程之外的任何写入，都靠这一步收口。
+		const covered = new Set<number>();
+		for (const item of result) {
+			const number = parseEpisodeNumber(item.episode.getEpisodeName());
+			if (!isUndefined(number)) {
+				covered.add(number);
+			}
+		}
+		if (config.slots?.length && covered.size) {
+			const kept = config.slots.filter((slot) => !covered.has(slot.number));
+			if (kept.length !== config.slots.length) {
+				config.slots = kept;
+			}
+		}
+
 		// 移除不存在的视频实例
 		const ids = new Set(await Promise.all(result.map((item) => item.episode.id)));
-		const episodes = (await season.getConfig()).episodes || [];
+		const episodes = config.episodes || [];
 		for (let i = episodes.length - 1; i >= 0; i--) {
 			const episode = episodes[i];
 			if (!ids.has(episode.id)) {

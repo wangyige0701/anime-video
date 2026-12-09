@@ -6,16 +6,20 @@
 
 ## 端点
 
-| 方法   | 路径                                            | 入参                                                                                                                         | 返回                                                                                        |
-| ------ | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| POST   | `/data/upload/sessions`                         | `{ kind: 'video', seasonId, fileName, size, replaceEpisodeId?, sourceId? }` 或 `{ kind: 'image', seriesId, fileName, size }` | `{ uploadId, chunkSize, expiresAt, uploadedBytes }`                                         |
-| GET    | `/data/upload/sessions/:uploadId`               | —                                                                                                                            | `{ uploadId, kind, fileName, size, chunkSize, uploadedBytes, expiresAt, replaceEpisodeId }` |
-| PUT    | `/data/upload/sessions/:uploadId/chunks/:index` | `application/octet-stream` 裸字节流                                                                                          | `{ received }`                                                                              |
-| POST   | `/data/upload/sessions/:uploadId/complete`      | —（仅 `kind=video`）                                                                                                         | `{ episodeId, path, fileName, container, replace? }`                                        |
-| POST   | `/data/series/:seriesId/images/upload`          | `{ uploadIds: [] }`（≤20）                                                                                                   | `{ created: ['.img/...'], failed: [{ uploadId, fileName, message }] }`                      |
-| DELETE | `/data/upload/sessions/:uploadId`               | —                                                                                                                            | `{ deleted: true }`                                                                         |
+| 方法   | 路径                                            | 入参                                                                                                                                  | 返回                                                                                        |
+| ------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| POST   | `/data/upload/sessions`                         | `{ kind: 'video', seasonId, fileName, size, replaceEpisodeId?, slotId?, sourceId? }` 或 `{ kind: 'image', seriesId, fileName, size }` | `{ uploadId, chunkSize, expiresAt, uploadedBytes }`                                         |
+| GET    | `/data/upload/sessions/:uploadId`               | —                                                                                                                                     | `{ uploadId, kind, fileName, size, chunkSize, uploadedBytes, expiresAt, replaceEpisodeId }` |
+| PUT    | `/data/upload/sessions/:uploadId/chunks/:index` | `application/octet-stream` 裸字节流                                                                                                   | `{ received }`                                                                              |
+| POST   | `/data/upload/sessions/:uploadId/complete`      | —（仅 `kind=video`）                                                                                                                  | `{ episodeId, path, fileName, container, replace? }`                                        |
+| POST   | `/data/series/:seriesId/images/upload`          | `{ uploadIds: [] }`（≤20）                                                                                                            | `{ created: ['.img/...'], failed: [{ uploadId, fileName, message }] }`                      |
+| DELETE | `/data/upload/sessions/:uploadId`               | —                                                                                                                                     | `{ deleted: true }`                                                                         |
 
 `chunkSize` 由服务端下发（video 8MiB、image 1MiB），前端**必须**按它切：偏移是按 `index × chunkSize` 算的，前端自己换一个尺寸会让整条链路错位。
+
+`slotId` 是「给空集占位补文件」：会话创建时校验占位存在，落位时文件名由占位生成
+（`第 05 集 <官方标题>.<ext>`，只沿用所选文件的扩展名），落位成功后把官方标题/类型写进集并消费占位。
+与 `replaceEpisodeId` 互斥。细节见 [episode-slots.md](./episode-slots.md)。
 
 ## 访问控制
 

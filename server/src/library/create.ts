@@ -21,7 +21,7 @@ import { assertUserWritablePath, resolveCreateTarget } from './paths';
 import { assertDiskSpace } from '~server/src/utils/disk';
 import { getSubject } from '~server/src/integrations/bangumi/client';
 import { downloadSubjectImages, type BangumiImageSize } from '~server/src/integrations/bangumi/images';
-import { parseDate, stripSummary } from '~server/src/integrations/bangumi/sync';
+import { buildSeasonSlotRows, parseDate, stripSummary } from '~server/src/integrations/bangumi/sync';
 import type { SeasonProfilePatch } from '~server/data/season';
 
 /** 创建时能写的季资料字段：与 `PUT /season/:seasonId/profile` 同一套语义，只是可缺省 */
@@ -271,6 +271,33 @@ function findSeries(all: Series[], root: string, name: string) {
  * 为什么必须同时建首季：季来自系列目录下的子目录扫描，直接放在系列根目录的视频不会被认成集。
  * 只建系列会得到一个「详情页空白、也绑不了资料」的空壳。
  */
+/**
+ * 新建季之后按 Bangumi 剧集补空集占位。
+ *
+ * 这是「新增季就先把已有剧集摆出来」的唯一入口：位置来自条目里真实的剧集，不按 `eps`
+ * 估算。刚建出来的季目录一定是空的，所以不需要排除已覆盖的集号。
+ *
+ * **失败不阻断创建**：目录与资料已经写好了，拉不到剧集只是没有占位，
+ * 用户之后可以在季标题行点「按 Bangumi 补齐集数」重试。
+ */
+async function applyBangumiSlots(season: Season, warnings: string[]) {
+	const subjectIds = await season.subjectIds;
+	if (!subjectIds.length) {
+		return;
+	}
+	try {
+		const rows = await buildSeasonSlotRows(subjectIds);
+		const added = await season.syncSlots(rows, new Set());
+		if (added.length) {
+			await season.waitDataSave();
+		}
+	} catch (error) {
+		warnings.push(
+			`未能按 Bangumi 剧集生成空集占位：${error instanceof Error ? error.message : String(error)}（之后可在季标题行点「按 Bangumi 补齐集数」重试）`,
+		);
+	}
+}
+
 export async function createSeries(input: SeriesCreateInput, log: (message: string) => void): Promise<CreateResult> {
 	const warnings: string[] = [];
 	const root = await resolveRoot(input.rootIndex);
@@ -326,6 +353,7 @@ export async function createSeries(input: SeriesCreateInput, log: (message: stri
 			await series.updateStatus(seriesProfile.status);
 		}
 		await series.waitDataSave();
+		await applyBangumiSlots(season, warnings);
 
 		return { series: await series.getValue(), season: await season.getValue(), warnings };
 	} catch (error) {
@@ -369,6 +397,7 @@ export async function createSeason(
 		await target.updateEntry(entry.asEntry, entry.hostSeasonId ?? '');
 		await applyImages(await Series.getSeriesById(seriesId), target, input, warnings, reusedRefs);
 		await target.waitDataSave();
+		await applyBangumiSlots(target, warnings);
 
 		return { season: await target.getValue(), series: await series.getValue(), warnings };
 	} catch (error) {

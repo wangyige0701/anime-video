@@ -66,6 +66,19 @@ export class UploadController {
 					? await resolveReplaceTarget(input.replaceEpisodeId, input.seasonId, input.sourceId)
 					: await resolveSeasonTarget(input.seasonId)
 				: await resolveImageTarget(input.seriesId);
+		if (input.kind === 'video' && input.slotId) {
+			// 占位必须在这次会话期间存在：文件名与落位后的标题都从它来，
+			// 会话建好后再被删掉，上传完成时就没有目标可绑了
+			if (input.replaceEpisodeId) {
+				const message = '换源与空集占位不能同时指定';
+				throw new ApiError(Status.Failed, message, message);
+			}
+			const season = await Series.getSeasonById(input.seasonId);
+			if (!(await season.findSlot(input.slotId))) {
+				const message = '这条空集占位已经不存在，请刷新后重试';
+				throw new ApiError(Status.Failed, message, message);
+			}
+		}
 		await assertDiskSpace(target.dir);
 
 		const session = createUploadSession({
@@ -75,6 +88,7 @@ export class UploadController {
 			...(input.kind === 'video' && input.replaceEpisodeId
 				? { replaceEpisodeId: input.replaceEpisodeId, sourceId: input.sourceId ?? 'upload' }
 				: {}),
+			...(input.kind === 'video' && input.slotId ? { slotId: input.slotId } : {}),
 			targetDir: target.dir,
 			fileName,
 			size: input.size,
@@ -89,6 +103,7 @@ export class UploadController {
 				size: session.size,
 				chunkSize: session.chunkSize,
 				replaceEpisodeId: session.replaceEpisodeId,
+				slotId: session.slotId,
 			},
 			'Upload session created',
 		);

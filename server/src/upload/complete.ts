@@ -6,6 +6,7 @@ import { Season } from '~server/data/season';
 import { Series } from '~server/data/series';
 import { ApiError } from '~server/src/error';
 import { assertUserWritablePath, assertWritableDirectory } from '~server/src/library/paths';
+import { extensionOf, slotTargetName } from '~server/src/library/slots';
 import { CONTAINER_HINT, detectVideoContainer, type VideoContainer } from './container';
 import { dropUploadSession, type UploadSession } from './session';
 
@@ -110,7 +111,13 @@ export async function validateVideoPart(session: UploadSession): Promise<VideoCo
 export async function finalizeVideoUpload(session: UploadSession): Promise<FinalizeVideoResult> {
 	const container = await validateVideoPart(session);
 
-	const target = path.join(session.targetDir, session.fileName);
+	// 绑定空集占位：文件名改由占位生成，用户选的文件名只用来取扩展名。
+	// 这一步必须发生在冲突检查与 rename 之前——落位的名字就是最终名字。
+	const season = session.slotId && session.seasonId ? await Series.getSeasonById(session.seasonId) : null;
+	const slot = season && session.slotId ? await season.findSlot(session.slotId) : void 0;
+	const fileName = slot ? slotTargetName(slot, extensionOf(session.fileName)) : session.fileName;
+
+	const target = path.join(session.targetDir, fileName);
 	assertUserWritablePath(target);
 	// 文件名已在会话创建时归一化（不含分隔符），这里再确认一次「拼出来仍落在目标目录」
 	if (path.dirname(path.resolve(target)) !== path.resolve(session.targetDir)) {
@@ -124,8 +131,8 @@ export async function finalizeVideoUpload(session: UploadSession): Promise<Final
 		// 用户删掉同名文件后可以原样重试 complete
 		throw new ApiError(
 			Status.Conflict,
-			`「${session.fileName}」已存在：删掉同名文件后重试，或放弃这次上传`,
-			`「${session.fileName}」已存在：删掉同名文件后重试，或放弃这次上传`,
+			`「${fileName}」已存在：删掉同名文件后重试，或放弃这次上传`,
+			`「${fileName}」已存在：删掉同名文件后重试，或放弃这次上传`,
 		);
 	}
 
@@ -141,14 +148,23 @@ export async function finalizeVideoUpload(session: UploadSession): Promise<Final
 			if (path.resolve(episode.getDirectory()) === path.resolve(target)) {
 				// 本地上传的片源标识固定为 `upload`：与网络片源一样留着追溯，也让「换源会不会重复」
 				// 这类判断有据可依。扫描给的默认值只是空串（来源未知）。
-				if (!episode.sourceId) {
+				// `sourceId` 是异步 getter：直接取反恒为 false（Promise 恒真），必须 await 后判断
+				if (!(await episode.sourceId)) {
 					await episode.updateSourceId('upload');
-					await episode.waitDataSave();
 				}
+				if (slot && season) {
+					// 官方标题/类型从占位搬过来，最后消占位：文件已经落位，这一步只影响资料
+					if (slot.title) {
+						await episode.updateTitle(slot.title);
+					}
+					await episode.updateKind(slot.kind);
+					await season.consumeSlot(slot.id);
+				}
+				await episode.waitDataSave();
 				return {
 					episodeId: await episode.id,
 					path: episode.getDirectory(),
-					fileName: session.fileName,
+					fileName,
 					container,
 				};
 			}

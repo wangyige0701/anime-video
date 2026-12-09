@@ -224,15 +224,44 @@ export interface Season {
 	 * 季详情页用它做面包屑、`markViewed(seriesId)`、回落系列首图。
 	 */
 	seriesId: string;
+	/**
+	 * 空集占位：Bangumi 里存在、本地还没有文件的集。
+	 *
+	 * 只由「条目剧集」派生，不猜集数；一旦对应集号的文件出现（上传 / 下载入库 / 手工拷入），
+	 * 这条占位就会被扫描清掉。排序与渲染按 `number` 与真实集混排。
+	 */
+	slots: SeasonSlot[];
+}
+
+/**
+ * 空集占位。
+ *
+ * `number` 是季内的集号，来自 Bangumi 剧集的 `sort`（split cour 跨条目时连续递推），
+ * 也是占位落位时文件名的唯一依据：文件名由这里生成，所以绑定结果可校验、不会错位。
+ */
+export interface SeasonSlot {
+	/** 稳定 id：`slot-<number>`，与文件名派生的集 id 不会撞车 */
+	id: string;
+	/** 季内集号（Bangumi 的 sort；第 0 话为 0） */
+	number: number;
+	/** 官方标题（`name_cn || name`），空串表示官方也没给 */
+	title: string;
+	/** 正片 / 特别篇；当前只给正片占位 */
+	kind: EpisodeKind;
 }
 
 /**
  * 库文件中季的存储形状。
  *
- * 与 DTO 的差异：`images` 存图片引用与排序（不存绝对路径），`seriesId` 是派生字段不落盘。
+ * 与 DTO 的差异：`images` 存图片引用与排序（不存绝对路径），`seriesId` 是派生字段不落盘；
+ * `dismissedSlots` 记录「用户删掉的占位集号」，只落盘、不出现在 DTO 里——再同步时不能把
+ * 用户明确删掉的占位又补回来。
  */
-export type SeasonStoreStruct = Omit<Season, 'images' | 'seriesId'> & {
+export type SeasonStoreStruct = Omit<Season, 'images' | 'seriesId' | 'slots'> & {
 	images: SeriesImagesStoreStruct;
+	slots: SeasonSlot[];
+	/** 已删除的占位集号：同步时跳过，避免「删了又回来」 */
+	dismissedSlots: number[];
 };
 
 /**

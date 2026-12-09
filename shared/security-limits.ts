@@ -39,6 +39,8 @@ export const RATE_LIMITS = {
 	downloadTask: 20,
 	/** 资源搜索与磁力解析（一次点击可能连开几次：搜索、翻关键词、解析） */
 	sourceSearch: 40,
+	/** 按 Bangumi 条目补空集占位（要拉条目剧集，一次新建季会自动触发一次） */
+	seasonSlots: 30,
 } as const;
 
 export type RateAction = keyof typeof RATE_LIMITS;
@@ -52,4 +54,5 @@ export const RATE_ACTION_LABELS: Record<RateAction, string> = {
 	bangumiSearch: '检索条目',
 	downloadTask: '创建下载任务',
 	sourceSearch: '搜索资源',
+	seasonSlots: '补齐空集占位',
 };

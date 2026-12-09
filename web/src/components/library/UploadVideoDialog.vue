@@ -24,6 +24,10 @@
 				<p v-if="isReplace" class="hint">
 					替换「{{ replaceEpisodeTitle }}」的片源：旧文件会移到库的回收目录，播放进度与收藏跟着迁到新文件。
 				</p>
+				<p v-else-if="isSlot" class="hint">
+					补到「{{ seasonTitle }}」的「{{ slotTitle }}」：文件名会按集号与官方标题生成（第 01 集 …），
+					不沿用你选的文件名，这样才不会因为发布组的命名变成另一集。
+				</p>
 				<p v-else class="hint">保存到「{{ seasonTitle }}」。同名文件不会自动改名，会提示冲突让你先处理。</p>
 				<p v-if="resumeBytes" class="hint resume">
 					检测到上次传到 {{ formatBytes(resumeBytes) }}，点「继续上传」从断点接着传。
@@ -108,9 +112,14 @@ const props = defineProps<{
 	/** 换源：目标集 id 与展示用的集标题；有值时走「替换」而不是「新增」 */
 	replaceEpisodeId?: string;
 	replaceEpisodeTitle?: string;
+	/** 绑定空集占位：文件名由服务端按集号与官方标题生成，这里只展示目标 */
+	slotId?: string;
+	slotTitle?: string;
 }>();
 
 const isReplace = computed(() => !!props.replaceEpisodeId);
+/** 绑占位时用户改文件名没意义（服务端会重命名），提示里要写清楚 */
+const isSlot = computed(() => !!props.slotId);
 
 /** 与服务端 `allowedVideoExtensions` 对齐；浏览器认识 `video/*`，mkv/flv 需要显式列出 */
 const ACCEPT = 'video/*,.mkv,.flv,.avi,.m4v';
@@ -255,6 +264,7 @@ async function start() {
 				fileName: name,
 				size: picked.size,
 				...(props.replaceEpisodeId ? { replaceEpisodeId: props.replaceEpisodeId } : {}),
+				...(props.slotId ? { slotId: props.slotId } : {}),
 			});
 			uploadId = created.uploadId;
 			chunkSize = created.chunkSize;

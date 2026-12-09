@@ -1,4 +1,4 @@
-import type { Season } from '~types/videos';
+import type { Season, SeasonSlot } from '~types/videos';
 import { AxiosRequest } from 'axios-useful';
 import { ServerRoot } from '~shared/server-route-config';
 import { API } from '@/api';
@@ -89,4 +89,29 @@ export function updateSeasonEntry(seasonId: string, entry: { asEntry: boolean; h
 /** 覆盖季图集（`.img/` 引用数组，空数组 = 解绑） */
 export function updateSeasonImages(seasonId: string, images: string[]) {
 	return API.put<any, Season>(`${ServerRoot.DATA}/season/${seasonId}/images`, { images });
+}
+
+/**
+ * 按绑定的 Bangumi 条目补齐空集占位。
+ *
+ * 只做加法：已有文件的集、已有占位、用户删掉的占位都不会重复出现。
+ * 返回新增数量与最新占位列表，调用方直接替换本地值，不必整页重取。
+ */
+export function syncSeasonSlots(seasonId: string) {
+	return API.post<any, { added: number; expected: number; slots: SeasonSlot[] }>(
+		`${ServerRoot.DATA}/season/${seasonId}/slots/sync`,
+		null,
+		{
+			single: {
+				type: AxiosRequest.Single.PREV,
+			},
+		},
+	);
+}
+
+/** 删除一条空集占位；集号会被记住，再同步也不会补回来 */
+export function deleteSeasonSlot(seasonId: string, slotId: string) {
+	return API.delete<any, { slots: SeasonSlot[] }>(
+		`${ServerRoot.DATA}/season/${seasonId}/slots/${encodeURIComponent(slotId)}`,
+	);
 }

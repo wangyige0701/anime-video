@@ -23,6 +23,8 @@ export interface DownloadTaskView {
 	seriesId: string;
 	seasonId: string;
 	episodeId?: string;
+	/** 绑定中的空集占位（没有绑定时缺省） */
+	slotId?: string;
 	title: string;
 	state: DownloadTaskState;
 	/** 0–1 */

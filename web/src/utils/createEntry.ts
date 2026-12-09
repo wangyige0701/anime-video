@@ -1,49 +1,9 @@
 import type { CreateEntryResult } from '@/@types/library-create';
-import { computed, onUnmounted, shallowRef, toValue, watchEffect, type MaybeRefOrGetter } from 'vue';
 import { WebRoute } from '~shared/web-route-config';
 import { openDrawer } from '@/utils/drawer';
 import { useVideoStore } from '@/stores/video';
 import { useRouter } from 'vue-router';
 import CreateEntryDrawer from '@/components/library/CreateEntryDrawer.vue';
-
-/**
- * 「添加」动作的注册表。
- *
- * 悬浮工具在 `App.vue`（滚动状态与回到顶部都在那里），而「添加什么」是页面级的：
- * 首页是给片库添一部动画，详情页是给当前系列添一个季。页面挂载时注册、卸载时注销，
- * 工具组只读 `label` 与 `run`，不关心当前路由是哪个。
- */
-export interface CreateEntryAction {
-	/** 按钮文案：首页「添加动画」、详情页「添加季」 */
-	label: string;
-	run: () => unknown | Promise<unknown>;
-}
-
-const current = shallowRef<CreateEntryAction | null>(null);
-
-/** 当前页面提供的动作；没有注册时悬浮工具不显示「添加」项（手机与只读设备就是这种情况） */
-export const createEntryAction = computed(() => current.value);
-
-/**
- * 在页面里注册「添加」动作。
- *
- * 必须在 `setup` 里调用：注销挂在组件的 `onUnmounted` 上，否则切页后按钮还会指向
- * 已经销毁的页面，点下去打开一个空抽屉。
- */
-export function useCreateEntryAction(action: MaybeRefOrGetter<CreateEntryAction | null>) {
-	const stop = watchEffect(() => {
-		current.value = toValue(action);
-	});
-	onUnmounted(() => {
-		stop();
-		current.value = null;
-	});
-}
-
-/** 由悬浮工具调用；动作自己处理权限与参数 */
-export async function runCreateEntry() {
-	await current.value?.run();
-}
 
 export interface OpenCreateEntryOptions {
 	/** 新建季必须给 */

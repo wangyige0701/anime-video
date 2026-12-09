@@ -11,6 +11,10 @@
   （`SourceSearchDrawer`）。两条路径都落在这一季上，入口只保留一个——每季挂两个按钮会把标题行变成工具条。
 - 抽屉用 `openDrawer()`（720px、`rtl`、点遮罩不关闭），与新建系列/新建季同一套容器与关闭语义。
   目标季由调用方给死（`seasonId` / `seasonTitle`），抽屉里**不提供换季**：换季是另一个动作（重新打开）。
+- 结果列表是「占满剩余高度」的滚动区：外层 `el-scrollbar.result`（`flex: 1 1 auto; height: auto; min-height: 0`），
+  内容包在 `.result-body`（列布局 + 8px 右内边距给覆盖式滑块让位）。**不要改回原生 `overflow-y: auto`**：
+  Windows 上那是带箭头的灰轨道，与深色抽屉完全不搭；也不用 `max-height`——搜索框与页脚都是固定段，
+  高度该由 flex 决出来。
 
 ## 流程
 

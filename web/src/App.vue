@@ -48,7 +48,7 @@ import { useRoute } from 'vue-router';
 import { WebRoute } from '~shared/web-route-config';
 import { useVideoStore } from './stores/video';
 import { useDeviceStore } from './stores/device';
-import { createEntryAction, runCreateEntry } from './utils/createEntry';
+import { createEntryAction, runCreateEntry } from '@/utils/createEntryRegistry';
 import { endReachedEmitter } from './events/end-reached';
 import { useThemeStore } from './stores/theme';
 import { useSystemStore } from './stores/system';

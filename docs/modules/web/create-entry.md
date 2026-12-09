@@ -1,7 +1,7 @@
 # 新建系列 / 新建季抽屉（`web/src/components/library/`）
 
 - 状态：当前实现（P7c）。三步流程、入口、提交链路、图集排序、时间范围筛选与翻页均已就绪。
-- 代码入口：`utils/createEntry.ts`（页面注册「添加」动作 + `openCreateEntry()`）、`components/common/FloatingTools.vue`（悬浮工具组）、`CreateEntryDrawer.vue`（三步表单）、`create-entry.scss`（样式）、`utils/entryName.ts`（自动填充前的净化）。
+- 代码入口：`utils/createEntryRegistry.ts`（页面注册「添加」动作的注册栈 + `useCreateEntryAction()`）、`utils/createEntry.ts`（`openCreateEntry()`）、`components/common/FloatingTools.vue`（悬浮工具组）、`CreateEntryDrawer.vue`（三步表单）、`create-entry.scss`（样式）、`utils/entryName.ts`（自动填充前的净化）。
 - 容器：`utils/drawer/` 的 `openDrawer()`（el-drawer，720px / 上限 82vw / 窄屏铺满，主题在 `assets/elements/drawer.scss`）。
 - 相关：设计 `03` 第四节、`docs/modules/server/library-create.md`、`docs/modules/web/season-detail.md`。
 
@@ -15,6 +15,13 @@
 入口不是顶栏按钮，而是右下角的悬浮工具组（`FloatingTools.vue`）：**没有展开菜单**——「添加」是单动作，点一下直接打开抽屉；「回到顶部」滚过阈值后自己从添加按钮下方弹出来。手机与只读设备不渲染添加按钮。
 
 页面用 `useCreateEntryAction()` 注册文案与动作，`App.vue` 的工具组只读注册结果——它不需要知道当前是哪个路由，页面卸载时自动注销。手机与只读设备不注册：建目录是不可逆写入，服务端 `/data` 的 `localOnly` 是最终裁判。
+
+**注册表是按页面分条的栈，不是单个槽位**（`utils/createEntryRegistry.ts`）：
+
+- 首页在 `keep-alive` 白名单里，从详情页返回时它不会重新挂载、`watchEffect` 的依赖也没变，不会重跑。用单个槽位时，详情页卸载把槽位清空后首页再也写不回去，「添加动画」按钮从此消失。分条登记后详情页只删自己那条，栈顶自然回落成首页那条；`owner` 用每次调用新建的 `Symbol` 区分。
+- 写栈的 `watchEffect` 不许读到它自己会写的响应式值。用 ref 计版本号时 `version.value++` 本身就是「读 + 写」，effect 会把自己的写入当依赖变化：首页与详情页同时存活时互相触发成死循环（Vue 报 `Maximum recursive updates exceeded`，渲染被中断后按钮文案卡在旧值上）。正确做法是栈用普通数组、配一个只 `triggerRef()` 通知的 `tick`。
+- 被挂起（`isDeactivated`）的页面不再抢栈顶：首页与详情页共用同一份权限状态，`editable` 很容易被带着重算，隐藏页的文案变化不该盖掉当前页面；回到该页时由 `onActivated` 重新登记。
+- 栈逻辑（`putRegistration` / `dropRegistration` / `topAction`）是纯函数，单测在 `test/web/create-entry.test.ts`；因此它单独成文件，不放在导入 `.vue` 的 `createEntry.ts` 里。
 
 ## 三步
 

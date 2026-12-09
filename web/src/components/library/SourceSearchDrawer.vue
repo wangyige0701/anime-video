@@ -62,56 +62,63 @@
 
 		<p v-if="error" class="error">{{ error }}</p>
 
-		<div v-loading="loading" class="result">
-			<section v-for="group in groups" :key="group.key" class="group">
-				<header class="group-head">
-					<span class="group-name">{{ group.name }}</span>
-					<span class="group-count">{{ group.items.length }} 条</span>
-				</header>
-				<ul class="items">
-					<li v-for="item in group.items" :key="item.hash" class="item">
-						<div class="item-main">
-							<span class="episode">{{ formatEpisodeLabel(item) }}</span>
-							<span class="title" :title="item.title">{{ item.title }}</span>
-						</div>
-						<div class="item-meta">
-							<span v-if="item.sizeBytes">约 {{ formatSourceSize(item.sizeBytes) }}</span>
-							<span v-if="item.publishedAt">{{ formatSourceTime(item.publishedAt) }}</span>
-						</div>
-						<div class="item-actions">
-							<el-button
-								size="small"
-								:loading="busyHash === item.hash && busyAction === 'copy'"
-								:disabled="busyHash !== '' && busyHash !== item.hash"
-								@click="copyMagnet(item)"
-							>
-								复制磁力
-							</el-button>
-							<el-button
-								size="small"
-								:loading="busyHash === item.hash && busyAction === 'open'"
-								:disabled="busyHash !== '' && busyHash !== item.hash"
-								@click="openMagnet(item)"
-							>
-								迅雷下载
-							</el-button>
-							<el-button
-								v-if="engineConfigured"
-								size="small"
-								type="primary"
-								:loading="busyHash === item.hash && busyAction === 'download'"
-								:disabled="busyHash !== '' && busyHash !== item.hash"
-								@click="sendToDownloader(item)"
-							>
-								交给下载器
-							</el-button>
-						</div>
-					</li>
-				</ul>
-			</section>
+		<!--
+			结果列表统一用 `el-scrollbar`：原生滚动条在 Windows 上是带箭头的灰轨道，
+			与深色抽屉完全不搭（项目里只有 `el-scrollbar` 一套滚动条主题）。
+			这里是「占满剩余高度」的滚动区，所以不给 `max-height`，靠 flex 拿高度。
+		-->
+		<el-scrollbar v-loading="loading" class="result">
+			<div class="result-body">
+				<section v-for="group in groups" :key="group.key" class="group">
+					<header class="group-head">
+						<span class="group-name">{{ group.name }}</span>
+						<span class="group-count">{{ group.items.length }} 条</span>
+					</header>
+					<ul class="items">
+						<li v-for="item in group.items" :key="item.hash" class="item">
+							<div class="item-main">
+								<span class="episode">{{ formatEpisodeLabel(item) }}</span>
+								<span class="title" :title="item.title">{{ item.title }}</span>
+							</div>
+							<div class="item-meta">
+								<span v-if="item.sizeBytes">约 {{ formatSourceSize(item.sizeBytes) }}</span>
+								<span v-if="item.publishedAt">{{ formatSourceTime(item.publishedAt) }}</span>
+							</div>
+							<div class="item-actions">
+								<el-button
+									size="small"
+									:loading="busyHash === item.hash && busyAction === 'copy'"
+									:disabled="busyHash !== '' && busyHash !== item.hash"
+									@click="copyMagnet(item)"
+								>
+									复制磁力
+								</el-button>
+								<el-button
+									size="small"
+									:loading="busyHash === item.hash && busyAction === 'open'"
+									:disabled="busyHash !== '' && busyHash !== item.hash"
+									@click="openMagnet(item)"
+								>
+									迅雷下载
+								</el-button>
+								<el-button
+									v-if="engineConfigured"
+									size="small"
+									type="primary"
+									:loading="busyHash === item.hash && busyAction === 'download'"
+									:disabled="busyHash !== '' && busyHash !== item.hash"
+									@click="sendToDownloader(item)"
+								>
+									交给下载器
+								</el-button>
+							</div>
+						</li>
+					</ul>
+				</section>
 
-			<el-empty v-if="searched && !loading && !items.length" description="没有搜到资源，换个关键词试试" />
-		</div>
+				<el-empty v-if="searched && !loading && !items.length" description="没有搜到资源，换个关键词试试" />
+			</div>
+		</el-scrollbar>
 
 		<footer class="actions">
 			<span class="foot-hint">进度不会自动更新，下载完成后点「刷新进度」</span>
@@ -588,13 +595,23 @@ function describeError(caught: unknown, fallback: string) {
 	@include text.text(0.8125rem, 1.5, var(--el-color-danger));
 }
 
+/**
+ * 结果区。
+ *
+ * 高度由 flex 决定（`.source-search` 是抽屉体里的满高列，搜索框、提示、页脚都是 `flex: 0 0 auto`），
+ * 所以这里 `height: auto` 让 flex 去算；不写 `max-height`，那是给「内容定高」的滚动区用的。
+ */
 .result {
+	flex: 1 1 auto;
+	height: auto;
+	min-height: 0;
+}
+
+/** 滚动交给 `el-scrollbar`：内容侧留 8px，滑块才不会压住右侧的按钮与「N 条」 */
+.result-body {
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
-	flex: 1 1 auto;
-	min-height: 0;
-	overflow-y: auto;
 	padding-right: 8px;
 }
 

@@ -15,7 +15,8 @@ import { useLibraryStore } from '@/stores/library';
 import { useVideoStore } from '@/stores/video';
 import { onBeforeRouteLeave } from 'vue-router';
 import { useEditable } from '@/utils/permission';
-import { openCreateEntry, useCreateEntryAction } from '@/utils/createEntry';
+import { openCreateEntry } from '@/utils/createEntry';
+import { useCreateEntryAction } from '@/utils/createEntryRegistry';
 
 /**
  * 组件名必须与 `App.vue` 里 `<keep-alive :include="[WebRoute.INDEX]">` 一致。

@@ -88,21 +88,28 @@
 			</button>
 		</div>
 
-		<div v-show="!contentCollapsed" class="content">
-			<IndexFilterOptions
-				v-if="filter.mode === 'types'"
-				:options="typeOptions"
-				:model-value="filter.types"
-				@update:model-value="filter.setTypes"
-			/>
-			<IndexFilterOptions
-				v-else-if="filter.mode === 'status'"
-				:options="statusOptions"
-				:model-value="filter.statuses"
-				@update:model-value="filter.setStatuses"
-			/>
-			<IndexFilterDate v-else />
-		</div>
+		<!--
+			内容带：窄屏铺不下时在栏内滚动。滚动交给 `el-scrollbar`（原生条在 Windows 上是
+			带箭头的灰轨道，与深色栏完全不搭）；`max-height` 由窄屏块里的 `--filter-content-max` 给，
+			桌面没有这条变量，`var()` 失效即退回 `none`，正好是「不限制、单行铺开」。
+		-->
+		<el-scrollbar v-show="!contentCollapsed" class="content" max-height="var(--filter-content-max)">
+			<div class="content-inner">
+				<IndexFilterOptions
+					v-if="filter.mode === 'types'"
+					:options="typeOptions"
+					:model-value="filter.types"
+					@update:model-value="filter.setTypes"
+				/>
+				<IndexFilterOptions
+					v-else-if="filter.mode === 'status'"
+					:options="statusOptions"
+					:model-value="filter.statuses"
+					@update:model-value="filter.setStatuses"
+				/>
+				<IndexFilterDate v-else />
+			</div>
+		</el-scrollbar>
 	</div>
 </template>
 
@@ -341,12 +348,27 @@ const compactGroups = computed<CompactGroup[]>(() => [
 	min-width: 12px;
 }
 
+/**
+ * 内容带。
+ *
+ * 外层是 `el-scrollbar`（只管滚动与条子），排版在 `.content-inner` 上：
+ * 横排一行、垂直居中。窄屏下内容会超出 `--filter-content-max`，两侧留 8px 给覆盖式滑块。
+ */
 .content {
 	width: 100%;
 	min-width: 0;
+
+	// 窄屏在栏内滚动时不要把页面一起带走（滚动容器是内层 wrap，`overscroll-behavior` 得写在它上面）
+	:deep(.el-scrollbar__wrap) {
+		overscroll-behavior: contain;
+	}
+}
+
+.content-inner {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
+	min-width: 0;
 }
 
 /**
@@ -516,13 +538,10 @@ const compactGroups = computed<CompactGroup[]>(() => [
 		}
 	}
 
-	.content {
-		height: auto;
-		max-height: var(--filter-content-max);
+	.content-inner {
 		align-items: flex-start;
-		// 内容铺不下时在这里滚，开关行始终留在原位
-		overflow-y: auto;
-		overscroll-behavior: contain;
+		// 只有在窄屏才会滚动，所以让位只写在这里：桌面单行铺开时不该因为 8px 而挤掉一个标签
+		padding-right: 8px;
 		// 底沿压一条暗边：最后一行被裁掉一半时能看出「下面还有」，而不是像排版出错
 		box-shadow: inset 0 -14px 14px -14px rgba(#000, 0.5);
 	}

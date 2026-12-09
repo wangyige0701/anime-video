@@ -17,9 +17,9 @@
 
 <script setup lang="ts">
 import type { EditableProfile } from '@/data/profile';
-import { DETAIL_SERIES_DATA } from '@/config/symbol';
+import { DETAIL_PROFILE } from '@/config/symbol';
 
-const series = inject<ComputedRef<EditableProfile>>(DETAIL_SERIES_DATA)!;
+const series = inject<ComputedRef<EditableProfile>>(DETAIL_PROFILE)!;
 </script>
 
 <style scoped lang="scss">

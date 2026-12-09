@@ -73,7 +73,7 @@ import DetailDescription from '@/components/detail/DetailDescription.vue';
 import DetailSeason from '@/components/detail/DetailSeason.vue';
 import DetailImageManage from '@/components/detail/DetailImageManage.vue';
 import SeasonBangumiSync from '@/components/detail/SeasonBangumiSync.vue';
-import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
+import { DETAIL_PROFILE, PLAYER_PLAYLIST } from '@/config/symbol';
 import { createPlaylist } from '@/player/playlist';
 import { useEditable } from '@/utils/permission';
 import { useDeviceStore } from '@/stores/device';
@@ -166,8 +166,9 @@ const lastEpisodeId = computed(() => {
 	return season.value.episodes?.some((episode) => episode.id === id) ? id : '';
 });
 
+// 季详情页只有资料，没有系列领域对象：只 provide 资料表面
 provide(
-	DETAIL_SERIES_DATA,
+	DETAIL_PROFILE,
 	computed(() => profile.value),
 );
 

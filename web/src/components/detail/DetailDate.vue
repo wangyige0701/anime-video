@@ -33,7 +33,7 @@
 
 <script setup lang="ts">
 import type { EditableProfile } from '@/data/profile';
-import { DETAIL_SERIES_DATA } from '@/config/symbol';
+import { DETAIL_PROFILE } from '@/config/symbol';
 import { useEditable } from '@/utils/permission';
 import { isNumber } from '@wang-yige/utils';
 import { toMonthDate } from '@/utils/date';
@@ -41,7 +41,7 @@ import { RefreshLeft } from '@element-plus/icons-vue';
 
 const popover = useTemplateRef('popover');
 const status = useVueStatusRef('loading');
-const series = inject<ComputedRef<EditableProfile>>(DETAIL_SERIES_DATA)!;
+const series = inject<ComputedRef<EditableProfile>>(DETAIL_PROFILE)!;
 const editable = useEditable();
 const visible = ref(false);
 const date = ref<[number?, number?]>([]);

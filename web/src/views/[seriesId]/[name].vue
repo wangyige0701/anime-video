@@ -101,12 +101,12 @@ import VideoBox from '@/components/detail/VideoBox.vue';
 import DetailCollect from '@/components/detail/DetailCollect.vue';
 import MainSeasonSwitch from '@/components/detail/MainSeasonSwitch.vue';
 import type { EditableProfile } from '@/data/profile';
-import { createSeasonProfile, profileFallbackOf } from '@/utils/seasonProfile';
+import { createSeasonProfile, emptyProfile, profileFallbackOf } from '@/utils/seasonProfile';
 import BangumiSync from '@/components/detail/BangumiSync.vue';
 import { openCreateEntry } from '@/utils/createEntry';
 import { useCreateEntryAction } from '@/utils/createEntryRegistry';
 import DetailImageManage from '@/components/detail/DetailImageManage.vue';
-import { DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
+import { DETAIL_PROFILE, DETAIL_SERIES_DATA, PLAYER_PLAYLIST } from '@/config/symbol';
 import { createPlaylist } from '@/player/playlist';
 import { orderDisplayImages, orderMergedSeasons } from '@/utils/seriesMerge';
 import { mergeUnique } from '@/utils/series';
@@ -528,6 +528,11 @@ const mainSeasonOf = computed(() => {
  * 编辑就是改源数据）。两条路径互斥，由 `mainSeasonId` 决定，组件只认 `EditableProfile`。
  */
 const detailProfile = computed<EditableProfile>(() => {
+	// 首帧还没有系列数据（`series.value` 是空对象）：给控件空实现。
+	// 直接返回空对象会让 `DetailTypes` 读 `types.length` 抛错，整页渲染中断。
+	if (!series.value.id) {
+		return emptyProfile();
+	}
 	const mainSeason = mainSeasonOf.value;
 	if (!mainSeason) {
 		return series.value;
@@ -536,7 +541,12 @@ const detailProfile = computed<EditableProfile>(() => {
 	return createSeasonProfile(mainSeason, profileFallbackOf(series.value));
 });
 
-provide(DETAIL_SERIES_DATA, detailProfile);
+// 同步入口要真正的 `Series`（seriesId、季列表、图集），资料控件只要 `EditableProfile`，两者分开 provide
+provide(
+	DETAIL_SERIES_DATA,
+	computed(() => series.value),
+);
+provide(DETAIL_PROFILE, detailProfile);
 
 /** 切换主季：成功后服务端返回投影后的摘要，数据层直接覆盖本地字段 */
 async function updateMainSeason(seasonId: string) {

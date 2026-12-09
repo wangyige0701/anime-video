@@ -40,12 +40,12 @@
 
 <script setup lang="ts">
 import type { EditableProfile } from '@/data/profile';
-import { DETAIL_SERIES_DATA } from '@/config/symbol';
+import { DETAIL_PROFILE } from '@/config/symbol';
 import { seriesTypes } from '~shared/series-types';
 import { useEditable } from '@/utils/permission';
 
 const popover = useTemplateRef('popover');
-const series = inject<ComputedRef<EditableProfile>>(DETAIL_SERIES_DATA)!;
+const series = inject<ComputedRef<EditableProfile>>(DETAIL_PROFILE)!;
 /** 类型属于系列元数据，手机与只读设备上只读：点开选择器改分类是管理端操作 */
 const editable = useEditable();
 const visible = ref(false);

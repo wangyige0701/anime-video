@@ -31,14 +31,23 @@ import { computed } from 'vue';
  * 窄屏会把标题与海报挤变形；手机与只读设备上系列资料本来就是只读的，
  * 也不存在「切换」的需求，连入口都不渲染。
  */
-const props = defineProps<{
-	seasons: Array<{ id: string; title: string; subjectIds: number[] }>;
-	/** 当前主季 id；空串表示还没有主季（系列读自己的默认字段） */
-	mainSeasonId: string;
-	/** 电脑形态且有管理权限；为假时整块不渲染 */
-	editable: boolean;
-	loading: boolean;
-}>();
+/**
+ * 全部声明为可选并给默认值：父组件的 `series.value` 首帧是空对象，
+ * `seasons` / `mainSeasonId` 读到的是 undefined。必填 prop 会同时打出
+ * 「Invalid prop: type check failed」和渲染期 `undefined.filter` 崩溃——
+ * 数据没到时整块不渲染就够了，不需要让组件在中间态报错。
+ */
+const props = withDefaults(
+	defineProps<{
+		seasons?: Array<{ id: string; title: string; subjectIds: number[] }>;
+		/** 当前主季 id；空串表示还没有主季（系列读自己的默认字段） */
+		mainSeasonId?: string;
+		/** 电脑形态且有管理权限；为假时整块不渲染 */
+		editable?: boolean;
+		loading?: boolean;
+	}>(),
+	{ seasons: () => [], mainSeasonId: '', editable: false, loading: false },
+);
 
 const emit = defineEmits<{ (e: 'change', seasonId: string): void }>();
 

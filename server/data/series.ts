@@ -17,12 +17,20 @@ import { assertWritableDirectory } from '~server/src/library/paths';
 import { applyExplicitOrder } from '~shared/series-order';
 import { Season } from './season';
 import {
+	mainSeasonSourceOf,
 	pickSeriesDate,
 	pickSeriesDescription,
 	pickSeriesStatus,
 	pickSeriesTitle,
 	pickSeriesTypes,
+	type MainSeasonSource,
 } from './main-season';
+import {
+	holdMainSeason,
+	notifyMainSeasonHolders,
+	releaseAllMainSeasons,
+	releaseMainSeason,
+} from './main-season-hold';
 import { Episode } from './episode';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
 import { LibraryRoot } from './library';
@@ -78,6 +86,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 
 	public static async clearCache() {
 		for (const [_key, series] of this.cache) {
+			// 主季登记表持有系列实例：实例被丢弃前撤销，避免登记表长期留住旧对象
+			releaseAllMainSeasons(series);
 			// 循环移除系列目录下的其它缓存
 			const seasons = await series.seasons;
 			for (const season of seasons) {
@@ -403,6 +413,14 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	private hashId!: string;
 	private seasonSortQueue: Promise<void> = Promise.resolve();
 	private seasonPromise?: Promise<Season[]>;
+	/**
+	 * 主季资料源（已把「本系列的季 / 合并成员的季」统一成纯数据）。
+	 *
+	 * 五个投影字段共用这一个 Promise：解析一次要读指针 + 可能跨系列读另一个系列的文件，
+	 * 逐字段各解析一次等于五次 IO。失效点只有 `invalidateProfile()` 一处——
+	 * 季写入、切换指针、合并成员变更都会走到那里（跨系列的情形由 `main-season-hold` 通知）。
+	 */
+	private mainSourcePromise?: Promise<MainSeasonSource | undefined>;
 
 	/**
 	 * 配置与对外值不一致的字段必须留在这里，`getValue()` 通过 `collect()` 取值时才生效：
@@ -420,11 +438,14 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		mergedImageOrder: (store) => this.library.decodeImageOrder(store.mergedImageOrder),
 		// 以下五个字段是主季的投影：主季「设置过」才取主季值，否则保留系列自身默认值。
 		// 派生只发生在读取层，配置里的系列字段永远不被同步改写。
-		title: (store) => pickSeriesTitle(store),
-		description: (store) => pickSeriesDescription(store),
-		date: (store) => pickSeriesDate(store),
-		types: (store) => pickSeriesTypes(store),
-		status: (store) => pickSeriesStatus(store),
+		//
+		// 主季可以指向合并成员系列的季，所以资料源要异步解析一次（`mainSeasonSource` 带缓存），
+		// 五个字段共用同一个 Promise：`field()` 的 `.then` 会把它拍平，DTO 拿到的仍是值。
+		title: (store) => this.mainSeasonSource.then((season) => pickSeriesTitle(store, season)),
+		description: (store) => this.mainSeasonSource.then((season) => pickSeriesDescription(store, season)),
+		date: (store) => this.mainSeasonSource.then((season) => pickSeriesDate(store, season)),
+		types: (store) => this.mainSeasonSource.then((season) => pickSeriesTypes(store, season)),
+		status: (store) => this.mainSeasonSource.then((season) => pickSeriesStatus(store, season)),
 	};
 
 	/**
@@ -606,6 +627,44 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	public get seasons() {
 		return (this.seasonPromise ??= this.store.then(() => Season.getAllSeasons(this)));
 	}
+
+	/** 主季资料源；解析失败或指针悬空都当作「没有主季」 */
+	private get mainSeasonSource() {
+		return (this.mainSourcePromise ??= this.resolveMainSeasonSource().catch(() => void 0));
+	}
+
+	/**
+	 * 解析指针指向的资料源：先在本系列找，再按 `mergedIds` 顺序找合并成员。
+	 *
+	 * 跨系列只发生在**展示层合并**的组内：那两个季本来就是同一个页面上的两块，
+	 * 让页头资料跟着它们切换才不会出现「下拉里有一项、页头却不理它」。
+	 * 找到一个就 `holdMainSeason()` 登记，让成员季后续的写入也能把本系列的投影缓存打掉。
+	 */
+	private async resolveMainSeasonSource() {
+		const store = await this.store;
+		const mainSeasonId = store.mainSeasonId;
+		if (!mainSeasonId) {
+			return void 0;
+		}
+		const own = store.seasons.find((season) => season.id === mainSeasonId);
+		if (own) {
+			return mainSeasonSourceOf(own);
+		}
+		for (const memberId of store.mergedIds) {
+			const member = await Series.getSeriesById(memberId).catch(() => null);
+			if (!member) {
+				continue;
+			}
+			const memberStore = await member.getConfig();
+			const found = memberStore.seasons.find((season) => season.id === mainSeasonId);
+			if (found) {
+				holdMainSeason(mainSeasonId, this);
+				// 成员季的标题默认值是它所属系列的名字：拿它当主季不该把组标题改成「XX 第二季」
+				return mainSeasonSourceOf(found, memberStore.title);
+			}
+		}
+		return void 0;
+	}
 	// endregion
 
 	/** 配置被原地改写后，系列字段与季关系都需要重新派生 */
@@ -623,6 +682,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 * 调用方不需要记得刷新，也不会出现「系列标题还是同步前的值」。
 	 */
 	public invalidateProfile() {
+		// 资料源本身要重新解析（指针变了、成员季变了、合并组变了）
+		this.mainSourcePromise = void 0;
 		for (const key of Series.PROFILE_FIELDS) {
 			this.invalidateField(key);
 		}
@@ -788,6 +849,9 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 *
 	 * 「悬空」按回落处理而不是报错：季目录被手动删除后指针会失效，
 	 * 此时系列回到自身默认字段即可，不需要扫描阶段改写配置。
+	 *
+	 * 指针可以指向**合并成员系列**的季：那时返回的是成员系列下的季实例，
+	 * 之后的资料写入就落在它自己的文件里（两个系列各存各的，合并只是展示聚合）。
 	 */
 	public async getMainSeason() {
 		const store = await this.store;
@@ -800,29 +864,46 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 				return season;
 			}
 		}
-		return void 0;
+		const member = await Series.getSeasonById(mainSeasonId).catch(() => null);
+		if (!member || !(await this.ownsSeason(member))) {
+			return void 0;
+		}
+		// 写入前先登记：写的是别人的季，`Season.write()` 只能通知它自己的父系列
+		holdMainSeason(mainSeasonId, this);
+		return member;
+	}
+
+	/**
+	 * 这一季是否属于本系列或它的合并成员。
+	 *
+	 * 主季可选范围就是「这个页面上能看到的季」：合并组的成员是独立系列，
+	 * 所以归属判断要顺着 `mergedIds` 走一层。
+	 */
+	public async ownsSeason(season: Season) {
+		const owner = season.getSeries();
+		if (owner === this) {
+			return true;
+		}
+		const ownerId = await owner.id;
+		return (await this.mergedIds).includes(ownerId);
 	}
 
 	/**
 	 * 设置主季：系列展示字段的来源季。
 	 *
-	 * 只校验「这个季确实属于本系列」。**不校验是否绑定条目** —— 新建系列时首季可能还没绑
-	 * Bangumi，但它仍然是系列展示字段的唯一来源（用户手填的标题就落在这一季上）。
-	 * 「切换器只能选已绑定的季」是接口层的产品约束，由控制器校验，不放进数据层。
+	 * 只校验「这个季属于本系列或它的合并成员」。**不校验是否绑定条目** ——
+	 * 季资料可以是手填的，绑定只决定「能不能再同步」；「候选必须有资料」是接口层的产品约束。
 	 */
 	public async setMainSeason(seasonId: string) {
-		let found = false;
-		for (const season of await this.seasons) {
-			if ((await season.id) === seasonId) {
-				found = true;
-				break;
-			}
-		}
-		if (!found) {
-			const message = '主季必须是本系列下的季';
+		const season = await Series.getSeasonById(seasonId).catch(() => null);
+		if (!season || !(await this.ownsSeason(season))) {
+			const message = '主季必须是本系列或合并组内的季';
 			throw new ApiError(Status.Failed, message, message);
 		}
+		const previous = (await this.store).mainSeasonId;
 		await this.write('mainSeasonId', seasonId);
+		releaseMainSeason(previous, this);
+		holdMainSeason(seasonId, this);
 		// 指针变了，投影字段必须重新派生（`write()` 只失效指针自身）。
 		this.invalidateProfile();
 	}
@@ -833,7 +914,9 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 * 内部使用：只在**删除该季**时调用。接口不提供「取消主季」，主季一旦绑定就不可摘除。
 	 */
 	public async clearMainSeason() {
+		const previous = (await this.store).mainSeasonId;
 		await this.write('mainSeasonId', '');
+		releaseMainSeason(previous, this);
 		this.invalidateProfile();
 	}
 

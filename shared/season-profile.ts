@@ -31,10 +31,13 @@ export interface SeasonProfileSource {
  *
  * 季标题的默认值就是季目录名（`第 1 季`），而系列标题的默认值是系列目录名。
  * 不做这个判定，第一次同步一个「只填了集标题」的条目就会让首页卡片标题变成「第 1 季」。
+ *
+ * `defaults` 可以给多个基准：合并成员的季标题通常就是它所属系列的名字，
+ * 那也不是「这一季自己的名字」，同样不该覆盖主系列标题。
  */
-export function isSeasonTitleSet(title: string, directoryName: string) {
+export function isSeasonTitleSet(title: string, ...defaults: string[]) {
 	const value = title.trim();
-	return Boolean(value) && value !== directoryName;
+	return Boolean(value) && !defaults.includes(value);
 }
 
 /** 日期是否有完整的年月；缺任意一项都视为未设置 */
@@ -47,10 +50,12 @@ export function hasSeasonDate(date: ProfileDate | undefined): date is [number, n
  *
  * 空串 / 空白 / 缺月份 / 空数组 / 状态 0 都是「未设置」哨兵，不算资料：
  * 它们投影后不会改变页头任何一个字。
+ *
+ * `defaults` 与 `isSeasonTitleSet()` 同义：跨系列时把「所属系列的名字」也算作默认标题。
  */
-export function hasSeasonProfile(season: SeasonProfileSource, directoryName: string) {
+export function hasSeasonProfile(season: SeasonProfileSource, ...defaults: string[]) {
 	return (
-		isSeasonTitleSet(season.title, directoryName) ||
+		isSeasonTitleSet(season.title, ...defaults) ||
 		season.description.trim().length > 0 ||
 		hasSeasonDate(season.date) ||
 		season.types.length > 0 ||

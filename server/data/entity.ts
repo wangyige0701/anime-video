@@ -15,8 +15,11 @@ export type ServerToPromise<T extends object> = {
  * 字段映射表：把配置中的原始值转换为对外值。
  *
  * 只有需要变换的字段才需要声明，未声明的字段直接返回配置值。
+ *
+ * 允许返回 Promise：派生可能需要读**别的实体**的配置（例如系列的主季可能落在合并成员的季上），
+ * 这种派生是异步的。`field()` 的 `.then` 会自动拍平，字段缓存与 getter 契约都不变。
  */
-export type FieldReaders<S, V> = { [K in keyof V]?: (store: S) => V[K] };
+export type FieldReaders<S, V> = { [K in keyof V]?: (store: S) => V[K] | Promise<V[K]> };
 
 /**
  * 领域对象字段基类。

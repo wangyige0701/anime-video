@@ -204,6 +204,9 @@ export class SeriesController {
 	 *
 	 * 两者互斥且由同一个指针决定，所以永远不会出现「一份资料写两处」：
 	 * 主季一旦绑定，系列自身字段就退化成删除主季后的回退值，不再被写。
+	 *
+	 * 主季可能指向合并成员的季：那时写的是**另一个系列目录下的季**，两个系列各存各的资料，
+	 * 提交后会重新读当前系列的投影（`getValueOmitSeasons()`），页头仍是本系列的名字。
 	 */
 	private async profileTarget(series: Series) {
 		return await series.getMainSeason();
@@ -216,16 +219,14 @@ export class SeriesController {
 		// 切换器的产品约束放在这里：候选必须是**有资料可投影**的季，切过去页头才有变化。
 		// 不校验 `subjectIds`——季资料可以是同步来的，也可以是用户手填的；绑定与否只决定能不能再同步。
 		// 数据层不拦这一条——新建系列时首季可能还没有任何资料，但它本来就是系列资料的真实来源。
+		//
+		// 归属范围是「这个页面上能看到的季」：本系列的季，或合并成员系列的季
+		// （合并只是展示聚合，两个系列各存各的资料；把成员的季设为主季时，
+		// 资料仍写回那个季自己的文件，见 `Series.getMainSeason()`）。
 		const current = await Series.getSeriesById(seriesId);
-		let target: Season | undefined = void 0;
-		for (const season of await current.seasons) {
-			if ((await season.id) === seasonId) {
-				target = season;
-				break;
-			}
-		}
-		if (!target) {
-			const message = '主季必须是本系列下的季';
+		const target = await Series.getSeasonById(seasonId).catch(() => null);
+		if (!target || !(await current.ownsSeason(target))) {
+			const message = '主季必须是本系列或合并组内的季';
 			throw new ApiError(Status.Failed, message, message);
 		}
 		const [title, description, date, types, status] = await Promise.all([
@@ -235,8 +236,15 @@ export class SeriesController {
 			target.types,
 			target.status,
 		]);
-		// 判据与投影共用同一份（`shared/season-profile.ts`）：列进下拉就等于切完页头会变
-		if (!hasSeasonProfile({ title, description, date, types, status }, target.getSeasonName())) {
+		const owner = target.getSeries();
+		// 判据与投影共用同一份（`shared/season-profile.ts`）：列进下拉就等于切完页头会变。
+		// 成员季的标题默认值是它所属系列的名字（「XX 第二季」），不算这一季自己的名字——
+		// 否则把成员季设为主季会把合并组的标题改成「XX 第二季」。
+		const defaultTitles =
+			owner === current
+				? [target.getSeasonName()]
+				: [target.getSeasonName(), (await owner.getConfig()).title];
+		if (!hasSeasonProfile({ title, description, date, types, status }, ...defaultTitles)) {
 			const message = '主季必须有资料（标题、简介、日期、类型、状态至少填一项）';
 			throw new ApiError(Status.Failed, message, message);
 		}

@@ -8,6 +8,7 @@ import { ApiError } from '~server/src/error';
 import { normalizeHostSeasonId, normalizeSubjectIds } from '~shared/season-entry';
 import type { SeriesImagesStoreStruct } from '~types/videos';
 import type { Series } from './series';
+import { notifyMainSeasonHolders } from './main-season-hold';
 import { isDirectory, isFileExist } from '~server/src/utils/fs';
 import { Episode } from './episode';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
@@ -355,7 +356,7 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	 */
 	protected async write<K extends keyof SeasonStore & keyof SeasonValue>(key: K, value: SeasonStore[K]) {
 		await super.write(key, value);
-		this.series.invalidateProfile();
+		await this.notifyProfileChanged();
 	}
 
 	protected async mutate<K extends keyof SeasonStore & keyof SeasonValue>(
@@ -363,7 +364,19 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		updater: (value: SeasonStore[K]) => void,
 	) {
 		await super.mutate(key, updater);
+		await this.notifyProfileChanged();
+	}
+
+	/**
+	 * 季配置被改写后，让所有拿它当展示来源的系列重新派生投影字段。
+	 *
+	 * 两处都要通知：它自己的父系列（指针在本系列内），以及**合并组里把它当主季的主系列**
+	 * （指针在另一个系列上）。后者是跨系列才出现的，靠 `main-season-hold` 的登记表反查——
+	 * `Season` 只有 `this.series`，没有「谁把我当主季」这层关系。
+	 */
+	private async notifyProfileChanged() {
 		this.series.invalidateProfile();
+		notifyMainSeasonHolders(await this.id);
 	}
 
 	// region 更新季数据

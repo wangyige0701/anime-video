@@ -219,7 +219,7 @@ Series 还负责 title、description、date、types、status 更新。`addTypes(
 
 `Season.getAllSeasons(series)` 扫描 series 的直接子目录和指向目录的符号链接，并跳过所有点开头的目录（`.img`、`.data` 不能变成季）。每个 season 从所属 series 的嵌套配置读取或创建：ID 来自 `series.makeId(季目录名)`，默认 sort 为现有最大值加 1，path 保存目录名，title 默认目录名，episodes 默认为空。结果按 sort 升序返回。
 
-**系列展示字段是「主季」的投影**：`Series.mainSeasonId` 只存指针，系列自己的标题/简介/日期/类型/状态是**默认值**，读取时由主季逐字段覆盖（规则在 `data/main-season.ts`，掩码与标题特判写在那里的注释）。三件事不要做错：① 不要在任何写入路径（同步、创建、切换）去改系列那五个字段——否则删掉主季后恢复不了原数据；② 季字段写完必须让父系列失效投影缓存（`Season.write()/mutate()` 已统一通知 `invalidateProfile()`，不要整块 `invalidate()`，那会重建季关系）；③ 没有主季时系列字段就是权威数据，编辑照常写系列自身（`SeriesController.profileTarget()` 分流），**不要**因为「没有主季」就拒绝写入。
+**系列展示字段是「主季」的投影**：`Series.mainSeasonId` 只存指针，系列自己的标题/简介/日期/类型/状态是**默认值**，读取时由主季逐字段覆盖（规则在 `data/main-season.ts`，掩码与标题特判写在那里的注释）。三件事不要做错：① 不要在任何写入路径（同步、创建、切换）去改系列那五个字段——否则删掉主季后恢复不了原数据；② 季字段写完必须让父系列失效投影缓存（`Season.write()/mutate()` 已统一通知 `invalidateProfile()`，不要整块 `invalidate()`，那会重建季关系）；③ 没有主季时系列字段就是权威数据，编辑照常写系列自身（`SeriesController.profileTarget()` 分流），**不要**因为「没有主季」就拒绝写入。**主季可以指向合并成员系列的季**（合并只是展示聚合）：归属按 `mergedIds` 走一层（`ownsSeason()`），投影按同顺序解析（`resolveMainSeasonSource()`），写入落到成员季自己的文件；跨系列时 `Season.write()` 通知不到主系列，必须走 `data/main-season-hold.ts` 的登记表（`setMainSeason()` / `getMainSeason()` 登记，「写季」时通知），否则合并页页头会停在旧值。`FieldReaders` 允许返回 Promise（`entity.ts`），跨系列解析就是靠这个接进 `field()` 的。
 
 **季级元数据的默认值只在内存里补，不因为扫描写盘**（只有用户改动字段才落盘）：`description=''`、`date=[]`、`types=[]`、`status=0`、`images=[]`、`subjectIds=[]`（`normalizeSubjectIds()` 只留正整数、去重保序）、`asEntry` 缺省按「`subjectIds` 非空」派生、`hostSeasonId=''`。独立季不「属于」谁，读取层会清掉 `hostSeasonId`；指向自身或非独立季的值同样回落空串。**派生只发生在这一处**，前端与编排层只读 `asEntry`。
 

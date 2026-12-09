@@ -48,6 +48,23 @@ describe('Video Data Config', () => {
 		await LibraryRoot.loadAll(directories);
 	}
 
+	/**
+	 * 控制器的假 Koa 上下文：只喂 `params` / `request.body`，并截住 `ctx.Success()` 的返回值。
+	 */
+	function controllerContext(body: unknown, params: Record<string, string>) {
+		let value: unknown;
+		const ctx = {
+			params,
+			request: { body },
+			log: { info: () => {} },
+			Success: (input: unknown) => {
+				value = input;
+				return input;
+			},
+		} as unknown as Koa.Context;
+		return { ctx, read: () => value };
+	}
+
 	// 夹具中的 mp4 占位文件和「第一季」目录都不会进 git（`*.mp4` 被忽略、目录无法单独跟踪），
 	// 这里在用例开始前补齐，结束后只清理本次新建的部分，保证干净检出也能跑通。
 	const seasonFixtureDirectory = path.join(dir, '视频1', '第一季');
@@ -688,6 +705,67 @@ describe('Video Data Config', () => {
 		}
 	});
 
+	it('Should use a merged member season as the main season', async () => {
+		const memberName = '跨系列主季成员';
+		const memberDirectory = path.join(dir, memberName);
+
+		try {
+			await fs.rm(memberDirectory, { recursive: true, force: true });
+			await fs.mkdir(path.join(memberDirectory, '第二季'), { recursive: true });
+			await fs.writeFile(path.join(memberDirectory, '第二季', '1.mp4'), '');
+			await Series.clearCache();
+			await setDirectories(dir);
+
+			const all = await Series.getAllSeries(true);
+			const main = all.find((item) => item.getSeriesName() === '视频1')!;
+			const member = all.find((item) => item.getSeriesName() === memberName)!;
+			const mainId = await main.id;
+			const memberId = await member.id;
+			await Series.mergeSeries(memberId, mainId);
+
+			const memberSeason = (await member.seasons)[0]!;
+			const memberSeasonId = await memberSeason.id;
+			await memberSeason.updateProfile({
+				description: '第二季简介',
+				date: { year: 2024, month: 1 },
+				status: 4,
+				types: [],
+			});
+
+			// 指针指向合并成员的季：接口允许，投影把它当资料源
+			const applied = controllerContext({ seasonId: memberSeasonId }, { seriesId: mainId });
+			await new SeriesController().updateSeriesMainSeason(applied.ctx, mainId);
+			expect(applied.read()).toMatchObject({ mainSeasonId: memberSeasonId, description: '第二季简介' });
+			// 季标题默认是季目录名（`第二季`），不会把合并组的标题改掉：仍是系列自身标题
+			expect(applied.read().title).toBe((await main.getConfig()).title);
+			expect(await main.date).toEqual([2024, 1]);
+			expect(await main.status).toBe(4);
+
+			// 系列端点的写入落到成员季自己的文件里，主系列的投影立即跟着变
+			await new SeriesController().updateSeriesDescription(
+				controllerContext({ description: '统一写成员季' }, { seriesId: mainId }).ctx,
+				mainId,
+			);
+			expect(await memberSeason.description).toBe('统一写成员季');
+			expect(await main.description).toBe('统一写成员季');
+			expect(await member.description).not.toBe('统一写成员季');
+
+			// 切回本系列的季后，成员季的资料不再参与投影（回到本系列那一季自己的资料）
+			const ownSeason = (await main.seasons)[0]!;
+			await main.setMainSeason(await ownSeason.id);
+			expect(await main.mainSeasonId).toBe(await ownSeason.id);
+			expect(await main.title).toBe(await ownSeason.title);
+			expect(await main.description).not.toBe('统一写成员季');
+
+			// 不属于这个合并组的季仍然拒绝
+			await expect(main.setMainSeason('not-a-season')).rejects.toThrow('本系列或合并组');
+		} finally {
+			await fs.rm(memberDirectory, { recursive: true, force: true });
+			await Series.updateSeries();
+			await Series.clearCache();
+		}
+	});
+
 	it('Should reorder seasons and images across the merged group', async () => {
 		const memberName = '合并排序成员';
 		const memberDirectory = path.join(dir, memberName);
@@ -1215,26 +1293,12 @@ describe('Video Data Config', () => {
 		const seasonId = await season.id;
 		const seriesId = await series.id;
 
-		const context = (body: unknown, params: Record<string, string>) => {
-			let value: unknown;
-			const ctx = {
-				params,
-				request: { body },
-				log: { info: () => {} },
-				Success: (input: unknown) => {
-					value = input;
-					return input;
-				},
-			} as unknown as Koa.Context;
-			return { ctx, read: () => value };
-		};
-
 		// 没有主季：编辑写的是系列自身字段（老数据与还没绑条目的系列，编辑就是改源数据）
 		await season.updateProfile({ subjectIds: [] });
 		await series.clearMainSeason();
 		const seasonTitleBefore = await season.title;
 		await new SeriesController().updateSeriesTitle(
-			context({ title: '直接改系列标题' }, { seriesId }).ctx,
+			controllerContext({ title: '直接改系列标题' }, { seriesId }).ctx,
 			seriesId,
 		);
 		expect(await series.mainSeasonId).toBe('');
@@ -1245,14 +1309,14 @@ describe('Video Data Config', () => {
 		// 设为主季之后，系列端点实际写的是季
 		await season.updateProfile({ subjectIds: [4058] });
 		await series.setMainSeason(seasonId);
-		const titleResult = context({ title: '通过系列端点写入' }, { seriesId });
+		const titleResult = controllerContext({ title: '通过系列端点写入' }, { seriesId });
 		await new SeriesController().updateSeriesTitle(titleResult.ctx, seriesId);
 		expect(await season.title).toBe('通过系列端点写入');
 		expect(titleResult.read()).toBe('通过系列端点写入');
 		expect(await series.title).toBe('通过系列端点写入');
 
 		// main-season 端点返回投影后的摘要，前端据此直接刷新页头
-		const mainResult = context({ seasonId }, { seriesId });
+		const mainResult = controllerContext({ seasonId }, { seriesId });
 		await new SeriesController().updateSeriesMainSeason(mainResult.ctx, seriesId);
 		expect(mainResult.read()).toMatchObject({
 			id: seriesId,
@@ -1263,11 +1327,11 @@ describe('Video Data Config', () => {
 		// 切换端点要求候选季有资料可投影：资料清空后拒绝（绑定与否不再影响判定）
 		await season.updateProfile({ title: '', description: '', date: null, types: [], status: 0 });
 		await expect(
-			new SeriesController().updateSeriesMainSeason(context({ seasonId }, { seriesId }).ctx, seriesId),
+			new SeriesController().updateSeriesMainSeason(controllerContext({ seasonId }, { seriesId }).ctx, seriesId),
 		).rejects.toThrow('资料');
 		// 只清 subjectIds 不影响切换：季资料可以是手填的，不要求已绑定 Bangumi
 		await season.updateProfile({ subjectIds: [], title: '某季自己的标题' });
-		const unbound = context({ seasonId }, { seriesId });
+		const unbound = controllerContext({ seasonId }, { seriesId });
 		await new SeriesController().updateSeriesMainSeason(unbound.ctx, seriesId);
 		expect(unbound.read()).toMatchObject({ mainSeasonId: seasonId, title: '某季自己的标题' });
 		// 指向别的季同样拒绝

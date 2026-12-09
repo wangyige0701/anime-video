@@ -25,3 +25,13 @@ export const seriesStatusSchema = z.object({
 	// 「全部」只是筛选选项，不是系列状态，写入时按可写状态集合校验。
 	status: z.number().int().refine(isWritableSeriesStatus, '系列状态无效'),
 });
+
+/**
+ * 主季指针写入参数。
+ *
+ * 不允许空串：接口不提供「取消主季」，主季一旦绑定就不可摘除，
+ * 唯一出口是删除该季目录（指针悬空后读取层回落到系列自身默认字段）。
+ */
+export const seriesMainSeasonSchema = z.object({
+	seasonId: z.string().trim().min(1, '主季不能为空'),
+});

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	seriesDateSchema,
 	seriesDescriptionSchema,
+	seriesMainSeasonSchema,
 	seriesStatusSchema,
 	seriesTitleSchema,
 } from '~server/src/schema/series-fields';
@@ -60,5 +61,18 @@ describe('系列字段写入参数', () => {
 		expect(seriesStatusSchema.safeParse({ status: 0 }).success).toBe(false);
 		expect(seriesStatusSchema.safeParse({ status: 5 }).success).toBe(false);
 		expect(seriesStatusSchema.safeParse({ status: 2.5 }).success).toBe(false);
+	});
+
+	it('主季 id 去掉首尾空白后原样保留', () => {
+		const result = seriesMainSeasonSchema.safeParse({ seasonId: '  abc123  ' });
+		expect(result.success).toBe(true);
+		expect(result.data).toEqual({ seasonId: 'abc123' });
+	});
+
+	it('主季不允许空值：接口不提供「取消主季」', () => {
+		expect(seriesMainSeasonSchema.safeParse({ seasonId: '' }).success).toBe(false);
+		expect(seriesMainSeasonSchema.safeParse({ seasonId: '   ' }).success).toBe(false);
+		expect(seriesMainSeasonSchema.safeParse({}).success).toBe(false);
+		expect(seriesMainSeasonSchema.safeParse({ seasonId: 123 }).success).toBe(false);
 	});
 });

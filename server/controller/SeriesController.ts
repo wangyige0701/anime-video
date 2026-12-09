@@ -8,6 +8,7 @@ import { Validate } from '~server/decorators/validate';
 import {
 	seriesDateSchema,
 	seriesDescriptionSchema,
+	seriesMainSeasonSchema,
 	seriesStatusSchema,
 	seriesTitleSchema,
 } from '~server/src/schema/series-fields';
@@ -193,16 +194,52 @@ export class SeriesController {
 		return ctx.Success(result);
 	}
 
+	/**
+	 * 系列展示字段的写入目标：主季。
+	 *
+	 * 系列自身不再有独立写入口 —— 否则「系列字段是主季投影」立刻被打破，两份数据重新分叉。
+	 * 没有主季时直接拒绝：此时详情页的编辑控件也是只读的，前后端判断保持一致。
+	 */
+	private async mainSeasonOf(series: Series) {
+		const season = await series.getMainSeason();
+		if (!season) {
+			const message = '系列还没有主季，请先在季上绑定 Bangumi 条目';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		return season;
+	}
+
+	@HttpMethod.Put('/series/:seriesId/main-season')
+	@Validate(() => seriesMainSeasonSchema)
+	public async updateSeriesMainSeason(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
+		const { seasonId } = ctx.request.body as { seasonId: string };
+		const series = await this.commitSeries(ctx, seriesId, (series) => series.setMainSeason(seasonId), {
+			event: 'series.main-season.updated',
+			message: 'Series main season updated',
+			details: { seasonId },
+		});
+		// 返回投影后的系列摘要：前端切换完立即刷新页头，不需要再拉一次详情。
+		return ctx.Success(await series.getValueOmitSeasons());
+	}
+
 	@HttpMethod.Put('/series/:seriesId/title')
 	@Validate(() => seriesTitleSchema)
 	public async updateSeriesTitle(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
 		const { title } = ctx.request.body as { title: string };
-		const series = await this.commitSeries(ctx, seriesId, (series) => series.updateTitle(title), {
-			event: 'series.title.updated',
-			message: 'Series title updated',
-			details: { title },
-		});
-		// 空标题会被数据层还原为默认标题，返回写入后的实际标题供前端同步。
+		const series = await this.commitSeries(
+			ctx,
+			seriesId,
+			async (series) => {
+				const season = await this.mainSeasonOf(series);
+				await season.updateProfile({ title });
+			},
+			{
+				event: 'series.title.updated',
+				message: 'Series title updated',
+				details: { title },
+			},
+		);
+		// 空标题会被数据层还原为季目录名，投影层再回落系列默认标题；返回实际值供前端同步。
 		return ctx.Success(await series.title);
 	}
 
@@ -210,10 +247,18 @@ export class SeriesController {
 	@Validate(() => seriesDescriptionSchema)
 	public async updateSeriesDescription(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
 		const { description } = ctx.request.body as { description: string };
-		await this.commitSeries(ctx, seriesId, (series) => series.updateDescription(description), {
-			event: 'series.description.updated',
-			message: 'Series description updated',
-		});
+		await this.commitSeries(
+			ctx,
+			seriesId,
+			async (series) => {
+				const season = await this.mainSeasonOf(series);
+				await season.updateProfile({ description });
+			},
+			{
+				event: 'series.description.updated',
+				message: 'Series description updated',
+			},
+		);
 		return ctx.Success();
 	}
 
@@ -221,20 +266,36 @@ export class SeriesController {
 	@Validate(() => seriesDateSchema)
 	public async updateSeriesDate(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
 		const { year, month } = ctx.request.body as { year: number; month: number };
-		await this.commitSeries(ctx, seriesId, (series) => series.updateDate(year, month), {
-			event: 'series.date.updated',
-			message: 'Series date updated',
-			details: { year, month },
-		});
+		await this.commitSeries(
+			ctx,
+			seriesId,
+			async (series) => {
+				const season = await this.mainSeasonOf(series);
+				await season.updateProfile({ date: { year, month } });
+			},
+			{
+				event: 'series.date.updated',
+				message: 'Series date updated',
+				details: { year, month },
+			},
+		);
 		return ctx.Success();
 	}
 
 	@HttpMethod.Delete('/series/:seriesId/date')
 	public async removeSeriesDate(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
-		await this.commitSeries(ctx, seriesId, (series) => series.removeDate(), {
-			event: 'series.date.deleted',
-			message: 'Series date deleted',
-		});
+		await this.commitSeries(
+			ctx,
+			seriesId,
+			async (series) => {
+				const season = await this.mainSeasonOf(series);
+				await season.updateProfile({ date: null });
+			},
+			{
+				event: 'series.date.deleted',
+				message: 'Series date deleted',
+			},
+		);
 		return ctx.Success();
 	}
 
@@ -242,20 +303,37 @@ export class SeriesController {
 	@Validate(() => seriesStatusSchema)
 	public async updateSeriesStatus(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
 		const { status } = ctx.request.body as { status: number };
-		await this.commitSeries(ctx, seriesId, (series) => series.updateStatus(status), {
-			event: 'series.status.updated',
-			message: 'Series status updated',
-			details: { status },
-		});
+		await this.commitSeries(
+			ctx,
+			seriesId,
+			async (series) => {
+				const season = await this.mainSeasonOf(series);
+				await season.updateProfile({ status });
+			},
+			{
+				event: 'series.status.updated',
+				message: 'Series status updated',
+				details: { status },
+			},
+		);
 		return ctx.Success();
 	}
 
 	@HttpMethod.Delete('/series/:seriesId/status')
 	public async deleteSeriesStatus(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
-		await this.commitSeries(ctx, seriesId, (series) => series.updateStatus(0), {
-			event: 'series.status.deleted',
-			message: 'Series status deleted',
-		});
+		await this.commitSeries(
+			ctx,
+			seriesId,
+			async (series) => {
+				const season = await this.mainSeasonOf(series);
+				// 0 是「未设置」哨兵，投影层据此回落系列默认值
+				await season.updateProfile({ status: 0 });
+			},
+			{
+				event: 'series.status.deleted',
+				message: 'Series status deleted',
+			},
+		);
 		return ctx.Success();
 	}
 
@@ -268,14 +346,16 @@ export class SeriesController {
 	) {
 		const { types } = ctx.request.body as { types: number[] };
 		const series = await Series.getSeriesById(seriesId);
+		const season = await this.mainSeasonOf(series);
+		const current = await season.types;
 		if (operation === 'add') {
-			await series.addTypes(types);
+			await season.updateProfile({ types: [...current, ...types] });
 		} else if (operation === 'remove') {
-			await series.removeTypes(types);
+			await season.updateProfile({ types: current.filter((type) => !types.includes(type)) });
 		} else if (operation === 'set') {
-			await series.updateTypes(types);
+			await season.updateProfile({ types });
 		}
-		await series.waitDataSave();
+		await season.getSeries().waitDataSave();
 		ctx.log.info(
 			{ event: 'series.types.updated', seriesId, operation, count: types.length },
 			'Series types updated',

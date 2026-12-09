@@ -784,15 +784,34 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	}
 
 	/**
+	 * 取主季实例；指针为空或悬空时返回 `undefined`。
+	 *
+	 * 「悬空」按回落处理而不是报错：季目录被手动删除后指针会失效，
+	 * 此时系列回到自身默认字段即可，不需要扫描阶段改写配置。
+	 */
+	public async getMainSeason() {
+		const store = await this.store;
+		const mainSeasonId = store.mainSeasonId;
+		if (!mainSeasonId) {
+			return void 0;
+		}
+		for (const season of await this.seasons) {
+			if ((await season.id) === mainSeasonId) {
+				return season;
+			}
+		}
+		return void 0;
+	}
+
+	/**
 	 * 设置主季：系列展示字段的来源季。
 	 *
 	 * 只接受**本系列**且**已绑定 Bangumi 条目**的季：主季是投影的唯一事实源，
 	 * 指向一个没有数据源的季会让详情页立刻变成空资料。校验失败不写库，避免留下半截状态。
 	 */
 	public async setMainSeason(seasonId: string) {
-		const seasons = await this.seasons;
 		let target: Season | undefined = void 0;
-		for (const season of seasons) {
+		for (const season of await this.seasons) {
 			if ((await season.id) === seasonId) {
 				target = season;
 				break;

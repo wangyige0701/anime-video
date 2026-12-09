@@ -12,6 +12,8 @@ import { Data } from '~server/data/data';
 import { LibraryRoot } from '~server/data/library';
 import { SeasonController } from '~server/controller/SeasonController';
 import { EpisodeController } from '~server/controller/EpisodeController';
+import { SeriesController } from '~server/controller/SeriesController';
+import { seriesMainSeasonSchema } from '~server/src/schema/series-fields';
 import { NotFoundError } from '~server/src/error/notFound';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
 
@@ -1207,6 +1209,60 @@ describe('Video Data Config', () => {
 			types: [],
 			status: 0,
 		});
+	});
+
+	it('Should forward series field writes to the main season', async () => {
+		const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === '视频1')!;
+		const season = (await series.seasons)[0]!;
+		const seasonId = await season.id;
+		const seriesId = await series.id;
+
+		const context = (body: unknown, params: Record<string, string>) => {
+			let value: unknown;
+			const ctx = {
+				params,
+				request: { body },
+				log: { info: () => {} },
+				Success: (input: unknown) => {
+					value = input;
+					return input;
+				},
+			} as unknown as Koa.Context;
+			return { ctx, read: () => value };
+		};
+
+		// 没有主季：整条链路拒绝，且不能写库（此时前端控件也是只读的）
+		await season.updateProfile({ subjectIds: [] });
+		await series.clearMainSeason();
+		const ownTitle = await series.title;
+		await expect(
+			new SeriesController().updateSeriesTitle(context({ title: '不该写进去' }, { seriesId }).ctx, seriesId),
+		).rejects.toThrow('主季');
+		expect(await series.title).toBe(ownTitle);
+
+		// 设为主季之后，系列端点实际写的是季
+		await season.updateProfile({ subjectIds: [4058] });
+		await series.setMainSeason(seasonId);
+		const titleResult = context({ title: '通过系列端点写入' }, { seriesId });
+		await new SeriesController().updateSeriesTitle(titleResult.ctx, seriesId);
+		expect(await season.title).toBe('通过系列端点写入');
+		expect(titleResult.read()).toBe('通过系列端点写入');
+		expect(await series.title).toBe('通过系列端点写入');
+
+		// main-season 端点返回投影后的摘要，前端据此直接刷新页头
+		const mainResult = context({ seasonId }, { seriesId });
+		await new SeriesController().updateSeriesMainSeason(mainResult.ctx, seriesId);
+		expect(mainResult.read()).toMatchObject({
+			id: seriesId,
+			mainSeasonId: seasonId,
+			title: '通过系列端点写入',
+		});
+
+		// 空 seasonId 由 schema 拦截（接口不提供「取消主季」）
+		expect(seriesMainSeasonSchema.safeParse({ seasonId: '  ' }).success).toBe(false);
+
+		await series.updateTitle('');
+		await season.updateProfile({ subjectIds: [], title: '', description: '', date: null, types: [], status: 0 });
 	});
 
 	it('Should keep the library file free of absolute paths and ids consistent', async () => {

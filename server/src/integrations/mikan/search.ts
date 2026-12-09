@@ -6,12 +6,13 @@
  * 用户看到的是「为什么只有一个字幕组」）；改用番剧维度（`/RSS/Bangumi?bangumiId=`）才能拿到
  * 同一部动画**所有字幕组**的条目。
  *
- * 因此一次搜索的最优路径是三个请求：
+ * 因此一次搜索的最优路径是四个请求：
  * 1. `/RSS/Search?searchstr=<关键词>` —— 关键词命中，顺带确定「搜的是哪部」；
  * 2. 取首条的条目页（`resolve.ts`，结果按 hash 缓存 10 分钟，之后点磁力直接命中）；
- * 3. `/RSS/Bangumi?bangumiId=<id>` —— 该番剧的全部字幕组条目，与 1 合并去重。
+ * 3. `/RSS/Bangumi?bangumiId=<id>` —— 该番剧的全部字幕组条目，与 1 合并去重；
+ * 4. `/Home/Bangumi/<id>` —— 站点字幕组列表（`groups.ts`），把条目映射回**站点的组名**。
  *
- * 2/3 任何一步失败都**降级**为「只有关键词命中」：宁可少几组，也不能让抽屉打不开。
+ * 3 与 4 并行；任何一步失败都**降级**（少了组名映射就按标题前缀分组），不会让抽屉打不开。
  * 磁力仍然只在用户点「复制磁力 / 迅雷下载」时才解析。
  */
 import { Status } from '~shared/http-status';
@@ -19,7 +20,8 @@ import { mikanHostOf } from '~shared/download-defaults';
 import { ApiError } from '~server/src/error';
 import { requestTextWithRetry } from '~server/src/integrations/http';
 import { ensureAllowedBaseUrl, getMikanConfig, type MikanConfig } from './config';
-import { MIKAN_RSS_MAX_BYTES, parseMikanRss, type MikanItem } from './rss';
+import { fetchMikanGroups, type MikanGroupRef, type MikanSubgroup } from './groups';
+import { MIKAN_RSS_MAX_BYTES, groupPrefixOf, parseMikanRss, type MikanItem } from './rss';
 import { resolveMikanSource } from './resolve';
 
 /** 站点单次返回上限，用于 UI 提示；不是我们可以改的参数 */
@@ -39,6 +41,8 @@ export interface MikanSearchResult {
 	limited: boolean;
 	/** 补全用的番剧 id；取不到时不返回，UI 就不要声称「已覆盖全部字幕组」 */
 	bangumiId?: number;
+	/** 站点字幕组列表（id + 显示名），顺序与番剧页一致；取不到时缺省 */
+	groups?: MikanGroupRef[];
 	scopes: MikanScope[];
 }
 
@@ -75,20 +79,22 @@ export async function searchMikan(keyword: string): Promise<MikanSearchResult> {
 		limited: true,
 		scopes: expanded.bangumiId ? ['keyword', 'bangumi'] : ['keyword'],
 		...(expanded.bangumiId ? { bangumiId: expanded.bangumiId } : {}),
+		...(expanded.groups?.length ? { groups: expanded.groups } : {}),
 	};
 }
 
 /**
- * 用番剧 RSS 补全其它字幕组。
+ * 用番剧 RSS 补全其它字幕组，并把条目映射回站点的字幕组名。
  *
  * 番剧 id 只能从条目页拿（RSS 里没有），所以先解析首条；这一步同时也是「点第一条磁力」
- * 会发的那次请求，命中缓存后不会重复出网。任何失败都原样返回关键词结果。
+ * 会发的那次请求，命中缓存后不会重复出网。番剧 RSS 与番剧页并行请求，任何一边失败
+ * 都只降级（少了组名映射就按标题前缀分组），不影响关键词命中。
  */
 async function expandByBangumi(
 	keywordItems: MikanItem[],
 	baseUrl: string,
 	config: MikanConfig,
-): Promise<{ items: MikanItem[]; bangumiId?: number }> {
+): Promise<{ items: MikanItem[]; bangumiId?: number; groups?: MikanGroupRef[] }> {
 	const first = keywordItems[0];
 	if (!first) {
 		return { items: keywordItems };
@@ -98,20 +104,72 @@ async function expandByBangumi(
 	if (!bangumiId) {
 		return { items: keywordItems };
 	}
+	const [bangumiItems, subgroups] = await Promise.all([
+		fetchBangumiFeed(baseUrl, bangumiId, config),
+		fetchMikanGroups(baseUrl, bangumiId, config),
+	]);
+	if (!bangumiItems.length) {
+		// 番剧 RSS 拿不到时不能声称「已按番剧补全」：条目还是关键词那一批，
+		// 组名映射也没应用上，`scopes` 只能退成 `keyword`
+		return { items: keywordItems };
+	}
+	const items = applyGroups(mergeItems(keywordItems, bangumiItems), subgroups);
+	return {
+		items,
+		bangumiId,
+		...(subgroups.length ? { groups: subgroups.map((group) => ({ id: group.id, name: group.name })) } : {}),
+	};
+}
+
+/** 番剧 RSS：站点该番剧下的全部条目（各字幕组的合集） */
+async function fetchBangumiFeed(baseUrl: string, bangumiId: number, config: MikanConfig): Promise<MikanItem[]> {
 	try {
 		const response = await requestTextWithRetry(`${baseUrl}/RSS/Bangumi?bangumiId=${bangumiId}`, {
 			timeout: config.timeout,
 			proxy: config.proxy,
 			maxBytes: MIKAN_RSS_MAX_BYTES,
 		});
-		if (response.status !== 200) {
-			return { items: keywordItems };
-		}
-		return { items: mergeItems(keywordItems, parseMikanRss(response.text)), bangumiId };
+		return response.status === 200 ? parseMikanRss(response.text) : [];
 	} catch {
 		// 换域名、代理不通、超时都只影响「多几个字幕组」，不该让整个搜索失败
-		return { items: keywordItems };
+		return [];
 	}
+}
+
+/**
+ * 把每个条目映射到站点的字幕组。
+ *
+ * 映射键是**标题前缀**：番剧页里每个组的区块中出现过哪些前缀，就说明这个组在用它。
+ * 空串是合法的键——「生肉/不明字幕」组发的条目本来就没有前缀。
+ *
+ * 同一个前缀出现在多个组时保留先出现的那个（页面顺序）；映射不到的条目不加字段，
+ * 前端回退成标题前缀，宁可显示一个「边缘组名」也不要丢条目。
+ */
+function applyGroups(items: MikanItem[], subgroups: MikanSubgroup[]): MikanItem[] {
+	if (!subgroups.length) {
+		return items;
+	}
+	const byPrefix = new Map<string, MikanGroupRef>();
+	for (const group of subgroups) {
+		for (const prefix of group.prefixes) {
+			const key = prefixKey(prefix);
+			if (!byPrefix.has(key)) {
+				byPrefix.set(key, { id: group.id, name: group.name });
+			}
+		}
+	}
+	if (!byPrefix.size) {
+		return items;
+	}
+	return items.map((item) => {
+		const group = byPrefix.get(prefixKey(groupPrefixOf(item.title)));
+		return group ? { ...item, subgroupId: group.id, subgroupName: group.name } : item;
+	});
+}
+
+/** 前缀比较不分大小写：英文组名在标题里常被写成不同的大小写 */
+function prefixKey(prefix: string) {
+	return prefix.toLowerCase();
 }
 
 /** 合并去重：关键词命中的排前面（更贴近用户输入），同 hash 只留一条 */

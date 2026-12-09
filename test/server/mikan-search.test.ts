@@ -14,11 +14,15 @@ const requestTextWithRetry = vi.hoisted(() => vi.fn());
 vi.mock('~server/src/integrations/http', () => ({ requestTextWithRetry }));
 
 const { searchMikan } = await import('~server/src/integrations/mikan/search');
+const { clearMikanGroupsCache } = await import('~server/src/integrations/mikan/groups');
+const { clearMikanResolveCache } = await import('~server/src/integrations/mikan/resolve');
 
 const xml = await fs.readFile(new URL('./fixtures/mikan-search.xml', import.meta.url), 'utf8');
 /** 真实响应裁剪（2026-12）：5 条 / 5 个字幕组，含无组名前缀的「多国字幕」条目 */
 const realXml = await fs.readFile(new URL('./fixtures/mikan-search-real.xml', import.meta.url), 'utf8');
 const realEpisode = await fs.readFile(new URL('./fixtures/mikan-episode-real.html', import.meta.url), 'utf8');
+/** 番剧页裁剪（2026-12）：5 个字幕组 + 每组前缀，见 `mikan-groups.test.ts` */
+const realBangumiPage = await fs.readFile(new URL('./fixtures/mikan-bangumi-page.html', import.meta.url), 'utf8');
 const realHash = '79194551494f86c6e151688f9c03440a71ed9c87';
 let directory: string;
 
@@ -26,6 +30,9 @@ beforeEach(async () => {
 	directory = await fs.mkdtemp(path.join(os.tmpdir(), 'anime-mikan-'));
 	process.env.ANIME_VIDEO_DATA_DIR = directory;
 	clearSettingsCache();
+	clearMikanGroupsCache();
+	// 条目页缓存也要清：上一个用例解析成功的番剧 id 会漏进「条目页失败」的用例
+	clearMikanResolveCache();
 	requestTextWithRetry.mockReset();
 });
 
@@ -117,6 +124,9 @@ describe('蜜柑搜索：按番剧补全字幕组', () => {
 			if (url.includes('/RSS/Bangumi?bangumiId=4058')) {
 				return { status: 200, headers: {}, text: bangumiFeed };
 			}
+			if (url.includes('/Home/Bangumi/4058')) {
+				return { status: 200, headers: {}, text: realBangumiPage };
+			}
 			return { status: 404, headers: {}, text: '' };
 		});
 
@@ -129,11 +139,61 @@ describe('蜜柑搜索：按番剧补全字幕组', () => {
 		expect(result.items.filter((item) => item.hash === 'c205b70875eb609f8e99af106cc422619ab1f61c')).toHaveLength(1);
 		expect(result.items.some((item) => item.groupName === '另一个组')).toBe(true);
 
-		// 三次请求的地址：关键词 → 首条条目页 → 番剧 RSS
+		// 站点字幕组列表原样返回，前端按这个顺序排 tab
+		expect(result.groups).toEqual([
+			{ id: '202', name: '生肉/不明字幕' },
+			{ id: '583', name: 'ANi' },
+			{ id: '615', name: 'Kirara Fantasia' },
+			{ id: '370', name: 'LoliHouse' },
+			{ id: '1208', name: '三明治摆烂组' },
+		]);
+
+		// 四次请求：关键词 → 首条条目页 → 番剧 RSS / 番剧页（后两个并行）
 		const urls = requestTextWithRetry.mock.calls.map((call) => call[0] as string);
 		expect(urls[0]).toContain('/RSS/Search?searchstr=');
 		expect(urls[1]).toBe(`https://mikanime.tv/Home/Episode/${realHash}`);
 		expect(urls[2]).toBe('https://mikanime.tv/RSS/Bangumi?bangumiId=4058');
+		expect(urls[3]).toBe('https://mikanime.tv/Home/Bangumi/4058');
+	});
+
+	it('条目按站点的字幕组名归组，而不是标题里的发布者前缀', async () => {
+		const bangumiFeed = `<rss version="2.0"><channel><item><title>[另一个组] 乱世千金 - 09</title><link>https://mikanime.tv/Home/Episode/${'b'.repeat(40)}</link></item></channel></rss>`;
+		requestTextWithRetry.mockImplementation(async (url: string) => {
+			if (url.includes('/RSS/Search')) {
+				return { status: 200, headers: {}, text: realXml };
+			}
+			if (url.includes('/Home/Episode/')) {
+				return { status: 200, headers: {}, text: realEpisode };
+			}
+			if (url.includes('/RSS/Bangumi')) {
+				return { status: 200, headers: {}, text: bangumiFeed };
+			}
+			if (url.includes('/Home/Bangumi/')) {
+				return { status: 200, headers: {}, text: realBangumiPage };
+			}
+			return { status: 404, headers: {}, text: '' };
+		});
+
+		const result = await searchMikan('乱世千金');
+		const byHash = new Map(result.items.map((item) => [item.hash, item]));
+
+		// 站点显示名与发布者前缀不同：`[黒ネズミたち]` 在站点上叫「Kirara Fantasia」
+		expect(byHash.get('041e992b583ffb086533557f90c9ef7f95fb8d12')).toMatchObject({
+			groupName: '黒ネズミたち',
+			subgroupId: '615',
+			subgroupName: 'Kirara Fantasia',
+		});
+		// 无前缀的「多国字幕」归到「生肉/不明字幕」，空串是合法的映射键
+		expect(byHash.get(realHash)).toMatchObject({ subgroupId: '202', subgroupName: '生肉/不明字幕' });
+		// 合作发布：站点只有一个 LoliHouse 组，别拆成「三明治摆烂组&LoliHouse」
+		expect(byHash.get('05bc0d672d39af96fcea5ed9340ca43194d2db28')).toMatchObject({
+			subgroupId: '370',
+			subgroupName: 'LoliHouse',
+		});
+		// 映射不到的前缀保留标题原名，不丢条目
+		const unknown = byHash.get('b'.repeat(40));
+		expect(unknown?.groupName).toBe('另一个组');
+		expect(unknown?.subgroupName).toBeUndefined();
 	});
 
 	it('条目页给不出番剧 id 时只返回关键词结果，并如实标注范围', async () => {

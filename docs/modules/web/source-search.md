@@ -25,18 +25,24 @@
   用户找的是「我追的那个组的最新一集」，tab 一次点击就到。
 - **记忆的那个组排最前、默认选中，并带「上次」角标**，但它是排序不是过滤——其它组照样能点开，
   谁也不隐藏。用户明确要求过：「记忆字幕组，但不是只显示一个」。
-- 记忆来源是 `utils/lastSource.ts`（`settings` 表、按**系列**存），匹配用**组名**：
-  新版条目页只给「字幕组：生肉/不明字幕」这样的纯文本、没有 `PublishGroup` id，id 匹配会一直落空。
+- 组名与顺序都**以站点为准**：服务端从番剧页读字幕组列表（`groups`），条目带
+  `subgroupId` / `subgroupName`；前端用 `groupSourceItems(items, siteOrder)` 按站点顺序排 tab。
+  **不要**用发布者写在标题里的前缀当组名——实测站点的「Kirara Fantasia」组下全是
+  `[黒ネズミたち]` 的条目，按前缀分组会显示站点上根本没有的组名。
+- 记忆来源是 `utils/lastSource.ts`（`settings` 表、按**系列**存），记的是站点的
+  `subgroupId` + `subgroupName`；id 对不上时退回按组名匹配。旧记录里的 `publishGroupId`
+  是发布组 id（另一套体系），读取时忽略。
 - 重搜后选中项跟随结果集：选中的组还在就留着（用户正看它），不在了回到第一个；
   记忆到得比首屏结果晚时，只要用户还没手动点过 tab，就把它让回默认选中（`pickedByUser`）。
 - 切 tab 时列表回到顶部（`resultRef.setScrollTop(0)`）：否则看到的是上一组滚到一半的位置。
 - 服务端没补全成功时（`scopes` 里没有 `bangumi`），正文如实写「仅关键词命中，站点单次最多 100 条」，
-  **不要**写成「全部字幕组」。
+  **不要**写成「全部字幕组」；番剧页取不到组列表时 tab 退回按标题前缀分组，数量可能比站点多一个。
 
 ## 流程
 
 1. 打开即按季标题搜一次（`searchSeasonSource()`），关键词可改、回车或点「搜索」重搜。
-2. 结果按**字幕组**分组并切成 tab：记忆里的组排最前，其余按条目数降序，「未标注字幕组」永远排最后；
+2. 结果按**字幕组**分组并切成 tab：先按站点的字幕组顺序（服务端 `groups`），
+   记忆里的组再提到最前；映射不到的组按条目数降序，「未标注字幕组」永远排最后；
    组内按集号降序，没有集号时按发布时间降序。分组与排序在 `utils/sourceList.ts`
    （`groupSourceItems()` / `orderGroupsByPreferred()`，纯函数，有单测）。
 3. 每行显示集号（`EP 08` / `合集 / 其它`）、标题、约体积、发布时间，以及两到三个动作：
@@ -57,13 +63,12 @@
 ## 上次来源
 
 - 存 `settings` 表（`persistent`，不按容量淘汰），键 `download.source.<seriesId>`：
-  `{ publishGroupId, groupName, providerId, baseUrl, updatedAt }`。
+  `{ subgroupId, groupName, providerId, baseUrl, updatedAt }`。
 - **按系列**存，不按季：同一部动画的不同季通常追同一个字幕组，按季存会让提示在换季时消失。
-- `publishGroupId` 来自条目页的 `/Home/PublishGroup/<id>`；**新版条目页没有这个链接**
-  （只有 `字幕组：生肉/不明字幕` 纯文本），此时 id 留空、只记 `groupName`。
-  不要写成 `String(publishGroup.id)`——`id` 缺省时会落成字符串 `'undefined'`，
-  之后按 id 匹配永远落空。
-- 组名优先取条目页的「字幕组」一栏，取不到才用列表标题的 `[组名]` 前缀兜底。
+- `subgroupId` 是站点「番剧-字幕组」id（番剧页锚点，如 `615`），`groupName` 是站点的显示名。
+  **不是**条目页的 `PublishGroup` id（那是发布组，另一套体系，如 `392`）。
+- 取值顺序：条目的 `subgroupName` / `subgroupId`（服务端已按番剧页映射）→ 条目的 `groupName`
+  → 解析接口返回的 `publishGroup.name`（旧兜底）。id 取不到时留空串，只靠组名匹配。
 - 只记录「最近一次用过哪个组」；它只影响 tab 的排序与默认选中，**不做过滤、不自动选中别名**——
   选择权始终在用户。
 - 存储实现在 `utils/lastSource.ts`，脏记录逐字段兜底（读不到就当没有）。

@@ -14,9 +14,15 @@ interface SettingRow extends StorageRow {
  * 不写服务端：这是单台设备的操作习惯，跨设备同步没有意义（与收藏、历史的定位一致）。
  */
 export interface LastSourceRecord {
-	/** 条目页里的 `PublishGroup` id；取不到时为空串 */
-	publishGroupId: string;
-	/** 字幕组名；取不到时为空串 */
+	/**
+	 * 站点「番剧-字幕组」id（番剧页锚点，如 `615`）。
+	 *
+	 * 注意它**不是**条目页的 `PublishGroup` id：后者是发布组，与站点字幕组列表不是
+	 * 一套（实测站点「Kirara Fantasia」组下全是 `[黒ネズミたち]` 的条目）。
+	 * 旧记录存的 `publishGroupId` 在读取时被忽略——对不上就不显示「上次」。
+	 */
+	subgroupId: string;
+	/** 站点字幕组显示名；id 取不到时靠它匹配 */
 	groupName: string;
 	providerId: 'mikan';
 	/** 记录时的镜像域名，切镜像后仍能判断这个组是在哪个站看到的 */
@@ -58,7 +64,7 @@ function normalizeRecord(value: unknown): LastSourceRecord | null {
 	}
 	const record = value as Partial<LastSourceRecord>;
 	return {
-		publishGroupId: typeof record.publishGroupId === 'string' ? record.publishGroupId : '',
+		subgroupId: typeof record.subgroupId === 'string' ? record.subgroupId : '',
 		groupName: typeof record.groupName === 'string' ? record.groupName : '',
 		providerId: 'mikan',
 		baseUrl: typeof record.baseUrl === 'string' ? record.baseUrl : '',

@@ -19,8 +19,23 @@ export interface SourceItem {
 	publishedAt?: string;
 	/** 从标题解析出的集号，不保证等于官方集号 */
 	episodeNumber?: number;
-	/** 标题首段的字幕组名，列表阶段的近似值 */
+	/** 标题首段的字幕组名（发布者自己写的 `[组名]`），列表阶段的近似值 */
 	groupName?: string;
+	/**
+	 * 站点「番剧-字幕组」id 与显示名（来自番剧页的字幕组列表）。
+	 *
+	 * 与 `groupName` 的区别：发布者写在标题里的前缀可能已经改名（实测站点的
+	 * 「Kirara Fantasia」组下全是 `[黒ネズミたち]` 的条目），分组与「上次来源」
+	 * 以这两个字段为准，取不到时才回退 `groupName`。
+	 */
+	subgroupId?: string;
+	subgroupName?: string;
+}
+
+/** 站点字幕组（顺序与番剧页一致，用于 tab 排序） */
+export interface SourceGroupRef {
+	id: string;
+	name: string;
 }
 
 export interface SourceSearchResult {
@@ -33,6 +48,8 @@ export interface SourceSearchResult {
 	limited: boolean;
 	/** 用于补全「同一番剧其它字幕组」的番剧 id；服务端没取到时缺省 */
 	bangumiId?: number;
+	/** 站点的字幕组列表；取不到时缺省（此时按标题前缀分组） */
+	groups?: SourceGroupRef[];
 	/** 结果覆盖范围：`keyword` 关键词命中，`bangumi` 该番剧全部条目（含其它字幕组） */
 	scopes: Array<'keyword' | 'bangumi'>;
 }

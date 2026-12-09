@@ -16,16 +16,21 @@ export interface SourceGroup {
 }
 
 export function groupKeyOf(item: SourceItem) {
-	return item.groupName?.trim() || UNGROUPED_LABEL;
+	// 站点组名优先：它能和番剧页的字幕组列表对上（发布者改名前缀时两者会不同）
+	return item.subgroupName?.trim() || item.groupName?.trim() || UNGROUPED_LABEL;
 }
 
 /**
  * 分组并排序。
  *
- * 组按条目数降序（常见组的条目多，说明这部动画主要看它），同数量按名称排；
- * 组内按集号降序（最新一集在最上面），没有集号时按发布时间降序，两者都没有的排最后。
+ * 顺序优先跟随**站点的字幕组列表**（`siteOrder`，服务端从番剧页读来的顺序）——
+ * 用户在蜜柑页面上看到什么顺序，抽屉里就是什么顺序。不在该列表里的组（合作发布、
+ * 映射失败）排在后面，按条目数降序、同数量按名称排；「未标注字幕组」永远最后——
+ * 它是兜底桶，不是真的字幕组。
+ *
+ * 组内按集号降序（最新一集在最上面），没有集号时按发布时间降序。
  */
-export function groupSourceItems(items: readonly SourceItem[]): SourceGroup[] {
+export function groupSourceItems(items: readonly SourceItem[], siteOrder: readonly string[] = []): SourceGroup[] {
 	const groups = new Map<string, SourceGroup>();
 	for (const item of items) {
 		const key = groupKeyOf(item);
@@ -37,11 +42,17 @@ export function groupSourceItems(items: readonly SourceItem[]): SourceGroup[] {
 	for (const group of list) {
 		group.items.sort(compareItems);
 	}
-	return list.sort(compareGroups);
+	const rank = new Map(siteOrder.map((name, index) => [name, index]));
+	return list.sort((a, b) => compareGroups(a, b, rank));
 }
 
-/** 条目多的组在前；「未标注字幕组」永远排最后——它是兜底桶，不是真的字幕组 */
-function compareGroups(a: SourceGroup, b: SourceGroup) {
+/** 站点顺序优先，其次条目数降序，「未标注字幕组」垫底 */
+function compareGroups(a: SourceGroup, b: SourceGroup, rank: Map<string, number>) {
+	const rankA = rank.get(a.key);
+	const rankB = rank.get(b.key);
+	if (rankA !== undefined || rankB !== undefined) {
+		return (rankA ?? Number.MAX_SAFE_INTEGER) - (rankB ?? Number.MAX_SAFE_INTEGER);
+	}
 	const ungroupedA = a.key === UNGROUPED_LABEL ? 1 : 0;
 	const ungroupedB = b.key === UNGROUPED_LABEL ? 1 : 0;
 	if (ungroupedA !== ungroupedB) {

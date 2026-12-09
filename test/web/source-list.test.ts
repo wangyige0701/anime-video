@@ -46,6 +46,51 @@ describe('资源列表整理', () => {
 		expect(groupSourceItems([item({})])[0]!.name).toBe(UNGROUPED_LABEL);
 	});
 
+	/**
+	 * 分组以**站点的字幕组名**为准：发布者写在标题里的前缀可能已经改名
+	 * （实测站点的「Kirara Fantasia」组下全是 `[黒ネズミたち]` 的条目）。
+	 */
+	it('有站点组名时优先用它，标题前缀只作兜底', () => {
+		const groups = groupSourceItems([
+			item({
+				hash: '1'.repeat(40),
+				groupName: '黒ネズミたち',
+				subgroupId: '615',
+				subgroupName: 'Kirara Fantasia',
+			}),
+			item({
+				hash: '2'.repeat(40),
+				groupName: '黒ネズミたち',
+				subgroupId: '615',
+				subgroupName: 'Kirara Fantasia',
+			}),
+			item({ hash: '3'.repeat(40), groupName: '黒ネズミたち' }),
+		]);
+
+		expect(groups.map((group) => group.name)).toEqual(['Kirara Fantasia', '黒ネズミたち']);
+		expect(groups[0]!.items).toHaveLength(2);
+	});
+
+	it('按站点字幕组列表的顺序排 tab，列表外的组排在后面', () => {
+		const groups = groupSourceItems(
+			[
+				item({ hash: '1'.repeat(40), subgroupName: '三明治摆烂组' }),
+				item({ hash: '2'.repeat(40), subgroupName: '生肉/不明字幕' }),
+				item({ hash: '3'.repeat(40), subgroupName: '未在列表里的组' }),
+				item({ hash: '4'.repeat(40) }),
+			],
+			['生肉/不明字幕', '三明治摆烂组'],
+		);
+
+		// 站点顺序在前；映射不到的组按条目数排；「未标注」垫底
+		expect(groups.map((group) => group.name)).toEqual([
+			'生肉/不明字幕',
+			'三明治摆烂组',
+			'未在列表里的组',
+			UNGROUPED_LABEL,
+		]);
+	});
+
 	it('体积按量级选单位；缺省或 0 时不给文案', () => {
 		expect(formatSourceSize(657 * 1024 ** 2)).toBe('657 MB');
 		expect(formatSourceSize(3865470464)).toBe('3.6 GB');

@@ -203,13 +203,15 @@ const tasks = ref<DownloadTaskView[]>([]);
 const refreshing = ref(false);
 const busyTask = ref('');
 
-const groups = computed(() => groupSourceItems(items.value));
+/** 站点字幕组列表的顺序（服务端从番剧页读来）；取不到时为空，分组退回按条目数排 */
+const groupOrder = ref<string[]>([]);
+const groups = computed(() => groupSourceItems(items.value, groupOrder.value));
 const lastSourceText = computed(() => {
 	const record = lastSource.value;
 	if (!record) {
 		return '';
 	}
-	return record.groupName || (record.publishGroupId ? `#${record.publishGroupId}` : '');
+	return record.groupName || (record.subgroupId ? `#${record.subgroupId}` : '');
 });
 
 /** 上次用过的字幕组名：它只决定「排最前 + 默认选中」，不是过滤条件 */
@@ -368,6 +370,7 @@ async function search() {
 	try {
 		const result = await searchSeasonSource(props.seasonId, keyword.value.trim() || undefined);
 		items.value = result.items;
+		groupOrder.value = (result.groups ?? []).map((group) => group.name);
 		host.value = result.host || 'mikanime.tv';
 		scopes.value = result.scopes ?? [];
 		searched.value = true;
@@ -436,8 +439,10 @@ async function sendToDownloader(item: SourceItem) {
 /**
  * 解析磁力并记录字幕组。
  *
- * 同一条资源在 10 分钟内重复点不会重复抓页（服务端缓存）；
- * 取不到 `publishGroup` 时用列表阶段的标题前缀兜底，`publishGroupId` 留空。
+ * 同一条资源在 10 分钟内重复点不会重复抓页（服务端缓存）。
+ * 「上次来源」写的是**站点的字幕组**（番剧页锚点 id + 显示名），不是条目页的
+ * `PublishGroup`：后者是发布组，与站点字幕组列表不是一套（实测站点「Kirara Fantasia」
+ * 组下全是 `[黒ネズミたち]` 的条目）。站点组名拿不到时才退回标题前缀。
  */
 async function resolveItem(item: SourceItem, action: 'copy' | 'open' | 'download') {
 	if (busyHash.value) {
@@ -459,17 +464,16 @@ async function resolveItem(item: SourceItem, action: 'copy' | 'open' | 'download
 }
 
 async function rememberSource(resolved: SourceResolved, item: SourceItem) {
-	const groupName = resolved.publishGroup?.name || item.groupName || '';
-	if (!groupName && !resolved.publishGroup) {
+	// 优先记站点的字幕组（番剧页锚点 id + 显示名）：它才是用户在站点上看到的那个组，
+	// 发布者写在标题里的前缀可能已经改名（`[黒ネズミたち]` 在站点上叫「Kirara Fantasia」）
+	const subgroupId = item.subgroupId?.trim() || '';
+	const groupName = item.subgroupName?.trim() || item.groupName?.trim() || resolved.publishGroup?.name || '';
+	if (!subgroupId && !groupName) {
 		return;
 	}
-	await writeLastSource(props.seriesId, {
-		// 新版条目页没有字幕组链接，只有名字：id 留空，匹配与展示都走名字
-		publishGroupId: resolved.publishGroup?.id ? String(resolved.publishGroup.id) : '',
-		groupName,
-		providerId: 'mikan',
-		baseUrl: '',
-	}).catch(() => undefined);
+	await writeLastSource(props.seriesId, { subgroupId, groupName, providerId: 'mikan', baseUrl: '' }).catch(
+		() => undefined,
+	);
 	await loadLastSource();
 }
 

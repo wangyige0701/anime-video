@@ -44,17 +44,17 @@ describe('上次来源记录', () => {
 	it('按系列写进 settings 表，读回来的字段完整', async () => {
 		const tables = installDatabase();
 		await writeLastSource('series-1', {
-			publishGroupId: '338',
-			groupName: 'NC-Raws',
+			subgroupId: '615',
+			groupName: 'Kirara Fantasia',
 			providerId: 'mikan',
 			baseUrl: 'https://mikanime.tv',
 		});
 
 		const row = tables.get(STORAGE_TABLE.settings)!.rows.get(lastSourceKey('series-1'));
-		expect(row?.value).toMatchObject({ publishGroupId: '338', groupName: 'NC-Raws' });
+		expect(row?.value).toMatchObject({ subgroupId: '615', groupName: 'Kirara Fantasia' });
 
 		const record = await readLastSource('series-1');
-		expect(record).toMatchObject({ publishGroupId: '338', groupName: 'NC-Raws', providerId: 'mikan' });
+		expect(record).toMatchObject({ subgroupId: '615', groupName: 'Kirara Fantasia', providerId: 'mikan' });
 		expect(record!.updatedAt).toBeGreaterThan(0);
 	});
 
@@ -62,7 +62,7 @@ describe('上次来源记录', () => {
 		const tables = installDatabase();
 		expect(await readLastSource('series-2')).toBeNull();
 
-		await writeLastSource('', { publishGroupId: '1', groupName: 'X', providerId: 'mikan', baseUrl: '' });
+		await writeLastSource('', { subgroupId: '1', groupName: 'X', providerId: 'mikan', baseUrl: '' });
 		expect(tables.get(STORAGE_TABLE.settings)?.rows.size ?? 0).toBe(0);
 	});
 
@@ -70,10 +70,10 @@ describe('上次来源记录', () => {
 		const tables = installDatabase();
 		tables.get(STORAGE_TABLE.settings)?.rows.set(lastSourceKey('series-3'), {
 			key: lastSourceKey('series-3'),
-			value: { groupName: 42, publishGroupId: null },
+			value: { groupName: 42, subgroupId: null },
 		});
 		const record = await readLastSource('series-3');
-		expect(record).toEqual({ publishGroupId: '', groupName: '', providerId: 'mikan', baseUrl: '', updatedAt: 0 });
+		expect(record).toEqual({ subgroupId: '', groupName: '', providerId: 'mikan', baseUrl: '', updatedAt: 0 });
 
 		tables.get(STORAGE_TABLE.settings)?.rows.set(lastSourceKey('series-4'), {
 			key: lastSourceKey('series-4'),

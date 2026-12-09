@@ -45,6 +45,15 @@ export interface MikanItem {
 	episodeNumber?: number;
 	/** 标题首段的字幕组名（`[NC-Raws]`）；列表阶段的近似值 */
 	groupName?: string;
+	/**
+	 * 站点「番剧-字幕组」id 与显示名（来自番剧页，见 `groups.ts`）。
+	 *
+	 * 与 `groupName` 的区别：`groupName` 是发布者写在标题里的前缀，`subgroupName` 是
+	 * 站点字幕组列表里的名字，两者可能不同（发布者改名而站点关联没改）。
+	 * 前端分组与「上次来源」都以这两个字段为准，取不到时回退 `groupName`。
+	 */
+	subgroupId?: string;
+	subgroupName?: string;
 }
 
 const parser = new XMLParser({
@@ -231,10 +240,22 @@ function publishedAtOf(entry: FeedItem) {
 	return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-/** 标题首段的字幕组名；长度限 40 字，避免把整段标题当组名 */
-function groupNameOf(title: string) {
+/**
+ * 标题首段的字幕组前缀；没有前缀时返回空串。
+ *
+ * 蜜柑的发布者习惯把组名写在标题最前面（`[NC-Raws] …`），但也有「生肉/多国字幕」
+ * 这类不带前缀的发布——它们在站点上归到「生肉/不明字幕」组。空串就是那个桶的键，
+ * 所以这里**不把空串折叠成 undefined**，两处调用方（RSS 解析、番剧页组映射）要能区分
+ * 「没有前缀」与「没取到标题」。
+ */
+export function groupPrefixOf(title: string): string {
 	const match = title.match(/^\s*\[([^\]]{1,40})\]/);
-	return match?.[1] ? plainText(match[1], 40) || undefined : undefined;
+	return match?.[1] ? plainText(match[1], 40) : '';
+}
+
+/** 标题首段的字幕组名；没有前缀时不返回该字段（收藏层面的近似值，UI 可缺省） */
+function groupNameOf(title: string) {
+	return groupPrefixOf(title) || undefined;
 }
 
 /** `item` 只有一条时是对象，多条时是数组 */

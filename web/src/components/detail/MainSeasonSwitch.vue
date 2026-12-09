@@ -85,12 +85,22 @@ const shownSeasons = computed(() => Math.max(props.totalSeasons, props.seasons.l
 
 const visible = computed(() => props.editable && (pickable.value || shownSeasons.value >= 2));
 
+/**
+ * 悬停说明。
+ *
+ * 第一句按本系列的季数给结论：只有一季时「再填资料也没用」，读者不该以为补资料就能切换；
+ * 页面上之所以会出现这个占位，往往是因为合并进来的季被当成了本系列的季（如
+ * 「乡下大叔成为剑圣」：本季 1 个 + 另一个系列合并进来 1 个），所以最后一句专门点明归属。
+ */
 const hint = computed(() =>
 	[
+		props.seasons.length <= 1 ? '本系列目前只有 1 个季，没有可切换的对象。' : '',
 		'标题、简介、日期、类型与状态都取自主季。',
 		'本系列有 2 个以上季带资料（同步过 Bangumi 或手填过任一字段）时，这里会出现下拉。',
 		'合并进来的季属于别的系列，不参与主季切换。',
-	].join('<br>'),
+	]
+		.filter(Boolean)
+		.join('<br>'),
 );
 
 function onChange(value: string) {

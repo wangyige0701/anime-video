@@ -16,6 +16,13 @@ import { normalizeMergeGroups } from '~server/src/utils/merge-groups';
 import { assertWritableDirectory } from '~server/src/library/paths';
 import { applyExplicitOrder } from '~shared/series-order';
 import { Season } from './season';
+import {
+	pickSeriesDate,
+	pickSeriesDescription,
+	pickSeriesStatus,
+	pickSeriesTitle,
+	pickSeriesTypes,
+} from './main-season';
 import { Episode } from './episode';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
 import { LibraryRoot } from './library';
@@ -55,11 +62,19 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		'description',
 		'date',
 		'types',
+		'mainSeasonId',
 		'mergedIds',
 		'mergedSeasonOrder',
 		'mergedImageOrder',
 		'status',
 	] as const;
+
+	/**
+	 * 由主季投影的展示字段。
+	 *
+	 * 主季写了资料后只需要丢这几个缓存，不能整块 `invalidate()`（会重建季关系）。
+	 */
+	private static readonly PROFILE_FIELDS = ['title', 'description', 'date', 'types', 'status'] as const;
 
 	public static async clearCache() {
 		for (const [_key, series] of this.cache) {
@@ -403,6 +418,13 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 				.sort((a, b) => a.sort - b.sort)
 				.map((image) => path.join(this.directory, image.path)),
 		mergedImageOrder: (store) => this.library.decodeImageOrder(store.mergedImageOrder),
+		// 以下五个字段是主季的投影：主季「设置过」才取主季值，否则保留系列自身默认值。
+		// 派生只发生在读取层，配置里的系列字段永远不被同步改写。
+		title: (store) => pickSeriesTitle(store),
+		description: (store) => pickSeriesDescription(store),
+		date: (store) => pickSeriesDate(store),
+		types: (store) => pickSeriesTypes(store),
+		status: (store) => pickSeriesStatus(store),
 	};
 
 	/**
@@ -553,6 +575,15 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		return this.field('types');
 	}
 
+	/**
+	 * 主季 id：系列展示字段的来源季，空串表示没有主季（读系列自身默认值）。
+	 *
+	 * 只存指针，不改写系列字段，因此删除主季时清空它即可让系列恢复原数据。
+	 */
+	public get mainSeasonId() {
+		return this.field('mainSeasonId');
+	}
+
 	/** 已并入当前系列的成员 id 数组，顺序即叠层顺序与详情页季分组顺序 */
 	public get mergedIds() {
 		return this.field('mergedIds');
@@ -583,6 +614,18 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		this.seasonPromise = this.store.then(() => Season.getAllSeasons(this));
 		// 字段缓存由基类按 key 管理。
 		super.invalidate();
+	}
+
+	/**
+	 * 主季资料写入后，让投影字段重新派生。
+	 *
+	 * 由 `Season.write()` / `Season.mutate()` 统一调用：写入口只有一处，失效点也只有一处，
+	 * 调用方不需要记得刷新，也不会出现「系列标题还是同步前的值」。
+	 */
+	public invalidateProfile() {
+		for (const key of Series.PROFILE_FIELDS) {
+			this.invalidateField(key);
+		}
 	}
 
 	// region 更新数据方法，更新后会自动派生对应 get 属性
@@ -738,6 +781,44 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 
 	public async updateStatus(status: number) {
 		await this.write('status', status);
+	}
+
+	/**
+	 * 设置主季：系列展示字段的来源季。
+	 *
+	 * 只接受**本系列**且**已绑定 Bangumi 条目**的季：主季是投影的唯一事实源，
+	 * 指向一个没有数据源的季会让详情页立刻变成空资料。校验失败不写库，避免留下半截状态。
+	 */
+	public async setMainSeason(seasonId: string) {
+		const seasons = await this.seasons;
+		let target: Season | undefined = void 0;
+		for (const season of seasons) {
+			if ((await season.id) === seasonId) {
+				target = season;
+				break;
+			}
+		}
+		if (!target) {
+			const message = '主季必须是本系列下的季';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		if (!(await target.subjectIds).length) {
+			const message = '主季必须先绑定 Bangumi 条目';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		await this.write('mainSeasonId', seasonId);
+		// 指针变了，投影字段必须重新派生（`write()` 只失效指针自身）。
+		this.invalidateProfile();
+	}
+
+	/**
+	 * 清空主季指针，系列回到自身默认字段。
+	 *
+	 * 内部使用：只在**删除该季**时调用。接口不提供「取消主季」，主季一旦绑定就不可摘除。
+	 */
+	public async clearMainSeason() {
+		await this.write('mainSeasonId', '');
+		this.invalidateProfile();
 	}
 
 	/**
@@ -1252,6 +1333,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 				images: [],
 				date: [],
 				types: [],
+				mainSeasonId: '',
 				mergedIds: [],
 				mergedSeasonOrder: [],
 				mergedImageOrder: [],
@@ -1272,6 +1354,9 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		config.title = config.title || name;
 		config.date = config.date || [];
 		config.types = config.types || [];
+		// 旧数据没有该字段：缺省即「没有主季」，读取层直接回落系列自身默认值，不需要补写。
+		// 指针是否指向存在的季不由这里判断——悬空指针在投影层静默回落，避免扫描阶段改写用户配置。
+		config.mainSeasonId = typeof config.mainSeasonId === 'string' ? config.mainSeasonId : '';
 		// 旧数据没有该字段；规范化在扫描末尾统一处理悬空 id 与重复项。
 		config.mergedIds = Array.isArray(config.mergedIds) ? config.mergedIds : [];
 		// 合并组顺序同样允许缺省：缺失时按默认顺序（主系列在前、成员按 mergedIds）展示，

@@ -346,6 +346,26 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		super.invalidate();
 	}
 
+	/**
+	 * 季字段写入后同步让父系列的投影字段失效。
+	 *
+	 * 系列的标题/简介/日期/类型/状态是主季的投影，配置对象是同一个引用，所以季写完后
+	 * 值立刻是新的，但系列的字段缓存还留着旧 Promise。写入口全部收敛在基类的
+	 * `write()` / `mutate()`，因此这里挂一次即可覆盖标题、简介、日期、类型、状态与绑定。
+	 */
+	protected async write<K extends keyof SeasonStore & keyof SeasonValue>(key: K, value: SeasonStore[K]) {
+		await super.write(key, value);
+		this.series.invalidateProfile();
+	}
+
+	protected async mutate<K extends keyof SeasonStore & keyof SeasonValue>(
+		key: K,
+		updater: (value: SeasonStore[K]) => void,
+	) {
+		await super.mutate(key, updater);
+		this.series.invalidateProfile();
+	}
+
 	// region 更新季数据
 	/**
 	 * 更新排序，通过调用 Series 中的方法将所有季的排序更新为新的排序

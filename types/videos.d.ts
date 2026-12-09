@@ -44,6 +44,14 @@ export interface Series {
 	 */
 	types: number[];
 	/**
+	 * 主季 id：系列展示字段的来源季，空串表示没有主季。
+	 *
+	 * 系列自身的标题/简介/日期/类型/状态只是默认值，读取时由主季逐字段投影覆盖
+	 * （见 `server/data/main-season.ts`）。这里**只存指针**，同步与切换都不改写系列字段，
+	 * 因此删除主季时清空该指针，系列自动恢复原数据。
+	 */
+	mainSeasonId: string;
+	/**
 	 * 视频系列状态，默认为 0，即没有设置状态。
 	 */
 	status: number;

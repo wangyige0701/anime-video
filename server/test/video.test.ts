@@ -466,6 +466,7 @@ describe('Video Data Config', () => {
 				'description',
 				'date',
 				'types',
+				'mainSeasonId',
 				'mergedIds',
 				'mergedSeasonOrder',
 				'mergedImageOrder',
@@ -481,6 +482,7 @@ describe('Video Data Config', () => {
 				'description',
 				'date',
 				'types',
+				'mainSeasonId',
 				'mergedIds',
 				'mergedSeasonOrder',
 				'mergedImageOrder',
@@ -878,6 +880,7 @@ describe('Video Data Config', () => {
 			'description',
 			'date',
 			'types',
+			'mainSeasonId',
 			'mergedIds',
 			'mergedSeasonOrder',
 			'mergedImageOrder',
@@ -1149,6 +1152,61 @@ describe('Video Data Config', () => {
 		await new EpisodeController().getEpisodeById(episodeResult.ctx, episodeId);
 		expect(episodeResult.read()).not.toBeInstanceOf(Promise);
 		expect(episodeResult.read()).toMatchObject({ id: episodeId });
+	});
+
+	it('Should project the main season profile onto series fields', async () => {
+		const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === '视频1')!;
+		const season = (await series.seasons)[0]!;
+		const seasonId = await season.id;
+
+		// 系列自有标题先固定下来，避免依赖前面用例留下的状态
+		await series.updateTitle('系列自有标题');
+		await series.clearMainSeason();
+		const own = await series.getValueOmitSeasons();
+		expect(await series.title).toBe('系列自有标题');
+
+		// 主季必须已绑定条目：指向空绑定的季会让详情页立刻变成空资料
+		await season.updateProfile({ subjectIds: [] });
+		await expect(series.setMainSeason(seasonId)).rejects.toThrow('绑定');
+
+		await season.updateProfile({
+			subjectIds: [4058],
+			title: '官方第一季',
+			description: '官方简介',
+			date: { year: 2023, month: 9 },
+			types: [1],
+			status: 2,
+		});
+		await series.setMainSeason(seasonId);
+		expect(await series.mainSeasonId).toBe(seasonId);
+		expect(await series.title).toBe('官方第一季');
+		expect(await series.description).toBe('官方简介');
+		expect(await series.date).toEqual([2023, 9]);
+		expect(await series.types).toEqual([1]);
+		expect(await series.status).toBe(2);
+
+		// 季写入必须让系列的投影缓存失效，否则详情页永远停在同步前的值
+		await season.updateTitle('再改一次');
+		expect(await series.title).toBe('再改一次');
+
+		// 删除主季等价于清空指针：系列恢复自身默认值，不需要任何迁移
+		await series.clearMainSeason();
+		expect(await series.mainSeasonId).toBe('');
+		expect(await series.title).toBe('系列自有标题');
+		expect(await series.description).toBe(own.description);
+		expect(await series.date).toEqual(own.date);
+		expect(await series.types).toEqual(own.types);
+		expect(await series.status).toBe(own.status);
+
+		// 复位夹具
+		await series.updateTitle('');
+		await season.updateProfile({
+			subjectIds: [],
+			description: '',
+			date: null,
+			types: [],
+			status: 0,
+		});
 	});
 
 	it('Should keep the library file free of absolute paths and ids consistent', async () => {

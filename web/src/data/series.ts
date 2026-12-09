@@ -195,6 +195,7 @@ export class Series extends Common implements SeriesValue {
 		description: ref(''),
 		date: ref<[number?, number?]>([]),
 		types: ref<number[]>([]),
+		mainSeasonId: ref(''),
 		mergedIds: ref<string[]>([]),
 		mergedSeasonOrder: ref<string[]>([]),
 		mergedImageOrder: ref<string[]>([]),
@@ -207,6 +208,7 @@ export class Series extends Common implements SeriesValue {
 		'description',
 		'date',
 		'types',
+		'mainSeasonId',
 		'mergedSeasonOrder',
 		'mergedImageOrder',
 		'status',
@@ -300,6 +302,16 @@ export class Series extends Common implements SeriesValue {
 
 	public get types() {
 		return this.values.types.value;
+	}
+
+	/** 主季 id：系列展示字段的来源季；空串表示没有主季，系列读自己的默认值 */
+	public get mainSeasonId() {
+		return this.values.mainSeasonId.value;
+	}
+
+	/** 主季指针的请求状态（切换主季时置位） */
+	public get mainSeasonIdRef() {
+		return this.requestStatus.get('mainSeasonId');
 	}
 
 	/** 已并入当前系列的成员 id 数组，顺序即叠层顺序与详情页季分组顺序 */

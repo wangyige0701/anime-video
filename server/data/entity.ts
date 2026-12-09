@@ -83,6 +83,16 @@ export abstract class Entity<S extends { id: string }, V extends object> extends
 		this.fields.delete(key as string);
 	}
 
+	/**
+	 * 只丢弃单个字段的缓存。
+	 *
+	 * 用于「派生值依赖子级配置」的场景：季写了资料，父系列的投影字段必须失效，
+	 * 但父系列不能整块 `invalidate()`——那会连季关系一起重建，代价大且可能递归。
+	 */
+	protected invalidateField<K extends keyof V>(key: K) {
+		this.fields.delete(key as string);
+	}
+
 	/** 丢弃全部字段缓存，用于配置被原地改写后的重新派生 */
 	protected invalidate() {
 		this.fields.clear();

@@ -37,13 +37,12 @@
 						<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 						<!--
 							主季切换：系列资料取自哪一季。候选不足两个时不给下拉，改留一句「怎么才能切」的说明。
-							必须待在标题行里——放在 title-row 外面就是独立一段（32px 高 + 15px 间距），
-							而它只是个「资料来自哪季」的附属选择，不该占一整行。
+							传的是**页面上能看到的全部季**（本系列 + 合并成员）：合并进来的第二季往往
+							是另一个系列，不列进去用户就会觉得「两季都在这页上，凭什么不能选」。
 						-->
 						<MainSeasonSwitch
-							:seasons="series.value.seasons"
+							:seasons="mainSeasonSeasons"
 							:main-season-id="series.value.mainSeasonId"
-							:total-seasons="seasons.length"
 							:editable="editable"
 							:loading="series.value.mainSeasonIdRef"
 							@change="updateMainSeason"
@@ -193,6 +192,16 @@ const seasons = shallowRef<Season[]>([]);
  * 和面板的生命周期绑在一起，面板卸载后还要清理引用）。
  */
 const seasonOptions = computed(() => seasons.value.map((season) => ({ id: season.id, title: season.title })));
+
+/**
+ * 传给主季切换器的季列表。
+ *
+ * 必须**换成新数组**：`seasons` 是 shallowRef，`rebuildSeasons()` 用 `splice` 原地替换再
+ * `triggerRef`，数组引用始终不变。直接传 `seasons` 时，子组件里读 `props.seasons.length`
+ * 的 computed 会在首次渲染（空数组）后一直拿到旧结果，下拉永远不出现——引用没变，
+ * props 更新不会触发子组件重算。
+ */
+const mainSeasonSeasons = computed(() => [...seasons.value]);
 
 /**
  * 悬浮工具里的「添加季」。
@@ -543,7 +552,10 @@ const mainSeasonOf = computed(() => {
 	if (!mainSeasonId) {
 		return void 0;
 	}
-	return series.value.seasons.find((season) => season.id === mainSeasonId);
+	// 搜索范围是**页面上能看到的季**：指针可以指向合并成员系列的季，
+	// 只搜 `series.value.seasons` 会把它当成悬空，资料区于是退回系列自身字段——
+	// 页头显示第二季的日期，点开「上线时间」改的却是系列源数据。
+	return seasons.value.find((season) => season.id === mainSeasonId);
 });
 
 /**
@@ -857,6 +869,10 @@ onBeforeUnmount(() => {
 	// 与标题同排时靠右；换行到第二行时同样靠右，读起来仍是「标题 + 它的操作」
 	margin-left: auto;
 	display: flex;
+	// 三个操作本身也可能放不下一行（800px 视口下信息列只有 316px）：
+	// 允许在组内换行，否则第 2 季/OVA 这种较长的季标题会把组推出去造成横向滚动
+	flex-wrap: wrap;
+	justify-content: flex-end;
 	align-items: center;
 	gap: 10px;
 }

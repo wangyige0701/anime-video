@@ -137,7 +137,7 @@ export function descriptionTargetOf(profile: EditableProfile): DescriptionTarget
  * 详情页顶部的标题/简介/日期/类型/状态来自主季（服务端逐字段投影），所以下拉里能选的季
  * 必须**至少有一个字段会覆盖系列默认值**——列一个全空的季，切过去页头一字不变，是个假选项。
  *
- * 判据（`hasSeasonProfile`）与服务端投影共用同一份实现，不在这里另写一套：
+ * 判据（`hasSeasonProfile`）与服务端投影、接口校验共用同一份实现，不在这里另写一套：
  * 前端认为是空、服务端能投影出东西，就会出现「下拉里没有它、页头却显示它的资料」。
  *
  * 与 `subjectIds` 无关：季资料可以是同步来的，也可以是用户手填的。
@@ -168,11 +168,23 @@ export function isMainSeasonSelectable(season: MainSeasonSource) {
 }
 
 /**
- * 主季下拉的候选项。
+ * 主季下拉的选项。
+ *
+ * 入参是**详情页上能看到的全部季**（本系列 + 合并成员系列）：合并组的成员季同样可以被选，
+ * 服务端按 `mergedIds` 认归属，资料仍写回那一季自己的文件。
+ *
+ * 选项名用**季标题**，不用「第 N 季」：季里不全是按顺序编的正片，OVA / 特别篇 / 剧场版
+ * 常常单独占一季，编号既排不出它们的关系，也看不出那是哪一季。标题为空时才退回位置编号。
  *
  * 指针当前指向的那一季即使没资料也保留：否则 `el-select` 找不到匹配项，会把季 id
- * 原样显示在框里。排序沿用传入顺序（季的展示顺序），不重排。
+ * 原样显示在框里。顺序沿用传入顺序（季的展示顺序），不重排。
  */
-export function selectableMainSeasons<T extends MainSeasonSource>(seasons: T[], mainSeasonId = '') {
-	return seasons.filter((season) => season.id === mainSeasonId || isMainSeasonSelectable(season));
+export function mainSeasonOptions(seasons: MainSeasonSource[], mainSeasonId = '') {
+	return seasons
+		.map((season, index) => ({ season, index }))
+		.filter(({ season }) => season.id === mainSeasonId || isMainSeasonSelectable(season))
+		.map(({ season, index }) => ({
+			id: season.id,
+			label: season.title.trim() || `第 ${index + 1} 季`,
+		}));
 }

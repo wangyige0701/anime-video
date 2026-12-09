@@ -3,8 +3,8 @@ import type { MainSeasonSource, SeasonProfileSource } from '@/utils/seasonProfil
 import {
 	createSeasonProfile,
 	isMainSeasonSelectable,
+	mainSeasonOptions,
 	profileFallbackOf,
-	selectableMainSeasons,
 } from '@/utils/seasonProfile';
 
 /**
@@ -166,21 +166,50 @@ describe('isMainSeasonSelectable', () => {
 	});
 });
 
-describe('selectableMainSeasons', () => {
-	it('只留下有资料的季，并保持展示顺序', () => {
+describe('mainSeasonOptions', () => {
+	it('只留下有资料的季，选项名用季标题（OVA / 特别篇不靠编号区分）', () => {
 		const list = [
-			fakeSeasonSource({ id: 's1', sort: 1, path: '/lib/A/第 1 季' }),
-			fakeSeasonSource({ id: 's2', sort: 2, path: '/lib/A/第 2 季', description: '有简介' }),
-			fakeSeasonSource({ id: 's3', sort: 3, path: '/lib/A/第 3 季', status: 3 }),
+			fakeSeasonSource({ id: 's1', sort: 1, path: '/lib/A/第 1 季', title: '第 1 季' }),
+			fakeSeasonSource({ id: 's2', sort: 2, path: '/lib/A/第 2 季', title: '第二季', description: '有简介' }),
+			fakeSeasonSource({ id: 's3', sort: 3, path: '/lib/A/ova', title: 'OVA', status: 3 }),
 		];
-		expect(selectableMainSeasons(list).map((season) => season.id)).toEqual(['s2', 's3']);
+		expect(mainSeasonOptions(list)).toEqual([
+			{ id: 's2', label: '第二季' },
+			{ id: 's3', label: 'OVA' },
+		]);
 	});
 
-	it('指针指向的那一季即使没资料也留在候选里：否则下拉会把 id 原样显示出来', () => {
+	it('季标题为空时退回位置编号', () => {
+		const list = [
+			fakeSeasonSource({ id: 's1', path: '/lib/A/正片', title: '  ', description: '有简介' }),
+			fakeSeasonSource({ id: 's2', path: '/lib/A/2', title: '第二季', description: '有简介' }),
+		];
+		expect(mainSeasonOptions(list).map((option) => option.label)).toEqual(['第 1 季', '第二季']);
+	});
+
+	it('合并成员的季同样能选：标题就是它自己那一季的标题', () => {
+		// 第一个是本系列的季，第二个是合并成员系列的季（独立目录，标题是它所属系列的名字）
+		const list = [
+			fakeSeasonSource({ id: 'own', sort: 1, path: 'I:/番剧/A/正片', title: '正片', description: '第一季简介' }),
+			fakeSeasonSource({
+				id: 'member',
+				sort: 1,
+				path: 'F:/动画/B/2',
+				title: '某作品 第二季',
+				description: '第二季简介',
+			}),
+		];
+		expect(mainSeasonOptions(list)).toEqual([
+			{ id: 'own', label: '正片' },
+			{ id: 'member', label: '某作品 第二季' },
+		]);
+	});
+
+	it('指针指向的那一季即使没资料也留在选项里：否则下拉会把 id 原样显示出来', () => {
 		const list = [
 			fakeSeasonSource({ id: 's1', path: '/lib/A/第 1 季' }),
 			fakeSeasonSource({ id: 's2', path: '/lib/A/第 2 季', description: '有简介' }),
 		];
-		expect(selectableMainSeasons(list, 's1').map((season) => season.id)).toEqual(['s1', 's2']);
+		expect(mainSeasonOptions(list, 's1').map((option) => option.id)).toEqual(['s1', 's2']);
 	});
 });

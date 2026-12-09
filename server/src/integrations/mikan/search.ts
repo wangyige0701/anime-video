@@ -52,7 +52,6 @@ export async function searchMikan(keyword: string): Promise<MikanSearchResult> {
 		timeout: config.timeout,
 		proxy: config.proxy,
 		maxBytes: MIKAN_RSS_MAX_BYTES,
-		headers: { 'User-Agent': 'anime-video/1.0 (+local)' },
 	});
 
 	if (response.status !== 200) {
@@ -104,7 +103,6 @@ async function expandByBangumi(
 			timeout: config.timeout,
 			proxy: config.proxy,
 			maxBytes: MIKAN_RSS_MAX_BYTES,
-			headers: { 'User-Agent': 'anime-video/1.0 (+local)' },
 		});
 		if (response.status !== 200) {
 			return { items: keywordItems };

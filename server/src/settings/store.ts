@@ -32,6 +32,7 @@ import {
 	DEFAULT_BANGUMI_CONCURRENCY,
 	DEFAULT_BANGUMI_TIMEOUT,
 } from '~shared/settings-limits';
+import { APP_USER_AGENT } from '~shared/user-agent';
 
 export interface AiSettings {
 	baseUrl: string;
@@ -131,7 +132,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	},
 	bangumi: {
 		baseUrl: 'https://api.bgm.tv',
-		userAgent: 'anime-video/1.0',
+		// 与所有出网请求的默认 UA 同源（`integrations/http.ts` 注入），不要另写一份字面量
+		userAgent: APP_USER_AGENT,
 		proxy: '',
 		timeout: DEFAULT_BANGUMI_TIMEOUT,
 		concurrency: DEFAULT_BANGUMI_CONCURRENCY,

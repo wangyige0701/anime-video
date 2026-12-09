@@ -140,7 +140,9 @@ HTML（比如条目的富文本简介）时再引，那时用 `sanitize-html`（
   `search.ts` 会形成循环依赖。
 - **集号解析**：`src/utils/episode-number.ts`，Bangumi 与蜜柑共同导入，不要复制第二份正则。
 - **HTTP**：`requestTextWithRetry()`（`src/integrations/http.ts`），超时取设置值，重试 2 次，
-  体积上限 2MB；网络层异常已转成 502/504，调用方不必自己判断。
+  体积上限 2MB；网络层异常已转成 502/504，调用方不必自己判断。**UA 由 `http.ts` 统一注入**
+  （`~shared/user-agent` 的 `APP_USER_AGENT`），蜜柑模块不传 `User-Agent`——蜜柑对空 UA 会
+  返回拦截页，写明标识也便于对方在限流时区分调用方。
 - **不写库**：搜索与解析都不碰库文件、不扫描、不建目录。
 
 ## 未实现

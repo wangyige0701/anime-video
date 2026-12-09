@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveBangumiConfig } from '~server/src/integrations/bangumi/config';
 import { DEFAULT_SETTINGS, isBangumiConfigured } from '~server/src/settings/store';
+import { APP_USER_AGENT } from '~shared/user-agent';
 
 const base = DEFAULT_SETTINGS.bangumi;
 
@@ -8,7 +9,8 @@ describe('Bangumi 服务配置', () => {
 	it('默认设置原样解析', () => {
 		expect(resolveBangumiConfig(base)).toEqual({
 			baseUrl: 'https://api.bgm.tv',
-			userAgent: 'anime-video/1.0',
+			// 默认 UA 与出网请求共用同一个常量（`~shared/user-agent`），不在这里写死
+			userAgent: APP_USER_AGENT,
 			proxy: '',
 			timeout: 15000,
 			concurrency: 3,
@@ -41,7 +43,7 @@ describe('Bangumi 服务配置', () => {
 
 	it('User-Agent 为空时回退内置标识', () => {
 		// 手改 settings.json 把 UA 清空时不能让请求裸奔，Bangumi 会拒绝默认 UA
-		expect(resolveBangumiConfig({ ...base, userAgent: '   ' }).userAgent).toBe('anime-video/1.0');
+		expect(resolveBangumiConfig({ ...base, userAgent: '   ' }).userAgent).toBe(APP_USER_AGENT);
 	});
 
 	it('非法超时回退到默认值', () => {

@@ -7,12 +7,17 @@
  *
  * 隧道只用于 https；http 目标直接连，因为明文代理本来就可以用绝对 URL 转发，
  * 而 Bangumi 与 OpenAI 兼容接口都是 https，实际只有隧道这一条路径会被走到。
+ *
+ * **User-Agent 在这里统一注入**：所有出网请求（JSON / 文本 / 二进制）默认带
+ * `APP_USER_AGENT`（`~shared/user-agent`），调用方要覆盖就传 `headers['User-Agent']`
+ * （大小写不敏感）。集成模块不该各自拼 UA 字面量——一处漏写就会有站点开始拦请求。
  */
 import { isUndefined } from '@wang-yige/utils';
 import http from 'node:http';
 import https from 'node:https';
 import { Status } from '~shared/http-status';
 import { CONCURRENCY_MAX } from '~shared/settings-limits';
+import { APP_USER_AGENT } from '~shared/user-agent';
 import { ApiError } from '~server/src/error';
 
 export interface JsonRequestOptions {
@@ -123,25 +128,52 @@ function assertNetworkAllowed(target: URL) {
 	throw new Error(`测试进程禁止访问外网：${target.origin}（请注入假上游，或 mock requestJsonWithRetry）`);
 }
 
+/**
+ * 合并请求头：`extra` 覆盖 `base` 里的同名头，**大小写不敏感**。
+ *
+ * HTTP 头名不区分大小写，但对象键区分：调用方写 `user-agent` 而基头是 `User-Agent` 时，
+ * 直接展开会发出两个同名头，Node 只保留第一个，覆盖静默失效，排查起来毫无线索。
+ * 合并按小写键索引，输出保留「最后写入者」的拼写。
+ */
+function mergeHeaders(
+	base: Record<string, string | number>,
+	extra?: Record<string, string>,
+): Record<string, string | number> {
+	if (!extra) {
+		return base;
+	}
+	const merged = new Map<string, { key: string; value: string | number }>();
+	for (const [key, value] of Object.entries(base)) {
+		merged.set(key.toLowerCase(), { key, value });
+	}
+	for (const [key, value] of Object.entries(extra)) {
+		merged.set(key.toLowerCase(), { key, value });
+	}
+	return Object.fromEntries([...merged.values()].map(({ key, value }) => [key, value]));
+}
+
 export async function requestJson<T>(url: string, options: JsonRequestOptions = {}): Promise<JsonResponse<T>> {
 	const target = new URL(url);
 	assertNetworkAllowed(target);
 	const isHttps = target.protocol === 'https:';
 	const payload = options.rawBody ?? (isUndefined(options.body) ? void 0 : JSON.stringify(options.body));
-	const headers: Record<string, string | number> = {
-		// `host` 而不是 `hostname`：非默认端口必须带在 Host 里，否则虚拟主机路由会把它
-		// 判给另一个站点（自建的 Bangumi 服务常跑在 8080 之类）。默认端口时两者相同
-		Host: target.host,
-		Accept: 'application/json',
-		...(payload
-			? {
-					'Content-Length': Buffer.byteLength(payload),
-					// 原样体由调用方声明类型（表单 / JSON-RPC），这里不替它猜
-					...(options.rawBody ? {} : { 'Content-Type': 'application/json' }),
-				}
-			: {}),
-		...options.headers,
-	};
+	const headers = mergeHeaders(
+		{
+			// `host` 而不是 `hostname`：非默认端口必须带在 Host 里，否则虚拟主机路由会把它
+			// 判给另一个站点（自建的 Bangumi 服务常跑在 8080 之类）。默认端口时两者相同
+			Host: target.host,
+			Accept: 'application/json',
+			'User-Agent': APP_USER_AGENT,
+			...(payload
+				? {
+						'Content-Length': Buffer.byteLength(payload),
+						// 原样体由调用方声明类型（表单 / JSON-RPC），这里不替它猜
+						...(options.rawBody ? {} : { 'Content-Type': 'application/json' }),
+					}
+				: {}),
+		},
+		options.headers,
+	);
 	const timeout = options.timeout ?? 15000;
 	const socket = options.proxy && isHttps ? await openTunnel(options.proxy, target) : void 0;
 
@@ -198,11 +230,14 @@ export async function requestBinary(url: string, options: BinaryRequestOptions):
 	const target = new URL(url);
 	assertNetworkAllowed(target);
 	const isHttps = target.protocol === 'https:';
-	const headers: Record<string, string> = {
-		Host: target.host,
-		Accept: 'image/*,*/*',
-		...options.headers,
-	};
+	const headers = mergeHeaders(
+		{
+			Host: target.host,
+			Accept: 'image/*,*/*',
+			'User-Agent': APP_USER_AGENT,
+		},
+		options.headers,
+	);
 	const timeout = options.timeout ?? 15000;
 	const socket = options.proxy && isHttps ? await openTunnel(options.proxy, target) : void 0;
 

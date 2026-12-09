@@ -76,7 +76,6 @@ export async function resolveMikanSource(hash: string): Promise<MikanResolvedSou
 			timeout: config.timeout,
 			proxy: config.proxy,
 			maxBytes: MIKAN_PAGE_MAX_BYTES,
-			headers: { 'User-Agent': 'anime-video/1.0 (+local)' },
 		});
 		if (response.status !== 200) {
 			// 页面不可用不该让「复制磁力」变成不可用：回落成只含 xt 的磁力

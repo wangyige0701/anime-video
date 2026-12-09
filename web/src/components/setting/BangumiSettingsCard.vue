@@ -11,8 +11,8 @@
 			<el-input v-model="form.baseUrl" class="el-input--panel" placeholder="https://api.bgm.tv" clearable />
 		</SettingField>
 
-		<SettingField label="User-Agent" hint="Bangumi 要求能识别调用方的 UA">
-			<el-input v-model="form.userAgent" class="el-input--panel" placeholder="anime-video/1.0" clearable />
+		<SettingField label="User-Agent" hint="Bangumi 要求能识别调用方的 UA；留空用内置标识">
+			<el-input v-model="form.userAgent" class="el-input--panel" :placeholder="APP_USER_AGENT" clearable />
 		</SettingField>
 
 		<SettingAdvanced summary="代理 · 超时 · 并发">
@@ -70,6 +70,7 @@ import { probeBangumiSettings } from '@/api/settings';
 import { useSettingsStore } from '@/stores/settings';
 import { bangumiFormFrom, buildBangumiPatch, type BangumiFormValues } from '@/utils/settings';
 import { CONCURRENCY_MAX, CONCURRENCY_MIN, TIMEOUT_MAX, TIMEOUT_MIN } from '~shared/settings-limits';
+import { APP_USER_AGENT } from '~shared/user-agent';
 import SettingAdvanced from './SettingAdvanced.vue';
 import SettingField from './SettingField.vue';
 import SettingSection from './SettingSection.vue';

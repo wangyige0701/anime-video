@@ -1260,11 +1260,16 @@ describe('Video Data Config', () => {
 			title: '通过系列端点写入',
 		});
 
-		// 切换端点仍然要求候选季已绑定条目；数据层不拦（新建系列的首季可能还没绑）
-		await season.updateProfile({ subjectIds: [] });
+		// 切换端点要求候选季有资料可投影：资料清空后拒绝（绑定与否不再影响判定）
+		await season.updateProfile({ title: '', description: '', date: null, types: [], status: 0 });
 		await expect(
 			new SeriesController().updateSeriesMainSeason(context({ seasonId }, { seriesId }).ctx, seriesId),
-		).rejects.toThrow('绑定');
+		).rejects.toThrow('资料');
+		// 只清 subjectIds 不影响切换：季资料可以是手填的，不要求已绑定 Bangumi
+		await season.updateProfile({ subjectIds: [], title: '某季自己的标题' });
+		const unbound = context({ seasonId }, { seriesId });
+		await new SeriesController().updateSeriesMainSeason(unbound.ctx, seriesId);
+		expect(unbound.read()).toMatchObject({ mainSeasonId: seasonId, title: '某季自己的标题' });
 		// 指向别的季同样拒绝
 		await expect(series.setMainSeason('not-a-season')).rejects.toThrow('本系列');
 

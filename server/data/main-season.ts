@@ -12,9 +12,14 @@
  * 3. **不做智能补位**：指针指不到就回落自身，不自动改指到别的季。
  */
 import type { SeriesStoreStruct } from '~types/videos';
+import type { ProfileDate } from '~shared/season-profile';
+import { hasSeasonDate, isSeasonTitleSet } from '~shared/season-profile';
 
-/** 年月元组，与 `Series.date` 同构 */
-export type ProfileDate = [year?: number, month?: number];
+/**
+ * 「这个字段算不算设置过」的判据在共享层（`shared/season-profile.ts`）：
+ * 前端的主季切换器要用同一套规则筛候选季，两处各写一份必然分叉。
+ * 这里只负责把它们接到投影上，不再重复定义。
+ */
 
 /** 主季参与投影的最小字段集 */
 export interface MainSeasonProfile {
@@ -49,24 +54,18 @@ export function findMainSeason(store: SeriesProfileStore): MainSeasonProfile | u
 }
 
 /**
- * 季标题是否「真的被设置过」。
+ * 季标题是否「真的被设置过」（服务端形态：季配置里 `path` 就是目录名）。
  *
- * 季标题的默认值就是季目录名（`第 1 季`），而系列标题的默认值是系列目录名。
- * 不做这个判定，第一次同步一个「只填了集标题」的条目就会让首页卡片标题变成「第 1 季」。
+ * 判定本身在共享层；这里只是把季配置的两个字段摆成它的入参。
  */
-export function isSeasonTitleSet(season: Pick<MainSeasonProfile, 'title' | 'path'>) {
-	const title = season.title.trim();
-	return Boolean(title) && title !== season.path;
-}
-
-/** 日期是否有完整的年月；缺任意一项都视为未设置 */
-export function hasSeasonDate(date: ProfileDate | undefined): date is [number, number] {
-	return typeof date?.[0] === 'number' && typeof date?.[1] === 'number';
+export function isMainSeasonTitleSet(season: Pick<MainSeasonProfile, 'title' | 'path'>) {
+	return isSeasonTitleSet(season.title, season.path);
 }
 
 export function pickSeriesTitle(store: SeriesProfileStore) {
 	const season = findMainSeason(store);
-	return season && isSeasonTitleSet(season) ? season.title : store.title;
+	// 季配置里的 `path` 是目录名，标题等于它就是「默认值」，不能拿来覆盖系列标题
+	return season && isSeasonTitleSet(season.title, season.path) ? season.title : store.title;
 }
 
 export function pickSeriesDescription(store: SeriesProfileStore) {

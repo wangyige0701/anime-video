@@ -60,6 +60,9 @@
 | 日期/类型/状态 | 年月都有才生效；类型空数组不生效；状态 `0` 是哨兵不生效                                    |
 | 无智能补位     | 指针悬空（季目录被删）就回落系列自身字段，不自动改指到别的季                               |
 
+以上五条「算不算设置过」的判定同时导出为 `hasSeasonProfile()`（`shared/season-profile.ts`），
+前端主季切换器用它筛候选：能进下拉的季，切完页头一定会有变化。
+
 **写入分流**（`SeriesController.profileTarget()`）：有主季 → 写主季（`season.updateProfile()`）；
 没有主季 → 写系列自身字段。两条路径由同一个指针互斥决定，不存在「一份资料写两处」。
 
@@ -71,8 +74,11 @@
 - 同步（`applyChangeSet`）与新建（`createSeries` / `createSeason`）在系列还没有主季时，把第一个
   绑上条目的季设为它；
 - 主季**禁止解绑**：同步提交空 `subjectIds` 且该季是主季 → 400，唯一出口是删除该季目录；
-- `Series.setMainSeason()` 只校验「属于本系列」；「候选季必须已绑定条目」是
-  `PUT /data/series/:seriesId/main-season` 的产品约束（切换器只能用有数据源的季）。
+- `Series.setMainSeason()` 只校验「属于本系列」；「候选季必须**有资料可投影**」是
+  `PUT /data/series/:seriesId/main-season` 的产品约束——判据 `hasSeasonProfile()` 与投影
+  共用同一份（`shared/season-profile.ts`），不要求季已绑定 Bangumi：
+  季资料可以是同步来的，也可以是用户手填的，绑定只决定「能不能再同步」。
+  早先的口径是「候选必须已绑定条目」，而全库没有一季有绑定，切换器因此在任何页面都不渲染。
 
 **零迁移**：老配置没有 `mainSeasonId` → 读自身默认值，显示与改造前逐字一致。
 

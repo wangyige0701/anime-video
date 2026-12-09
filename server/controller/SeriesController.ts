@@ -19,6 +19,7 @@ import { downloadSubjectImages, normalizeDownloadInput } from '~server/src/integ
 import { rateLimiter } from '~server/src/security/rate-limit';
 import { assertDiskSpace } from '~server/src/utils/disk';
 import { seriesTypes } from '~shared/series-types';
+import { hasSeasonProfile } from '~shared/season-profile';
 import { ApiError } from '~server/src/error';
 
 const minSeriesType = seriesTypes[0].id;
@@ -212,8 +213,9 @@ export class SeriesController {
 	@Validate(() => seriesMainSeasonSchema)
 	public async updateSeriesMainSeason(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
 		const { seasonId } = ctx.request.body as { seasonId: string };
-		// 切换器的产品约束放在这里：候选只能是**已绑定条目**的季，否则切过去详情页就是空资料。
-		// 数据层不拦这一条——新建系列时首季还没绑条目，但它本来就是系列资料的真实来源。
+		// 切换器的产品约束放在这里：候选必须是**有资料可投影**的季，切过去页头才有变化。
+		// 不校验 `subjectIds`——季资料可以是同步来的，也可以是用户手填的；绑定与否只决定能不能再同步。
+		// 数据层不拦这一条——新建系列时首季可能还没有任何资料，但它本来就是系列资料的真实来源。
 		const current = await Series.getSeriesById(seriesId);
 		let target: Season | undefined = void 0;
 		for (const season of await current.seasons) {
@@ -226,8 +228,16 @@ export class SeriesController {
 			const message = '主季必须是本系列下的季';
 			throw new ApiError(Status.Failed, message, message);
 		}
-		if (!(await target.subjectIds).length) {
-			const message = '主季必须先绑定 Bangumi 条目';
+		const [title, description, date, types, status] = await Promise.all([
+			target.title,
+			target.description,
+			target.date,
+			target.types,
+			target.status,
+		]);
+		// 判据与投影共用同一份（`shared/season-profile.ts`）：列进下拉就等于切完页头会变
+		if (!hasSeasonProfile({ title, description, date, types, status }, target.getSeasonName())) {
+			const message = '主季必须有资料（标题、简介、日期、类型、状态至少填一项）';
 			throw new ApiError(Status.Failed, message, message);
 		}
 		const series = await this.commitSeries(ctx, seriesId, (item) => item.setMainSeason(seasonId), {

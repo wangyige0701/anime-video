@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { isUndefined } from '@wang-yige/utils';
+import { hasSeasonDate, hasSeasonProfile, isSeasonTitleSet } from '~shared/season-profile';
 import {
 	findMainSeason,
-	hasSeasonDate,
-	isSeasonTitleSet,
 	pickSeriesDate,
 	pickSeriesDescription,
 	pickSeriesStatus,
@@ -70,15 +69,30 @@ describe('findMainSeason', () => {
 
 describe('isSeasonTitleSet', () => {
 	it('标题等于季目录名视为未设置', () => {
-		expect(isSeasonTitleSet({ title: '第 1 季', path: '第 1 季' })).toBe(false);
+		expect(isSeasonTitleSet('第 1 季', '第 1 季')).toBe(false);
 	});
 
 	it('空白标题视为未设置', () => {
-		expect(isSeasonTitleSet({ title: '   ', path: '第 1 季' })).toBe(false);
+		expect(isSeasonTitleSet('   ', '第 1 季')).toBe(false);
 	});
 
 	it('真正设置的标题才生效', () => {
-		expect(isSeasonTitleSet({ title: '葬送的芙莉莲', path: '第 1 季' })).toBe(true);
+		expect(isSeasonTitleSet('葬送的芙莉莲', '第 1 季')).toBe(true);
+	});
+});
+
+describe('hasSeasonProfile', () => {
+	it('全空或全是哨兵值时不算有资料', () => {
+		expect(hasSeasonProfile(season({ title: '第 1 季' }), '第 1 季')).toBe(false);
+		expect(hasSeasonProfile(season({ description: '  ', date: [2023] }), '第 1 季')).toBe(false);
+	});
+
+	it('任一字段会覆盖系列默认值就算有资料', () => {
+		expect(hasSeasonProfile(season({ title: '葬送的芙莉莲' }), '第 1 季')).toBe(true);
+		expect(hasSeasonProfile(season({ description: '官方简介' }), '第 1 季')).toBe(true);
+		expect(hasSeasonProfile(season({ date: [2023, 9] }), '第 1 季')).toBe(true);
+		expect(hasSeasonProfile(season({ types: [1] }), '第 1 季')).toBe(true);
+		expect(hasSeasonProfile(season({ status: 3 }), '第 1 季')).toBe(true);
 	});
 });
 

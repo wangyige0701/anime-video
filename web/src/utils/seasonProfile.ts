@@ -1,4 +1,5 @@
 import type { DescriptionTarget, EditableProfile } from '@/data/profile';
+import { hasSeasonProfile } from '~shared/season-profile';
 
 /**
  * 季资料的「展示回落」。
@@ -128,4 +129,50 @@ export function profileFallbackOf(series: {
 /** 简介控件的最小表面：季详情页把包装对象直接交给 `DetailDescription` */
 export function descriptionTargetOf(profile: EditableProfile): DescriptionTarget {
 	return profile;
+}
+
+/**
+ * 主季候选的判定。
+ *
+ * 详情页顶部的标题/简介/日期/类型/状态来自主季（服务端逐字段投影），所以下拉里能选的季
+ * 必须**至少有一个字段会覆盖系列默认值**——列一个全空的季，切过去页头一字不变，是个假选项。
+ *
+ * 判据（`hasSeasonProfile`）与服务端投影共用同一份实现，不在这里另写一套：
+ * 前端认为是空、服务端能投影出东西，就会出现「下拉里没有它、页头却显示它的资料」。
+ *
+ * 与 `subjectIds` 无关：季资料可以是同步来的，也可以是用户手填的。
+ * 早先只认「已绑定 Bangumi 的季」，结果整个库里 42 个多季系列一个有绑定都没有，
+ * 切换器在任何页面都不渲染。
+ */
+export interface MainSeasonSource {
+	id: string;
+	sort: number;
+	/** 季目录绝对路径：目录名要从最后一段取，服务端手里存的才是目录名 */
+	path: string;
+	title: string;
+	description: string;
+	date: [number?, number?];
+	types: number[];
+	status: number;
+}
+
+/** 绝对路径的最后一段就是季目录名，用于判「标题是不是还是默认值」 */
+function directoryNameOf(path: string) {
+	const segments = path.split(/[\\/]/).filter(Boolean);
+	return segments[segments.length - 1] ?? '';
+}
+
+/** 这一季有没有资料可投影 */
+export function isMainSeasonSelectable(season: MainSeasonSource) {
+	return hasSeasonProfile(season, directoryNameOf(season.path));
+}
+
+/**
+ * 主季下拉的候选项。
+ *
+ * 指针当前指向的那一季即使没资料也保留：否则 `el-select` 找不到匹配项，会把季 id
+ * 原样显示在框里。排序沿用传入顺序（季的展示顺序），不重排。
+ */
+export function selectableMainSeasons<T extends MainSeasonSource>(seasons: T[], mainSeasonId = '') {
+	return seasons.filter((season) => season.id === mainSeasonId || isMainSeasonSelectable(season));
 }

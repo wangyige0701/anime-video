@@ -26,22 +26,29 @@
 						:show-edit-icon="editable"
 						@blur="updateSeriesTitle"
 					/>
-					<!-- 收藏只存本机，手机与只读设备同样可用，因此不受 `editable` 限制 -->
-					<DetailCollect :series-id="series.value.id || ''" />
-					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
-					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 					<!--
-						主季切换：系列资料取自哪一季。候选不足两个时组件自己不出。
-						必须待在标题行里——放在 title-row 外面就是独立一段（32px 高 + 15px 间距），
-						而它只是个「资料来自哪季」的附属选择，不该占一整行。
+						三个操作包成一组：窄桌面（标题列只剩 400 出头）时整组换到标题下面，
+						而不是被逐个个挤进来把标题压成一列字。见样式里 `.title-row` 的注释。
 					-->
-					<MainSeasonSwitch
-						:seasons="series.value.seasons"
-						:main-season-id="series.value.mainSeasonId"
-						:editable="editable"
-						:loading="series.value.mainSeasonIdRef"
-						@change="updateMainSeason"
-					/>
+					<div class="actions">
+						<!-- 收藏只存本机，手机与只读设备同样可用，因此不受 `editable` 限制 -->
+						<DetailCollect :series-id="series.value.id || ''" />
+						<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
+						<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
+						<!--
+							主季切换：系列资料取自哪一季。候选不足两个时不给下拉，改留一句「怎么才能切」的说明。
+							必须待在标题行里——放在 title-row 外面就是独立一段（32px 高 + 15px 间距），
+							而它只是个「资料来自哪季」的附属选择，不该占一整行。
+						-->
+						<MainSeasonSwitch
+							:seasons="series.value.seasons"
+							:main-season-id="series.value.mainSeasonId"
+							:total-seasons="seasons.length"
+							:editable="editable"
+							:loading="series.value.mainSeasonIdRef"
+							@change="updateMainSeason"
+						/>
+					</div>
 				</div>
 				<DetailMetadata />
 				<!-- 桌面：简介留在信息列里，紧跟在标题与元数据下面 -->
@@ -828,7 +835,27 @@ onBeforeUnmount(() => {
 	}
 }
 
+/**
+ * 标题行：标题 + 一组操作（收藏 / 同步 Bangumi / 主季）。
+ *
+ * 窄桌面（1080 下信息列只剩约 420px）放不下「标题 + 三个操作」：
+ * 不做换行时标题会被压成 98px 宽、折七八行，而操作里最宽的主季下拉还占 136px。
+ * 因此给标题一个 240px 的下限，空间不够时**整组操作**换到下一行并靠右，
+ * 标题独占一行。`.actions` 必须是独立一层容器，否则换行会把三个操作拆到两行。
+ *
+ * 240px 不是拍出来的：它刚好容下「葬送的芙莉莲」这类 6 字标题一行，
+ * 并且在 800px 视口（桌面布局的下限）里仍小于信息列宽度，不会把操作挤出边界。
+ */
 .title-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.actions {
+	// 与标题同排时靠右；换行到第二行时同样靠右，读起来仍是「标题 + 它的操作」
+	margin-left: auto;
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -836,7 +863,7 @@ onBeforeUnmount(() => {
 
 .title {
 	flex: 1;
-	min-width: 0;
+	min-width: 240px;
 	color: token.$text-color-primary;
 	font-size: 1.6rem;
 	/* 标题字号较大，编辑图标跟随会过大，单独收敛到正文尺寸 */

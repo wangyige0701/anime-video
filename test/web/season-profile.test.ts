@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SeasonProfileSource } from '@/utils/seasonProfile';
-import { createSeasonProfile, profileFallbackOf } from '@/utils/seasonProfile';
+import type { MainSeasonSource, SeasonProfileSource } from '@/utils/seasonProfile';
+import {
+	createSeasonProfile,
+	isMainSeasonSelectable,
+	profileFallbackOf,
+	selectableMainSeasons,
+} from '@/utils/seasonProfile';
 
 /**
  * 季详情页的资料回落。
@@ -115,5 +120,67 @@ describe('profileFallbackOf', () => {
 			types: [4],
 			status: 2,
 		});
+	});
+});
+
+/**
+ * 主季候选。
+ *
+ * 判据与服务端投影共用 `shared/season-profile.ts`：能进下拉的季，切完页头一定会有变化。
+ * 早先只认「已绑定 Bangumi 的季」，导致 42 个多季系列一个候选都没有、入口全库不渲染。
+ */
+function fakeSeasonSource(patch: Partial<MainSeasonSource> = {}): MainSeasonSource {
+	return {
+		id: 's1',
+		sort: 1,
+		path: 'E:\\动画\\葬送的芙莉莲\\第 1 季',
+		// 目录名的默认标题，等价于「没填过」
+		title: '第 1 季',
+		description: '',
+		date: [],
+		types: [],
+		status: 0,
+		...patch,
+	};
+}
+
+describe('isMainSeasonSelectable', () => {
+	it('只有默认标题、其余全空时不算候选', () => {
+		expect(isMainSeasonSelectable(fakeSeasonSource())).toBe(false);
+	});
+
+	it('标题等于季目录名视为默认标题（Windows 反斜杠路径同样能取到目录名）', () => {
+		expect(isMainSeasonSelectable(fakeSeasonSource({ path: 'I:/番剧/某系列/正片', title: '正片' }))).toBe(false);
+	});
+
+	it('手填的任一资料字段就能当候选，不要求绑定 Bangumi', () => {
+		expect(isMainSeasonSelectable(fakeSeasonSource({ title: '葬送的芙莉莲 第一季' }))).toBe(true);
+		expect(isMainSeasonSelectable(fakeSeasonSource({ description: '官方简介' }))).toBe(true);
+		expect(isMainSeasonSelectable(fakeSeasonSource({ date: [2023, 9] }))).toBe(true);
+		expect(isMainSeasonSelectable(fakeSeasonSource({ types: [1] }))).toBe(true);
+		expect(isMainSeasonSelectable(fakeSeasonSource({ status: 3 }))).toBe(true);
+	});
+
+	it('半截日期、空白简介不算资料', () => {
+		expect(isMainSeasonSelectable(fakeSeasonSource({ date: [2023], description: '  ' }))).toBe(false);
+	});
+});
+
+describe('selectableMainSeasons', () => {
+	it('只留下有资料的季，并保持展示顺序', () => {
+		const list = [
+			fakeSeasonSource({ id: 's1', sort: 1, path: '/lib/A/第 1 季' }),
+			fakeSeasonSource({ id: 's2', sort: 2, path: '/lib/A/第 2 季', description: '有简介' }),
+			fakeSeasonSource({ id: 's3', sort: 3, path: '/lib/A/第 3 季', status: 3 }),
+		];
+		expect(selectableMainSeasons(list).map((season) => season.id)).toEqual(['s2', 's3']);
+	});
+
+	it('指针指向的那一季即使没资料也留在候选里：否则下拉会把 id 原样显示出来', () => {
+		const list = [
+			fakeSeasonSource({ id: 's1', path: '/lib/A/第 1 季' }),
+			fakeSeasonSource({ id: 's2', path: '/lib/A/第 2 季', description: '有简介' }),
+		];
+		expect(selectableMainSeasons(list, 's1').map((season) => season.id)).toEqual(['s1', 's2']);
 	});
 });

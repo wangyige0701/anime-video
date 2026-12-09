@@ -16,15 +16,19 @@
 					<DetailCollect :series-id="series.value.id || ''" />
 					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
 					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
+					<!--
+						主季切换：系列资料取自哪一季。候选不足两个时组件自己不出。
+						必须待在标题行里——放在 title-row 外面就是独立一段（32px 高 + 15px 间距），
+						而它只是个「资料来自哪季」的附属选择，不该占一整行。
+					-->
+					<MainSeasonSwitch
+						:seasons="series.value.seasons"
+						:main-season-id="series.value.mainSeasonId"
+						:editable="editable"
+						:loading="series.value.mainSeasonIdRef"
+						@change="updateMainSeason"
+					/>
 				</div>
-				<!-- 主季切换：系列资料取自哪一季。候选不足两个时组件自己不出 -->
-				<MainSeasonSwitch
-					:seasons="series.value.seasons"
-					:main-season-id="series.value.mainSeasonId"
-					:editable="editable"
-					:loading="series.value.mainSeasonIdRef"
-					@change="updateMainSeason"
-				/>
 				<DetailMetadata />
 				<!-- 桌面：简介留在信息列里，紧跟在标题与元数据下面 -->
 				<DetailDescription v-if="!isMobile" :profile="detailProfile" :disabled="status.waiting" />

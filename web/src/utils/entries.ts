@@ -181,7 +181,11 @@ export function buildEntries<T extends SeriesIndexItem>(list: T[], mode: IndexDi
  */
 export function entryTarget(entry: IndexEntry): RouteLocationRaw {
 	if (entry.kind === 'season' && entry.seasonId) {
-		return { name: WebRoute.SEASON, params: { seasonId: entry.seasonId } };
+		// 季详情页与系列详情页一样把标题带在地址末尾：地址栏里能认出是哪一季
+		return {
+			name: WebRoute.SEASON,
+			params: { seasonId: entry.seasonId, name: entry.season?.title ?? entry.title },
+		};
 	}
 	return { name: WebRoute.DETAIL, params: { seriesId: entry.series.id, name: entry.series.name } };
 }

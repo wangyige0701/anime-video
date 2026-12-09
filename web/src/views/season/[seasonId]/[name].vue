@@ -1,17 +1,35 @@
 <template>
 	<div class="season-detail">
-		<!-- 面包屑：回到所属系列详情页。合并成员的季也回到主系列，避免落在「按系列视图里看不到」的页面上 -->
-		<nav class="breadcrumb" aria-label="位置">
-			<router-link v-if="seriesId" class="back" :to="seriesPath">
-				<el-icon :size="14"><ArrowLeft /></el-icon>
-				<span class="back-text">{{ hostTitle || '返回系列' }}</span>
-			</router-link>
-		</nav>
+		<!-- 窄屏：大标题独占一行，压在海报上方；宽屏标题仍在右侧信息列里 -->
+		<div v-if="isMobile" class="title-row mobile-title">
+			<TextEditor
+				class="title"
+				:value="season.value.title"
+				:loading="season.value.titleRef"
+				:disabled="status.waiting || !editable"
+				:show-edit-icon="editable"
+				@blur="updateSeasonTitle"
+			/>
+		</div>
 
 		<div class="top">
 			<DetailImage :images="displayImages" @manage="openImageManage" />
 			<div class="info">
-				<div class="title-row">
+				<div v-if="!isMobile" class="title-row">
+					<!--
+						回主系列：合并成员的季也指向主系列，避免落到「按系列视图里看不到」的页面。
+						放在标题行里而不是上面单独一行——它和标题同高，不额外占位；
+						文案是「主系列」而不是系列名（标题就在右边），窄屏只留箭头。
+					-->
+					<router-link
+						v-if="seriesId"
+						class="back"
+						:to="seriesPath"
+						:title="hostTitle ? `返回主系列「${hostTitle}」` : '返回主系列'"
+					>
+						<el-icon :size="14"><ArrowLeft /></el-icon>
+						<span class="back-text">主系列</span>
+					</router-link>
 					<TextEditor
 						class="title"
 						:value="season.value.title"
@@ -28,8 +46,18 @@
 						:series-path="hostSeries?.path ?? ''"
 						@applied="handleApplied"
 					/>
-					<span v-if="hostTitle" class="host" :title="`属于「${hostTitle}」`">{{ hostTitle }}</span>
 				</div>
+				<!--
+					窄屏的「回主系列」：不放在顶栏（箭头 + 顶栏位置看起来就是系统返回），
+					也不塞进标题行（390px 下会把标题压成一列字），
+					改成标题下方一行归属链接——「主系列 · 系列名」，点名字回系列。
+					宽屏不渲染：那里标题行有 `← 主系列` 胶囊。
+				-->
+				<router-link v-if="isMobile" class="host-link" :to="seriesPath" :title="`前往主系列「${hostTitle}」`">
+					<span class="host-label">主系列</span>
+					<span class="host-name">{{ hostTitle }}</span>
+					<el-icon class="host-arrow" :size="12"><ArrowRight /></el-icon>
+				</router-link>
 				<!-- 类型 / 状态 / 上线时间：与系列详情页同一套控件，写入目标换成季资料接口 -->
 				<DetailMetadata />
 				<DetailDescription v-if="!isMobile" :profile="profile" :disabled="status.waiting" />
@@ -58,7 +86,7 @@
 </template>
 
 <script setup lang="ts">
-import { ArrowLeft } from '@element-plus/icons-vue';
+import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue';
 import type { Episode } from '@/data/episode';
 import { Season } from '@/data/season';
 import { Series } from '@/data/series';
@@ -98,6 +126,12 @@ definePage({
  */
 const route = useRoute(WebRoute.SEASON);
 const seasonId = route.params.seasonId;
+/**
+ * URL 末段是季标题：与系列详情页 `/:seriesId/:name` 一致，地址栏里能认出是哪一季，
+ * 浏览器标签页标题也直接用它。数据加载后若标题被改名，由页面自己替换这条地址。
+ */
+const name = route.params.name;
+route.meta.setTitle!(name);
 
 const { isMobile } = storeToRefs(useDeviceStore());
 const playerStore = usePlayerStore();
@@ -110,6 +144,27 @@ const status = useVueStatusRef('waiting').onWaiting();
 const videoBoxRef = useTemplateRef('videoBoxRef');
 
 const season = shallowReactive<{ value: Season }>({ value: {} as Season });
+/**
+ * 地址末段始终是真实季标题。
+ *
+ * 两个来源会让它对不上：旧链接重定向过来时末段是占位「季」；用户改完季标题后原值过期。
+ * 数据到位就用 `replace` 纠正一次，地址栏与浏览器标题都是可读的季名。
+ */
+watch(
+	() => season.value.title,
+	(title) => {
+		if (!title) {
+			return;
+		}
+		route.meta.setTitle!(title);
+		if (title === String(route.params.name ?? '')) {
+			return;
+		}
+		void router.replace({ name: WebRoute.SEASON, params: { seasonId, name: title } });
+	},
+	{ immediate: true },
+);
+
 const hostSeries = shallowRef<Series | null>(null);
 const activeEpisodeId = ref<string>('');
 /** 集列表的 collapse 只有一项，进入页面即展开 */
@@ -117,6 +172,7 @@ const activeNames = ref<string[]>([]);
 
 const seriesId = computed(() => (season.value.id ? season.value.seriesId : ''));
 const hostTitle = computed(() => hostSeries.value?.title ?? '');
+
 /**
  * 回系列详情的地址。
  *
@@ -314,28 +370,81 @@ onBeforeUnmount(() => {
 	padding-right: calc(token.$menu-width + token.$main-padding + var(--padding));
 }
 
-.breadcrumb {
-	margin-bottom: 16px;
+.title-row .back {
+	flex: 0 0 auto;
+	// 标题行是 baseline 对齐（标题字大，按基线排才不飘）；胶囊里是图标 + 小字，
+	// 必须自己垂直居中，否则会被标题的基线拽偏，图标看着比文字高一截
+	align-self: center;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	height: 32px;
+	padding: 0 12px;
+	border: 1px solid map.get(token.$theme, 'd-1');
+	border-radius: 999px;
+	color: token.$text-color-secondary;
+	font-size: 0.8125rem;
+	// 行高归零到 1：默认的 1.5 行高会让文字下沉，与居中的图标错开
+	line-height: 1;
+	text-decoration: none;
+	transition:
+		border-color 0.15s,
+		color 0.15s;
 
-	.back {
+	// el-icon 默认按 line-height 参与内联排版，同样压到 1 才和文字同一中轴
+	.el-icon {
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
-		max-width: 100%;
-		color: token.$text-color-secondary;
-		font-size: 0.875rem;
-		text-decoration: none;
-		transition: color 0.2s ease;
-
-		&:hover {
-			color: map.get(token.$theme, 'l-9');
-		}
+		line-height: 1;
 	}
 
 	.back-text {
+		line-height: 1;
+	}
+
+	&:hover {
+		border-color: map.get(token.$theme, 'l-7');
+		color: map.get(token.$theme, 'l-9');
+	}
+}
+
+.host-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	align-self: flex-start;
+	font-size: 0.8125rem;
+	line-height: 1.4;
+	text-decoration: none;
+
+	.host-label {
+		flex: 0 0 auto;
+		padding: 1px 6px;
+		border-radius: 4px;
+		background-color: rgba(255, 255, 255, 0.12);
+		color: token.$text-color-secondary;
+	}
+
+	/**
+	 * 系列名是链接：常驻下划线 + 正文主色。
+	 *
+	 * 不用主题的 `primary`：页面背景本身就是主色系，紫色文字压上去几乎看不见，
+	 * 反而更像灰掉的标签。下划线才是「能点」的关键信号。
+	 */
+	.host-name {
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+		color: token.$text-color-primary;
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+
+	.host-arrow {
+		flex: 0 0 auto;
+		color: token.$text-color-primary;
 	}
 }
 
@@ -355,34 +464,23 @@ onBeforeUnmount(() => {
 		color: token.$text-color-secondary;
 		font-size: 1rem;
 	}
+}
 
-	.title-row {
-		display: flex;
-		align-items: baseline;
-		gap: 12px;
-		min-width: 0;
-	}
+.title-row {
+	display: flex;
+	align-items: baseline;
+	gap: 12px;
+	min-width: 0;
+}
 
-	.title {
-		flex: 1;
-		min-width: 0;
-		color: token.$text-color-primary;
-		font-size: 1.6rem;
-		// 标题字号较大，编辑图标跟随会过大，单独收敛到正文尺寸
-		:deep(.edit) {
-			font-size: 1rem;
-		}
-	}
-
-	// 所属系列只是定位信息，比标题低一级，且不参与点击
-	.host {
-		flex: 0 1 auto;
-		min-width: 0;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-		color: map.get(token.$theme, 'l-6');
-		font-size: 0.875rem;
+.title {
+	flex: 1;
+	min-width: 0;
+	color: token.$text-color-primary;
+	font-size: 1.6rem;
+	// 标题字号较大，编辑图标跟随会过大，单独收敛到正文尺寸
+	:deep(.edit) {
+		font-size: 1rem;
 	}
 }
 
@@ -396,31 +494,31 @@ onBeforeUnmount(() => {
 		padding-right: var(--padding);
 	}
 
+	/**
+	 * 窄屏：标题单独提到 `.top` 前面，约占整宽一行；海报与右侧信息列保持左右布局
+	 * （信息列里是主系列入口与元数据卡片）。只有信息列内部竖排，整块不再改成竖排。
+	 */
 	.top {
 		gap: 12px;
 		margin-bottom: 14px;
+	}
 
-		.info {
-			gap: 8px;
-			font-size: 0.875rem;
-		}
+	.mobile-title {
+		margin-bottom: 12px;
+	}
 
-		.title {
-			font-size: 1.15rem;
-		}
+	.title {
+		font-size: 1.15rem;
+	}
 
-		.title-row {
-			flex-wrap: wrap;
-			gap: 6px;
-		}
+	.title-row {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
 
-		/**
-		 * 窄屏不显示所属系列标签：面包屑已经写了系列名，再挂一个只会把标题压成三行
-		 * （实测 375px 下标题列只剩一半宽度）。
-		 */
-		.host {
-			display: none;
-		}
+	/** 窄屏不渲染标题行的胶囊：它挤在标题旁会把标题压成一列字，回系列走 `host-link` */
+	.title-row .back {
+		display: none;
 	}
 
 	.description-block {

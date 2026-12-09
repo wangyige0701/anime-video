@@ -103,11 +103,21 @@ async function open() {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
+
 .entry {
 	flex-shrink: 0;
 	// 颜色全部来自全局按钮封装，这里只管与标题行的尺寸配合
 	height: 32px;
 	padding: 0 12px;
 	font-size: 0.8125rem;
+}
+
+// 窄屏隐藏：它与标题同行时会把标题挤成一列四五字。
+// `useEditable()` 在真机（非电脑形态）本来就不给入口，这条是布局兜底
+@include device.mobile {
+	.bangumi-sync {
+		display: none;
+	}
 }
 </style>

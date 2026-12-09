@@ -83,11 +83,20 @@ async function open() {
 </script>
 
 <style scoped lang="scss">
+@use '@/scss/mixin/device.scss' as device;
+
 .entry {
 	flex-shrink: 0;
 	// 颜色全部来自全局按钮封装，这里只管与标题行的尺寸配合
 	height: 32px;
 	padding: 0 12px;
 	font-size: 0.8125rem;
+}
+
+// 窄屏隐藏：季页标题行本来就只剩一百多像素，这个按钮会把标题压成竖排
+@include device.mobile {
+	.entry {
+		display: none;
+	}
 }
 </style>

@@ -25,7 +25,11 @@ function entry(overrides: Partial<IndexEntry>): IndexEntry {
 describe('entryTarget', () => {
 	it('季条目指向季详情页，用季 id 而不是系列 id', () => {
 		const target = entryTarget(entry({ kind: 'season', key: 'season-9', seasonId: 'season-9' }));
-		expect(target).toEqual({ name: WebRoute.SEASON, params: { seasonId: 'season-9' } });
+		// 与系列详情页同构：末段带季标题，地址栏里能认出是哪一季
+		expect(target).toEqual({
+			name: WebRoute.SEASON,
+			params: { seasonId: 'season-9', name: '标题' },
+		});
 	});
 
 	it('系列条目指向系列详情页，并带上目录名', () => {

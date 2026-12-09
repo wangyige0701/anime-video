@@ -127,8 +127,10 @@ async function handleRefresh() {
 }
 
 @include device.mobile {
+	// 窄屏顶栏只留「返回」：刷新是管理操作（服务端要重扫目录），手机上把顶栏挤成一排小方块，
+	// 而且它与返回按钮挤在一起时会互相压住。真要刷新，手机端在首页下拉/重进即可
 	.global-actions {
-		padding-left: 0;
+		display: none;
 	}
 }
 </style>

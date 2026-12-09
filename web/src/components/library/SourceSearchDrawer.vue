@@ -55,66 +55,90 @@
 
 		<p class="hint">
 			目标季：{{ props.seasonTitle
-			}}<template v-if="props.replaceEpisodeTitle"> ，第 {{ props.replaceEpisodeTitle }} 集换成新片源</template
-			>。站点一次最多返回 100 条，换个关键词才能看到更多。
+			}}<template v-if="props.replaceEpisodeTitle"> ，第 {{ props.replaceEpisodeTitle }} 集换成新片源</template>。
+		</p>
+		<!--
+			数据源写在正文里，不只写在标题上：换了镜像或代理之后，用户要能分辨这批条目到底是谁给的、
+			覆盖范围有多大（只有关键词命中，还是已经把整部番剧的字幕组都并进来了）。
+		-->
+		<p class="hint">
+			<span class="source-tag">数据源</span>
+			蜜柑 · {{ host }}<span v-if="scopeHint">，{{ scopeHint }}</span>
 		</p>
 		<p v-if="lastSourceText" class="hint last-source">上次来源：{{ lastSourceText }}</p>
 
 		<p v-if="error" class="error">{{ error }}</p>
 
 		<!--
+			字幕组 tab。
+			默认选中「上次用过的组」，但它只是**排在最前并被选中**，不是过滤器：
+			其它组一样能点开，谁也不藏（用户要的是「记得我追哪个组」，不是「只看那个组」）。
+		-->
+		<div v-if="searchGroups.length" class="group-tabs" role="tablist" aria-label="字幕组">
+			<button
+				v-for="group in searchGroups"
+				:key="group.key"
+				type="button"
+				role="tab"
+				class="group-tab"
+				:class="{ 'is-active': group.key === activeKey }"
+				:aria-selected="group.key === activeKey"
+				:title="group.name"
+				@click="selectGroup(group.key)"
+			>
+				<span class="tab-name">{{ group.name }}</span>
+				<span class="tab-count">{{ group.items.length }}</span>
+				<span v-if="group.key === rememberedKey" class="tab-remembered">上次</span>
+			</button>
+		</div>
+
+		<!--
 			结果列表统一用 `el-scrollbar`：原生滚动条在 Windows 上是带箭头的灰轨道，
 			与深色抽屉完全不搭（项目里只有 `el-scrollbar` 一套滚动条主题）。
 			这里是「占满剩余高度」的滚动区，所以不给 `max-height`，靠 flex 拿高度。
 		-->
-		<el-scrollbar v-loading="loading" class="result">
+		<el-scrollbar ref="resultRef" v-loading="loading" class="result">
 			<div class="result-body">
-				<section v-for="group in groups" :key="group.key" class="group">
-					<header class="group-head">
-						<span class="group-name">{{ group.name }}</span>
-						<span class="group-count">{{ group.items.length }} 条</span>
-					</header>
-					<ul class="items">
-						<li v-for="item in group.items" :key="item.hash" class="item">
-							<div class="item-main">
-								<span class="episode">{{ formatEpisodeLabel(item) }}</span>
-								<span class="title" :title="item.title">{{ item.title }}</span>
-							</div>
-							<div class="item-meta">
-								<span v-if="item.sizeBytes">约 {{ formatSourceSize(item.sizeBytes) }}</span>
-								<span v-if="item.publishedAt">{{ formatSourceTime(item.publishedAt) }}</span>
-							</div>
-							<div class="item-actions">
-								<el-button
-									size="small"
-									:loading="busyHash === item.hash && busyAction === 'copy'"
-									:disabled="busyHash !== '' && busyHash !== item.hash"
-									@click="copyMagnet(item)"
-								>
-									复制磁力
-								</el-button>
-								<el-button
-									size="small"
-									:loading="busyHash === item.hash && busyAction === 'open'"
-									:disabled="busyHash !== '' && busyHash !== item.hash"
-									@click="openMagnet(item)"
-								>
-									迅雷下载
-								</el-button>
-								<el-button
-									v-if="engineConfigured"
-									size="small"
-									type="primary"
-									:loading="busyHash === item.hash && busyAction === 'download'"
-									:disabled="busyHash !== '' && busyHash !== item.hash"
-									@click="sendToDownloader(item)"
-								>
-									交给下载器
-								</el-button>
-							</div>
-						</li>
-					</ul>
-				</section>
+				<ul v-if="activeGroup" class="items">
+					<li v-for="item in activeGroup.items" :key="item.hash" class="item">
+						<div class="item-main">
+							<span class="episode">{{ formatEpisodeLabel(item) }}</span>
+							<span class="title" :title="item.title">{{ item.title }}</span>
+						</div>
+						<div class="item-meta">
+							<span v-if="item.sizeBytes">约 {{ formatSourceSize(item.sizeBytes) }}</span>
+							<span v-if="item.publishedAt">{{ formatSourceTime(item.publishedAt) }}</span>
+						</div>
+						<div class="item-actions">
+							<el-button
+								size="small"
+								:loading="busyHash === item.hash && busyAction === 'copy'"
+								:disabled="busyHash !== '' && busyHash !== item.hash"
+								@click="copyMagnet(item)"
+							>
+								复制磁力
+							</el-button>
+							<el-button
+								size="small"
+								:loading="busyHash === item.hash && busyAction === 'open'"
+								:disabled="busyHash !== '' && busyHash !== item.hash"
+								@click="openMagnet(item)"
+							>
+								迅雷下载
+							</el-button>
+							<el-button
+								v-if="engineConfigured"
+								size="small"
+								type="primary"
+								:loading="busyHash === item.hash && busyAction === 'download'"
+								:disabled="busyHash !== '' && busyHash !== item.hash"
+								@click="sendToDownloader(item)"
+							>
+								交给下载器
+							</el-button>
+						</div>
+					</li>
+				</ul>
 
 				<el-empty v-if="searched && !loading && !items.length" description="没有搜到资源，换个关键词试试" />
 			</div>
@@ -143,7 +167,13 @@ import {
 import type { DialogManager } from '@/utils/dialog';
 import { copyText } from '@/utils/clipboard';
 import { getApiErrorMessage } from '@/utils/apiError';
-import { formatEpisodeLabel, formatSourceSize, formatSourceTime, groupSourceItems } from '@/utils/sourceList';
+import {
+	formatEpisodeLabel,
+	formatSourceSize,
+	formatSourceTime,
+	groupSourceItems,
+	orderGroupsByPreferred,
+} from '@/utils/sourceList';
 import { readLastSource, writeLastSource, type LastSourceRecord } from '@/utils/lastSource';
 
 const props = defineProps<{
@@ -182,6 +212,61 @@ const lastSourceText = computed(() => {
 	return record.groupName || (record.publishGroupId ? `#${record.publishGroupId}` : '');
 });
 
+/** 上次用过的字幕组名：它只决定「排最前 + 默认选中」，不是过滤条件 */
+const rememberedKey = computed(() => lastSource.value?.groupName?.trim() ?? '');
+/** 组顺序：记忆里的组最前，其余按条目数降序 */
+const searchGroups = computed(() => orderGroupsByPreferred(groups.value, rememberedKey.value));
+
+const activeKey = ref('');
+const activeGroup = computed(
+	() => searchGroups.value.find((group) => group.key === activeKey.value) ?? searchGroups.value[0],
+);
+
+/** 用户手动点过 tab 之后，就不再让「上次来源」把选中项拉回去 */
+let pickedByUser = false;
+
+const resultRef = useTemplateRef<{ setScrollTop: (top: number) => void }>('resultRef');
+
+/**
+ * 选中项跟随结果集。
+ *
+ * 重搜之后组会变：选中的组还在就留着（用户正看这个组），不在了就回到第一个——
+ * 那个位置永远是「上次用过的组」（如果它这次有资源）。
+ */
+watch(
+	searchGroups,
+	(list) => {
+		if (!list.length) {
+			activeKey.value = '';
+			return;
+		}
+		if (!list.some((group) => group.key === activeKey.value)) {
+			activeKey.value = list[0]!.key;
+		}
+	},
+	{ immediate: true },
+);
+
+/** 切 tab：列表回到顶部，否则看到的是上一组滚到一半的位置 */
+function selectGroup(key: string) {
+	pickedByUser = true;
+	activeKey.value = key;
+	resultRef.value?.setScrollTop(0);
+}
+
+/** 数据源与覆盖范围：标题说「从蜜柑获取」，正文说清是哪个域名、有没有把整部番剧并进来 */
+const host = ref('mikanime.tv');
+const scopes = ref<Array<'keyword' | 'bangumi'>>([]);
+const scopeHint = computed(() => {
+	if (!searched.value || !items.value.length) {
+		return '';
+	}
+	if (scopes.value.includes('bangumi')) {
+		return `已按番剧补全，${groups.value.length} 个字幕组 / ${items.value.length} 条`;
+	}
+	return '仅关键词命中，站点单次最多 100 条，换个关键词才能看到更多';
+});
+
 let unsubscribeProgress: (() => void) | null = null;
 /** 已经通知过详情页的任务：SSE 帧与手动入库都会触发，重复通知等于重复刷新整个详情页 */
 const notifiedPlaced = new Set<string>();
@@ -201,6 +286,12 @@ onBeforeUnmount(() => {
 
 async function loadLastSource() {
 	lastSource.value = await readLastSource(props.seriesId).catch(() => null);
+	// 首屏搜索可能先回来、选中了第一个组；记忆到得晚一点时把它让回默认选中（用户没手动点过才让）
+	if (!pickedByUser && rememberedKey.value) {
+		if (searchGroups.value.some((group) => group.key === rememberedKey.value)) {
+			activeKey.value = rememberedKey.value;
+		}
+	}
 }
 
 /** 拉任务时顺带拿到「下载器是否可用」，省掉一次设置请求 */
@@ -277,6 +368,8 @@ async function search() {
 	try {
 		const result = await searchSeasonSource(props.seasonId, keyword.value.trim() || undefined);
 		items.value = result.items;
+		host.value = result.host || 'mikanime.tv';
+		scopes.value = result.scopes ?? [];
 		searched.value = true;
 	} catch (caught) {
 		items.value = [];
@@ -371,7 +464,8 @@ async function rememberSource(resolved: SourceResolved, item: SourceItem) {
 		return;
 	}
 	await writeLastSource(props.seriesId, {
-		publishGroupId: resolved.publishGroup ? String(resolved.publishGroup.id) : '',
+		// 新版条目页没有字幕组链接，只有名字：id 留空，匹配与展示都走名字
+		publishGroupId: resolved.publishGroup?.id ? String(resolved.publishGroup.id) : '',
 		groupName,
 		providerId: 'mikan',
 		baseUrl: '',
@@ -615,26 +709,80 @@ function describeError(caught: unknown, fallback: string) {
 	padding-right: 8px;
 }
 
-.group {
+/**
+ * 字幕组 tab。
+ *
+ * 一颗胶囊 = 一个字幕组：名字 + 条目数（组内有多少条一眼可见），记忆里的那个额外挂「上次」。
+ * 组多时换行而不是横向滚动——抽屉宽度固定，横向滚会把「还有别的组」藏起来。
+ */
+.group-tabs {
 	display: flex;
-	flex-direction: column;
+	flex: 0 0 auto;
+	flex-wrap: wrap;
 	gap: 6px;
 }
 
-.group-head {
-	display: flex;
+.group-tab {
+	display: inline-flex;
 	align-items: baseline;
-	gap: 8px;
+	gap: 6px;
+	max-width: 100%;
+	padding: 5px 10px;
+	border: 1px solid map.get(token.$theme, 'l-2');
+	border-radius: 999px;
+	background-color: rgba(255, 255, 255, 0.04);
+	color: map.get(token.$theme, 'l-8');
+	font-family: inherit;
+	cursor: pointer;
+	transition:
+		border-color 0.15s ease,
+		background-color 0.15s ease,
+		color 0.15s ease;
 
-	.group-name {
-		@include text.text(0.875rem, 1.5, token.$text-color-primary);
+	@include text.text(0.75rem, 1.4);
 
-		font-weight: 600;
+	&:hover {
+		border-color: map.get(token.$theme, 'l-4');
+		color: token.$text-color-primary;
 	}
 
-	.group-count {
-		@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-6'));
+	// 选中态用主题色实底：五个 tab 并排时，靠描边深浅分不出「现在看的是哪一组」
+	&.is-active {
+		border-color: transparent;
+		background-color: var(--el-color-primary);
+		color: #fff;
 	}
+
+	.tab-name {
+		overflow: hidden;
+		max-width: 12em;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.tab-count {
+		font-variant-numeric: tabular-nums;
+		opacity: 0.7;
+	}
+
+	.tab-remembered {
+		padding: 0 5px;
+		border-radius: 999px;
+		background-color: rgba(#000, 0.3);
+		font-size: 0.625rem;
+		line-height: 1.4;
+		opacity: 0.85;
+	}
+}
+
+/** 「数据源」小标签：正文里唯一一处需要和普通说明文字区分开的东西 */
+.source-tag {
+	margin-right: 4px;
+	padding: 1px 6px;
+	border-radius: 6px;
+	background-color: rgba(255, 255, 255, 0.1);
+	color: map.get(token.$theme, 'l-8');
+	font-size: 0.6875rem;
 }
 
 .items {

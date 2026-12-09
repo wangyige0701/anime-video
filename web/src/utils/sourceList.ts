@@ -50,6 +50,25 @@ function compareGroups(a: SourceGroup, b: SourceGroup) {
 	return b.items.length - a.items.length || a.name.localeCompare(b.name, 'zh-CN');
 }
 
+/**
+ * 把「上次用过的字幕组」提到最前。
+ *
+ * 用户通常追同一个组（同一部动画的不同季尤其如此），这个组就该是默认选中的那个；
+ * 但**只调顺序、不做过滤**——其它组仍以 tab 形式并列可选，谁都不隐藏。
+ * 记忆里那个组这次没发资源时，顺序保持原样（不硬塞一个空 tab）。
+ */
+export function orderGroupsByPreferred(groups: readonly SourceGroup[], preferredKey?: string): SourceGroup[] {
+	const key = preferredKey?.trim();
+	if (!key) {
+		return [...groups];
+	}
+	const preferred = groups.find((group) => group.key === key);
+	if (!preferred) {
+		return [...groups];
+	}
+	return [preferred, ...groups.filter((group) => group.key !== key)];
+}
+
 function compareItems(a: SourceItem, b: SourceItem) {
 	const episodeA = a.episodeNumber ?? -1;
 	const episodeB = b.episodeNumber ?? -1;

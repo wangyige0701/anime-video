@@ -1,7 +1,7 @@
 <template>
 	<SettingSection
 		title="下载器"
-		hint="可选。配好之后「从网络获取」会多一个「交给下载器」：服务端把磁力交给它，下完自动入库（下载器要与本服务在同一台机器上）。"
+		hint="可选。配好之后「从蜜柑获取」会多一个「交给下载器」：服务端把磁力交给它，下完自动入库（下载器要与本服务在同一台机器上）。"
 		:state-label="stateLabel"
 		:state-ok="Boolean(props.view?.download.engine.configured)"
 		:meta="meta"

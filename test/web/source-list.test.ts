@@ -6,6 +6,7 @@ import {
 	formatSourceSize,
 	formatSourceTime,
 	groupSourceItems,
+	orderGroupsByPreferred,
 } from '@/utils/sourceList';
 
 function item(overrides: Partial<SourceItem>): SourceItem {
@@ -67,5 +68,33 @@ describe('资源列表整理', () => {
 		expect(formatEpisodeLabel(item({ episodeNumber: 8 }))).toBe('EP 08');
 		expect(formatEpisodeLabel(item({ episodeNumber: 1085 }))).toBe('EP 1085');
 		expect(formatEpisodeLabel(item({}))).toBe('合集 / 其它');
+	});
+
+	/**
+	 * 「记忆的字幕组排最前」不等于「只显示它」：顺序变了，组数与条目一条不少。
+	 * 记忆里那个组这次没发资源时也不能凭空造一个空 tab。
+	 */
+	it('记忆的字幕组提到最前，其余保持原顺序', () => {
+		const groups = groupSourceItems([
+			item({ hash: '1'.repeat(40), groupName: 'A' }),
+			item({ hash: '2'.repeat(40), groupName: 'A' }),
+			item({ hash: '3'.repeat(40), groupName: 'B' }),
+			item({ hash: '4'.repeat(40), groupName: 'C' }),
+			item({ hash: '5'.repeat(40), groupName: 'C' }),
+			item({ hash: '6'.repeat(40), groupName: 'C' }),
+		]);
+		expect(groups.map((group) => group.name)).toEqual(['C', 'A', 'B']);
+
+		const ordered = orderGroupsByPreferred(groups, 'B');
+		expect(ordered.map((group) => group.name)).toEqual(['B', 'C', 'A']);
+		// 组数与组内条目不变：只是排序
+		expect(ordered).toHaveLength(3);
+		expect(ordered.reduce((total, group) => total + group.items.length, 0)).toBe(6);
+	});
+
+	it('记忆的组这次没出现时顺序原样，不造空 tab', () => {
+		const groups = groupSourceItems([item({ hash: '1'.repeat(40), groupName: 'A' })]);
+		expect(orderGroupsByPreferred(groups, '不存在组').map((group) => group.name)).toEqual(['A']);
+		expect(orderGroupsByPreferred(groups, '').map((group) => group.name)).toEqual(['A']);
 	});
 });

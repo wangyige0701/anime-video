@@ -19,6 +19,12 @@ const { parseMikanEpisodePage, isValidMagnet, resolveMikanSource, clearMikanReso
 	await import('~server/src/integrations/mikan/resolve');
 
 const html = await fs.readFile(new URL('./fixtures/mikan-episode.html', import.meta.url), 'utf8');
+/**
+ * 真实响应片段（2026-12 抓取）：页面**没有** `/Home/PublishGroup/<id>` 链接，
+ * 字幕组只写在 `字幕组：生肉/不明字幕` 里且中文是数字实体；番剧 id 在 `/Home/Bangumi/4058`。
+ */
+const realHtml = await fs.readFile(new URL('./fixtures/mikan-episode-real.html', import.meta.url), 'utf8');
+const realHash = '79194551494f86c6e151688f9c03440a71ed9c87';
 const hash = '7bfe1076c29d621e57c7271b18080ba8bf545766';
 let directory: string;
 
@@ -68,6 +74,22 @@ describe('条目页解析', () => {
 		expect(isValidMagnet('magnet:?dn=name')).toBe(false);
 		expect(isValidMagnet('https://mikanime.tv/Home/Episode/x')).toBe(false);
 	});
+
+	it('真实页面：字幕组只有纯文本时取名字，取不到 id 也不丢组名', () => {
+		const parsed = parseMikanEpisodePage(realHtml, realHash);
+		// 数字实体（`&#x751F;…`）解码后是「生肉/不明字幕」
+		expect(parsed.publishGroup).toEqual({ name: '生肉/不明字幕' });
+		expect(parsed.magnet).toContain(`urn:btih:${realHash}`);
+		expect(parsed.magnet).not.toContain('&amp;');
+	});
+
+	it('真实页面：取到番剧 id，供搜索补全其它字幕组', () => {
+		expect(parseMikanEpisodePage(realHtml, realHash).bangumiId).toBe(4058);
+	});
+
+	it('老版页面没有番剧链接时 bangumiId 缺省', () => {
+		expect(parseMikanEpisodePage(html, hash).bangumiId).toBeUndefined();
+	});
 });
 
 describe('解析磁力（带缓存与回落）', () => {
@@ -98,6 +120,15 @@ describe('解析磁力（带缓存与回落）', () => {
 
 		const result = await resolveMikanSource(hash);
 		expect(result).toEqual({ hash, source: 'hash', magnet: `magnet:?xt=urn:btih:${hash}` });
+	});
+
+	it('真实页面：返回字幕组名字与番剧 id', async () => {
+		requestTextWithRetry.mockResolvedValue({ status: 200, headers: {}, text: realHtml });
+
+		const result = await resolveMikanSource(realHash);
+		expect(result.source).toBe('page');
+		expect(result.publishGroup).toEqual({ name: '生肉/不明字幕' });
+		expect(result.bangumiId).toBe(4058);
 	});
 
 	it('页面抓取抛错（超时/代理不通）同样回落', async () => {

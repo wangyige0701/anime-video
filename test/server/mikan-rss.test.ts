@@ -1,14 +1,16 @@
 import fs from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { decodeXmlEntities, parseMikanRss } from '~server/src/integrations/mikan/rss';
+import { decodeXmlEntities, parseMikanRss, plainText } from '~server/src/integrations/mikan/rss';
 
 /**
  * 蜜柑 RSS 解析。
  *
- * 夹具取自真实响应（`/RSS/Search?searchstr=进击的巨人`）并补充了若干边界条目：
- * 缺 `contentLength`、缺字幕组前缀、非法日期、外站链接、非 hash 末段、重复 hash。
+ * `mikan-search.xml` 是手写夹具，专测边界（缺 contentLength、非法日期、外站链接、重复 hash）；
+ * `mikan-search-real.xml` 是 2026-12 从 `mikanime.tv/RSS/Search` 原样裁剪的真实响应，
+ * 用来守住「结构映射」本身——真实页面里才有的东西（`[组名&amp;组名]`、无组名前缀的多国字幕条目）都以它为准。
  */
 const xml = await fs.readFile(new URL('./fixtures/mikan-search.xml', import.meta.url), 'utf8');
+const realXml = await fs.readFile(new URL('./fixtures/mikan-search-real.xml', import.meta.url), 'utf8');
 
 describe('蜜柑 RSS 解析', () => {
 	it('按结构取标题、链接、大小、时间、集号与字幕组', () => {
@@ -86,5 +88,35 @@ describe('蜜柑 RSS 解析', () => {
 		expect(decodeXmlEntities('&#39;')).toBe("'");
 		expect(decodeXmlEntities('&#x4e2d;')).toBe('中');
 		expect(decodeXmlEntities('&unknown;')).toBe('&unknown;');
+	});
+
+	it('真实响应：结构逐一映射到领域字段', () => {
+		const items = parseMikanRss(realXml);
+		expect(items).toHaveLength(5);
+
+		const ani = items.find((item) => item.groupName === 'ANi')!;
+		expect(ani.hash).toBe('c205b70875eb609f8e99af106cc422619ab1f61c');
+		expect(ani.pageUrl).toBe('https://mikanime.tv/Home/Episode/c205b70875eb609f8e99af106cc422619ab1f61c');
+		expect(ani.sizeBytes).toBe(393845152);
+		// `pubDate` 不带时区，按北京时间解释后再转 ISO
+		expect(ani.publishedAt).toBe('2026-12-08T12:55:53.389Z');
+		expect(ani.episodeNumber).toBe(10);
+	});
+
+	it('真实响应：组名里的 &amp; 解码后仍是一个组名', () => {
+		const items = parseMikanRss(realXml);
+		expect(items.map((item) => item.groupName)).toContain('三明治摆烂组&LoliHouse');
+	});
+
+	it('真实响应：没有 `[组名]` 前缀的条目不给 groupName，不硬猜', () => {
+		const items = parseMikanRss(realXml);
+		const noGroup = items.find((item) => item.title.startsWith('乱世千金倪亚．利斯顿「凶乱令嬢'));
+		expect(noGroup).toBeDefined();
+		expect(noGroup!.groupName).toBeUndefined();
+	});
+
+	it('plainText 去掉控制字符与双向覆写、折叠空白并按需截断', () => {
+		expect(plainText('a\u0000b\u202Ec  d')).toBe('a b c d');
+		expect(plainText('[组]', 2)).toBe('[组');
 	});
 });

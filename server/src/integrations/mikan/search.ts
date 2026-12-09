@@ -1,21 +1,32 @@
 /**
  * 蜜柑资源搜索。
  *
- * 一次搜索只发 **1 个 RSS 请求**，不带 cookie、不预解析磁力：磁力要等用户点「复制磁力」
- * 或「迅雷下载」时才从条目页取（见 `resolve.ts`）。这样抽屉首屏只有一次出网请求。
+ * 关键词搜索（`/RSS/Search?searchstr=`）只按标题匹配，且站点单次最多返回 100 条、没有分页。
+ * 实测：用整条季标题去搜，只有命名习惯与标题完全一致的组能命中（一部动画常常只剩 1~2 个组，
+ * 用户看到的是「为什么只有一个字幕组」）；改用番剧维度（`/RSS/Bangumi?bangumiId=`）才能拿到
+ * 同一部动画**所有字幕组**的条目。
  *
- * 关键词路径用 `/RSS/Search?searchstr=`；站点单次最多返回 100 条，没有分页参数，
- * 换页只能换关键词——UI 要如实提示「只显示最近 100 条」。
+ * 因此一次搜索的最优路径是三个请求：
+ * 1. `/RSS/Search?searchstr=<关键词>` —— 关键词命中，顺带确定「搜的是哪部」；
+ * 2. 取首条的条目页（`resolve.ts`，结果按 hash 缓存 10 分钟，之后点磁力直接命中）；
+ * 3. `/RSS/Bangumi?bangumiId=<id>` —— 该番剧的全部字幕组条目，与 1 合并去重。
+ *
+ * 2/3 任何一步失败都**降级**为「只有关键词命中」：宁可少几组，也不能让抽屉打不开。
+ * 磁力仍然只在用户点「复制磁力 / 迅雷下载」时才解析。
  */
 import { Status } from '~shared/http-status';
-import { isAllowedMikanBaseUrl, mikanHostOf, normalizeMikanBaseUrl } from '~shared/download-defaults';
+import { mikanHostOf } from '~shared/download-defaults';
 import { ApiError } from '~server/src/error';
 import { requestTextWithRetry } from '~server/src/integrations/http';
-import { getMikanConfig } from './config';
+import { ensureAllowedBaseUrl, getMikanConfig, type MikanConfig } from './config';
 import { MIKAN_RSS_MAX_BYTES, parseMikanRss, type MikanItem } from './rss';
+import { resolveMikanSource } from './resolve';
 
 /** 站点单次返回上限，用于 UI 提示；不是我们可以改的参数 */
 export const MIKAN_RESULT_LIMIT = 100;
+
+/** 结果的覆盖范围：`keyword` = 关键词命中；`bangumi` = 该番剧全部条目（含其它字幕组） */
+export type MikanScope = 'keyword' | 'bangumi';
 
 export interface MikanSearchResult {
 	provider: 'mikan';
@@ -26,21 +37,9 @@ export interface MikanSearchResult {
 	items: MikanItem[];
 	/** 固定 `true`：站点只给最近 100 条，前端据此提示 */
 	limited: boolean;
-}
-
-/**
- * 基址兜底校验。
- *
- * 设置接口已经拦过非法域名，但 `settings.json` 可能被手改——这里是拼真实请求的最后一道，
- * 宁可报「地址不合法」也不能让接口变成 SSRF 跳板。
- */
-export function ensureAllowedBaseUrl(baseUrl: string): string {
-	const normalized = normalizeMikanBaseUrl(baseUrl);
-	if (!isAllowedMikanBaseUrl(normalized)) {
-		const message = '下载源地址不合法，请在设置页把蜜柑地址恢复为默认域名';
-		throw new ApiError(Status.Failed, message, message);
-	}
-	return normalized;
+	/** 补全用的番剧 id；取不到时不返回，UI 就不要声称「已覆盖全部字幕组」 */
+	bangumiId?: number;
+	scopes: MikanScope[];
 }
 
 export async function searchMikan(keyword: string): Promise<MikanSearchResult> {
@@ -66,14 +65,66 @@ export async function searchMikan(keyword: string): Promise<MikanSearchResult> {
 		throw new ApiError(Status.BadGateway, message, message);
 	}
 
+	const keywordItems = parseMikanRss(response.text);
+	const expanded = await expandByBangumi(keywordItems, baseUrl, config);
 	return {
 		provider: 'mikan',
 		baseUrl,
 		host: mikanHostOf(baseUrl),
 		keyword: query,
-		items: parseMikanRss(response.text),
+		items: expanded.items,
 		limited: true,
+		scopes: expanded.bangumiId ? ['keyword', 'bangumi'] : ['keyword'],
+		...(expanded.bangumiId ? { bangumiId: expanded.bangumiId } : {}),
 	};
+}
+
+/**
+ * 用番剧 RSS 补全其它字幕组。
+ *
+ * 番剧 id 只能从条目页拿（RSS 里没有），所以先解析首条；这一步同时也是「点第一条磁力」
+ * 会发的那次请求，命中缓存后不会重复出网。任何失败都原样返回关键词结果。
+ */
+async function expandByBangumi(
+	keywordItems: MikanItem[],
+	baseUrl: string,
+	config: MikanConfig,
+): Promise<{ items: MikanItem[]; bangumiId?: number }> {
+	const first = keywordItems[0];
+	if (!first) {
+		return { items: keywordItems };
+	}
+	const resolved = await resolveMikanSource(first.hash).catch(() => undefined);
+	const bangumiId = resolved?.bangumiId;
+	if (!bangumiId) {
+		return { items: keywordItems };
+	}
+	try {
+		const response = await requestTextWithRetry(`${baseUrl}/RSS/Bangumi?bangumiId=${bangumiId}`, {
+			timeout: config.timeout,
+			proxy: config.proxy,
+			maxBytes: MIKAN_RSS_MAX_BYTES,
+			headers: { 'User-Agent': 'anime-video/1.0 (+local)' },
+		});
+		if (response.status !== 200) {
+			return { items: keywordItems };
+		}
+		return { items: mergeItems(keywordItems, parseMikanRss(response.text)), bangumiId };
+	} catch {
+		// 换域名、代理不通、超时都只影响「多几个字幕组」，不该让整个搜索失败
+		return { items: keywordItems };
+	}
+}
+
+/** 合并去重：关键词命中的排前面（更贴近用户输入），同 hash 只留一条 */
+function mergeItems(primary: MikanItem[], extra: MikanItem[]): MikanItem[] {
+	const merged = new Map<string, MikanItem>();
+	for (const item of [...primary, ...extra]) {
+		if (!merged.has(item.hash)) {
+			merged.set(item.hash, item);
+		}
+	}
+	return [...merged.values()];
 }
 
 /**

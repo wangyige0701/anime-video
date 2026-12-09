@@ -31,10 +31,15 @@ export interface SourceSearchResult {
 	items: SourceItem[];
 	/** 站点只给最近 100 条，UI 据此提示 */
 	limited: boolean;
+	/** 用于补全「同一番剧其它字幕组」的番剧 id；服务端没取到时缺省 */
+	bangumiId?: number;
+	/** 结果覆盖范围：`keyword` 关键词命中，`bangumi` 该番剧全部条目（含其它字幕组） */
+	scopes: Array<'keyword' | 'bangumi'>;
 }
 
 export interface SourcePublishGroup {
-	id: number;
+	/** 新版条目页不提供字幕组链接，此时只有名字 */
+	id?: number;
 	name: string;
 }
 

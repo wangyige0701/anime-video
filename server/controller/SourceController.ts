@@ -49,6 +49,8 @@ export class SourceController {
 				seasonId,
 				host: result.host,
 				count: result.items.length,
+				bangumiId: result.bangumiId ?? null,
+				scopes: result.scopes,
 			},
 			'Source search completed',
 		);

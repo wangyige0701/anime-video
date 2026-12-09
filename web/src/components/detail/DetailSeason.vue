@@ -100,7 +100,7 @@
 							<template #dropdown>
 								<el-dropdown-menu>
 									<el-dropdown-item command="replace">更换片源</el-dropdown-item>
-									<el-dropdown-item command="replace-network">从网络更换片源</el-dropdown-item>
+									<el-dropdown-item command="replace-network">从蜜柑更换片源</el-dropdown-item>
 								</el-dropdown-menu>
 							</template>
 						</el-dropdown>
@@ -203,7 +203,8 @@ async function runIngestCommand(command: string) {
 async function searchFromNetwork(episode?: Episode) {
 	await openDrawer<void>({
 		component: SourceSearchDrawer,
-		title: episode ? '从网络更换片源' : '从网络获取',
+		// 标题直接写数据源：抽屉里是蜜柑的条目，不写成泛泛的「从网络获取」
+		title: episode ? '从蜜柑更换片源' : '从蜜柑获取',
 		drawerProps: { size: '720px', direction: 'rtl', closeOnClickModal: false },
 		componentProps: {
 			seasonId: props.season.id,

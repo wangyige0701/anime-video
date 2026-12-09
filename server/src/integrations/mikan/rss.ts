@@ -1,14 +1,30 @@
 /**
  * 蜜柑 RSS 列表的解析。
  *
- * 只用 `fast-xml-parser`（纯 JS）而不是正则拆 XML：`<torrent xmlns=…>`、CDATA、`&amp;`
+ * 结构定义按**真实响应**逐字段映射（夹具 `test/server/fixtures/mikan-search-real.xml`
+ * 是 2026-12 从 `mikanime.tv/RSS/Search` 裁剪出来的原样片段）。层级：
+ *
+ * ```
+ * rss > channel > item*            // 列表；`item` 只有一条时不是数组
+ *   ├ title                        // 完整标题，字幕组写在首段 `[组名]`
+ *   ├ link                         // 条目页 /Home/Episode/<40 位 infohash>
+ *   ├ description                  // 标题 + `[大小]`（合集给总大小）
+ *   ├ torrent(命名空间)             // contentLength + pubDate（不带时区）
+ *   └ enclosure length=            // 备用大小
+ * ```
+ *
+ * 解析器只用 `fast-xml-parser`（纯 JS）而不是正则拆 XML：`<torrent xmlns=…>`、CDATA、`&amp;`
  * 这三种情况正则都会出错。必须关闭实体展开（`processEntities: false`）：这份 XML 来自
- * 外部，不展开就没有 XXE 与实体炸弹的入口；代价是 `&amp;` 之类会原样留下，由本模块
- * 自己的 `decodeXmlEntities()` 处理——只认 XML 预定义的五种与数字引用，不做递归。
+ * 外部，不展开就没有 XXE 与实体炸弹的入口；代价是 `&amp;` 之类会原样留下，由本模块的
+ * `decodeXmlEntities()` 处理——只认 XML 预定义的五种与数字引用，不做递归展开。
+ *
+ * **不用 `unknown` 鸭子类型**：XML 解析结果先交给 zod 校验（`feedSchema`），之后每一处取
+ * 字段都是已声明的形状；形状不对（不是 RSS、镜像改版）直接返回空列表，不靠 `as` 硬转。
  *
  * 列表阶段**不解析磁力**：RSS 里根本没有磁力，只有条目页链接（见 `resolve.ts`）。
  */
 import { XMLParser } from 'fast-xml-parser';
+import { z } from 'zod';
 import { isAllowedMikanHost } from '~shared/download-defaults';
 import { parseEpisodeNumber } from '~server/src/utils/episode-number';
 
@@ -44,20 +60,60 @@ const parser = new XMLParser({
 });
 
 /**
- * 解析蜜柑的 RSS（`/RSS/Search` 与 `/RSS/Classic` 同构）。
+ * 文本字段。
+ *
+ * 真实响应里 `title` / `link` / `description` / `contentLength` 都是纯字符串，
+ * 但 XML 解析器对「CDATA + 属性混排」的节点会给 `{ '#text': ... }`，对纯数字给 number。
+ * 三种形态都在这里收口成 `string`，下游不再需要 `typeof` 判断。
+ */
+const textField = z
+	.union([z.string(), z.number(), z.object({ '#text': z.union([z.string(), z.number()]) }).loose()])
+	.transform((value) => (typeof value === 'object' ? String(value['#text']) : String(value)));
+
+/** 单条 `<item>`：除标题与链接外都可缺省（镜像可能不给 `torrent` / `enclosure`） */
+const itemSchema = z
+	.object({
+		title: textField,
+		link: textField,
+		description: textField.optional(),
+		/** 少数镜像把 pubDate 放在 item 层 */
+		pubDate: textField.optional(),
+		torrent: z
+			.object({
+				contentLength: textField.optional(),
+				pubDate: textField.optional(),
+			})
+			.loose()
+			.optional(),
+		enclosure: z.object({ '@_length': textField.optional() }).loose().optional(),
+	})
+	.loose();
+
+/** 整份 feed：只关心 `rss.channel.item`，其余字段（title/description/link）用不上 */
+const feedSchema = z
+	.object({
+		rss: z
+			.object({
+				channel: z.object({ item: z.union([itemSchema, z.array(itemSchema)]).optional() }).loose(),
+			})
+			.loose(),
+	})
+	.loose();
+
+type FeedItem = z.infer<typeof itemSchema>;
+
+/**
+ * 解析蜜柑的 RSS（`/RSS/Search`、`/RSS/Bangumi` 与 `/RSS/Classic` 同构）。
  *
  * 条目页地址一律以 RSS 给出的链接为准，但每一条都要复检 host 白名单——
  * 镜像被投毒或页面里塞了外站链接时，不能让它们混进结果里。
  */
 export function parseMikanRss(xml: string): MikanItem[] {
-	let document: unknown;
-	try {
-		document = parser.parse(xml);
-	} catch {
+	const feed = feedSchema.safeParse(readXml(xml));
+	if (!feed.success) {
 		return [];
 	}
-	const channel = pick(record(document)?.rss, 'channel');
-	const entries = toArray(pick(channel, 'item'));
+	const entries = asArray(feed.data.rss.channel.item);
 	const items: MikanItem[] = [];
 	const seen = new Set<string>();
 	for (const entry of entries) {
@@ -71,17 +127,22 @@ export function parseMikanRss(xml: string): MikanItem[] {
 	return items;
 }
 
-/** 单条解析；任何一项不合法就整条丢弃（列表里少一条不影响使用） */
-function toItem(entry: unknown): MikanItem | undefined {
-	const node = record(entry);
-	if (!node) {
-		return undefined;
+/** XML → 普通对象；解析异常按「不是 feed」处理，交给 schema 判失败 */
+function readXml(xml: string): unknown {
+	try {
+		return parser.parse(xml);
+	} catch {
+		return null;
 	}
-	const title = text(pick(node, 'title'));
+}
+
+/** 单条解析；任何一项不合法就整条丢弃（列表里少一条不影响使用） */
+function toItem(entry: FeedItem): MikanItem | undefined {
+	const title = plainText(entry.title, 300);
 	if (!title) {
 		return undefined;
 	}
-	const url = pageUrlOf(pick(node, 'link'));
+	const url = pageUrlOf(entry.link);
 	if (!url) {
 		return undefined;
 	}
@@ -94,8 +155,8 @@ function toItem(entry: unknown): MikanItem | undefined {
 		return undefined;
 	}
 
-	const sizeBytes = sizeOf(node);
-	const publishedAt = publishedAtOf(node);
+	const sizeBytes = sizeOf(entry);
+	const publishedAt = publishedAtOf(entry);
 	const episodeNumber = parseEpisodeNumber(title);
 	const groupName = groupNameOf(title);
 	return {
@@ -116,8 +177,7 @@ function hashOf(url: URL): string | undefined {
 	return last && /^[a-f0-9]{40}$/.test(last) ? last : undefined;
 }
 
-function pageUrlOf(value: unknown): URL | undefined {
-	const raw = text(value);
+function pageUrlOf(raw: string | undefined): URL | undefined {
 	if (!raw) {
 		return undefined;
 	}
@@ -134,15 +194,10 @@ function pageUrlOf(value: unknown): URL | undefined {
  *
  * 第一次出现的值不一定等于单集大小（合集条目会给总大小），所以 UI 必须标「约」。
  */
-function sizeOf(node: Record<string, unknown>) {
-	const torrent = record(pick(node, 'torrent'));
-	const candidates = [
-		pick(torrent, 'contentLength'),
-		attribute(pick(node, 'enclosure'), 'length'),
-		viaDescription(text(pick(node, 'description'))),
-	];
+function sizeOf(entry: FeedItem) {
+	const candidates = [entry.torrent?.contentLength, entry.enclosure?.['@_length'], viaDescription(entry.description)];
 	for (const candidate of candidates) {
-		const value = typeof candidate === 'number' ? candidate : Number(text(candidate));
+		const value = Number(candidate);
 		if (Number.isFinite(value) && value > 0) {
 			return value;
 		}
@@ -166,9 +221,8 @@ function viaDescription(description: string | undefined) {
  * `<torrent><pubDate>2022-03-30T13:01:38.139</pubDate>` **不带时区**，蜜柑是北京时间站点，
  * 按 `+08:00` 解释；RSS 顶层的 `<pubDate>` 是 RFC 822，带 `+0800`，直接交给 Date。
  */
-function publishedAtOf(node: Record<string, unknown>) {
-	const torrent = record(pick(node, 'torrent'));
-	const raw = text(pick(torrent, 'pubDate')) ?? text(pick(node, 'pubDate'));
+function publishedAtOf(entry: FeedItem) {
+	const raw = entry.torrent?.pubDate ?? entry.pubDate;
 	if (!raw) {
 		return undefined;
 	}
@@ -180,48 +234,32 @@ function publishedAtOf(node: Record<string, unknown>) {
 /** 标题首段的字幕组名；长度限 40 字，避免把整段标题当组名 */
 function groupNameOf(title: string) {
 	const match = title.match(/^\s*\[([^\]]{1,40})\]/);
-	return match?.[1]?.trim() || undefined;
+	return match?.[1] ? plainText(match[1], 40) || undefined : undefined;
 }
 
-/** 只取对象节点；数组取第一个（同名字段重复出现时） */
-function record(value: unknown): Record<string, unknown> | undefined {
-	if (Array.isArray(value)) {
-		return value.length ? record(value[0]) : undefined;
-	}
-	return value && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
-}
-
-/** 字段可能是数组（重复标签），也可能整个缺省 */
-function pick(source: unknown, key: string): unknown {
-	const node = record(source);
-	return node ? node[key] : undefined;
-}
-
-function toArray(value: unknown): unknown[] {
+/** `item` 只有一条时是对象，多条时是数组 */
+function asArray(value: FeedItem | FeedItem[] | undefined): FeedItem[] {
 	if (Array.isArray(value)) {
 		return value;
 	}
-	return value === undefined || value === null ? [] : [value];
+	return value ? [value] : [];
 }
 
-/** 字段可能是字符串、数字，或带 `#text` 的对象（CDATA 与属性混排时） */
-function text(value: unknown): string | undefined {
-	if (typeof value === 'string') {
-		return decodeXmlEntities(value).trim() || undefined;
-	}
-	if (typeof value === 'number') {
-		return String(value);
-	}
-	const node = record(value);
-	if (!node) {
-		return undefined;
-	}
-	return text(node['#text']);
-}
-
-function attribute(value: unknown, name: string) {
-	const node = record(value);
-	return node ? node[`@_${name}`] : undefined;
+/**
+ * 外部文本的净化。
+ *
+ * 解码 XML 实体 → 去掉控制字符与双向文本覆写（`U+202A~202E`、`U+2066~2069`，后者能把
+ * 文件名/标题显示顺序翻转，属于欺骗性展示）→ 折叠空白 → 截断。
+ * 只做「文本层」的净化：它不是 HTML 转义，也不会阻止渲染层之外的用途；
+ * 本项目把这些字符串**只当纯文本渲染**（模板插值），从不拼进 HTML。
+ */
+export function plainText(value: string, maxLength = 300): string {
+	const cleaned = decodeXmlEntities(value)
+		// eslint-disable-next-line no-control-regex -- 要的就是把控制字符挑出来
+		.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+	return cleaned.length > maxLength ? [...cleaned].slice(0, maxLength).join('') : cleaned;
 }
 
 /**

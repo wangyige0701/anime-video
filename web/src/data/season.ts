@@ -184,6 +184,15 @@ export class Season extends Common implements SeasonValue {
 			serverTitle,
 		);
 	}
+	/**
+	 * 仅同步本地标题，不发起请求。
+	 *
+	 * 系列标题端点在有主季时实际写的是主季标题：写完必须把本地季标题一起改掉，
+	 * 否则主季切换器上的名字会停在旧值，用户会以为标题没保存。
+	 */
+	public syncTitle(title: string) {
+		this.values.title.value = title;
+	}
 	// endregion
 
 	// region 更新排序

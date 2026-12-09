@@ -1,6 +1,6 @@
-import type { Series as ISeries, SeriesIndexItem, SeasonIndexItem } from '~types/videos';
+import type { Series as ISeries, SeriesIndexItem, SeriesSummary, SeasonIndexItem } from '~types/videos';
 import { ref, unref } from 'vue';
-import { createPromise, type Fn } from '@wang-yige/utils';
+import { createPromise, isUndefined, type Fn } from '@wang-yige/utils';
 import {
 	removeSeriesStatus,
 	getSeries,
@@ -18,6 +18,7 @@ import {
 	detachSeries,
 	updateMergedSeasonOrder,
 	updateMergedImageOrder,
+	setSeriesMainSeason,
 } from '@/api/series';
 import { getSeasons } from '@/api/season';
 import { applySeriesQuery, paginateSeries, type SeriesQuery } from '@/utils/seriesQuery';
@@ -236,20 +237,7 @@ export class Series extends Common implements SeriesValue {
 
 		super();
 
-		for (const key of Object.keys(this.values) as Array<keyof SeriesValue>) {
-			(this.values[key] as Ref<unknown>).value = series[key];
-		}
-		// 服务端始终返回数组；旧版本接口没有这些字段，这里兜底避免叠层与合并排序相关计算读到 undefined。
-		this.values.mergedIds.value = Array.isArray(series.mergedIds) ? series.mergedIds.slice() : [];
-		this.values.mergedSeasonOrder.value = Array.isArray(series.mergedSeasonOrder)
-			? series.mergedSeasonOrder.slice()
-			: [];
-		this.values.mergedImageOrder.value = Array.isArray(series.mergedImageOrder)
-			? series.mergedImageOrder.slice()
-			: [];
-		this.seasonEntriesValue.value = Array.isArray((series as SeriesIndexItem).seasonEntries)
-			? ((series as SeriesIndexItem).seasonEntries ?? []).slice()
-			: [];
+		this.assignValues(series);
 
 		if (!Series.hasBindCache(series.id)) {
 			const { ref, track, update } = Series.createRef<Season>();
@@ -269,6 +257,56 @@ export class Series extends Common implements SeriesValue {
 
 	public setSeasons(seasons: Season[]) {
 		this.seasonsUpdate(seasons);
+	}
+
+	/**
+	 * 用服务端返回的系列摘要覆盖本地字段。
+	 *
+	 * 切换主季后服务端会返回投影后的摘要（标题/简介/日期/类型/状态都变了），
+	 * 直接写回本地值即可，不必再拉一次详情——那会让页头闪一次空状态。
+	 */
+	public applySummary(summary: SeriesSummary) {
+		this.assignValues(summary);
+	}
+
+	/** 把 DTO 的字段写进各自的 Ref；缺字段时保持原值，避免接口少返回一项就清空本地 */
+	private assignValues(series: ISeries | SeriesIndexItem | SeriesSummary) {
+		for (const key of Object.keys(this.values) as Array<keyof SeriesValue>) {
+			const value = series[key];
+			if (!isUndefined(value)) {
+				(this.values[key] as Ref<unknown>).value = value;
+			}
+		}
+		// 服务端始终返回数组；旧版本接口没有这些字段，这里兜底避免叠层与合并排序相关计算读到 undefined。
+		this.values.mergedIds.value = Array.isArray(series.mergedIds) ? series.mergedIds.slice() : [];
+		this.values.mergedSeasonOrder.value = Array.isArray(series.mergedSeasonOrder)
+			? series.mergedSeasonOrder.slice()
+			: [];
+		this.values.mergedImageOrder.value = Array.isArray(series.mergedImageOrder)
+			? series.mergedImageOrder.slice()
+			: [];
+		const entries = (series as SeriesIndexItem).seasonEntries;
+		if (Array.isArray(entries)) {
+			this.seasonEntriesValue.value = entries.slice();
+		}
+	}
+
+	/**
+	 * 切换主季：系列展示字段的来源季。
+	 *
+	 * 乐观写入指针后调用接口，失败回滚；成功时用返回的摘要覆盖本地投影字段。
+	 */
+	public async updateMainSeason(seasonId: string): Promise<boolean> {
+		const previous = this.values.mainSeasonId.value;
+		this.values.mainSeasonId.value = seasonId;
+		try {
+			const summary = await this.requestStatus.run('mainSeasonId', () => setSeriesMainSeason(this.id, seasonId));
+			this.applySummary(summary);
+			return true;
+		} catch {
+			this.values.mainSeasonId.value = previous;
+			return false;
+		}
 	}
 
 	// region 系列属性值
@@ -397,7 +435,7 @@ export class Series extends Common implements SeriesValue {
 	/** 标题允许为空：服务端会还原为默认标题，并用返回值纠正本地值 */
 	public async updateTitle(title: string) {
 		const next = title.trim();
-		await patchField(
+		const ok = await patchField(
 			this.values,
 			this.requestStatus,
 			'title',
@@ -405,6 +443,11 @@ export class Series extends Common implements SeriesValue {
 			() => updateSeriesTitle(this.id, next),
 			serverTitle,
 		);
+		// 有主季时服务端写的是主季标题：本地季标题也要改，否则切换器上还是旧名字
+		const mainSeason = this.mainSeasonId ? this.seasons.find((season) => season.id === this.mainSeasonId) : void 0;
+		if (ok && mainSeason && mainSeason.title !== this.title) {
+			mainSeason.syncTitle(this.title);
+		}
 	}
 	// endregion
 

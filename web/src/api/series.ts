@@ -1,4 +1,4 @@
-import type { Series, SeriesImageFile, SeriesIndexItem, SeriesMergeResult } from '~types/videos';
+import type { Series, SeriesImageFile, SeriesIndexItem, SeriesMergeResult, SeriesSummary } from '~types/videos';
 import { AxiosRequest } from 'axios-useful';
 import { ServerRoot } from '~shared/server-route-config';
 import { API } from '@/api';
@@ -208,6 +208,16 @@ export function getSeriesImages(seriesId: string) {
 			delay: 500,
 		},
 	});
+}
+
+/**
+ * 切换系列的主季。
+ *
+ * 主季是系列展示字段（标题/简介/日期/类型/状态）的来源季，服务端返回投影后的系列摘要，
+ * 调用方直接用它覆盖本地值即可，不需要再拉一次详情。
+ */
+export function setSeriesMainSeason(seriesId: string, seasonId: string) {
+	return API.put<any, SeriesSummary>(`${ServerRoot.DATA}/series/${seriesId}/main-season`, { seasonId });
 }
 
 /**

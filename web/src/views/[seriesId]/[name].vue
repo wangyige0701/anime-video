@@ -17,9 +17,17 @@
 					<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
 					<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 				</div>
+				<!-- 主季切换：系列资料取自哪一季。候选不足两个时组件自己不出 -->
+				<MainSeasonSwitch
+					:seasons="series.value.seasons"
+					:main-season-id="series.value.mainSeasonId"
+					:editable="editable"
+					:loading="series.value.mainSeasonIdRef"
+					@change="updateMainSeason"
+				/>
 				<DetailMetadata />
 				<!-- 桌面：简介留在信息列里，紧跟在标题与元数据下面 -->
-				<DetailDescription v-if="!isMobile" :profile="series.value" :disabled="status.waiting" />
+				<DetailDescription v-if="!isMobile" :profile="detailProfile" :disabled="status.waiting" />
 			</div>
 		</div>
 
@@ -30,7 +38,7 @@
 		<DetailDescription
 			v-if="isMobile"
 			class="description-block"
-			:profile="series.value"
+			:profile="detailProfile"
 			:disabled="status.waiting"
 		/>
 
@@ -91,6 +99,9 @@ import router from '@/router';
 import { onBeforeRouteLeave } from 'vue-router';
 import VideoBox from '@/components/detail/VideoBox.vue';
 import DetailCollect from '@/components/detail/DetailCollect.vue';
+import MainSeasonSwitch from '@/components/detail/MainSeasonSwitch.vue';
+import type { EditableProfile } from '@/data/profile';
+import { createSeasonProfile, profileFallbackOf } from '@/utils/seasonProfile';
 import BangumiSync from '@/components/detail/BangumiSync.vue';
 import { openCreateEntry } from '@/utils/createEntry';
 import { useCreateEntryAction } from '@/utils/createEntryRegistry';
@@ -501,10 +512,36 @@ function syncGroupImages() {
 	}
 }
 
-provide(
-	DETAIL_SERIES_DATA,
-	computed(() => series.value),
-);
+/** 当前主季实例；指针为空或悬空（季目录被删）时为 undefined */
+const mainSeasonOf = computed(() => {
+	const mainSeasonId = series.value.mainSeasonId;
+	if (!mainSeasonId) {
+		return void 0;
+	}
+	return series.value.seasons.find((season) => season.id === mainSeasonId);
+});
+
+/**
+ * 详情页资料区（标题以外的元数据与简介）的读写表面。
+ *
+ * 有主季 → 读写主季；没有主季 → 读写系列自身字段（老数据与还没绑条目的系列，
+ * 编辑就是改源数据）。两条路径互斥，由 `mainSeasonId` 决定，组件只认 `EditableProfile`。
+ */
+const detailProfile = computed<EditableProfile>(() => {
+	const mainSeason = mainSeasonOf.value;
+	if (!mainSeason) {
+		return series.value;
+	}
+	// 季为空时回落系列：与首页卡片的回落链一致，避免「列表有日期、详情空白」
+	return createSeasonProfile(mainSeason, profileFallbackOf(series.value));
+});
+
+provide(DETAIL_SERIES_DATA, detailProfile);
+
+/** 切换主季：成功后服务端返回投影后的摘要，数据层直接覆盖本地字段 */
+async function updateMainSeason(seasonId: string) {
+	await series.value.updateMainSeason(seasonId);
+}
 
 /**
  * 播放器只需要扁平的播放顺序，不需要详情页的领域对象。

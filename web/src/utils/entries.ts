@@ -184,7 +184,8 @@ export function entryTarget(entry: IndexEntry): RouteLocationRaw {
 		// 季详情页与系列详情页一样把标题带在地址末尾：地址栏里能认出是哪一季
 		return {
 			name: WebRoute.SEASON,
-			params: { seasonId: entry.seasonId, name: entry.season?.title ?? entry.title },
+			// 末段为空会让 `/season/:seasonId/:name` 匹配失败，兜一个占位名
+			params: { seasonId: entry.seasonId, name: entry.season?.title || entry.title || '季' },
 		};
 	}
 	return { name: WebRoute.DETAIL, params: { seriesId: entry.series.id, name: entry.series.name } };

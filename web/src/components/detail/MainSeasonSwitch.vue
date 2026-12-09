@@ -68,11 +68,14 @@ function onChange(value: string) {
 
 <style scoped lang="scss">
 @use 'sass:map';
+@use '@/scss/mixin/device.scss' as device;
 @use '@/scss/token.scss' as token;
 
 .main-season-picker {
 	// 宽度由自己决定，不跟标题抢剩余空间
 	flex: 0 0 auto;
+	// 标题行是 baseline 对齐：控件自己垂直居中，否则会被标题基线拽偏
+	align-self: center;
 	display: flex;
 	flex-direction: row;
 	align-items: center;
@@ -90,6 +93,18 @@ function onChange(value: string) {
 		// 标题行里只有这一个下拉：30px 与旁边 32px 的「同步 Bangumi」按钮视觉齐平。
 		// 只改这个局部变量，全局输入控件仍是 40px
 		--el-component-size: 30px;
+	}
+}
+
+/**
+ * 窄屏一律不渲染。
+ *
+ * `useEditable()` 在真机（非电脑形态）已经把它挡住，但调试时把浏览器拉窄到 390px，
+ * 设备判定仍是 PC，下拉会挤进标题行。样式再挡一层，与其它只在电脑上出现的操作一致。
+ */
+@include device.mobile {
+	.main-season-picker {
+		display: none;
 	}
 }
 </style>

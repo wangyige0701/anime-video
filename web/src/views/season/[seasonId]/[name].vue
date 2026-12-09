@@ -19,7 +19,7 @@
 					<!--
 						回主系列：合并成员的季也指向主系列，避免落到「按系列视图里看不到」的页面。
 						放在标题行里而不是上面单独一行——它和标题同高，不额外占位；
-						文案是「主系列」而不是系列名（标题就在右边），窄屏只留箭头。
+						文案是「主系列」而不是系列名（标题就在右边）；窄屏整块不渲染，改走下面的 `host-link`。
 					-->
 					<router-link
 						v-if="seriesId"
@@ -48,12 +48,16 @@
 					/>
 				</div>
 				<!--
-					窄屏的「回主系列」：不放在顶栏（箭头 + 顶栏位置看起来就是系统返回），
-					也不塞进标题行（390px 下会把标题压成一列字），
-					改成标题下方一行归属链接——「主系列 · 系列名」，点名字回系列。
-					宽屏不渲染：那里标题行有 `← 主系列` 胶囊。
+					窄屏的「回主系列」：放在海报右侧信息列顶部。
+					不进顶栏（箭头 + 顶栏位置看起来就是系统返回），也不塞进标题行
+					（390px 下会把标题压成一列字）。宽屏不渲染——那里标题行有 `← 主系列` 胶囊。
 				-->
-				<router-link v-if="isMobile" class="host-link" :to="seriesPath" :title="`前往主系列「${hostTitle}」`">
+				<router-link
+					v-if="isMobile && seriesId && hostTitle"
+					class="host-link"
+					:to="seriesPath"
+					:title="`前往主系列「${hostTitle}」`"
+				>
 					<span class="host-label">主系列</span>
 					<span class="host-name">{{ hostTitle }}</span>
 					<el-icon class="host-arrow" :size="12"><ArrowRight /></el-icon>
@@ -342,7 +346,7 @@ onMounted(async () => {
 		route.meta.setTitle!(season.value.title);
 		playerStore.setSeriesId(season.value.seriesId);
 		playerStore.setSeasonId(season.value.id);
-		// 系列只用于回落与面包屑：失败不该让整页打不开，缺省时回落为空即可
+		// 系列只用于资料回落与「回主系列」的地址：失败不该让整页打不开，缺省时回落为空即可
 		hostSeries.value = await useVideoStore()
 			.getSeriesDetail(season.value.seriesId)
 			.catch(() => null);

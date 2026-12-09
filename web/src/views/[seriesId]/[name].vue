@@ -1,9 +1,23 @@
 <template>
 	<div class="detail">
+		<!-- 窄屏：大标题独占一行，压在海报上方；宽屏标题仍在右侧信息列里 -->
+		<div v-if="isMobile" class="title-row mobile-title">
+			<TextEditor
+				class="title"
+				:value="series.value.title"
+				:loading="series.value.titleRef"
+				:disabled="status.waiting || !editable"
+				:show-edit-icon="editable"
+				@blur="updateSeriesTitle"
+			/>
+			<!-- 收藏只存本机，手机与只读设备同样可用，因此不受 `editable` 限制 -->
+			<DetailCollect :series-id="series.value.id || ''" />
+		</div>
+
 		<div class="top">
 			<DetailImage :images="displayImages" @manage="openImageManage" />
 			<div class="info">
-				<div class="title-row">
+				<div v-if="!isMobile" class="title-row">
 					<TextEditor
 						class="title"
 						:value="series.value.title"
@@ -554,7 +568,11 @@ provide(DETAIL_PROFILE, detailProfile);
 
 /** 切换主季：成功后服务端返回投影后的摘要，数据层直接覆盖本地字段 */
 async function updateMainSeason(seasonId: string) {
-	await series.value.updateMainSeason(seasonId);
+	// 数据层失败会把指针回滚，这里必须提示：否则下拉停在旧值、页头也没变，用户会以为没点到
+	const applied = await series.value.updateMainSeason(seasonId);
+	if (!applied) {
+		ElMessage.error('切换主季失败，请稍后重试');
+	}
 }
 
 /**
@@ -808,20 +826,22 @@ onBeforeUnmount(() => {
 		color: token.$text-color-secondary;
 		font-size: 1rem;
 	}
-	.title-row {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-	.title {
-		flex: 1;
-		min-width: 0;
-		color: token.$text-color-primary;
-		font-size: 1.6rem;
-		/* 标题字号较大，编辑图标跟随会过大，单独收敛到正文尺寸 */
-		:deep(.edit) {
-			font-size: 1rem;
-		}
+}
+
+.title-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.title {
+	flex: 1;
+	min-width: 0;
+	color: token.$text-color-primary;
+	font-size: 1.6rem;
+	/* 标题字号较大，编辑图标跟随会过大，单独收敛到正文尺寸 */
+	:deep(.edit) {
+		font-size: 1rem;
 	}
 }
 
@@ -922,19 +942,20 @@ onBeforeUnmount(() => {
 		}
 
 		/**
-		 * 窄屏标题独占一行。
-		 *
-		 * 标题行右侧还有收藏与「同步 Bangumi」两个按钮，海报占去一半宽度后整行只剩
-		 * 两百来像素；按钮再分走 150px，标题就被压成一列竖排（实测只剩 38px 宽）。
-		 * 换行后标题能用满整行，按钮落到下一行，行高只多一行。
+		 * 窄屏标题是 `.top` 之前的独立一块（`.mobile-title`）：海报右侧信息列只剩 214px，
+		 * 标题放在里面会被压成三行竖条。标题独占整行后，海报与信息列仍保持左右布局。
 		 */
+		.mobile-title {
+			margin-bottom: 12px;
+		}
+
+		.title {
+			font-size: 1.15rem;
+		}
+
 		.title-row {
 			flex-wrap: wrap;
 			gap: 8px;
-		}
-
-		.title-row .title {
-			flex: 1 1 100%;
 		}
 	}
 

@@ -750,6 +750,11 @@ describe('Video Data Config', () => {
 			expect(await main.description).toBe('统一写成员季');
 			expect(await member.description).not.toBe('统一写成员季');
 
+			// 脱离合并：指针指向的季不再属于本组，投影必须立刻回到系列自身字段
+			// （`mergedIds` 变化要让资料源重解析，否则刚写进成员季的资料会一直显示）
+			await Series.detachSeries(mainId, memberId);
+			expect(await main.description).toBe((await main.getConfig()).description);
+
 			// 切回本系列的季后，成员季的资料不再参与投影（回到本系列那一季自己的资料）
 			const ownSeason = (await main.seasons)[0]!;
 			await main.setMainSeason(await ownSeason.id);

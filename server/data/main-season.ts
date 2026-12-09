@@ -42,26 +42,13 @@ export interface MainSeasonSource extends MainSeasonFields {
 	defaultTitles: string[];
 }
 
-/** 投影需要读取的系列配置字段（不含季与集） */
-export type SeriesProfileStore = Pick<
-	SeriesStoreStruct,
-	'mainSeasonId' | 'seasons' | 'title' | 'description' | 'date' | 'types' | 'status'
->;
-
 /**
- * 找到指针指向的主季配置（**只在本系列内**找）。
+ * 投影需要读取的系列配置字段（不含季与集）。
  *
- * 跨系列的情形不在这里处理：纯函数不加载别的系列，由数据层解析好后传进来。
- * 指针为空、或指向本系列不存在的季时返回 `undefined`，调用方据此回落系列默认值。
- * 不使用 `throw`：悬空指针是「用户删了季但配置文件被手改」的脏数据，
- * 抛错会让整个系列读不出来，而这里只需要一次静默回落。
+ * 调用方传的是**系列默认值**：`Series` 负责把指针解析成 `MainSeasonSource`
+ * （可能在合并成员系列里），纯函数只做逐字段覆盖与回落。
  */
-export function findMainSeason(store: SeriesProfileStore): MainSeasonFields | undefined {
-	if (!store.mainSeasonId) {
-		return void 0;
-	}
-	return store.seasons.find((season) => season.id === store.mainSeasonId);
-}
+export type SeriesProfileStore = Pick<SeriesStoreStruct, 'title' | 'description' | 'date' | 'types' | 'status'>;
 
 /** 把季配置包装成投影来源 */
 export function mainSeasonSourceOf(season: MainSeasonFields & { path: string }, ...defaultTitles: string[]) {
@@ -82,10 +69,7 @@ export function pickSeriesDescription(store: Pick<SeriesStoreStruct, 'descriptio
 	return description || store.description;
 }
 
-export function pickSeriesDate(
-	store: Pick<SeriesStoreStruct, 'date'>,
-	season?: MainSeasonSource,
-): ProfileDate {
+export function pickSeriesDate(store: Pick<SeriesStoreStruct, 'date'>, season?: MainSeasonSource): ProfileDate {
 	if (season && hasSeasonDate(season.date)) {
 		return season.date;
 	}

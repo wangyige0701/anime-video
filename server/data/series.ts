@@ -25,12 +25,7 @@ import {
 	pickSeriesTypes,
 	type MainSeasonSource,
 } from './main-season';
-import {
-	holdMainSeason,
-	notifyMainSeasonHolders,
-	releaseAllMainSeasons,
-	releaseMainSeason,
-} from './main-season-hold';
+import { holdMainSeason, notifyMainSeasonHolders, releaseAllMainSeasons, releaseMainSeason } from './main-season-hold';
 import { Episode } from './episode';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
 import { LibraryRoot } from './library';
@@ -103,6 +98,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			return;
 		}
 		const series = this.cache.get(id)!;
+		// 主季登记表持有系列实例：实例被丢弃前撤销，否则登记表会留住旧对象
+		releaseAllMainSeasons(series);
 		// 循环移除系列目录下的其它缓存
 		const seasons = await series.seasons;
 		for (const season of seasons) {
@@ -671,6 +668,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	protected invalidate() {
 		// 关系 Promise 与字段缓存一起失效，并按构造时的时机重新开始扫描。
 		this.seasonPromise = this.store.then(() => Season.getAllSeasons(this));
+		// 主季资料源也要重解析：指针可能已被规范化改写，合并成员也可能变了
+		this.mainSourcePromise = void 0;
 		// 字段缓存由基类按 key 管理。
 		super.invalidate();
 	}
@@ -895,12 +894,17 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 * 季资料可以是手填的，绑定只决定「能不能再同步」；「候选必须有资料」是接口层的产品约束。
 	 */
 	public async setMainSeason(seasonId: string) {
-		const season = await Series.getSeasonById(seasonId).catch(() => null);
-		if (!season || !(await this.ownsSeason(season))) {
-			const message = '主季必须是本系列或合并组内的季';
-			throw new ApiError(Status.Failed, message, message);
+		const store = await this.store;
+		// 常见路径先查本系列（纯内存）：`getSeasonById()` 会做目录存在性检查，
+		// 同步一次要设很多季，没必要每次都走文件系统。
+		if (!store.seasons.some((season) => season.id === seasonId)) {
+			const season = await Series.getSeasonById(seasonId).catch(() => null);
+			if (!season || !(await this.ownsSeason(season))) {
+				const message = '主季必须是本系列或合并组内的季';
+				throw new ApiError(Status.Failed, message, message);
+			}
 		}
-		const previous = (await this.store).mainSeasonId;
+		const previous = store.mainSeasonId;
 		await this.write('mainSeasonId', seasonId);
 		releaseMainSeason(previous, this);
 		holdMainSeason(seasonId, this);
@@ -919,7 +923,6 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		releaseMainSeason(previous, this);
 		this.invalidateProfile();
 	}
-
 	/**
 	 * 覆盖合并成员列表。
 	 *
@@ -936,12 +939,17 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 				}
 			}
 		});
+		// 合并成员是主季的候选来源：成员变动后投影必须重解析
+		// （指针可能正好指向新加入/被移除的那个系列里的季）
+		this.invalidateProfile();
 	}
 
 	/** 按给定数组覆盖成员列表，用于脱离与规范化写回 */
 	public async updateMergedIds(ids: string[]) {
 		const next = ids.filter((id, index) => id && id !== this.hashId && ids.indexOf(id) === index);
 		await this.write('mergedIds', next);
+		// 脱离后指针可能指着一个不再属于本组的季：交给投影回落系列自身字段
+		this.invalidateProfile();
 	}
 
 	/**

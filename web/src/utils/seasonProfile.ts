@@ -146,7 +146,6 @@ export function descriptionTargetOf(profile: EditableProfile): DescriptionTarget
  */
 export interface MainSeasonSource {
 	id: string;
-	sort: number;
 	/** 季目录绝对路径：目录名要从最后一段取，服务端手里存的才是目录名 */
 	path: string;
 	title: string;
@@ -154,6 +153,14 @@ export interface MainSeasonSource {
 	date: [number?, number?];
 	types: number[];
 	status: number;
+	/**
+	 * 季所属系列的名字（合并成员的季才有）。
+	 *
+	 * 成员季的标题常常就是它所属系列的名字（同步写进去的「XX 第二季」），那不是
+	 * 「这一季自己的名字」：服务端投影会把它当默认标题。这里必须用同一套判据，
+	 * 否则下拉里会出现一个「选了也什么都不变」的选项。
+	 */
+	ownerTitle?: string;
 }
 
 /** 绝对路径的最后一段就是季目录名，用于判「标题是不是还是默认值」 */
@@ -162,9 +169,13 @@ function directoryNameOf(path: string) {
 	return segments[segments.length - 1] ?? '';
 }
 
-/** 这一季有没有资料可投影 */
+/** 这一季有没有资料可投影（判据与服务端接口、投影同一份，含「标题等于所属系列名」的情况） */
 export function isMainSeasonSelectable(season: MainSeasonSource) {
-	return hasSeasonProfile(season, directoryNameOf(season.path));
+	const defaults = [directoryNameOf(season.path)];
+	if (season.ownerTitle) {
+		defaults.push(season.ownerTitle);
+	}
+	return hasSeasonProfile(season, ...defaults);
 }
 
 /**

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isUndefined } from '@wang-yige/utils';
 import { hasSeasonDate, hasSeasonProfile, isSeasonTitleSet } from '~shared/season-profile';
 import {
-	findMainSeason,
 	mainSeasonSourceOf,
 	pickSeriesDate,
 	pickSeriesDescription,
@@ -53,21 +51,6 @@ function series(patch: Partial<Parameters<typeof pickSeriesTitle>[0]> = {}) {
 		...patch,
 	};
 }
-
-describe('findMainSeason', () => {
-	it('没有主季时返回 undefined', () => {
-		expect(isUndefined(findMainSeason(series()))).toBe(true);
-	});
-
-	it('指针悬空时静默回落，不抛错', () => {
-		expect(isUndefined(findMainSeason(series({ mainSeasonId: 'gone' })))).toBe(true);
-	});
-
-	it('指针命中时返回该季配置', () => {
-		const found = findMainSeason(series({ mainSeasonId: 's1', seasons: [{ ...season(), id: 's1' }] }));
-		expect(found?.title).toBe('第 1 季');
-	});
-});
 
 describe('isSeasonTitleSet', () => {
 	it('标题等于季目录名视为未设置', () => {
@@ -143,7 +126,9 @@ describe('系列字段投影', () => {
 
 	it('主季未设置的字段保留系列值，不被空值清空', () => {
 		const store = series({ mainSeasonId: 's1' });
-		const source = mainSeasonSourceOf(season({ title: '第 1 季', description: '  ', date: [2023], types: [], status: 0 }));
+		const source = mainSeasonSourceOf(
+			season({ title: '第 1 季', description: '  ', date: [2023], types: [], status: 0 }),
+		);
 		expect(pickSeriesTitle(store, source)).toBe('葬送的芙莉莲');
 		expect(pickSeriesDescription(store, source)).toBe('精灵魔法使的旅途');
 		expect(pickSeriesDate(store, source)).toEqual([2023, 9]);

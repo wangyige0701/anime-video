@@ -83,6 +83,9 @@
   靠 `main-season-hold.ts` 的登记表反查（`setMainSeason()` / `getMainSeason()` 登记，
   `Season.write() / mutate()` 通知，删系列缓存时撤销）。没有这张表，编辑成员季的资料后
   合并页的页头会一直停在旧值；
+- **合并成员变动也要失效**：`addMergedIds()` / `updateMergedIds()`（合并、脱离、扫描规范化）
+  都调 `invalidateProfile()` —— 指针可能正好指向新加入的成员季，也可能指向一个刚被移除的成员季
+  （那之后投影必须立刻回落到系列自身字段）。`Series.invalidate()`（整块重派生）同样清资料源缓存；
 - `Series.setMainSeason()` 只校验「属于本系列或它的合并成员」；「候选季必须**有资料可投影**」是
   `PUT /data/series/:seriesId/main-season` 的产品约束——判据 `hasSeasonProfile()` 与投影
   共用同一份（`shared/season-profile.ts`），不要求季已绑定 Bangumi：

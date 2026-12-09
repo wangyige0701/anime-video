@@ -196,12 +196,25 @@ const seasonOptions = computed(() => seasons.value.map((season) => ({ id: season
 /**
  * 传给主季切换器的季列表。
  *
- * 必须**换成新数组**：`seasons` 是 shallowRef，`rebuildSeasons()` 用 `splice` 原地替换再
- * `triggerRef`，数组引用始终不变。直接传 `seasons` 时，子组件里读 `props.seasons.length`
- * 的 computed 会在首次渲染（空数组）后一直拿到旧结果，下拉永远不出现——引用没变，
- * props 更新不会触发子组件重算。
+ * 两个要点：
+ * 1. **必须是新数组**：`seasons` 是 shallowRef，`rebuildSeasons()` 用 `splice` 原地替换再
+ *    `triggerRef`，数组引用始终不变。直接传它，子组件里读 `props.seasons.length` 的 computed
+ *    会停在首帧的空数组上（引用没变 → props 不更新 → 不重算），入口永远不出现。
+ * 2. **带上所属系列名**：合并成员的季标题常常就是它所属系列的名字，服务端投影会把它当
+ *    默认标题；判据不带上这个名字，下拉里就会出现「选了也什么都不变」的选项。
  */
-const mainSeasonSeasons = computed(() => [...seasons.value]);
+const mainSeasonSeasons = computed(() =>
+	seasons.value.map((season) => ({
+		id: season.id,
+		path: season.path,
+		title: season.title,
+		description: season.description,
+		date: season.date,
+		types: season.types,
+		status: season.status,
+		ownerTitle: groupTitleOf.value.get(season.id) ?? '',
+	})),
+);
 
 /**
  * 悬浮工具里的「添加季」。
@@ -613,6 +626,10 @@ provide(
  */
 async function updateSeriesTitle(value: string) {
 	await series.value.updateTitle(value);
+	// 数据层只能同步本系列内的季实例；主季在合并成员系列里时，切换器的标题由这里补
+	if (mainSeasonOf.value) {
+		mainSeasonOf.value.syncTitle(series.value.title);
+	}
 }
 
 /**

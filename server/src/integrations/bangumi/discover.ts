@@ -68,11 +68,11 @@ export interface BangumiSearchInput {
  */
 export function weekdayOfDate(value?: string) {
 	if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-		return undefined;
+		return void 0;
 	}
 	const date = new Date(value + 'T00:00:00Z');
 	if (Number.isNaN(date.getTime())) {
-		return undefined;
+		return void 0;
 	}
 	const day = date.getUTCDay();
 	return day === 0 ? 7 : day;

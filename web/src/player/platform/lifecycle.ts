@@ -55,7 +55,7 @@ function onVisible(handler: () => void) {
 }
 
 function getWakeLock() {
-	const wakeLock = typeof navigator === 'undefined' ? undefined : navigator.wakeLock;
+	const wakeLock = typeof navigator === 'undefined' ? void 0 : navigator.wakeLock;
 	return wakeLock ?? null;
 }
 

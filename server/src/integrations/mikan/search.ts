@@ -99,7 +99,7 @@ async function expandByBangumi(
 	if (!first) {
 		return { items: keywordItems };
 	}
-	const resolved = await resolveMikanSource(first.hash).catch(() => undefined);
+	const resolved = await resolveMikanSource(first.hash).catch(() => void 0);
 	const bangumiId = resolved?.bangumiId;
 	if (!bangumiId) {
 		return { items: keywordItems };

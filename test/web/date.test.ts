@@ -20,7 +20,7 @@ describe('toMonthDate', () => {
 	it('清空后的占位状态返回 undefined', () => {
 		expect(toMonthDate([])).toBeUndefined();
 		expect(toMonthDate([2026])).toBeUndefined();
-		expect(toMonthDate([undefined, 10])).toBeUndefined();
+		expect(toMonthDate([void 0, 10])).toBeUndefined();
 	});
 
 	it('越界的年月当作缺失处理，不产出 Invalid Date', () => {

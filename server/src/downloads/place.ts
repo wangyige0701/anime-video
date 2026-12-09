@@ -49,7 +49,7 @@ let placeChain: Promise<unknown> = Promise.resolve();
 function withPlaceLock<T>(work: () => Promise<T>): Promise<T> {
 	const run = placeChain.then(work, work);
 	// 链条本身吞掉错误：每个调用方拿到的仍是自己的 reject
-	placeChain = run.catch(() => undefined);
+	placeChain = run.catch(() => void 0);
 	return run;
 }
 
@@ -75,7 +75,7 @@ export async function placeDownloadTask(task: DownloadTask): Promise<DownloadTas
 			const updated = await patchDownloadTask(task.taskId, {
 				state: 'done',
 				progress: 1,
-				message: undefined,
+				message: void 0,
 				placedEpisodeId: placed.episodeId,
 				...(placed.idMapPatch ? { idMapPatch: placed.idMapPatch } : {}),
 			});

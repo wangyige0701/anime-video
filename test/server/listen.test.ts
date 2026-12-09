@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import https from 'node:https';
 import http from 'node:http';
 import os from 'node:os';
@@ -17,7 +18,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	if (originalDataDirectory === undefined) {
+	if (isUndefined(originalDataDirectory)) {
 		delete process.env.ANIME_VIDEO_DATA_DIR;
 	} else {
 		process.env.ANIME_VIDEO_DATA_DIR = originalDataDirectory;

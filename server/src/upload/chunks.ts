@@ -116,7 +116,7 @@ async function appendChunk(
 			// 中途失败（超量、流中断）必须截回写前长度：`a` 模式是追加，
 			// 留着半片数据会让后续所有分片的偏移全部错位
 			if (!completed) {
-				await handle.truncate(actual).catch(() => undefined);
+				await handle.truncate(actual).catch(() => void 0);
 				session.received = actual;
 			}
 		}

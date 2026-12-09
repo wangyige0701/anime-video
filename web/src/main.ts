@@ -46,7 +46,7 @@ document.addEventListener('visibilitychange', () => {
 // store 缓存住旧 id（首屏「上次浏览」标注丢失、点历史打开旧 id 404），直到刷新页面才恢复。
 void getStorageDatabase()
 	.then((database) => applyPendingIdMap(database))
-	.catch(() => undefined)
+	.catch(() => void 0)
 	.finally(() => useLibraryStore().initialize());
 document.addEventListener('pagehide', () => void flushStorage());
 

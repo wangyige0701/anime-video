@@ -8,6 +8,7 @@
  * 页面只取两处：`a[href^="magnet:"]` 与 `/Home/PublishGroup/<id>`。不解析其它结构，
  * 站点改版时改动面最小；也**不把页面 HTML 返回给前端**。
  */
+import { isUndefined } from '@wang-yige/utils';
 import { requestTextWithRetry } from '~server/src/integrations/http';
 import { ensureAllowedBaseUrl, getMikanConfig } from './config';
 import { decodeXmlEntities, plainText } from './rss';
@@ -135,7 +136,7 @@ function findMagnet(html: string, expectedHash: string) {
 			return decoded;
 		}
 	}
-	return undefined;
+	return void 0;
 }
 
 /** 只认 `magnet:?xt=urn:btih:<40 hex>` 开头，后面可以带 `&tr=` 等参数 */
@@ -165,7 +166,7 @@ function findPublishGroup(html: string): MikanPublishGroup | undefined {
 	// 新版页面：字幕组只出现在 bangumi-info 行里，取到 `<` 之前的一段
 	const plain = html.match(/字幕组\s*[：:]\s*([^<]{1,80})/);
 	const name = plain ? plainText(plain[1]!, 60) : '';
-	return name ? { name } : undefined;
+	return name ? { name } : void 0;
 }
 
 /**
@@ -177,7 +178,7 @@ function findPublishGroup(html: string): MikanPublishGroup | undefined {
 function findBangumiId(html: string): number | undefined {
 	const match = html.match(/\/Home\/Bangumi\/(\d+)/) ?? html.match(/bangumiId=(\d+)/i);
 	const id = match ? Number(match[1]) : 0;
-	return Number.isInteger(id) && id > 0 ? id : undefined;
+	return Number.isInteger(id) && id > 0 ? id : void 0;
 }
 
 /** 只用 hash 拼的磁力：没有 tracker，依赖 DHT；UI 要提示「可能影响速度」 */
@@ -188,11 +189,11 @@ function fallback(hash: string): MikanResolvedSource {
 function readCache(key: string, now: number) {
 	const entry = cache.get(key);
 	if (!entry) {
-		return undefined;
+		return void 0;
 	}
 	if (entry.expiresAt <= now) {
 		cache.delete(key);
-		return undefined;
+		return void 0;
 	}
 	// 命中的条目移到队尾：Map 的迭代顺序就是淘汰顺序
 	cache.delete(key);
@@ -203,7 +204,7 @@ function readCache(key: string, now: number) {
 function writeCache(key: string, value: MikanResolvedSource, now: number) {
 	if (cache.size >= CACHE_MAX) {
 		const oldest = cache.keys().next().value;
-		if (oldest !== undefined) {
+		if (!isUndefined(oldest)) {
 			cache.delete(oldest);
 		}
 	}

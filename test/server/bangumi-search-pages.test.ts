@@ -283,7 +283,7 @@ describe('searchCandidates', () => {
 
 describe('normalizeBangumiSearchPages', () => {
 	it('缺省与非法值回退默认页数', () => {
-		expect(normalizeBangumiSearchPages(undefined)).toBe(DEFAULT_BANGUMI_SEARCH_PAGES);
+		expect(normalizeBangumiSearchPages(void 0)).toBe(DEFAULT_BANGUMI_SEARCH_PAGES);
 		expect(normalizeBangumiSearchPages(Number.NaN)).toBe(DEFAULT_BANGUMI_SEARCH_PAGES);
 		expect(normalizeBangumiSearchPages('3')).toBe(DEFAULT_BANGUMI_SEARCH_PAGES);
 	});

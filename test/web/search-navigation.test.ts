@@ -32,11 +32,11 @@ describe('planSearchNavigation', () => {
 
 	it('非搜索页清空关键词时不做任何跳转', () => {
 		expect(planSearchNavigation('Index', '')).toBeNull();
-		expect(planSearchNavigation(undefined, '')).toBeNull();
+		expect(planSearchNavigation(void 0, '')).toBeNull();
 	});
 
 	it('当前路由名缺失时按普通页面处理', () => {
-		expect(planSearchNavigation(undefined, '咒术')).toEqual({
+		expect(planSearchNavigation(void 0, '咒术')).toEqual({
 			kind: 'search',
 			keyword: '咒术',
 			replace: false,

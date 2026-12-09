@@ -205,7 +205,7 @@ describe('放送星期', () => {
 	});
 
 	it('未定档或格式不合法时缺失，不猜成周一', () => {
-		expect(weekdayOfDate(undefined)).toBeUndefined();
+		expect(weekdayOfDate(void 0)).toBeUndefined();
 		expect(weekdayOfDate('')).toBeUndefined();
 		expect(weekdayOfDate('2026-13-01')).toBeUndefined();
 		expect(weekdayOfDate('2026-1-5')).toBeUndefined();

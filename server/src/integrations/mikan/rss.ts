@@ -23,6 +23,7 @@
  *
  * 列表阶段**不解析磁力**：RSS 里根本没有磁力，只有条目页链接（见 `resolve.ts`）。
  */
+import { isUndefined } from '@wang-yige/utils';
 import { XMLParser } from 'fast-xml-parser';
 import { z } from 'zod';
 import { isAllowedMikanHost } from '~shared/download-defaults';
@@ -149,19 +150,19 @@ function readXml(xml: string): unknown {
 function toItem(entry: FeedItem): MikanItem | undefined {
 	const title = plainText(entry.title, 300);
 	if (!title) {
-		return undefined;
+		return void 0;
 	}
 	const url = pageUrlOf(entry.link);
 	if (!url) {
-		return undefined;
+		return void 0;
 	}
 	// 链接可能是外站（投毒/镜像），host 不在白名单就无法按 hash 拼地址，直接剔掉
 	if (!isAllowedMikanHost(url.hostname)) {
-		return undefined;
+		return void 0;
 	}
 	const hash = hashOf(url);
 	if (!hash) {
-		return undefined;
+		return void 0;
 	}
 
 	const sizeBytes = sizeOf(entry);
@@ -174,7 +175,7 @@ function toItem(entry: FeedItem): MikanItem | undefined {
 		pageUrl: url.toString(),
 		...(sizeBytes ? { sizeBytes } : {}),
 		...(publishedAt ? { publishedAt } : {}),
-		...(episodeNumber !== undefined ? { episodeNumber } : {}),
+		...(!isUndefined(episodeNumber) ? { episodeNumber } : {}),
 		...(groupName ? { groupName } : {}),
 	};
 }
@@ -183,18 +184,18 @@ function toItem(entry: FeedItem): MikanItem | undefined {
 function hashOf(url: URL): string | undefined {
 	const segments = url.pathname.split('/').filter(Boolean);
 	const last = segments.at(-1)?.toLowerCase();
-	return last && /^[a-f0-9]{40}$/.test(last) ? last : undefined;
+	return last && /^[a-f0-9]{40}$/.test(last) ? last : void 0;
 }
 
 function pageUrlOf(raw: string | undefined): URL | undefined {
 	if (!raw) {
-		return undefined;
+		return void 0;
 	}
 	try {
 		const url = new URL(raw);
-		return url.protocol === 'https:' || url.protocol === 'http:' ? url : undefined;
+		return url.protocol === 'https:' || url.protocol === 'http:' ? url : void 0;
 	} catch {
-		return undefined;
+		return void 0;
 	}
 }
 
@@ -218,7 +219,7 @@ function sizeOf(entry: FeedItem) {
 function viaDescription(description: string | undefined) {
 	const match = description?.match(/\[\s*([\d.]+)\s*([KMGT]B)\s*\]/i);
 	if (!match) {
-		return undefined;
+		return void 0;
 	}
 	const units: Record<string, number> = { KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 };
 	return Math.round(Number(match[1]) * (units[match[2]!.toUpperCase()] ?? 1));
@@ -233,11 +234,11 @@ function viaDescription(description: string | undefined) {
 function publishedAtOf(entry: FeedItem) {
 	const raw = entry.torrent?.pubDate ?? entry.pubDate;
 	if (!raw) {
-		return undefined;
+		return void 0;
 	}
 	const local = raw.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}(?:\.\d+)?)$/);
 	const date = new Date(local ? `${local[1]}T${local[2]}+08:00` : raw);
-	return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+	return Number.isNaN(date.getTime()) ? void 0 : date.toISOString();
 }
 
 /**
@@ -255,7 +256,7 @@ export function groupPrefixOf(title: string): string {
 
 /** 标题首段的字幕组名；没有前缀时不返回该字段（收藏层面的近似值，UI 可缺省） */
 function groupNameOf(title: string) {
-	return groupPrefixOf(title) || undefined;
+	return groupPrefixOf(title) || void 0;
 }
 
 /** `item` 只有一条时是对象，多条时是数组 */

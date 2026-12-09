@@ -42,7 +42,7 @@ describe('按动作与分桶隔离', () => {
 		const limiter = createRateLimiter({ limits: { imageDownload: 1, createSeries: 1 }, windowMs: WINDOW });
 		limiter.consume('imageDownload', 's1', 0);
 		// 图片下载用满了不该影响新建系列
-		expect(() => limiter.consume('createSeries', undefined, 0)).not.toThrow();
+		expect(() => limiter.consume('createSeries', void 0, 0)).not.toThrow();
 	});
 
 	it('不同系列各自计数', () => {

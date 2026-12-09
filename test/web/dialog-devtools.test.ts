@@ -28,12 +28,12 @@ describe('removeDevtoolsApp', () => {
 	});
 
 	it('没有安装 Devtools 时缓冲区不存在', () => {
-		expect(removeDevtoolsApp(undefined, app)).toBe(false);
+		expect(removeDevtoolsApp(void 0, app)).toBe(false);
 		expect(removeDevtoolsApp(null, app)).toBe(false);
 	});
 
 	it('条目里没有 descriptor 时跳过而不是抛错', () => {
-		const buffer: unknown[] = [[], [undefined]];
+		const buffer: unknown[] = [[], [void 0]];
 		expect(removeDevtoolsApp(buffer, app)).toBe(false);
 		expect(buffer).toHaveLength(2);
 	});

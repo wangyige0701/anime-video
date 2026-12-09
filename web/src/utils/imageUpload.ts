@@ -112,7 +112,7 @@ export async function uploadSeriesImages(
 			uploaded.push({ uploadId: created.uploadId, fileName: file.name });
 		} catch (error) {
 			if (uploadId) {
-				await deleteUploadSession(uploadId).catch(() => undefined);
+				await deleteUploadSession(uploadId).catch(() => void 0);
 			}
 			result.failed.push({ uploadId, fileName: file.name, message: messageOf(error, '上传失败') });
 		}
@@ -136,7 +136,7 @@ export async function uploadSeriesImages(
 		for (const item of uploaded) {
 			result.failed.push({ uploadId: item.uploadId, fileName: item.fileName, message });
 		}
-		await Promise.all(uploaded.map((item) => deleteUploadSession(item.uploadId).catch(() => undefined)));
+		await Promise.all(uploaded.map((item) => deleteUploadSession(item.uploadId).catch(() => void 0)));
 	}
 
 	return result;

@@ -368,7 +368,7 @@ async function search() {
 	loading.value = true;
 	error.value = '';
 	try {
-		const result = await searchSeasonSource(props.seasonId, keyword.value.trim() || undefined);
+		const result = await searchSeasonSource(props.seasonId, keyword.value.trim() || void 0);
 		items.value = result.items;
 		groupOrder.value = (result.groups ?? []).map((group) => group.name);
 		host.value = result.host || 'mikanime.tv';
@@ -472,7 +472,7 @@ async function rememberSource(resolved: SourceResolved, item: SourceItem) {
 		return;
 	}
 	await writeLastSource(props.seriesId, { subgroupId, groupName, providerId: 'mikan', baseUrl: '' }).catch(
-		() => undefined,
+		() => void 0,
 	);
 	await loadLastSource();
 }

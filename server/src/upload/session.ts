@@ -235,7 +235,7 @@ export function withUploadSessionLock<T>(uploadId: string, task: () => Promise<T
 	// 锁本身不抛出：否则 unhandled rejection；错误由 `next` 的调用方拿
 	locks.set(
 		uploadId,
-		next.catch(() => undefined),
+		next.catch(() => void 0),
 	);
 	return next;
 }

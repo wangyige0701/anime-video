@@ -82,7 +82,7 @@ export function createAria2Engine(options: Aria2Options): DownloadEngine {
 			const total = Number(detail.totalLength) || 0;
 			const completed = Number(detail.completedLength) || 0;
 			const progress = total > 0 ? Math.min(1, completed / total) : 0;
-			const savePath = detail.dir || undefined;
+			const savePath = detail.dir || void 0;
 
 			if (detail.status === 'complete') {
 				return { state: 'completed', progress: 1, ...(savePath ? { savePath } : {}) };

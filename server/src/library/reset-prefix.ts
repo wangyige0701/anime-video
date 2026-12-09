@@ -120,7 +120,7 @@ export function resetPrefixContent(raw: unknown, newPrefix: string): ResetPrefix
 
 		const mergedSeasons = remapList(item.mergedSeasonOrder, (id) => {
 			const owner = seasonOwners.get(id);
-			return owner ? makeEntityId(newPrefix, [owner.seriesName, owner.seasonName]) : undefined;
+			return owner ? makeEntityId(newPrefix, [owner.seriesName, owner.seasonName]) : void 0;
 		});
 		item.mergedSeasonOrder = mergedSeasons.list;
 		dropped += mergedSeasons.dropped;
@@ -181,7 +181,7 @@ function remapSeriesIds(value: unknown, names: Map<string, string>, prefix: stri
 	const list: string[] = [];
 	let dropped = 0;
 	for (const item of Array.isArray(value) ? value : []) {
-		const name = typeof item === 'string' ? names.get(item) : undefined;
+		const name = typeof item === 'string' ? names.get(item) : void 0;
 		if (name) {
 			list.push(makeEntityId(prefix, [name]));
 		} else {

@@ -54,7 +54,7 @@ describe('Host 头解析', () => {
 	});
 
 	it('缺失或畸形返回空串', () => {
-		expect(hostNameOf(undefined)).toBe('');
+		expect(hostNameOf(void 0)).toBe('');
 		expect(hostNameOf('')).toBe('');
 		expect(hostNameOf('[]:80')).toBe('');
 	});

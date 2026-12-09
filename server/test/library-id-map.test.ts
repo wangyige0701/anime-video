@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -11,7 +12,7 @@ async function makeRoot(name: string, content?: string) {
 	const root = path.join(os.tmpdir(), `anime-video-idmap-${process.pid}-${name}`);
 	await fs.rm(root, { recursive: true, force: true });
 	await fs.mkdir(path.join(root, '.data'), { recursive: true });
-	if (content !== undefined) {
+	if (!isUndefined(content)) {
 		await fs.writeFile(idMapFileOf(root), content, 'utf-8');
 	}
 	createdRoots.push(root);

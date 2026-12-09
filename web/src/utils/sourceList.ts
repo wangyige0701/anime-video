@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import type { SourceItem } from '@/api/source';
 
 /**
@@ -50,7 +51,7 @@ export function groupSourceItems(items: readonly SourceItem[], siteOrder: readon
 function compareGroups(a: SourceGroup, b: SourceGroup, rank: Map<string, number>) {
 	const rankA = rank.get(a.key);
 	const rankB = rank.get(b.key);
-	if (rankA !== undefined || rankB !== undefined) {
+	if (!isUndefined(rankA) || !isUndefined(rankB)) {
 		return (rankA ?? Number.MAX_SAFE_INTEGER) - (rankB ?? Number.MAX_SAFE_INTEGER);
 	}
 	const ungroupedA = a.key === UNGROUPED_LABEL ? 1 : 0;
@@ -135,5 +136,5 @@ export function formatSourceTime(iso?: string) {
 
 /** 集号文案：`EP 08`；没有集号时给「合集/其它」，不要显示 EP NaN */
 export function formatEpisodeLabel(item: SourceItem) {
-	return item.episodeNumber === undefined ? '合集 / 其它' : `EP ${String(item.episodeNumber).padStart(2, '0')}`;
+	return isUndefined(item.episodeNumber) ? '合集 / 其它' : `EP ${String(item.episodeNumber).padStart(2, '0')}`;
 }

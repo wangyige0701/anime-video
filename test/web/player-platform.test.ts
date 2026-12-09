@@ -38,7 +38,7 @@ function createDocumentStub(options: { hidden?: boolean } = {}) {
 }
 
 function createWakeLockStub() {
-	const release = vi.fn().mockResolvedValue(undefined);
+	const release = vi.fn().mockResolvedValue(void 0);
 	const addEventListener = vi.fn();
 	const request = vi.fn().mockResolvedValue({ released: false, release, addEventListener });
 	return { request, release, addEventListener };
@@ -57,20 +57,20 @@ afterEach(() => {
 describe('剪贴板适配', () => {
 	it('缺少 ClipboardItem 时判定为不支持', () => {
 		vi.stubGlobal('navigator', { clipboard: { write: vi.fn() } });
-		vi.stubGlobal('ClipboardItem', undefined);
+		vi.stubGlobal('ClipboardItem', void 0);
 		expect(playerClipboard.isImageSupported()).toBe(false);
 	});
 
 	it('不支持时抛出可读错误', async () => {
 		vi.stubGlobal('navigator', {});
-		vi.stubGlobal('ClipboardItem', undefined);
+		vi.stubGlobal('ClipboardItem', void 0);
 		await expect(playerClipboard.writeImage(new Blob(['x'], { type: 'image/png' }))).rejects.toThrow(
 			'当前环境不支持写入图片到剪贴板',
 		);
 	});
 
 	it('按 blob 类型写入剪贴板', async () => {
-		const write = vi.fn().mockResolvedValue(undefined);
+		const write = vi.fn().mockResolvedValue(void 0);
 		const items: Record<string, Blob>[] = [];
 		vi.stubGlobal('navigator', { clipboard: { write } });
 		vi.stubGlobal(
@@ -88,7 +88,7 @@ describe('剪贴板适配', () => {
 	});
 
 	it('blob 没有类型时按 png 写入', async () => {
-		const write = vi.fn().mockResolvedValue(undefined);
+		const write = vi.fn().mockResolvedValue(void 0);
 		const items: Record<string, Blob>[] = [];
 		vi.stubGlobal('navigator', { clipboard: { write } });
 		vi.stubGlobal(
@@ -106,7 +106,7 @@ describe('剪贴板适配', () => {
 
 describe('全屏适配', () => {
 	it('没有 document 时视为非全屏且不支持', () => {
-		vi.stubGlobal('document', undefined);
+		vi.stubGlobal('document', void 0);
 		expect(playerFullscreen.isActive()).toBe(false);
 		expect(playerFullscreen.isSupported()).toBe(false);
 	});
@@ -118,14 +118,14 @@ describe('全屏适配', () => {
 	});
 
 	it('非全屏时切入全屏', async () => {
-		const requestFullscreen = vi.fn().mockResolvedValue(undefined);
+		const requestFullscreen = vi.fn().mockResolvedValue(void 0);
 		vi.stubGlobal('document', createDocumentStub());
 		await playerFullscreen.toggle({ requestFullscreen } as unknown as HTMLElement);
 		expect(requestFullscreen).toHaveBeenCalledTimes(1);
 	});
 
 	it('全屏时退出全屏', async () => {
-		const exitFullscreen = vi.fn().mockResolvedValue(undefined);
+		const exitFullscreen = vi.fn().mockResolvedValue(void 0);
 		const doc = Object.assign(createDocumentStub(), { fullscreenElement: {}, exitFullscreen });
 		vi.stubGlobal('document', doc);
 		await playerFullscreen.toggle({ requestFullscreen: vi.fn() } as unknown as HTMLElement);
@@ -158,7 +158,7 @@ describe('页面生命周期适配', () => {
 	});
 
 	it('没有 document 时订阅返回空函数', async () => {
-		vi.stubGlobal('document', undefined);
+		vi.stubGlobal('document', void 0);
 		const lifecycle = await loadLifecycle();
 		const off = lifecycle.onHidden(vi.fn());
 		expect(typeof off).toBe('function');

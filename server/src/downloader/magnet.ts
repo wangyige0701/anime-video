@@ -12,7 +12,7 @@ const BTIH = /^urn:btih:([0-9a-f]{40})$/i;
 /** 取小写 infohash；不是合法 BT 磁力时返回 `undefined` */
 export function infohashOf(magnet: string): string | undefined {
 	if (!magnet.startsWith('magnet:')) {
-		return undefined;
+		return void 0;
 	}
 	// `magnet:?xt=…` 的查询串以 `?` 开头，去掉它才能按 `&` 分段取键
 	const query = magnet.slice('magnet:'.length).replace(/^\?/, '');
@@ -27,5 +27,5 @@ export function infohashOf(magnet: string): string | undefined {
 			return matched[1].toLowerCase();
 		}
 	}
-	return undefined;
+	return void 0;
 }

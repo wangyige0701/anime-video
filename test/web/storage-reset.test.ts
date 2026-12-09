@@ -56,7 +56,7 @@ describe('旧版浏览器存储重置', () => {
 	});
 
 	it('localStorage 不可用时静默返回', () => {
-		vi.stubGlobal('localStorage', undefined);
+		vi.stubGlobal('localStorage', void 0);
 		expect(() => resetObsoleteStorage()).not.toThrow();
 	});
 });

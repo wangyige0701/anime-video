@@ -192,14 +192,14 @@ export async function moveIntoPlace(source: string, target: string) {
 		const [sourceStats, targetStats] = await Promise.all([fs.stat(source), fs.stat(target)]);
 		if (sourceStats.size !== targetStats.size) {
 			// 大小不符说明拷贝被截断：删掉残片，源文件保留，用户还能重试
-			await fs.rm(target, { force: true }).catch(() => undefined);
+			await fs.rm(target, { force: true }).catch(() => void 0);
 			throw new ApiError(
 				Status.InternalServerError,
 				'跨盘拷贝后大小不符，已保留源文件',
 				'跨盘拷贝后大小不符，已保留源文件',
 			);
 		}
-		await fs.rm(source, { force: true }).catch(() => undefined);
+		await fs.rm(source, { force: true }).catch(() => void 0);
 	}
 }
 

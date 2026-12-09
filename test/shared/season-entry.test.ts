@@ -18,7 +18,7 @@ describe('季条目与挂靠纯函数', () => {
 
 	it('normalizeSubjectIds 只留正整数，去重但保留顺序', () => {
 		expect(normalizeSubjectIds([12345, 12345, 0, -1, 'abc', 3.5, null, 67890])).toEqual([12345, 67890]);
-		expect(normalizeSubjectIds(undefined)).toEqual([]);
+		expect(normalizeSubjectIds(void 0)).toEqual([]);
 		expect(normalizeSubjectIds('12345')).toEqual([]);
 		expect(normalizeSubjectIds([5, 3, 5])).toEqual([5, 3]);
 	});

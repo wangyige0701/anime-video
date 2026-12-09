@@ -20,6 +20,7 @@
  * 番剧页约 293 KB，携带推荐位与移动版重复结构；解析失败（劫持页、站点改版）返回空数组，
  * 调用方降级成「按标题前缀分组」，不会让整个搜索失败。
  */
+import { isUndefined } from '@wang-yige/utils';
 import { requestTextWithRetry } from '~server/src/integrations/http';
 import type { MikanConfig } from './config';
 import { decodeXmlEntities, groupPrefixOf, plainText } from './rss';
@@ -155,7 +156,7 @@ function writeCache(key: string, groups: MikanSubgroup[], now: number) {
 	cache.set(key, { expiresAt: now + CACHE_TTL_MS, groups });
 	while (cache.size > CACHE_MAX) {
 		const oldest = cache.keys().next().value;
-		if (oldest === undefined) {
+		if (isUndefined(oldest)) {
 			break;
 		}
 		cache.delete(oldest);

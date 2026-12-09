@@ -335,7 +335,7 @@ async function abandon() {
 	if (uploadId) {
 		const id = uploadId;
 		uploadId = '';
-		await deleteUploadSession(id).catch(() => undefined);
+		await deleteUploadSession(id).catch(() => void 0);
 	}
 	if (file.value) {
 		forgetPending(props.seasonId, file.value.name, file.value.size, props.replaceEpisodeId);

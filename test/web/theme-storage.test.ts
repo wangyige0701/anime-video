@@ -12,7 +12,7 @@ describe('parseTheme', () => {
 
 	it('空值回落到 null', () => {
 		expect(parseTheme(null)).toBeNull();
-		expect(parseTheme(undefined)).toBeNull();
+		expect(parseTheme(void 0)).toBeNull();
 		expect(parseTheme('')).toBeNull();
 	});
 

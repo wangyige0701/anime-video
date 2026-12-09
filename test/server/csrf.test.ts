@@ -68,7 +68,7 @@ describe('CSRF 令牌', () => {
 
 	it('空值、缺段与非法时间戳被拒绝', () => {
 		expect(verifyCsrfToken(secret, '')).toBe(false);
-		expect(verifyCsrfToken(secret, undefined)).toBe(false);
+		expect(verifyCsrfToken(secret, void 0)).toBe(false);
 		expect(verifyCsrfToken(secret, 'abc')).toBe(false);
 		expect(verifyCsrfToken(secret, 'zz.abc.def')).toBe(false);
 		expect(verifyCsrfToken(secret, '.abc.def')).toBe(false);
@@ -145,7 +145,7 @@ describe('isAllowedSource', () => {
 	});
 
 	it('没有来源头时放行，交给令牌校验', () => {
-		expect(isAllowedSource(undefined, `localhost:${SERVER_PORT}`)).toBe(true);
+		expect(isAllowedSource(void 0, `localhost:${SERVER_PORT}`)).toBe(true);
 		expect(isAllowedSource('', `localhost:${SERVER_PORT}`)).toBe(true);
 	});
 });

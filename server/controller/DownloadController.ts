@@ -126,12 +126,12 @@ export class DownloadController {
 		const updated = await patchDownloadTask(taskId, {
 			state: 'created',
 			progress: 0,
-			message: undefined,
+			message: void 0,
 			...(added.taskId !== task.engineTaskId ? { engineTaskId: added.taskId } : {}),
 			retryCount: task.retryCount + 1,
 		});
 		ctx.log.info({ event: 'download.task.retried', taskId, engine: engine.kind }, 'Download task retried');
-		return ctx.Success(updated ? toTaskView(updated) : undefined);
+		return ctx.Success(updated ? toTaskView(updated) : void 0);
 	}
 
 	/**
@@ -153,10 +153,10 @@ export class DownloadController {
 			const message = '失败的任务不能标记完成：请先重试，或放弃后重新添加';
 			throw new ApiError(Status.Failed, message, message);
 		}
-		const updated = await patchDownloadTask(taskId, { state: 'completed', progress: 1, message: undefined });
+		const updated = await patchDownloadTask(taskId, { state: 'completed', progress: 1, message: void 0 });
 		ctx.log.info({ event: 'download.task.marked', taskId }, 'Download task marked complete');
 		if (!updated) {
-			return ctx.Success(undefined);
+			return ctx.Success(void 0);
 		}
 		// 标记完成意味着「文件已经在季目录里了」，顺手入库；失败只落在任务的 message 上，
 		// 不把「下载完成」这个事实变成一次失败响应
@@ -169,7 +169,7 @@ export class DownloadController {
 			);
 		}
 		const latest = await findDownloadTask(taskId);
-		return ctx.Success(latest ? toTaskView(latest) : undefined);
+		return ctx.Success(latest ? toTaskView(latest) : void 0);
 	}
 
 	/**
@@ -187,7 +187,7 @@ export class DownloadController {
 		await placeDownloadTask(task);
 		const latest = await findDownloadTask(taskId);
 		ctx.log.info({ event: 'download.task.placed', taskId }, 'Download task placed');
-		return ctx.Success(latest ? toTaskView(latest) : undefined);
+		return ctx.Success(latest ? toTaskView(latest) : void 0);
 	}
 
 	/**

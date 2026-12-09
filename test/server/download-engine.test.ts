@@ -103,7 +103,7 @@ describe('下载器地址校验', () => {
 	it('地址归一化去掉结尾斜杠，空白视为未配置', () => {
 		expect(normalizeEngineUrl(' http://127.0.0.1:8080/// ')).toBe('http://127.0.0.1:8080');
 		expect(normalizeEngineUrl('')).toBe('');
-		expect(normalizeEngineUrl(undefined)).toBe('');
+		expect(normalizeEngineUrl(void 0)).toBe('');
 	});
 });
 

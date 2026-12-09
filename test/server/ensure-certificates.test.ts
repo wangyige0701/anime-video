@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -16,12 +17,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	if (originalDataDirectory === undefined) {
+	if (isUndefined(originalDataDirectory)) {
 		delete process.env.ANIME_VIDEO_DATA_DIR;
 	} else {
 		process.env.ANIME_VIDEO_DATA_DIR = originalDataDirectory;
 	}
-	if (originalDesktop === undefined) {
+	if (isUndefined(originalDesktop)) {
 		delete process.env.ANIME_VIDEO_DESKTOP;
 	} else {
 		process.env.ANIME_VIDEO_DESKTOP = originalDesktop;

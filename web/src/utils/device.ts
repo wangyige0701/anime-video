@@ -43,7 +43,7 @@ export const NARROW_VIEWPORT_QUERY = `(max-width: ${MOBILE_BREAKPOINT}px)`;
  * `@vueuse/core` 模块加载那一刻，测试里后桩的 window 就赶不上；这里按本模块导入时
  * 的全局对象取，应用与测试看到的是同一个。
  */
-const browserWindow = typeof window === 'undefined' ? undefined : window;
+const browserWindow = typeof window === 'undefined' ? void 0 : window;
 
 const coarsePointer = useMediaQuery(COARSE_POINTER_QUERY, { window: browserWindow });
 

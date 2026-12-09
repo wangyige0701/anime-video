@@ -121,7 +121,7 @@ function connect(endpoint: string, input: Omit<ManagerRequest, 'version' | 'requ
 			}
 			try {
 				const response = managerResponseSchema.parse(JSON.parse(buffer.slice(0, newline)));
-				finish(undefined, response);
+				finish(void 0, response);
 			} catch (error) {
 				finish(error instanceof Error ? error : new Error(String(error)));
 			}

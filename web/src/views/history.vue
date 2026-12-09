@@ -118,7 +118,7 @@ async function handleBulkRemove() {
 function cancelClearConfirm() {
 	if (clearTimer) {
 		clearTimeout(clearTimer);
-		clearTimer = undefined;
+		clearTimer = void 0;
 	}
 	clearing.value = false;
 }
@@ -134,7 +134,7 @@ function handleClear() {
 		clearing.value = true;
 		clearTimer = setTimeout(() => {
 			clearing.value = false;
-			clearTimer = undefined;
+			clearTimer = void 0;
 		}, 4000);
 		return;
 	}

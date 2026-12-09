@@ -1,5 +1,5 @@
 import type Koa from 'koa';
-import { createPromise } from '@wang-yige/utils';
+import { isUndefined, createPromise } from '@wang-yige/utils';
 import { Context, Controller, HttpMethod, ResponseHeader, Singleton } from 'koa-use-decorator-router';
 import { Status } from '~shared/http-status';
 import { ServerRoot } from '~shared/server-route-config';
@@ -78,7 +78,7 @@ export class EventsController {
 			);
 			// 补发当前状态；进度类型在结束时会发 null，这里同样补发，前端据此收起进度
 			const latest = eventBus.latestOf(type);
-			if (latest !== undefined) {
+			if (!isUndefined(latest)) {
 				write(`event: ${type}\ndata: ${JSON.stringify(latest)}\n\n`);
 			}
 		}

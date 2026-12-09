@@ -64,7 +64,7 @@ function reject(message: string): never {
 
 /** 容器不认或扩展名不在白名单：文件本身有问题，重试同一份文件没有意义，清掉临时文件 */
 export async function discardVideoPart(session: UploadSession, message: string): Promise<never> {
-	await fs.rm(session.partPath, { force: true }).catch(() => undefined);
+	await fs.rm(session.partPath, { force: true }).catch(() => void 0);
 	dropUploadSession(session.uploadId);
 	return reject(message);
 }

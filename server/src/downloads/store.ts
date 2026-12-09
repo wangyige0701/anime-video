@@ -20,6 +20,7 @@
  * 定时器要维护的东西（进程重启恢复、TTL 判死、订阅者计数启停、空转开销）远多于它带来的
  * 便利，而这个功能本来就允许「下完了自己点一下」。
  */
+import { isUndefined } from '@wang-yige/utils';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Status } from '~shared/http-status';
@@ -189,14 +190,14 @@ export async function patchDownloadTask(
 	const data = await file.read();
 	const task = data.tasks.find((item) => item.taskId === taskId);
 	if (!task) {
-		return undefined;
+		return void 0;
 	}
-	const nextProgress = patch.progress === undefined ? task.progress : Math.round(clamp01(patch.progress) * 100) / 100;
+	const nextProgress = isUndefined(patch.progress) ? task.progress : Math.round(clamp01(patch.progress) * 100) / 100;
 	const changed =
-		(patch.state !== undefined && patch.state !== task.state) ||
-		(patch.message !== undefined && patch.message !== task.message) ||
-		(patch.placedEpisodeId !== undefined && patch.placedEpisodeId !== task.placedEpisodeId) ||
-		(patch.retryCount !== undefined && patch.retryCount !== task.retryCount) ||
+		(!isUndefined(patch.state) && patch.state !== task.state) ||
+		(!isUndefined(patch.message) && patch.message !== task.message) ||
+		(!isUndefined(patch.placedEpisodeId) && patch.placedEpisodeId !== task.placedEpisodeId) ||
+		(!isUndefined(patch.retryCount) && patch.retryCount !== task.retryCount) ||
 		nextProgress !== task.progress;
 	if (!changed) {
 		return task;

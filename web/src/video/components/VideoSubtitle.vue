@@ -29,7 +29,7 @@
 									type="button"
 									class="subtitle-track-item"
 									:class="{ 'is-active': isActiveTrack(track.id) }"
-									:aria-current="isActiveTrack(track.id) ? 'true' : undefined"
+									:aria-current="isActiveTrack(track.id) ? 'true' : void 0"
 									@click.stop="playerStore.setSeasonSubtitleTrack(track.id)"
 								>
 									<span class="subtitle-track-indicator">

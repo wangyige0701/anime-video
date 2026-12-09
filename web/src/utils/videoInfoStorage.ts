@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import { getStorageDatabase, STORAGE_TABLE, type StorageRow } from '@/storage';
 
 interface SettingRow extends StorageRow {
@@ -177,7 +178,7 @@ export class VideoInfoStorage {
 		}
 		const next = { ...row };
 		delete next[key];
-		if (next.subtitleTrack === undefined) {
+		if (isUndefined(next.subtitleTrack)) {
 			return await table.delete(keyValue);
 		}
 		return await table.set(next);
@@ -195,7 +196,7 @@ export class VideoInfoStorage {
 		}
 		const next = { ...row };
 		delete next[key];
-		if (next.currentTime === undefined) {
+		if (isUndefined(next.currentTime)) {
 			return await table.delete(keyValue);
 		}
 		return await table.set(next);

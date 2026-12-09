@@ -61,7 +61,7 @@ describe('AI 客户端', () => {
 
 	it('接口拒绝 thinking 参数时剥离后重试', async () => {
 		mocks.requestJsonWithRetry
-			.mockResolvedValueOnce({ status: 400, headers: {}, raw: 'unsupported thinking', data: undefined })
+			.mockResolvedValueOnce({ status: 400, headers: {}, raw: 'unsupported thinking', data: void 0 })
 			.mockResolvedValueOnce(ok('{"a":1}'));
 		const result = await chatJson([{ role: 'user', content: 'hi' }]);
 		expect(result.content).toBe('{"a":1}');
@@ -71,8 +71,8 @@ describe('AI 客户端', () => {
 
 	it('接口同时拒绝 response_format 时继续剥离', async () => {
 		mocks.requestJsonWithRetry
-			.mockResolvedValueOnce({ status: 400, headers: {}, raw: 'bad thinking', data: undefined })
-			.mockResolvedValueOnce({ status: 400, headers: {}, raw: 'bad response_format', data: undefined })
+			.mockResolvedValueOnce({ status: 400, headers: {}, raw: 'bad thinking', data: void 0 })
+			.mockResolvedValueOnce({ status: 400, headers: {}, raw: 'bad response_format', data: void 0 })
 			.mockResolvedValueOnce(ok('{"a":1}'));
 		const result = await chatJson([{ role: 'user', content: 'hi' }]);
 		expect(result.content).toBe('{"a":1}');

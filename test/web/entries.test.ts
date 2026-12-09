@@ -49,7 +49,7 @@ describe('normalizeDisplayMode', () => {
 		expect(normalizeDisplayMode('series')).toBe('series');
 		expect(normalizeDisplayMode('grid')).toBe('series');
 		expect(normalizeDisplayMode(null)).toBe('series');
-		expect(normalizeDisplayMode(undefined)).toBe('series');
+		expect(normalizeDisplayMode(void 0)).toBe('series');
 	});
 });
 

@@ -9,6 +9,7 @@
  * 之所以把「未下载」也放进同一个序列，是因为用户排的是最终顺序：如果远程图先单独
  * 放一边、下载完再追加，顺序就不可控了。这里只做纯数据转换，下载与写入都在调用方。
  */
+import { isUndefined } from '@wang-yige/utils';
 import type {
 	BangumiApplyInput,
 	BangumiImageSize,
@@ -213,7 +214,7 @@ export function collectDownloadGroups(
 	for (const [nodeKey, picks] of Object.entries(picksByNode)) {
 		const seriesId = seriesIdOf(nodeKey);
 		for (const pick of picks) {
-			if (pick.source !== 'remote' || pick.subjectId === undefined || !pick.size) {
+			if (pick.source !== 'remote' || isUndefined(pick.subjectId) || !pick.size) {
 				continue;
 			}
 			const key = `${seriesId}|${pick.size}`;

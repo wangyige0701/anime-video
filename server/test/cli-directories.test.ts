@@ -53,8 +53,8 @@ describe('directory CLI argument validation', () => {
 		seriesMock.getDirectories
 			.mockResolvedValueOnce([configuredDirectory])
 			.mockResolvedValueOnce([configuredDirectory, normalizedDirectory]);
-		seriesMock.addDirectories.mockResolvedValue(undefined);
-		seriesMock.updateSeries.mockResolvedValue(undefined);
+		seriesMock.addDirectories.mockResolvedValue(void 0);
+		seriesMock.updateSeries.mockResolvedValue(void 0);
 		vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
 		try {
@@ -73,7 +73,7 @@ describe('directory CLI argument validation', () => {
 	it('保存完整目录数组的排序结果', async () => {
 		const directories = [path.resolve('first'), path.resolve('second')];
 		seriesMock.getDirectories.mockResolvedValue(directories);
-		seriesMock.sortDirectories.mockResolvedValue(undefined);
+		seriesMock.sortDirectories.mockResolvedValue(void 0);
 		vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
 		const program = new Command();

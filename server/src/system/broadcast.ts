@@ -90,7 +90,7 @@ export class SystemInfoBroadcaster {
 		this.running = false;
 		if (this.timer) {
 			clearTimeout(this.timer);
-			this.timer = undefined;
+			this.timer = void 0;
 		}
 	}
 
@@ -110,7 +110,7 @@ export class SystemInfoBroadcaster {
 			// 失败也继续排下一轮：偶发一次读不到指标，不该让状态栏永久停更
 			if (this.running) {
 				this.timer = setTimeout(() => {
-					this.timer = undefined;
+					this.timer = void 0;
 					void this.collectAndBroadcast();
 				}, SYSTEM_INFO_INTERVAL_MS);
 			}

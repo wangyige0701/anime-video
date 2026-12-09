@@ -169,7 +169,7 @@ describe('匹配与预览的取值', () => {
 
 	it('预览里取第一季；没有季时返回 null', () => {
 		expect(seasonOfPreview(toSeriesPreviewResult(serverPreview))?.seasonId).toBe('season-2');
-		const empty = toSeriesPreviewResult({ ...serverPreview, season: undefined as never });
+		const empty = toSeriesPreviewResult({ ...serverPreview, season: void 0 as never });
 		expect(seasonOfPreview({ ...empty, seasons: [] })).toBeNull();
 	});
 });

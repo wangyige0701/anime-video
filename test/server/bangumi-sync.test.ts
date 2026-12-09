@@ -60,7 +60,7 @@ describe('描述与日期解析', () => {
 	});
 
 	it('空描述返回空串', () => {
-		expect(stripSummary(undefined)).toBe('');
+		expect(stripSummary(void 0)).toBe('');
 		expect(stripSummary('   ')).toBe('');
 	});
 
@@ -70,7 +70,7 @@ describe('描述与日期解析', () => {
 	});
 
 	it('无法解析或月份越界时返回 null', () => {
-		expect(parseDate(undefined)).toBeNull();
+		expect(parseDate(void 0)).toBeNull();
 		expect(parseDate('未定档')).toBeNull();
 		expect(parseDate('2024-13-01')).toBeNull();
 	});
@@ -261,7 +261,7 @@ describe('normalizeHint', () => {
 		expect(normalizeHint('  ')).toBeUndefined();
 		expect(normalizeHint('')).toBeUndefined();
 		expect(normalizeHint(null)).toBeUndefined();
-		expect(normalizeHint(undefined)).toBeUndefined();
+		expect(normalizeHint(void 0)).toBeUndefined();
 	});
 
 	it('保留说明正文并去掉首尾空白', () => {

@@ -29,7 +29,7 @@ describe('蜜柑基址校验', () => {
 	it('基址归一化去掉结尾斜杠，空值回落默认域名', () => {
 		expect(normalizeMikanBaseUrl(' https://mikanani.me/// ')).toBe('https://mikanani.me');
 		expect(normalizeMikanBaseUrl('')).toBe('https://mikanime.tv');
-		expect(normalizeMikanBaseUrl(undefined)).toBe('https://mikanime.tv');
+		expect(normalizeMikanBaseUrl(void 0)).toBe('https://mikanime.tv');
 	});
 
 	it('设置补丁里的下载段接受合法值', () => {

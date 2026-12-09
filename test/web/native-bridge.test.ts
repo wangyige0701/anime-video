@@ -221,7 +221,7 @@ describe('剪贴板走原生桥', () => {
 	});
 
 	it('原生写入失败时退回浏览器 API', async () => {
-		const write = vi.fn().mockResolvedValue(undefined);
+		const write = vi.fn().mockResolvedValue(void 0);
 		stubWindow({
 			saveImage: () => '{"ok":false,"message":"no permission"}',
 			keepScreenOn: () => '{"ok":true}',
@@ -271,7 +271,7 @@ describe('屏幕常亮走原生桥', () => {
 	it('桥拒绝时退回 Wake Lock', async () => {
 		const request = vi.fn().mockResolvedValue({
 			released: false,
-			release: vi.fn().mockResolvedValue(undefined),
+			release: vi.fn().mockResolvedValue(void 0),
 			addEventListener: vi.fn(),
 		});
 		stubWindow({

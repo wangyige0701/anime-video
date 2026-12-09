@@ -1,6 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
+import { isUndefined, createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
 import type { Season as ISeason, SeasonIndexItem, SeasonStoreStruct } from '~types/videos';
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
@@ -397,22 +397,22 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	 * 图集不在这里写：`updateImages()` 是单独入口，避免两条写路径、两套校验。
 	 */
 	public async updateProfile(patch: SeasonProfilePatch) {
-		if (patch.title !== undefined) {
+		if (!isUndefined(patch.title)) {
 			await this.write('title', patch.title.trim() || this.seasonName);
 		}
-		if (patch.description !== undefined) {
+		if (!isUndefined(patch.description)) {
 			await this.write('description', patch.description);
 		}
-		if (patch.date !== undefined) {
+		if (!isUndefined(patch.date)) {
 			await this.write('date', patch.date ? [patch.date.year, patch.date.month] : []);
 		}
-		if (patch.types !== undefined) {
+		if (!isUndefined(patch.types)) {
 			await this.write('types', [...new Set(patch.types)]);
 		}
-		if (patch.status !== undefined) {
+		if (!isUndefined(patch.status)) {
 			await this.write('status', patch.status);
 		}
-		if (patch.subjectIds !== undefined) {
+		if (!isUndefined(patch.subjectIds)) {
 			await this.write('subjectIds', normalizeSubjectIds(patch.subjectIds));
 		}
 	}

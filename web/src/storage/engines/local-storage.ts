@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import { StorageEngine } from '@/storage/engine';
 import type { ParsedStorageSchema } from '@/storage/schema-parser';
 import type { StorageRow } from '@/storage/types';
@@ -52,7 +53,7 @@ export class LocalStorageStorageEngine extends StorageEngine {
 		const indexByKey = new Map(current.map((row, index) => [row.key, index]));
 		for (const row of rows) {
 			const index = indexByKey.get(row.key);
-			if (index === undefined) {
+			if (isUndefined(index)) {
 				indexByKey.set(row.key, current.length);
 				current.push(row);
 			} else {

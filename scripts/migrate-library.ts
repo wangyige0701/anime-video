@@ -527,13 +527,13 @@ function convertSeries(plan: RootPlan, item: LegacySeries, maps: GlobalMaps, pre
 
 	const mergedIds: string[] = [];
 	for (const oldId of item.mergedIds ?? []) {
-		const next = maps.series.get(oldId) ?? (maps.v2.series.has(oldId) ? oldId : undefined);
+		const next = maps.series.get(oldId) ?? (maps.v2.series.has(oldId) ? oldId : void 0);
 		if (next) mergedIds.push(next);
 		else report.dropped.push({ field: 'mergedIds', value: oldId });
 	}
 	const mergedSeasonOrder: string[] = [];
 	for (const oldId of item.mergedSeasonOrder ?? []) {
-		const next = maps.seasons.get(oldId) ?? (maps.v2.seasons.has(oldId) ? oldId : undefined);
+		const next = maps.seasons.get(oldId) ?? (maps.v2.seasons.has(oldId) ? oldId : void 0);
 		if (next) mergedSeasonOrder.push(next);
 		else report.dropped.push({ field: 'mergedSeasonOrder', value: oldId });
 	}
@@ -1094,7 +1094,7 @@ function mapOrderKeys(value: unknown, prefixToRoot: Map<string, string>, prepare
 		}
 		const root = prefixToRoot.get(prefix);
 		// 前缀不在本次范围内（跨库合并的另一个库）：无从得知它的移动结果，原样保留
-		const refMap = root ? prepared.find((entry) => entry.plan.root === root)?.refMaps.get(seriesName) : undefined;
+		const refMap = root ? prepared.find((entry) => entry.plan.root === root)?.refMaps.get(seriesName) : void 0;
 		const next = refMap?.get(reference) ?? refMap?.get(path.basename(reference));
 		if (!next) return key;
 		return `${prefix}/${seriesName}/${next}`;
@@ -1178,7 +1178,7 @@ async function assertServiceStopped(options: MigrationOptions) {
 	}
 	try {
 		const { request } = await import('../server/cli/manager/client');
-		const result = await request('status', undefined, []);
+		const result = await request('status', void 0, []);
 		const running = (result.services ?? []).filter(
 			(service: { state?: string }) => service.state === 'running' || service.state === 'starting',
 		);

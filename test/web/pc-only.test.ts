@@ -13,7 +13,7 @@ describe('手持设备判定', () => {
 	});
 
 	it('没有 navigator 时按电脑处理', async () => {
-		vi.stubGlobal('navigator', undefined);
+		vi.stubGlobal('navigator', void 0);
 		const { isHandheldDevice } = await import('@/utils/device');
 		expect(isHandheldDevice()).toBe(false);
 	});

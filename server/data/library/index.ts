@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -238,7 +239,7 @@ function isEmptyLibraryFile(raw: unknown) {
 	}
 	const record = raw as Record<string, unknown>;
 	// 版本高于支持值时必须走「拒绝加载」，不能被当成空库覆盖：那可能是新版本写的文件。
-	if (record.version !== undefined && record.version !== LIBRARY_VERSION) {
+	if (!isUndefined(record.version) && record.version !== LIBRARY_VERSION) {
 		return false;
 	}
 	return Array.isArray(record.series) && record.series.length === 0;
@@ -482,7 +483,7 @@ export class LibraryRoot {
 				return library;
 			}
 		}
-		return undefined;
+		return void 0;
 	}
 
 	private static collectLoadedPrefixes() {

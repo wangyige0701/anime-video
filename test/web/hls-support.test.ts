@@ -33,7 +33,7 @@ afterEach(() => {
 
 describe('isMSESupported', () => {
 	it('没有 self 时视为不支持', () => {
-		stubSelf(undefined);
+		stubSelf(void 0);
 		expect(isMSESupported()).toBe(false);
 	});
 

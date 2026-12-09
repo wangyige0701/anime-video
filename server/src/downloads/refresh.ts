@@ -72,7 +72,7 @@ async function sampleTask(
 			const updated = await patchDownloadTask(task.taskId, {
 				state: 'completed',
 				progress: 1,
-				message: undefined,
+				message: void 0,
 			});
 			outcome.completed.push(task.taskId);
 			// 下完就顺手入库：用户点一次刷新得到「已入库」，而不是再点第二个按钮。

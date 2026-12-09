@@ -170,7 +170,7 @@ function findPrefixConflicts(rows: RootRow[]) {
 
 /** 磁盘系列目录与配置系列的差异（v1 只报磁盘数，不解读旧格式内容） */
 async function countDiskSeries(root: string, state: string) {
-	const empty = { diskSeries: undefined, onlyConfigured: undefined, onlyDisk: undefined };
+	const empty = { diskSeries: void 0, onlyConfigured: void 0, onlyDisk: void 0 };
 	if (!root) {
 		return empty;
 	}
@@ -184,7 +184,7 @@ async function countDiskSeries(root: string, state: string) {
 		return empty;
 	}
 	if (state !== 'v2') {
-		return { diskSeries: diskNames.size, onlyConfigured: undefined, onlyDisk: undefined };
+		return { diskSeries: diskNames.size, onlyConfigured: void 0, onlyDisk: void 0 };
 	}
 	try {
 		const { libraryFileOf } = await getPaths();
@@ -202,7 +202,7 @@ async function countDiskSeries(root: string, state: string) {
 			onlyDisk: [...diskNames].filter((name) => !configured.has(name)).length,
 		};
 	} catch {
-		return { diskSeries: diskNames.size, onlyConfigured: undefined, onlyDisk: undefined };
+		return { diskSeries: diskNames.size, onlyConfigured: void 0, onlyDisk: void 0 };
 	}
 }
 
@@ -355,7 +355,7 @@ async function assertServiceStopped() {
 	const { request } = await import('~server/cli/manager/client');
 	let running = false;
 	try {
-		const result = await request('status', undefined, []);
+		const result = await request('status', void 0, []);
 		running = (result.services ?? []).some(
 			(service: { state?: string }) => service.state === 'running' || service.state === 'starting',
 		);

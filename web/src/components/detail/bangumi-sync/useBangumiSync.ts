@@ -407,7 +407,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	/** 退订进度事件并清空状态：请求结束（成功或失败）都不该再显示「正在查第几页」 */
 	function stopProgressWatcher() {
 		unsubscribeProgress?.();
-		unsubscribeProgress = undefined;
+		unsubscribeProgress = void 0;
 		progress.value = null;
 	}
 

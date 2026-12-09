@@ -10,7 +10,7 @@
 							type="button"
 							class="episode-item"
 							:class="{ 'is-active': isActiveEpisode(episode) }"
-							:aria-current="isActiveEpisode(episode) ? 'true' : undefined"
+							:aria-current="isActiveEpisode(episode) ? 'true' : void 0"
 							@click.stop="selectEpisode(episode)"
 						>
 							<span class="episode-indicator">

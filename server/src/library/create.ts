@@ -8,6 +8,7 @@
  * 目录名永远只是一个**名字**：真正的路径由 `resolveCreateTarget()` 用「已授权的父目录 + 规范化名」
  * 拼出来，调用方给不出绝对路径，也就没有路径穿越的入口。
  */
+import { isUndefined } from '@wang-yige/utils';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Status } from '~shared/http-status';
@@ -130,7 +131,7 @@ async function resolveProfile(profile: SeasonCreateProfile | undefined, subjectI
 /** `YYYY-MM-DD` → `{ year, month }`；解析不出来就不写（新建时不猜年份） */
 function datePatchOf(value?: string) {
 	const parsed = parseDate(value);
-	return parsed ? { year: parsed[0], month: parsed[1] } : undefined;
+	return parsed ? { year: parsed[0], month: parsed[1] } : void 0;
 }
 
 /**
@@ -144,10 +145,10 @@ async function applyProfile(season: Season, profile: SeasonCreateProfile | undef
 	if (profile?.title) {
 		patch.title = profile.title;
 	}
-	if (profile?.description !== undefined) {
+	if (!isUndefined(profile?.description)) {
 		patch.description = profile.description;
 	}
-	if (profile?.date !== undefined) {
+	if (!isUndefined(profile?.date)) {
 		patch.date = profile.date;
 	}
 	if (profile?.types?.length) {
@@ -312,7 +313,7 @@ export async function createSeries(input: SeriesCreateInput, log: (message: stri
 		if (seriesProfile?.title) {
 			await series.updateTitle(seriesProfile.title);
 		}
-		if (seriesProfile?.description !== undefined) {
+		if (!isUndefined(seriesProfile?.description)) {
 			await series.updateDescription(seriesProfile.description);
 		}
 		if (seriesProfile?.date) {

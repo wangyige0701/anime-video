@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import dgram from 'node:dgram';
 import type { RemoteInfo } from 'node:dgram';
 import { buildAnnouncement } from './identity';
@@ -106,7 +107,7 @@ export function createDiscoveryService(options: DiscoveryServiceOptions = {}): D
 function allowReply(lastReplyAt: Map<string, number>, address: string, intervalMs: number) {
 	const now = Date.now();
 	const last = lastReplyAt.get(address);
-	if (last !== undefined && now - last < intervalMs) {
+	if (!isUndefined(last) && now - last < intervalMs) {
 		return false;
 	}
 	if (lastReplyAt.size >= MAX_SOURCES) {

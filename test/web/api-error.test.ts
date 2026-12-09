@@ -43,7 +43,7 @@ describe('getPlainErrorMessage', () => {
 
 	it('Should ignore null and primitive inputs', () => {
 		expect(getPlainErrorMessage(null)).toBe('');
-		expect(getPlainErrorMessage(undefined)).toBe('');
+		expect(getPlainErrorMessage(void 0)).toBe('');
 		expect(getPlainErrorMessage('boom')).toBe('');
 	});
 });

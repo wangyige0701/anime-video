@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import type { SeriesStoreStruct } from '~types/videos';
 import { isIdPrefix } from './ids';
 
@@ -50,7 +51,7 @@ export function decodeLibrary(raw: unknown): LibraryFile {
 	}
 	const record = raw as Record<string, unknown>;
 	const version = record.version;
-	if (version !== undefined) {
+	if (!isUndefined(version)) {
 		if (typeof version !== 'number' || !Number.isInteger(version)) {
 			throw new LibraryFileError('库文件 version 字段不是整数');
 		}

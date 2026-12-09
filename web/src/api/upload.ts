@@ -46,7 +46,7 @@ export function putUploadChunk(uploadId: string, index: number, chunk: Blob) {
 
 /** 视频完成：校验容器并落位成集 */
 export function completeVideoUpload(uploadId: string) {
-	return API.post<any, FinalizeVideoResult>(`${ServerRoot.DATA}/upload/sessions/${uploadId}/complete`, undefined, {
+	return API.post<any, FinalizeVideoResult>(`${ServerRoot.DATA}/upload/sessions/${uploadId}/complete`, void 0, {
 		silentError: true,
 	});
 }

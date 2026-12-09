@@ -263,18 +263,18 @@ async function readFirstSeries(otherRoot: string): Promise<{ id: string; name: s
 		try {
 			return JSON.parse(await fs.readFile(file, 'utf-8'));
 		} catch {
-			return undefined;
+			return void 0;
 		}
 	};
 	const v2 = await read(path.join(otherRoot, '.data', 'library.json'));
-	const first = Array.isArray(v2?.series) ? v2.series[0] : undefined;
+	const first = Array.isArray(v2?.series) ? v2.series[0] : void 0;
 	if (typeof first?.id === 'string' && typeof first?.name === 'string') {
 		return { id: first.id, name: first.name };
 	}
 	const v1 = await read(path.join(otherRoot, legacyFileName));
-	const legacy = Array.isArray(v1) ? v1[0] : undefined;
+	const legacy = Array.isArray(v1) ? v1[0] : void 0;
 	if (typeof legacy?.id === 'string') {
 		return { id: legacy.id, name: path.basename(String(legacy.path ?? '')) };
 	}
-	return undefined;
+	return void 0;
 }

@@ -54,7 +54,7 @@ describe('searchSubjects', () => {
 
 	it('上游非 200 抛 502，而不是当成「没有结果」', async () => {
 		// 静默返回空页会让限流看起来和「这个名字搜不到」一模一样，候选少一批也没人知道
-		mocks.requestJsonWithRetry.mockResolvedValue({ status: 503, headers: {}, raw: '', data: undefined });
+		mocks.requestJsonWithRetry.mockResolvedValue({ status: 503, headers: {}, raw: '', data: void 0 });
 
 		await expect(searchSubjects('关键词')).rejects.toMatchObject({
 			code: Status.BadGateway,
@@ -65,7 +65,7 @@ describe('searchSubjects', () => {
 	});
 
 	it('200 但 body 无法解析时同样报错，不缓存空页', async () => {
-		mocks.requestJsonWithRetry.mockResolvedValue({ status: 200, headers: {}, raw: '<html>', data: undefined });
+		mocks.requestJsonWithRetry.mockResolvedValue({ status: 200, headers: {}, raw: '<html>', data: void 0 });
 
 		await expect(searchSubjects('关键词')).rejects.toMatchObject({
 			code: Status.BadGateway,

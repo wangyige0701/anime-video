@@ -11,6 +11,7 @@
  * - 进程内、有时限（`SEARCH_CACHE_TTL_MS`）、有条数上限（LRU），不落盘、不跨重启；
  * - 返回值视为只读：调用方只做拼接，不改数组内容。
  */
+import { isUndefined } from '@wang-yige/utils';
 import type { BangumiSubjectSummary } from './types';
 
 /** 存活时间：一次同步操作最多几分钟，再长就容易拿旧结果掩盖上游变化 */
@@ -61,7 +62,7 @@ export function writeCachedSearchPage(key: string, page: CachedSearchPage) {
 	store.set(key, { data: page.data, total: page.total, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS });
 	while (store.size > SEARCH_CACHE_MAX_ENTRIES) {
 		const oldest = store.keys().next().value;
-		if (oldest === undefined) {
+		if (isUndefined(oldest)) {
 			break;
 		}
 		store.delete(oldest);

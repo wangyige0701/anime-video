@@ -133,7 +133,7 @@ export async function finalizeImageUploads(seriesId: string, uploadIds: string[]
 		try {
 			({ extension } = inspectImage(header, ''));
 		} catch (error) {
-			await fs.rm(session.partPath, { force: true }).catch(() => undefined);
+			await fs.rm(session.partPath, { force: true }).catch(() => void 0);
 			dropUploadSession(uploadId);
 			result.failed.push({
 				uploadId,
@@ -164,7 +164,7 @@ export async function finalizeImageUploads(seriesId: string, uploadIds: string[]
 		if (!(await exists(target))) {
 			await fs.rename(session.partPath, target);
 		} else {
-			await fs.rm(session.partPath, { force: true }).catch(() => undefined);
+			await fs.rm(session.partPath, { force: true }).catch(() => void 0);
 		}
 		dropUploadSession(uploadId);
 		result.created.push(reference);

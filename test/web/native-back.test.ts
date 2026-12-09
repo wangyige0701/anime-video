@@ -36,7 +36,7 @@ describe('installNativeBackHandler', () => {
 	});
 
 	it('history 状态缺失或异常时也不消费返回', () => {
-		const router = setup(undefined);
+		const router = setup(void 0);
 		expect(window.__APP_HANDLE_BACK__?.()).toBe(false);
 		expect(router.back).not.toHaveBeenCalled();
 		expect(() => setup({ back: 42 }).back).not.toThrow();

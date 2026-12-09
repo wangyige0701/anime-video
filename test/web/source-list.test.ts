@@ -95,7 +95,7 @@ describe('资源列表整理', () => {
 		expect(formatSourceSize(657 * 1024 ** 2)).toBe('657 MB');
 		expect(formatSourceSize(3865470464)).toBe('3.6 GB');
 		expect(formatSourceSize(688977)).toBe('673 KB');
-		expect(formatSourceSize(undefined)).toBe('');
+		expect(formatSourceSize(void 0)).toBe('');
 		expect(formatSourceSize(0)).toBe('');
 	});
 
@@ -105,7 +105,7 @@ describe('资源列表整理', () => {
 		expect(formatSourceTime(thisYear)).toBe('03-30 21:05');
 
 		expect(formatSourceTime('2019-03-30T13:01:38.000Z')).toMatch(/^2019-/);
-		expect(formatSourceTime(undefined)).toBe('');
+		expect(formatSourceTime(void 0)).toBe('');
 		expect(formatSourceTime('not-a-date')).toBe('');
 	});
 

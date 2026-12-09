@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -126,7 +127,7 @@ describe('库迁移脚本', () => {
 			applyDataDirFromArgv(['--stage', 'data']);
 			expect(process.env.ANIME_VIDEO_DATA_DIR).toBe(path.resolve('D:/另一套'));
 		} finally {
-			if (previous === undefined) {
+			if (isUndefined(previous)) {
 				delete process.env.ANIME_VIDEO_DATA_DIR;
 			} else {
 				process.env.ANIME_VIDEO_DATA_DIR = previous;

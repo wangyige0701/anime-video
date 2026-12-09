@@ -48,7 +48,7 @@ export function createQbittorrentEngine(options: QbittorrentOptions): DownloadEn
 		path: string,
 		init: { method?: 'GET' | 'POST'; form?: Record<string, string>; cookie?: string } = {},
 	) {
-		const form = init.form ? new URLSearchParams(init.form).toString() : undefined;
+		const form = init.form ? new URLSearchParams(init.form).toString() : void 0;
 		const headers: Record<string, string> = {};
 		if (init.cookie) {
 			headers.Cookie = `SID=${init.cookie}`;

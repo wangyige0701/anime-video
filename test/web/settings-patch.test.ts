@@ -122,9 +122,9 @@ describe('并发数补丁', () => {
 	});
 
 	it('并发被清空或非法时不提交，避免整单被服务端拒绝', () => {
-		expect(aiPatch({ concurrency: undefined as unknown as number })).not.toHaveProperty('concurrency');
+		expect(aiPatch({ concurrency: void 0 as unknown as number })).not.toHaveProperty('concurrency');
 		expect(aiPatch({ concurrency: Number.NaN })).not.toHaveProperty('concurrency');
-		expect(bangumiPatch({ concurrency: undefined as unknown as number })).not.toHaveProperty('concurrency');
+		expect(bangumiPatch({ concurrency: void 0 as unknown as number })).not.toHaveProperty('concurrency');
 		expect(bangumiPatch({ concurrency: Number.NaN })).not.toHaveProperty('concurrency');
 	});
 

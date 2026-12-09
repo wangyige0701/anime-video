@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import dgram from 'node:dgram';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,7 +22,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await service?.stop();
-	if (originalDataDirectory === undefined) {
+	if (isUndefined(originalDataDirectory)) {
 		delete process.env.ANIME_VIDEO_DATA_DIR;
 	} else {
 		process.env.ANIME_VIDEO_DATA_DIR = originalDataDirectory;

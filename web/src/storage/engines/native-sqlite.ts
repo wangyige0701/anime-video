@@ -1,3 +1,4 @@
+import { isUndefined } from '@wang-yige/utils';
 import { StorageEngine } from '@/storage/engine';
 import type { ParsedStorageColumn, ParsedStorageSchema, ParsedStorageTable } from '@/storage/schema-parser';
 import type { StorageRow } from '@/storage/types';
@@ -42,7 +43,7 @@ export class NativeSqliteStorageEngine extends StorageEngine {
 		const definition = this.requireTable(table);
 		const rows = this.query(`SELECT * FROM ${quote(table)} WHERE ${quote(definition.primaryKey)} = ?`, [key]);
 		const row = rows[0];
-		return row ? decodeRow<T>(definition, row) : undefined;
+		return row ? decodeRow<T>(definition, row) : void 0;
 	}
 
 	async set<T extends StorageRow>(table: string, row: T) {
@@ -134,10 +135,10 @@ function encodeRow(definition: ParsedStorageTable, row: StorageRow) {
 
 function encodeValue(column: ParsedStorageColumn, value: unknown) {
 	if (column.type === 'json') {
-		return value === undefined ? null : JSON.stringify(value);
+		return isUndefined(value) ? null : JSON.stringify(value);
 	}
 	if (column.type === 'boolean') {
-		return value === undefined || value === null ? 0 : value ? 1 : 0;
+		return isUndefined(value) || value === null ? 0 : value ? 1 : 0;
 	}
 	if (column.type === 'number') {
 		const numeric = Number(value);
@@ -146,7 +147,7 @@ function encodeValue(column: ParsedStorageColumn, value: unknown) {
 		}
 		return column.optional ? null : 0;
 	}
-	if (value === undefined || value === null) {
+	if (isUndefined(value) || value === null) {
 		return column.optional ? null : '';
 	}
 	return String(value);
@@ -156,7 +157,7 @@ function decodeRow<T extends StorageRow>(definition: ParsedStorageTable, raw: Re
 	const row: Record<string, unknown> = {};
 	for (const column of definition.columns) {
 		const value = decodeValue(column, raw[column.name]);
-		if (value !== undefined) {
+		if (!isUndefined(value)) {
 			row[column.name] = value;
 		}
 	}
@@ -168,8 +169,8 @@ function decodeRow<T extends StorageRow>(definition: ParsedStorageTable, raw: Re
 }
 
 function decodeValue(column: ParsedStorageColumn, value: unknown) {
-	if (value === null || value === undefined) {
-		return undefined;
+	if (value === null || isUndefined(value)) {
+		return void 0;
 	}
 	if (column.type === 'json') {
 		if (typeof value !== 'string') {
@@ -179,7 +180,7 @@ function decodeValue(column: ParsedStorageColumn, value: unknown) {
 			return JSON.parse(value);
 		} catch {
 			// 写入端已经 stringify，读不回来只可能是外部改库；按空值处理而不是抛错
-			return undefined;
+			return void 0;
 		}
 	}
 	if (column.type === 'boolean') {
@@ -187,7 +188,7 @@ function decodeValue(column: ParsedStorageColumn, value: unknown) {
 	}
 	if (column.type === 'number') {
 		const numeric = Number(value);
-		return Number.isFinite(numeric) ? numeric : undefined;
+		return Number.isFinite(numeric) ? numeric : void 0;
 	}
 	return String(value);
 }

@@ -56,14 +56,14 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 ## 三段接口
 
-| 方法 | 路径                                     | 作用                                           | 写库 |
-| ---- | ---------------------------------------- | ---------------------------------------------- | ---- |
-| POST | `/data/series/:seriesId/bangumi/match`   | 搜索 + 模型季映射，返回候选与建议              | 否   |
-| POST | `/data/series/:seriesId/bangumi/preview` | 按确认的映射拉详情与剧集，生成 changeSet       | 否   |
-| POST | `/data/series/:seriesId/bangumi/apply`   | 校验后写入系列字段、季资料与归属、集标题与顺序 | 是   |
-| POST | `/data/season/:seasonId/bangumi/match`   | 只搜这一季，返回候选与该季的建议               | 否   |
-| POST | `/data/season/:seasonId/bangumi/preview` | 只生成这一季的资料与集标题 diff                | 否   |
-| POST | `/data/season/:seasonId/bangumi/apply`   | 只写这一季的资料、归属、集标题与顺序           | 是   |
+| 方法 | 路径                                     | 作用                                             | 写库 |
+| ---- | ---------------------------------------- | ------------------------------------------------ | ---- |
+| POST | `/data/series/:seriesId/bangumi/match`   | 搜索 + 模型季映射，返回候选与建议                | 否   |
+| POST | `/data/series/:seriesId/bangumi/preview` | 按确认的映射拉详情与剧集，生成 changeSet         | 否   |
+| POST | `/data/series/:seriesId/bangumi/apply`   | 校验后写入季资料与归属、集标题与顺序、主节点图集 | 是   |
+| POST | `/data/season/:seasonId/bangumi/match`   | 只搜这一季，返回候选与该季的建议                 | 否   |
+| POST | `/data/season/:seasonId/bangumi/preview` | 只生成这一季的资料与集标题 diff                  | 否   |
+| POST | `/data/season/:seasonId/bangumi/apply`   | 只写这一季的资料、归属、集标题与顺序             | 是   |
 
 季级三段接口供季详情页使用，**范围收窄而不是另写一套**：
 
@@ -71,7 +71,7 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 | ------- | ----------------------------------------------------------------------------------------------------------------- |
 | 输入    | `readSeasonInput()` 只读一个季，`path` 不带系列前缀（范围只有这一季，不存在同名季歧义）                           |
 | match   | 复用 `runMatch()`；关键词 = 系列标题 + 系列目录名 + 季标题 + 季目录名，不接收成员关键词（那是合并组的概念）       |
-| preview | 复用 `runPreview()`，再由 `pickSeasonPreview()` 取出这一季；返回 `season` 而不是 `series`——季级不写系列字段       |
+| preview | 复用 `runPreview()`，再由 `pickSeasonPreview()` 取出这一季；只返回 `season`（系列级也只返回 `seasons`）           |
 | apply   | 复用 `applyChangeSet([series], { seasons: [...] })`；请求体是平铺的一个季，路径与体里的 `seasonId` 不一致直接拒绝 |
 | 进度    | 检索进度按 `seasonId` 记，与系列级按 `seriesId` 记互不影响（同一张进程内状态表，键不同）                          |
 
@@ -170,9 +170,14 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 ## 预览与写入
 
 - `preview` 的季内条目顺序按条目首播日期升序决定 `partIndex`，不使用前端传入顺序：split cour 的两个条目顺序错了，官方集序列会整体错位。
-- 系列字段（标题/描述/日期/状态/类型）直接取接口，不经模型；只有标签 → 类型需要整合：先按同名精确匹配，剩余交模型，避免把制作公司名塞成类型。
+- 季资料（标题/描述/日期/状态/类型）直接取接口，不经模型；只有标签 → 类型需要整合：先按同名精确匹配，剩余交模型，避免把制作公司名塞成类型。
+- 预览不再返回 `series` 段：系列的展示字段是主季投影，同步完成后自动跟随，不需要也不允许再勾选一遍。
 - 状态由官方剧集的 `airdate` 推导：首播在未来 → 4，仍有未播 → 2，全部已播 → 3，没有日期 → 0（不猜）。
 - `apply` 把入参当作不可信输入：排序数组必须是该季全部集的一个排列（`validateOrder` 校验长度/重复/归属）、季与集必须属于该 series、类型必须落在 `seriesTypes` 范围、状态必须是可写状态。任一失败整次抛错，不做部分写入；写完后统一 `waitDataSave()`。
+- **同步只写季**：`apply` 的 `series` 段只剩 `images`（主节点图集）。系列展示字段是主季的投影，
+  同步不再单独写一份，`preview` 也不再返回 `series` —— 否则会出现「勾了系列字段却写不进去」的假差异。
+- **主季**：`applyChangeSet()` 写完某季的 `subjectIds` 后，若该季所属系列还没有主季就把它设为主季
+  （`Series.setMainSeason()`）；提交空 `subjectIds` 且该季正是主季时 400，撤销只能删季目录。
 - **季资料与归属**：`seasons[]` 支持 `title / description / date / status / types / subjectIds / asEntry / hostSeasonId`。写入顺序固定：先 `updateProfile()`（简介/日期/状态/类型/绑定）→ 再 `updateEntry()`（独立/并入）。归属校验必须在任何写入之前完成：`updateEntry()` 自己也会校验，但那时资料已经落盘，抛错会留下「资料改了、归属没改」的半套状态。
 - **`asEntry` 的语义**：只写 `true`（独立）或 `false`（并入指定季）；缺省不动归属。`true` 时清空 `hostSeasonId`；`false` 且 `hostSeasonId` 非空时目标必须存在、同系列、非自身且本身已独立，否则 400。
 - **季的来源系列随预览返回**：`preview.seasons[]` 带 `seriesId` 与 `seriesPath`（该季所属系列的 id 与目录绝对路径）。合并组里成员季有自己的目录，封面必须落到它自己的 `.img`；前端据此分组下载，不能一律用主系列。
@@ -202,10 +207,10 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 `apply` 的图集字段：
 
-| 位置               | 语义                                  | 校验                                                             |
-| ------------------ | ------------------------------------- | ---------------------------------------------------------------- |
-| `series.images`    | 主节点图集，提供即覆盖，空数组 = 清空 | 每项都必须存在于主系列 `.img/`，任一无效整次拒绝                 |
-| `seasons[].images` | 该季图集，提供即覆盖，空数组 = 解绑   | 每项都必须存在于**该季所属系列**的 `.img/`（成员季相对各自目录） |
+| 位置               | 语义                                                           | 校验                                                             |
+| ------------------ | -------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `series.images`    | 主节点图集，提供即覆盖，空数组 = 清空（`series` 段现在只有它） | 每项都必须存在于主系列 `.img/`，任一无效整次拒绝                 |
+| `seasons[].images` | 该季图集，提供即覆盖，空数组 = 解绑                            | 每项都必须存在于**该季所属系列**的 `.img/`（成员季相对各自目录） |
 
 写入用 `Series.replaceImages()` / `Season.updateImages()`：**严格版**（不静默丢项），与普通的「设置图集」入口（`updateImages()` 会过滤无效项）不是同一条路径。图集校验也排在所有写入之前，避免「资料改了、图集没改」。
 

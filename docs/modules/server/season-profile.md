@@ -32,16 +32,49 @@
 
 ## 接口
 
-| 方法  | 路径                             | 说明                                 |
-| ----- | -------------------------------- | ------------------------------------ |
-| `PUT` | `/data/season/:seasonId/profile` | 覆盖季资料，字段全部可选，只写传入项 |
-| `PUT` | `/data/season/:seasonId/entry`   | 设置 `asEntry` / `hostSeasonId`      |
+| 方法  | 路径                                 | 说明                                                           |
+| ----- | ------------------------------------ | -------------------------------------------------------------- |
+| `PUT` | `/data/season/:seasonId/profile`     | 覆盖季资料，字段全部可选，只写传入项                           |
+| `PUT` | `/data/season/:seasonId/entry`       | 设置 `asEntry` / `hostSeasonId`                                |
+| `PUT` | `/data/series/:seriesId/main-season` | 切换主季；返回投影后的系列摘要（空 `seasonId` 被 schema 拒绝） |
 
 - 两者都返回**完整季 DTO**，调用方整体替换本地字段；并发编辑采用最后写入生效（与系列字段端点一致），不做乐观锁。
 - `profile` 的 `date: null` 表示清除；`title` 空串回落季目录名；`subjectIds` 由数据层再归一化一次。
 - `entry` 的 `asEntry=true` 会忽略并清空 `hostSeasonId`（不报错）；`asEntry=false` 且目标非「同系列、非自身、本身独立」时 400。
 - 参数模式在 `server/src/schema/season-profile.ts`；写入流程统一走 `SeasonController.commitSeason()`（取实体 → 写入 → `waitDataSave()` → 日志）。
 - 图集不在这两个端点里：`PUT /season/:seasonId/images` 是独立入口（P1），避免两条写路径、两套校验。
+- 系列侧五个单字段端点（`title` / `description` / `date` / `status` / `types`）在有主季时**内部转发到主季**，
+  路径与入参不变；没有主季时写系列自身字段。所以前端不需要区分两种形态，只要把「该编辑谁」表达成
+  一个 `EditableProfile` 就够了（见 `docs/modules/web/detail-*` 与 `web/src/utils/seasonProfile.ts`）。
+
+## 主季与系列投影
+
+系列自己的标题/简介/日期/类型/状态**只是默认值**，实际展示的是「主季」（`Series.mainSeasonId`）的投影。
+代码在 `server/data/main-season.ts`（纯函数）与 `server/data/series.ts` 的 `readers`。
+
+| 规则           | 说明                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| 只存指针       | 配置里系列的五个字段**永远不被同步或切换改写**，因此删掉主季后系列自动回到原值，不需要备份 |
+| 逐字段判定     | 主季某字段「没设置」时保留系列默认值，空值不覆盖                                           |
+| 标题特判       | 季标题等于季目录名（`第 1 季`）视为未设置，否则首页卡片会变成「第 1 季」                   |
+| 日期/类型/状态 | 年月都有才生效；类型空数组不生效；状态 `0` 是哨兵不生效                                    |
+| 无智能补位     | 指针悬空（季目录被删）就回落系列自身字段，不自动改指到别的季                               |
+
+**写入分流**（`SeriesController.profileTarget()`）：有主季 → 写主季（`season.updateProfile()`）；
+没有主季 → 写系列自身字段。两条路径由同一个指针互斥决定，不存在「一份资料写两处」。
+
+**缓存失效只有一处**：季的字段写入都收敛在基类 `Entity.write()` / `mutate()`，`Season` 覆写这两个方法
+后通知父系列 `invalidateProfile()`（只丢五个投影字段的缓存，不整块 `invalidate()` —— 那会重建季关系）。
+
+**主季的建立与约束**：
+
+- 同步（`applyChangeSet`）与新建（`createSeries` / `createSeason`）在系列还没有主季时，把第一个
+  绑上条目的季设为它；
+- 主季**禁止解绑**：同步提交空 `subjectIds` 且该季是主季 → 400，唯一出口是删除该季目录；
+- `Series.setMainSeason()` 只校验「属于本系列」；「候选季必须已绑定条目」是
+  `PUT /data/series/:seriesId/main-season` 的产品约束（切换器只能用有数据源的季）。
+
+**零迁移**：老配置没有 `mainSeasonId` → 读自身默认值，显示与改造前逐字一致。
 
 ## 列表摘要（`seasonEntries`）
 

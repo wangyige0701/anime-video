@@ -23,6 +23,10 @@
 
 ## 字段与封面回落
 
+> 系列条目的 `title / description / date / types / status` 是**服务端投影后的值**（主季覆盖系列默认值，见
+> `docs/modules/server/season-profile.md` 的「主季与系列投影」）。前端不需要再判主季，回落链只处理
+> 「季字段为空 → 系列值」。
+
 - `title`：季用季标题（服务端已按目录名兜底），系列用系列标题；
 - `description / date / types / status`：季为空（空串、空日期、空数组、`0`）时回落系列主节点。
   回落只影响展示、过滤、排序与时间轴分组，**不写回季数据**；

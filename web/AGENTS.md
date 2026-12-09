@@ -67,7 +67,9 @@
 
 虽然 `api/season.ts`、`api/episode.ts` 还提供按 ID 或父级查询的独立请求函数，但当前 `Season`、`Episode` 类没有静态加载入口，现有对象树统一由 `Series.getSeriesDetail()` 装配。组件不要绕过 Series 入口直接请求后塞入局部数组，否则会破坏实例 cache 和关系 bind cache 的一致性。
 
-详情页通过 `useVideoStore().getSeriesDetail()` 获取 `Series`，将其放入浅响应容器，并通过 `DETAIL_SERIES_DATA` provide 给剧集选择等后代组件；季详情页 `/season/:seasonId`（`views/season/[seasonId].vue`）provide 的是季资料的 `EditableProfile` 包装（`utils/seasonProfile.ts`），元数据控件因此只写一份。播放时从当前 `Series -> Season -> Episode` 组合 `VideoPlayData` 交给 player store；数据实体本身不保存播放进度或播放器状态。
+详情页通过 `useVideoStore().getSeriesDetail()` 获取 `Series`，将其放入浅响应容器，并通过 `DETAIL_SERIES_DATA` provide 给剧集选择等后代组件；季详情页 `/season/:seasonId`（`views/season/[seasonId].vue`）provide 的是季资料的 `EditableProfile` 包装（`utils/seasonProfile.ts`），元数据控件因此只写一份。
+
+**系列详情页 provide 的不是 `series` 本身，而是 `detailProfile`**：有主季时是 `createSeasonProfile(主季, profileFallbackOf(系列))`（编辑落 `PUT /season/:id/*`），没有主季时就是 `series`（编辑落四个系列单字段端点，写系列源数据）。两条路径由 `mainSeasonId` 互斥，组件只认 `EditableProfile`，不要在两处各判一次。主季切换器是 `components/detail/MainSeasonSwitch.vue`：只列 `subjectIds` 非空的**本系列**季，候选 < 2 或 `useEditable()` 为假（非电脑形态 / 只读设备）时整块不渲染。播放时从当前 `Series -> Season -> Episode` 组合 `VideoPlayData` 交给 player store；数据实体本身不保存播放进度或播放器状态。
 
 播放器不在路由里，`VideoBox` 是 fixed 浮层；详情页用 `onBeforeRouteLeave` 拦住返回——播放器可见时 `close()` 并取消导航（`vue-router` 会恢复地址），这样手机按返回是「退出播放」而不是「回首页」。`VideoBox.close()` 内含退出全屏，外部关闭一律走它，不要直接调 `hide()`。
 移动端（`device.mobile`）的浮层铺满整屏、连固定定位的 header 一起盖住：播放器打开时它就是这一屏的全部内容，留一条搜索框在外面会让画面上下不对称，退出全屏（播放器仍开着）时也像页面缺了一块。标题与控制栏各自用 `env(safe-area-inset-top)` 让开刘海，不要靠整体下移遮罩来避让。**网页侧不要为「顶部栏被状态栏压住」写任何补偿**：那是壳退出全屏时没恢复 `decorFits` 导致的（见 `docs/changes/android/2026-12-03-exit-fullscreen-restore-insets.md`），改遮罩位置只会把问题移到别处。遮罩是纯黑——16:9 上下各留近 300px，半透明会透出详情页内容，反而像播放器没打开。

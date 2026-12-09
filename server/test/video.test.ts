@@ -1167,10 +1167,8 @@ describe('Video Data Config', () => {
 		const own = await series.getValueOmitSeasons();
 		expect(await series.title).toBe('系列自有标题');
 
-		// 主季必须已绑定条目：指向空绑定的季会让详情页立刻变成空资料
-		await season.updateProfile({ subjectIds: [] });
-		await expect(series.setMainSeason(seasonId)).rejects.toThrow('绑定');
-
+		// 「候选季必须已绑定条目」是接口层的产品约束，由 controller 用例覆盖；
+		// 数据层允许指向未绑定的季（新建系列的首季就是这种情况）。
 		await season.updateProfile({
 			subjectIds: [4058],
 			title: '官方第一季',
@@ -1231,14 +1229,18 @@ describe('Video Data Config', () => {
 			return { ctx, read: () => value };
 		};
 
-		// 没有主季：整条链路拒绝，且不能写库（此时前端控件也是只读的）
+		// 没有主季：编辑写的是系列自身字段（老数据与还没绑条目的系列，编辑就是改源数据）
 		await season.updateProfile({ subjectIds: [] });
 		await series.clearMainSeason();
-		const ownTitle = await series.title;
-		await expect(
-			new SeriesController().updateSeriesTitle(context({ title: '不该写进去' }, { seriesId }).ctx, seriesId),
-		).rejects.toThrow('主季');
-		expect(await series.title).toBe(ownTitle);
+		const seasonTitleBefore = await season.title;
+		await new SeriesController().updateSeriesTitle(
+			context({ title: '直接改系列标题' }, { seriesId }).ctx,
+			seriesId,
+		);
+		expect(await series.mainSeasonId).toBe('');
+		expect(await series.title).toBe('直接改系列标题');
+		// 季没有被写过：两条写路径互斥，不会出现「一处改了、另一处不知道」
+		expect(await season.title).toBe(seasonTitleBefore);
 
 		// 设为主季之后，系列端点实际写的是季
 		await season.updateProfile({ subjectIds: [4058] });
@@ -1257,6 +1259,14 @@ describe('Video Data Config', () => {
 			mainSeasonId: seasonId,
 			title: '通过系列端点写入',
 		});
+
+		// 切换端点仍然要求候选季已绑定条目；数据层不拦（新建系列的首季可能还没绑）
+		await season.updateProfile({ subjectIds: [] });
+		await expect(
+			new SeriesController().updateSeriesMainSeason(context({ seasonId }, { seriesId }).ctx, seriesId),
+		).rejects.toThrow('绑定');
+		// 指向别的季同样拒绝
+		await expect(series.setMainSeason('not-a-season')).rejects.toThrow('本系列');
 
 		// 空 seasonId 由 schema 拦截（接口不提供「取消主季」）
 		expect(seriesMainSeasonSchema.safeParse({ seasonId: '  ' }).success).toBe(false);

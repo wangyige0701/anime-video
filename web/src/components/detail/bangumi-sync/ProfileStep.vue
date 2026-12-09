@@ -9,11 +9,8 @@
 
 		<div v-if="showSeriesGroup" class="group">
 			<header class="group-head">
-				<span class="group-title">系列信息</span>
-				<span v-if="props.seriesChanged" class="group-stat">
-					将更新 {{ props.seriesChanged }} 项，其余保持当前值
-				</span>
-				<span v-else class="group-stat">全部与当前一致，无需更新</span>
+				<span class="group-title">系列封面</span>
+				<span class="group-stat">系列展示资料取自主季，这里只改封面</span>
 			</header>
 
 			<!-- 封面图片：缩略图直接铺在行内，添加/修改都从这里进弹窗 -->
@@ -37,45 +34,6 @@
 					</button>
 				</div>
 				<span class="image-state">{{ imageStat(props.seriesImageUrls?.length ?? 0) }}</span>
-			</div>
-
-			<div v-for="field in props.fields" :key="field.key" class="row" :class="{ changed: !field.same }">
-				<el-checkbox
-					:model-value="props.seriesSelection[field.key]"
-					:disabled="field.same"
-					@update:model-value="onSeriesChange(field.key, $event)"
-				/>
-				<span class="row-label">{{ field.label }}</span>
-
-				<div class="row-body">
-					<!-- 短字段：无变化只显示一份值，变化时「当前 → 改为」 -->
-					<template v-if="field.key !== 'description'">
-						<template v-if="field.same">
-							<span class="value" :title="field.to">{{ field.to }}</span>
-						</template>
-						<template v-else>
-							<span class="value old" :title="field.from">{{ field.from }}</span>
-							<el-icon class="swap"><Right /></el-icon>
-							<span class="value new" :title="field.to">{{ field.to }}</span>
-						</template>
-					</template>
-				</div>
-
-				<span class="state" :class="field.same ? 'state--same' : 'state--diff'">
-					{{ field.same ? '保持当前值' : '将替换' }}
-				</span>
-
-				<!-- 简介可能上百字，逐字比对才是用户真正要看的内容，不做截断 -->
-				<div v-if="field.key === 'description' && !field.same" class="long">
-					<div class="long-item">
-						<span class="long-label">当前</span>
-						<p class="long-text old-text">{{ field.from }}</p>
-					</div>
-					<div class="long-item">
-						<span class="long-label">改为</span>
-						<p class="long-text new-text">{{ field.to }}</p>
-					</div>
-				</div>
 			</div>
 		</div>
 
@@ -173,14 +131,13 @@
 </template>
 
 <script setup lang="ts">
-import type { BangumiProfileFieldKey, BangumiSeasonProfileRow, BangumiSeriesField } from './useBangumiSync';
-import type { BangumiSeriesSelection } from '@/utils/bangumiSync';
+import type { BangumiProfileFieldKey, BangumiSeasonProfileRow } from './useBangumiSync';
 import type { CheckboxValueType } from 'element-plus';
 import { Plus, Right } from '@element-plus/icons-vue';
 import { SERIES_IMAGE_NODE } from '@/utils/bangumiImagePick';
 
 /**
- * 同步的第二步：确认系列主节点字段、逐季资料与「是否独立成卡」。
+ * 同步的第二步：确认系列封面、逐季资料与「是否独立成卡」。
  *
  * 只有绑定到 Bangumi 条目的季会出现在这里（未绑定的季留在匹配步骤的「并入」选择器），
  * 因此每一行都可以独立成卡。字段各自独立勾选：只写标题、不写简介是合法组合，
@@ -190,16 +147,11 @@ import { SERIES_IMAGE_NODE } from '@/utils/bangumiImagePick';
  */
 const props = defineProps<{
 	/**
-	 * 是否渲染「系列信息」分组。
+	 * 是否渲染「系列封面」分组。
 	 *
-	 * 季级同步不写系列字段（服务端季级 apply 也没有 series 段），
-	 * 分组留着只会给出一排永远「保持当前值」的空行。
+	 * 季级同步只处理这一季，主节点图集不归它管，分组留着只会给出一个永远空着的封面行。
 	 */
 	showSeries?: boolean;
-	fields: BangumiSeriesField[];
-	seriesSelection: BangumiSeriesSelection;
-	/** 系列字段里有几项会被覆盖 */
-	seriesChanged: number;
 	rows: BangumiSeasonProfileRow[];
 	summaryText: string;
 	/** 主节点已选图片的缩略图地址（顺序即最终顺序） */
@@ -209,7 +161,6 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-	(e: 'update-series', key: BangumiSeriesField['key'], value: boolean): void;
 	(e: 'update-field', index: number, key: BangumiProfileFieldKey, value: boolean): void;
 	(e: 'update-entry', index: number, value: boolean): void;
 	(e: 'pick-images', nodeKey: string): void;
@@ -236,10 +187,6 @@ function statText(row: BangumiSeasonProfileRow) {
 
 function onFieldChange(index: number, key: BangumiProfileFieldKey, value: CheckboxValueType) {
 	emit('update-field', index, key, Boolean(value));
-}
-
-function onSeriesChange(key: BangumiSeriesField['key'], value: CheckboxValueType) {
-	emit('update-series', key, Boolean(value));
 }
 
 function onEntryChange(index: number, value: CheckboxValueType) {

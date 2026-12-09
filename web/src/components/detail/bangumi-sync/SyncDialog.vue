@@ -67,14 +67,10 @@
 				<ProfileStep
 					v-else-if="step === 1 && preview && diff"
 					:show-series="isSeries"
-					:fields="seriesFields"
-					:series-selection="selection.series"
-					:series-changed="seriesChangedCount"
 					:rows="profileRows"
 					:summary-text="summaryText"
 					:series-image-urls="seriesImageUrls"
 					:image-failures="imageFailures"
-					@update-series="setSeriesField"
 					@update-field="setSeasonProfileField"
 					@update-entry="setSeasonEntry"
 					@pick-images="pickImages"
@@ -157,8 +153,6 @@ const {
 	preview,
 	diff,
 	selection,
-	seriesFields,
-	seriesChangedCount,
 	profileRows,
 	summaryText,
 	seriesImageUrls,
@@ -175,7 +169,6 @@ const {
 	toEpisodeStep,
 	loadPreview,
 	submit,
-	setSeriesField,
 	setSeasonProfileField,
 	setSeasonEntry,
 	setSeasonOrder,

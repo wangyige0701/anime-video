@@ -3,6 +3,7 @@ import type { SeriesMergeResult } from '~types/videos';
 import type Koa from 'koa';
 import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
+import type { Season } from '~server/data/season';
 import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
 import {
@@ -195,25 +196,41 @@ export class SeriesController {
 	}
 
 	/**
-	 * 系列展示字段的写入目标：主季。
+	 * 系列展示字段的写入目标。
 	 *
-	 * 系列自身不再有独立写入口 —— 否则「系列字段是主季投影」立刻被打破，两份数据重新分叉。
-	 * 没有主季时直接拒绝：此时详情页的编辑控件也是只读的，前后端判断保持一致。
+	 * 有主季 → 写主季（系列字段是它的投影，读到的就是刚写的值）；
+	 * 没有主季 → 写系列自身字段（老数据与「还没绑任何条目」的系列，编辑就是改源数据）。
+	 *
+	 * 两者互斥且由同一个指针决定，所以永远不会出现「一份资料写两处」：
+	 * 主季一旦绑定，系列自身字段就退化成删除主季后的回退值，不再被写。
 	 */
-	private async mainSeasonOf(series: Series) {
-		const season = await series.getMainSeason();
-		if (!season) {
-			const message = '系列还没有主季，请先在季上绑定 Bangumi 条目';
-			throw new ApiError(Status.Failed, message, message);
-		}
-		return season;
+	private async profileTarget(series: Series) {
+		return await series.getMainSeason();
 	}
 
 	@HttpMethod.Put('/series/:seriesId/main-season')
 	@Validate(() => seriesMainSeasonSchema)
 	public async updateSeriesMainSeason(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
 		const { seasonId } = ctx.request.body as { seasonId: string };
-		const series = await this.commitSeries(ctx, seriesId, (series) => series.setMainSeason(seasonId), {
+		// 切换器的产品约束放在这里：候选只能是**已绑定条目**的季，否则切过去详情页就是空资料。
+		// 数据层不拦这一条——新建系列时首季还没绑条目，但它本来就是系列资料的真实来源。
+		const current = await Series.getSeriesById(seriesId);
+		let target: Season | undefined = void 0;
+		for (const season of await current.seasons) {
+			if ((await season.id) === seasonId) {
+				target = season;
+				break;
+			}
+		}
+		if (!target) {
+			const message = '主季必须是本系列下的季';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		if (!(await target.subjectIds).length) {
+			const message = '主季必须先绑定 Bangumi 条目';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		const series = await this.commitSeries(ctx, seriesId, (item) => item.setMainSeason(seasonId), {
 			event: 'series.main-season.updated',
 			message: 'Series main season updated',
 			details: { seasonId },
@@ -230,8 +247,12 @@ export class SeriesController {
 			ctx,
 			seriesId,
 			async (series) => {
-				const season = await this.mainSeasonOf(series);
-				await season.updateProfile({ title });
+				const season = await this.profileTarget(series);
+				if (season) {
+					await season.updateProfile({ title });
+				} else {
+					await series.updateTitle(title);
+				}
 			},
 			{
 				event: 'series.title.updated',
@@ -251,8 +272,12 @@ export class SeriesController {
 			ctx,
 			seriesId,
 			async (series) => {
-				const season = await this.mainSeasonOf(series);
-				await season.updateProfile({ description });
+				const season = await this.profileTarget(series);
+				if (season) {
+					await season.updateProfile({ description });
+				} else {
+					await series.updateDescription(description);
+				}
 			},
 			{
 				event: 'series.description.updated',
@@ -270,8 +295,12 @@ export class SeriesController {
 			ctx,
 			seriesId,
 			async (series) => {
-				const season = await this.mainSeasonOf(series);
-				await season.updateProfile({ date: { year, month } });
+				const season = await this.profileTarget(series);
+				if (season) {
+					await season.updateProfile({ date: { year, month } });
+				} else {
+					await series.updateDate(year, month);
+				}
 			},
 			{
 				event: 'series.date.updated',
@@ -288,8 +317,12 @@ export class SeriesController {
 			ctx,
 			seriesId,
 			async (series) => {
-				const season = await this.mainSeasonOf(series);
-				await season.updateProfile({ date: null });
+				const season = await this.profileTarget(series);
+				if (season) {
+					await season.updateProfile({ date: null });
+				} else {
+					await series.removeDate();
+				}
 			},
 			{
 				event: 'series.date.deleted',
@@ -307,8 +340,12 @@ export class SeriesController {
 			ctx,
 			seriesId,
 			async (series) => {
-				const season = await this.mainSeasonOf(series);
-				await season.updateProfile({ status });
+				const season = await this.profileTarget(series);
+				if (season) {
+					await season.updateProfile({ status });
+				} else {
+					await series.updateStatus(status);
+				}
 			},
 			{
 				event: 'series.status.updated',
@@ -325,9 +362,13 @@ export class SeriesController {
 			ctx,
 			seriesId,
 			async (series) => {
-				const season = await this.mainSeasonOf(series);
-				// 0 是「未设置」哨兵，投影层据此回落系列默认值
-				await season.updateProfile({ status: 0 });
+				const season = await this.profileTarget(series);
+				if (season) {
+					// 0 是「未设置」哨兵，投影层据此回落系列默认值
+					await season.updateProfile({ status: 0 });
+				} else {
+					await series.updateStatus(0);
+				}
 			},
 			{
 				event: 'series.status.deleted',
@@ -346,16 +387,24 @@ export class SeriesController {
 	) {
 		const { types } = ctx.request.body as { types: number[] };
 		const series = await Series.getSeriesById(seriesId);
-		const season = await this.mainSeasonOf(series);
-		const current = await season.types;
-		if (operation === 'add') {
-			await season.updateProfile({ types: [...current, ...types] });
+		const season = await this.profileTarget(series);
+		if (season) {
+			const current = await season.types;
+			if (operation === 'add') {
+				await season.updateProfile({ types: [...current, ...types] });
+			} else if (operation === 'remove') {
+				await season.updateProfile({ types: current.filter((type) => !types.includes(type)) });
+			} else if (operation === 'set') {
+				await season.updateProfile({ types });
+			}
+		} else if (operation === 'add') {
+			await series.addTypes(types);
 		} else if (operation === 'remove') {
-			await season.updateProfile({ types: current.filter((type) => !types.includes(type)) });
+			await series.removeTypes(types);
 		} else if (operation === 'set') {
-			await season.updateProfile({ types });
+			await series.updateTypes(types);
 		}
-		await season.getSeries().waitDataSave();
+		await (season?.getSeries() ?? series).waitDataSave();
 		ctx.log.info(
 			{ event: 'series.types.updated', seriesId, operation, count: types.length },
 			'Series types updated',

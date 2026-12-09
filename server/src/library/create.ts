@@ -335,23 +335,16 @@ export async function createSeries(input: SeriesCreateInput, log: (message: stri
 		await season.updateEntry(entry.asEntry, entry.hostSeasonId ?? '');
 		await applyImages(series, season, input.season, warnings);
 
-		// 系列主节点缺省复制首季资料：新建流程里用户看到的「系列标题」就是季标题
-		const seriesProfile = input.seriesProfile ?? input.season.profile;
-		if (seriesProfile?.title) {
-			await series.updateTitle(seriesProfile.title);
+		// 系列展示字段是主季的投影：抽屉里填的「系列标题」等资料写进首季，
+		// 首季再成为主季，系列跟着显示。系列自身不再保存一份资料。
+		if (input.seriesProfile) {
+			await applyProfile(
+				season,
+				await resolveProfile(input.seriesProfile, input.season.subjectIds),
+				input.season.subjectIds,
+			);
 		}
-		if (!isUndefined(seriesProfile?.description)) {
-			await series.updateDescription(seriesProfile.description);
-		}
-		if (seriesProfile?.date) {
-			await series.updateDate(seriesProfile.date.year, seriesProfile.date.month);
-		}
-		if (seriesProfile?.types?.length) {
-			await series.updateTypes(seriesProfile.types);
-		}
-		if (seriesProfile?.status) {
-			await series.updateStatus(seriesProfile.status);
-		}
+		await series.setMainSeason(await season.id);
 		await series.waitDataSave();
 		await applyBangumiSlots(season, warnings);
 
@@ -396,6 +389,12 @@ export async function createSeason(
 		const entry = input.entry ?? { asEntry: input.subjectIds.length > 0, hostSeasonId: '' };
 		await target.updateEntry(entry.asEntry, entry.hostSeasonId ?? '');
 		await applyImages(await Series.getSeriesById(seriesId), target, input, warnings, reusedRefs);
+		// 与同步流程同一规则：系列还没有主季时，第一个绑上条目的季自动成为主季。
+		// 系列资料是主季的投影，没有这条就会「新建季成功了但详情页没变化」。
+		const owner = await Series.getSeriesById(seriesId);
+		if (input.subjectIds.length && !(await owner.mainSeasonId)) {
+			await owner.setMainSeason(await target.id);
+		}
 		await target.waitDataSave();
 		await applyBangumiSlots(target, warnings);
 

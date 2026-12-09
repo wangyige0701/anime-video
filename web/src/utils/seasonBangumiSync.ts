@@ -15,27 +15,15 @@ import { buildCurrentSnapshot } from '@/utils/bangumiSync';
  * `buildApplyInput()`）都按「系列 + 若干季」的形状写成。这里只做形状适配，
  * 让季级同步复用同一套勾选逻辑，而不是再写一份。
  *
- * 三个适配都不动数据：
- * - 系列段填空值，季级本来就不写系列字段，`diffPreview()` 会把它全部判成「相同」；
+ * 两个适配都不动数据：
+ * - 系列级形状只剩「一季」，勾选与差异比较本来就是按季计算的；
  * - 提交前把 `seasons[0]` 拆出来，季级 `apply` 的请求体就是平铺的一个季。
  */
-
-/** 系列段的空值：季级预览没有系列资料，留空才不会让人误以为能写系列 */
-const EMPTY_SERIES: BangumiPreviewResult['series'] = {
-	title: '',
-	description: '',
-	date: null,
-	status: 0,
-	types: [],
-	typesMatched: [],
-	typesUnmatched: [],
-};
 
 /** 把季级预览结果包装成系列级形状（只有一季），供勾选与差异比较复用 */
 export function toSeriesPreviewResult(result: BangumiSeasonPreviewResult): BangumiPreviewResult {
 	return {
 		seriesId: result.seriesId,
-		series: { ...EMPTY_SERIES },
 		seasons: [result.season],
 		subjects: result.subjects,
 		warnings: result.warnings,
@@ -45,8 +33,8 @@ export function toSeriesPreviewResult(result: BangumiSeasonPreviewResult): Bangu
 /**
  * 季级快照。
  *
- * 复用 `buildCurrentSnapshot()`：系列段给空值（季级不写系列字段），
- * 季段就是这一季的当前值。系列段与空预览比较后恒为「相同」，因此不会被勾选。
+ * 复用 `buildCurrentSnapshot()`：季段就是这一季的当前值；系列主节点图集为空
+ * （季级同步不写主节点图集），因此不会被勾选。
  */
 export function buildSeasonSnapshot(season: {
 	id: string;
@@ -61,11 +49,7 @@ export function buildSeasonSnapshot(season: {
 	episodes: Array<{ id: string; title: string; kind: 'main' | 'special' }>;
 }): BangumiCurrentSnapshot {
 	const source: BangumiSnapshotSource = {
-		title: '',
-		description: '',
-		date: [],
-		status: 0,
-		types: [],
+		images: [],
 		seasons: [season],
 	};
 	return buildCurrentSnapshot(source);

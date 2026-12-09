@@ -56,6 +56,9 @@ function fakeSeries(
 		updateDate: vi.fn(async () => {}),
 		updateStatus: vi.fn(async () => {}),
 		updateTypes: vi.fn(async () => {}),
+		// 主季指针：假对象同样保持 Promise getter 的形状，`applyChangeSet` 会 await 它
+		mainSeasonId: Promise.resolve(''),
+		setMainSeason: vi.fn(async () => {}),
 		waitDataSave: vi.fn(async () => {}),
 	};
 	// 归属校验要判断「并入目标是否同系列」，假季需要能反查到所属系列
@@ -97,14 +100,13 @@ describe('readLocalSeasons', () => {
 });
 
 describe('applyChangeSet 的合并范围', () => {
-	it('季来自成员系列时也能写入，系列字段仍写主系列', async () => {
+	it('季来自成员系列时写各自的季，系列自身字段不再写', async () => {
 		const mainSeason = fakeSeason('main-1', '正片', ['m1']);
 		const memberSeason = fakeSeason('member-1', '正片', ['x1']);
 		const main = fakeSeries('主系列', [mainSeason]);
 		const member = fakeSeries('成员系列', [memberSeason]);
 
 		const result = await applyChangeSet(asGroup([main, member]), {
-			series: { title: '新标题' },
 			seasons: [
 				{
 					seasonId: 'member-1',
@@ -114,7 +116,8 @@ describe('applyChangeSet 的合并范围', () => {
 			],
 		});
 
-		expect(main.updateTitle).toHaveBeenCalledWith('新标题');
+		// 系列展示字段是主季的投影：同步只写季，不再写主系列自己的标题
+		expect(main.updateTitle).not.toHaveBeenCalled();
 		expect(member.updateTitle).not.toHaveBeenCalled();
 		expect(memberSeason.updateTitle).toHaveBeenCalledWith('第 2 季');
 		expect(memberSeason.episodes[0]!.updateTitle).toHaveBeenCalledWith('第一话');

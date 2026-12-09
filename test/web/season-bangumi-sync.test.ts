@@ -57,17 +57,15 @@ const serverPreview: BangumiSeasonPreviewResult = {
 };
 
 describe('toSeriesPreviewResult', () => {
-	it('只包一季，系列段留空并保留告警', () => {
+	it('只包一季并保留告警', () => {
 		const result = toSeriesPreviewResult(serverPreview);
 		expect(result.seriesId).toBe('series-1');
 		expect(result.seasons).toHaveLength(1);
 		expect(result.seasons[0]).toBe(seasonPreview);
 		expect(result.warnings).toEqual(['顶层告警']);
-		expect(result.series.title).toBe('');
-		expect(result.series.types).toEqual([]);
 	});
 
-	it('系列段与空快照比较后全部「相同」，默认勾选不会带上系列字段', () => {
+	it('季级提交不含系列段，勾选只落在这一季', () => {
 		const snapshot = buildSeasonSnapshot({
 			id: 'season-2',
 			title: '第 2 季',
@@ -82,14 +80,7 @@ describe('toSeriesPreviewResult', () => {
 		const preview = toSeriesPreviewResult(serverPreview);
 		const selection = createSelection(preview, diffPreview(preview, snapshot));
 
-		expect(selection.series).toEqual({
-			title: false,
-			description: false,
-			date: false,
-			status: false,
-			types: false,
-		});
-		// 季级提交里也不该出现 series 段
+		// 季级提交里也不该出现 series 段（主节点图集不归季级同步管）
 		const input = buildApplyInput(preview, selection);
 		expect(input.series).toBeUndefined();
 		expect(input.seasons).toHaveLength(1);
@@ -97,7 +88,7 @@ describe('toSeriesPreviewResult', () => {
 });
 
 describe('buildSeasonSnapshot', () => {
-	it('系列段为空值，季段是这一季的当前值', () => {
+	it('季段是这一季的当前值', () => {
 		const snapshot = buildSeasonSnapshot({
 			id: 'season-2',
 			title: '第 2 季',
@@ -113,7 +104,7 @@ describe('buildSeasonSnapshot', () => {
 			],
 		});
 
-		expect(snapshot.series).toEqual({ title: '', description: '', date: [], status: 0, types: [], images: [] });
+		expect(snapshot.series).toEqual({ images: [] });
 		expect(snapshot.seasons).toHaveLength(1);
 		expect(snapshot.seasons[0]).toMatchObject({
 			seasonId: 'season-2',

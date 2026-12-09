@@ -124,19 +124,9 @@ export interface BangumiPreviewSeason {
 	subjectIds: number[];
 }
 
-export interface BangumiPreviewSeries {
-	title: string;
-	description: string;
-	date: [number, number] | null;
-	status: number;
-	types: number[];
-	typesMatched: string[];
-	typesUnmatched: string[];
-}
-
 export interface BangumiPreviewResult {
 	seriesId: string;
-	series: BangumiPreviewSeries;
+	/** 只含图片：系列展示字段归主季，预览不再产出系列资料 */
 	seasons: BangumiPreviewSeason[];
 	/** 本次涉及的全部条目，按首次出现顺序 */
 	subjects: BangumiPreviewSubject[];
@@ -145,12 +135,8 @@ export interface BangumiPreviewResult {
 
 /** 提交时的结构，字段缺省表示不修改 */
 export interface BangumiApplyInput {
+	/** 系列主节点只剩图集：展示字段是主季的投影，同步不再单独写一份 */
 	series?: {
-		title?: string;
-		description?: string;
-		date?: { year: number; month: number } | null;
-		status?: number;
-		types?: number[];
 		/** 主节点图集（有序，`.img/x.jpg`）；提供即覆盖，空数组表示清空 */
 		images?: string[];
 	};

@@ -163,19 +163,8 @@ export interface PreviewSubject {
 	images: Partial<Record<'large' | 'common' | 'medium' | 'small', string>>;
 }
 
-export interface PreviewSeries {
-	title: string;
-	description: string;
-	date: [number, number] | null;
-	status: number;
-	types: number[];
-	typesMatched: string[];
-	typesUnmatched: string[];
-}
-
 export interface PreviewResult {
 	seriesId: string;
-	series: PreviewSeries;
 	seasons: PreviewSeason[];
 	/** 本次涉及的全部条目，按首次出现的顺序 */
 	subjects: PreviewSubject[];
@@ -185,11 +174,6 @@ export interface PreviewResult {
 /** 应用时前端回传的结构；字段缺省表示不修改 */
 export interface ApplyInput {
 	series?: {
-		title?: string;
-		description?: string;
-		date?: { year: number; month: number } | null;
-		status?: number;
-		types?: number[];
 		/** 主节点图集（有序，`.img/x.jpg`）；提供即覆盖，空数组表示清空 */
 		images?: string[];
 	};
@@ -215,6 +199,7 @@ export interface ApplyInput {
 }
 
 export interface ApplyResult {
+	/** 本次写入的系列字段；现在只可能是 `images`（系列展示字段归主季，同步不再写） */
 	series: string[];
 	seasons: Array<{
 		seasonId: string;
@@ -882,7 +867,6 @@ export async function runPreview(
 		throw new ApiError(Status.BadGateway, '无法读取第一个条目的详情');
 	}
 
-	const types = await resolveTypes(firstDetail.meta_tags ?? []);
 	const aiConfig = await getAiConfig();
 
 	/**
@@ -991,9 +975,6 @@ export async function runPreview(
 		warnings.push(...item.warnings);
 	}
 
-	const status = deriveStatus(allSubjectIds.flatMap((id) => episodes.get(id) ?? []));
-	const date = parseDate(firstDetail.date);
-
 	return {
 		seriesId: '',
 		// 图片选择器按这个顺序列条目：与季列表一致，用户看到的第一个条目就是主条目
@@ -1006,17 +987,8 @@ export async function runPreview(
 				images: pickImageSizes(detail?.images),
 			};
 		}),
-		series: {
-			title: (firstDetail.name_cn || firstDetail.name || '').trim(),
-			description: stripSummary(firstDetail.summary),
-			date,
-			status: status.status,
-			types: types.types,
-			typesMatched: types.matched,
-			typesUnmatched: types.unmatched,
-		},
 		seasons: previewSeasons,
-		warnings: [...warnings, ...types.warnings],
+		warnings,
 	};
 }
 
@@ -1142,6 +1114,14 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 				throw new ApiError(Status.Failed, `季 ${item.seasonId} 存在无效的类型`);
 			}
 		}
+		// 主季一旦绑定就不可摘除：解绑会让系列投影立刻回落到一份从未维护过的默认值。
+		// 撤销的唯一路径是删除该季目录，届时指针悬空、读取层自然回落。
+		if (item.subjectIds && !item.subjectIds.length) {
+			const owner = season.getSeries();
+			if ((await owner.mainSeasonId) === (await season.id)) {
+				throw new ApiError(Status.Failed, '主季不能解绑 Bangumi 条目；要撤销请删除该季目录');
+			}
+		}
 		// 归属校验必须在写入前完成：`updateEntry()` 自己也会校验，但那时资料字段已经落盘，
 		// 抛错就留下了「资料改了、归属没改」的半套状态。
 		if (item.asEntry === false && item.hostSeasonId) {
@@ -1161,16 +1141,6 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		}
 	}
 
-	if (!isUndefined(input.series?.status) && !isWritableSeriesStatus(input.series.status)) {
-		throw new ApiError(Status.Failed, '系列状态无效');
-	}
-	if (input.series?.types) {
-		const allowed = new Set(seriesTypes.map((type) => type.id));
-		if (input.series.types.some((id) => !allowed.has(id))) {
-			throw new ApiError(Status.Failed, '存在无效的系列类型');
-		}
-	}
-
 	if (input.series?.images) {
 		const unique = [...new Set(input.series.images)];
 		const valid = await main.filterImageRefs(unique);
@@ -1179,29 +1149,10 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		}
 	}
 
-	const applied = input.series ?? {};
-	if (!isUndefined(applied.title)) {
-		await main.updateTitle(applied.title);
-		result.series.push('title');
-	}
-	if (!isUndefined(applied.description)) {
-		await main.updateDescription(applied.description);
-		result.series.push('description');
-	}
-	if (applied.date) {
-		await main.updateDate(applied.date.year, applied.date.month);
-		result.series.push('date');
-	}
-	if (!isUndefined(applied.status)) {
-		await main.updateStatus(applied.status);
-		result.series.push('status');
-	}
-	if (applied.types) {
-		await main.updateTypes(applied.types);
-		result.series.push('types');
-	}
-	if (applied.images) {
-		await main.replaceImages(applied.images);
+	// 系列主节点只剩图集：展示字段（标题/简介/日期/状态/类型）是主季的投影，
+	// 同步只写季，不再产出一份独立的系列字段。
+	if (input.series?.images) {
+		await main.replaceImages(input.series.images);
 		result.series.push('images');
 	}
 
@@ -1234,6 +1185,14 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		if (patchFields.length) {
 			await season.updateProfile(patch);
 			profile.push(...patchFields);
+		}
+		// 系列还没有主季时，第一个绑上条目的季自动成为主季：同步完系列字段立刻跟着变，
+		// 否则用户会以为「同步成功了但详情页还是老样子」。
+		if (item.subjectIds?.length) {
+			const owner = season.getSeries();
+			if (!(await owner.mainSeasonId)) {
+				await owner.setMainSeason(item.seasonId);
+			}
 		}
 		// 归属最后写：`asEntry=true` 会清空挂靠，前面的资料写入不受影响
 		if (!isUndefined(item.asEntry)) {

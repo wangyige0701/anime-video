@@ -806,23 +806,20 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	/**
 	 * 设置主季：系列展示字段的来源季。
 	 *
-	 * 只接受**本系列**且**已绑定 Bangumi 条目**的季：主季是投影的唯一事实源，
-	 * 指向一个没有数据源的季会让详情页立刻变成空资料。校验失败不写库，避免留下半截状态。
+	 * 只校验「这个季确实属于本系列」。**不校验是否绑定条目** —— 新建系列时首季可能还没绑
+	 * Bangumi，但它仍然是系列展示字段的唯一来源（用户手填的标题就落在这一季上）。
+	 * 「切换器只能选已绑定的季」是接口层的产品约束，由控制器校验，不放进数据层。
 	 */
 	public async setMainSeason(seasonId: string) {
-		let target: Season | undefined = void 0;
+		let found = false;
 		for (const season of await this.seasons) {
 			if ((await season.id) === seasonId) {
-				target = season;
+				found = true;
 				break;
 			}
 		}
-		if (!target) {
+		if (!found) {
 			const message = '主季必须是本系列下的季';
-			throw new ApiError(Status.Failed, message, message);
-		}
-		if (!(await target.subjectIds).length) {
-			const message = '主季必须先绑定 Bangumi 条目';
 			throw new ApiError(Status.Failed, message, message);
 		}
 		await this.write('mainSeasonId', seasonId);

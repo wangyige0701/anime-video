@@ -5,12 +5,7 @@ import type {
 	BangumiSearchProgress,
 	BangumiSearchProgressEvent,
 } from '@/@types/bangumi-sync';
-import type {
-	BangumiCurrentSnapshot,
-	BangumiPreviewDiff,
-	BangumiSelection,
-	BangumiSeriesSelection,
-} from '@/utils/bangumiSync';
+import type { BangumiCurrentSnapshot, BangumiPreviewDiff, BangumiSelection } from '@/utils/bangumiSync';
 import type { ImagePick } from '@/utils/bangumiImagePick';
 import { computed, ref } from 'vue';
 import { useVueStatusRef } from 'status-ref/vue';
@@ -89,15 +84,6 @@ export interface BangumiSyncInput {
 	scope: BangumiSyncScope;
 }
 
-/** 系列字段一行：当前值、预览值以及两者是否一致 */
-export interface BangumiSeriesField {
-	key: keyof BangumiSeriesSelection;
-	label: string;
-	from: string;
-	to: string;
-	same: boolean;
-}
-
 /** 季资料一行的字段（`title` 与其余资料字段共用同一套展示） */
 export type BangumiProfileFieldKey = 'title' | 'description' | 'date' | 'status' | 'types';
 
@@ -128,10 +114,7 @@ export interface BangumiSeasonProfileRow {
 const NOTE_LIMIT = 6;
 
 function emptySelection(): BangumiSelection {
-	return {
-		series: { title: false, description: false, date: false, status: false, types: false },
-		seasons: [],
-	};
+	return { seasons: [] };
 }
 
 /** 空说明等于没填：不往请求里塞空字符串，服务端 `normalizeHint()` 也是同一套判断 */
@@ -243,63 +226,8 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		return notes;
 	});
 
-	/**
-	 * 系列字段的「当前 → 改为」。
-	 *
-	 * 当前值取打开对话框时的快照，预览值取接口结果：两者都来自外部，
-	 * 对话框不再注入详情页的响应式系列对象，卸载后也不会有人往已销毁的视图里写数据。
-	 */
-	const seriesFields = computed<BangumiSeriesField[]>(() => {
-		const data = preview.value;
-		if (!data) {
-			return [];
-		}
-		const current = props.scope.snapshot.series;
-		const same = diff.value?.series;
-		return [
-			{
-				key: 'title',
-				label: '标题',
-				from: current.title || '空',
-				to: data.series.title || '空',
-				same: !!same?.title,
-			},
-			{
-				key: 'description',
-				label: '剧情简介',
-				from: current.description || '空',
-				to: data.series.description || '空',
-				same: !!same?.description,
-			},
-			{
-				key: 'date',
-				label: '上线时间',
-				from: formatDate(current.date),
-				to: formatDate(data.series.date),
-				same: !!same?.date,
-			},
-			{
-				key: 'status',
-				label: '状态',
-				from: getSeriesStatusName(current.status) || '未设置',
-				to: getSeriesStatusName(data.series.status) || '未设置',
-				same: !!same?.status,
-			},
-			{
-				key: 'types',
-				label: '类型',
-				from: formatTypes(current.types),
-				to: formatTypes(data.series.types),
-				same: !!same?.types,
-			},
-		];
-	});
-
 	/** 主节点已选图片的缩略图地址（顺序即最终顺序） */
 	const seriesImageUrls = computed(() => (imagePicks.value[SERIES_IMAGE_NODE] ?? []).map((pick) => pick.url));
-
-	/** 系列字段里有几项会被覆盖：分组标题用它说明「其余保持当前值」 */
-	const seriesChangedCount = computed(() => seriesFields.value.filter((field) => !field.same).length);
 
 	/**
 	 * 资料步骤的逐季行。
@@ -581,10 +509,6 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		}
 	}
 
-	function setSeriesField(key: keyof BangumiSeriesSelection, value: boolean) {
-		selection.value.series[key] = value;
-	}
-
 	/** 资料步骤的字段勾选；`title` 与其余字段存在不同位置 */
 	function setSeasonProfileField(index: number, key: BangumiProfileFieldKey, value: boolean) {
 		const picked = selection.value.seasons[index];
@@ -684,8 +608,6 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		preview,
 		diff,
 		selection,
-		seriesFields,
-		seriesChangedCount,
 		seriesImageUrls,
 		profileRows,
 		summary,
@@ -703,7 +625,6 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		toMatchStep,
 		loadPreview,
 		submit,
-		setSeriesField,
 		setSeasonProfileField,
 		setSeasonEntry,
 		toEpisodeStep,

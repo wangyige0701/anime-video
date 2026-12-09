@@ -14,15 +14,6 @@ import type {
  */
 export const MAX_SUBJECTS_PER_SEASON = 3;
 
-/** 可勾选的系列字段 */
-export interface BangumiSeriesSelection {
-	title: boolean;
-	description: boolean;
-	date: boolean;
-	status: boolean;
-	types: boolean;
-}
-
 /** 季资料里除标题外的字段勾选 */
 export interface BangumiSeasonProfileSelection {
 	description: boolean;
@@ -51,7 +42,6 @@ export interface BangumiSeasonSelection {
 
 /** 预览页的勾选状态 */
 export interface BangumiSelection {
-	series: BangumiSeriesSelection;
 	seasons: BangumiSeasonSelection[];
 }
 
@@ -62,12 +52,13 @@ export interface BangumiSelection {
  * 否则用户会把大量没有变化的条目一起提交，既浪费写请求也让 diff 难以阅读。
  */
 export interface BangumiCurrentSnapshot {
+	/**
+	 * 系列主节点只剩图集。
+	 *
+	 * 标题/简介/日期/状态/类型是主季的投影，不参与同步对比——同步只写季，
+	 * 系列展示字段由主季自动跟随，比较它们只会制造一份永远「有变化」的假差异。
+	 */
 	series: {
-		title: string;
-		description: string;
-		date?: Array<number | undefined> | null;
-		status: number;
-		types: number[];
 		/** 当前主节点图集（有序引用），图片面板据此判断「顺序是否真的变了」 */
 		images: string[];
 	};
@@ -101,7 +92,6 @@ export interface BangumiCurrentSnapshot {
  * 两条规则叠加后都不会被勾选。
  */
 export interface BangumiPreviewDiff {
-	series: Record<keyof BangumiSeriesSelection, boolean>;
 	seasons: Array<{
 		title: boolean;
 		description: boolean;
@@ -122,11 +112,6 @@ export interface BangumiPreviewDiff {
  * 只能把当前值当普通数据传进去；测试也可以直接用普通对象。
  */
 export interface BangumiSnapshotSource {
-	title: string;
-	description: string;
-	date?: Array<number | undefined> | null;
-	status: number;
-	types: number[];
 	/** 主节点图集（`.img/x.jpg` 引用）；旧调用方不传按空处理 */
 	images?: string[];
 	seasons: Array<{
@@ -160,14 +145,7 @@ export function buildCurrentSnapshot(
 ): BangumiCurrentSnapshot {
 	const seasons = [...series.seasons, ...extraSeasons];
 	return {
-		series: {
-			title: series.title,
-			description: series.description,
-			date: series.date,
-			status: series.status,
-			types: [...series.types],
-			images: [...(series.images ?? [])],
-		},
+		series: { images: [...(series.images ?? [])] },
 		seasons: seasons.map((season) => ({
 			seasonId: season.id,
 			title: season.title ?? '',
@@ -187,11 +165,9 @@ export function buildCurrentSnapshot(
 
 /** 本次提交将写入的条目数量，用于按钮文案与空提交拦截 */
 export interface BangumiSelectionSummary {
-	/** 系列字段数 */
-	series: number;
 	/** 涉及的季数 */
 	seasons: number;
-	/** 标题数：系列字段 + 季标题 */
+	/** 季标题数 */
 	titles: number;
 	/** 需要重排的季数 */
 	orders: number;
@@ -241,16 +217,7 @@ export function buildSeasonMapping(seasons: BangumiMatchSeason[]): Array<{ seaso
  * 传入对比结果后，与当前数据完全一致的项同样不勾——它们提交也只会写回同样的值。
  */
 export function createSelection(preview: BangumiPreviewResult, diff?: BangumiPreviewDiff): BangumiSelection {
-	const same = diff?.series;
 	return {
-		series: {
-			title: !same?.title && !!preview.series.title.trim(),
-			// 描述允许为空即清空，但默认不勾选，交给用户显式决定
-			description: !same?.description && !!preview.series.description.trim(),
-			date: !same?.date && !!preview.series.date,
-			status: !same?.status && !!preview.series.status,
-			types: !same?.types && preview.series.types.length > 0,
-		},
 		seasons: preview.seasons.map((season, index) => {
 			const sameSeason = diff?.seasons[index];
 			return {
@@ -286,14 +253,6 @@ export function createSelection(preview: BangumiPreviewResult, diff?: BangumiPre
  */
 export function diffPreview(preview: BangumiPreviewResult, current: BangumiCurrentSnapshot): BangumiPreviewDiff {
 	return {
-		series: {
-			title: sameText(preview.series.title, current.series.title),
-			description: sameText(preview.series.description, current.series.description),
-			date: sameDate(preview.series.date, current.series.date),
-			// 预览的 status 为 0 表示没解析出来，不算「相同」，也不该被勾选
-			status: preview.series.status > 0 && preview.series.status === current.series.status,
-			types: preview.series.types.length > 0 && sameNumberSet(preview.series.types, current.series.types),
-		},
 		seasons: preview.seasons.map((season) => {
 			const local = current.seasons.find((item) => item.seasonId === season.seasonId);
 			return {
@@ -383,24 +342,6 @@ function sameOrder(a: string[], b: string[]) {
  */
 export function buildApplyInput(preview: BangumiPreviewResult, selection: BangumiSelection): BangumiApplyInput {
 	const input: BangumiApplyInput = {};
-	const series = selection.series;
-
-	if (series.title && preview.series.title.trim()) {
-		input.series = { ...input.series, title: preview.series.title.trim() };
-	}
-	if (series.description) {
-		input.series = { ...input.series, description: preview.series.description.trim() };
-	}
-	if (series.date && preview.series.date) {
-		const [year, month] = preview.series.date;
-		input.series = { ...input.series, date: { year, month } };
-	}
-	if (series.status && preview.series.status) {
-		input.series = { ...input.series, status: preview.series.status };
-	}
-	if (series.types && preview.series.types.length) {
-		input.series = { ...input.series, types: [...preview.series.types] };
-	}
 
 	const seasons: NonNullable<BangumiApplyInput['seasons']> = [];
 	for (const season of preview.seasons) {
@@ -465,7 +406,6 @@ export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSu
 	const seasons = input.seasons ?? [];
 	// 图集单独统计张数：`Object.keys()` 会把 `images` 也算成一个字段，
 	// 那样「换 3 张封面」只会被记成 1 项，页脚的写入数与实际不符
-	const series = input.series ? Object.keys(input.series).filter((key) => key !== 'images').length : 0;
 	const images =
 		(input.series?.images?.length ?? 0) +
 		seasons.reduce((total, season) => total + (season.images?.length ?? 0), 0);
@@ -482,17 +422,15 @@ export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSu
 		return count;
 	}, 0);
 	const entries = seasons.filter((season) => season.asEntry === true).length;
-	const titles = series + seasonTitles;
 	return {
-		series,
 		seasons: seasons.length,
-		titles,
+		titles: seasonTitles,
 		orders,
 		episodes,
 		profiles,
 		entries,
 		images,
-		total: titles + orders + episodes + profiles + entries + images,
+		total: seasonTitles + orders + episodes + profiles + entries + images,
 	};
 }
 
@@ -503,11 +441,8 @@ export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSu
  * 一类都没勾时给出明确说明，避免按钮禁用却不知道为什么。
  */
 export function describeSelectionSummary(summary: BangumiSelectionSummary) {
-	// `titles` 含系列字段，季标题要用差值才算得出来
-	const seasonTitles = summary.titles - summary.series;
 	const parts = [
-		summary.series ? `系列字段 ${summary.series}` : '',
-		seasonTitles ? `季标题 ${seasonTitles}` : '',
+		summary.titles ? `季标题 ${summary.titles}` : '',
 		summary.profiles ? `季资料 ${summary.profiles}` : '',
 		summary.entries ? `独立展示 ${summary.entries} 季` : '',
 		summary.episodes ? `集标题 ${summary.episodes}` : '',

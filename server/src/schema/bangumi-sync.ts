@@ -129,21 +129,15 @@ export const seasonBangumiPreviewSchema = z.object({
 });
 
 export const bangumiApplySchema = z.object({
+	/**
+	 * 系列主节点只接受图集。
+	 *
+	 * 标题/简介/日期/状态/类型是主季的投影，没有独立的系列写入口——同步只写季，
+	 * 系列展示字段跟着主季自动变。这里仍然保留 `series` 这一层，因为主节点图集
+	 * （`.img/x.jpg`）是系列自己的资源，不属于任何季。
+	 */
 	series: z
 		.object({
-			title: z.string().trim().min(1).max(200).optional(),
-			description: z.string().trim().max(5000).optional(),
-			date: z
-				.union([
-					z.object({
-						year: z.number().int().min(1900).max(9999),
-						month: z.number().int().min(1).max(12),
-					}),
-					z.null(),
-				])
-				.optional(),
-			status: z.number().int().refine(isWritableSeriesStatus, '系列状态无效').optional(),
-			types: z.array(z.number().int().min(minSeriesType).max(maxSeriesType)).optional(),
 			// 主节点图集：提供即覆盖，空数组表示清空；引用是否真实存在由编排层校验。
 			// 漏在这里声明不会报错——`Validate` 用 `result.data` 覆盖请求体，未声明的字段会被静默丢弃，
 			// 表现是「确认页选了封面、写入结果里没有 images」

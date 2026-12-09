@@ -62,6 +62,9 @@ function fakeSeries(
 		updateDate: vi.fn(async () => {}),
 		updateStatus: vi.fn(async () => {}),
 		updateTypes: vi.fn(async () => {}),
+		// 主季指针：假对象同样保持 Promise getter 的形状，`applyChangeSet` 会 await 它
+		mainSeasonId: Promise.resolve(''),
+		setMainSeason: vi.fn(async () => {}),
 		waitDataSave: vi.fn(async () => {}),
 	};
 	for (const season of seasons) {

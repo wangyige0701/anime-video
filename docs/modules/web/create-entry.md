@@ -14,14 +14,16 @@
 
 入口不是顶栏按钮，而是右下角的悬浮工具组（`FloatingTools.vue`）：**没有展开菜单**——「添加」是单动作，点一下直接打开抽屉；「回到顶部」滚过阈值后自己从添加按钮下方弹出来。手机与只读设备不渲染添加按钮。
 
-页面用 `useCreateEntryAction()` 注册文案与动作，`App.vue` 的工具组只读注册结果——它不需要知道当前是哪个路由，页面卸载时自动注销。手机与只读设备不注册：建目录是不可逆写入，服务端 `/data` 的 `localOnly` 是最终裁判。
+页面用 `useCreateEntryAction()` 注册文案与动作，`App.vue` 用 `useCreateEntryActionState()` 读当前页面的动作——工具组不需要知道是哪个路由，页面卸载时自动注销。手机与只读设备注册 `null`：建目录是不可逆写入，服务端 `/data` 的 `localOnly` 是最终裁判。
 
-**注册表是按页面分条的栈，不是单个槽位**（`utils/createEntryRegistry.ts`）：
+**登记按「自己的路由名」归属，不是按栈顶**（`utils/createEntryRegistry.ts`）：
 
-- 首页在 `keep-alive` 白名单里，从详情页返回时它不会重新挂载、`watchEffect` 的依赖也没变，不会重跑。用单个槽位时，详情页卸载把槽位清空后首页再也写不回去，「添加动画」按钮从此消失。分条登记后详情页只删自己那条，栈顶自然回落成首页那条；`owner` 用每次调用新建的 `Symbol` 区分。
-- 写栈的 `watchEffect` 不许读到它自己会写的响应式值。用 ref 计版本号时 `version.value++` 本身就是「读 + 写」，effect 会把自己的写入当依赖变化：首页与详情页同时存活时互相触发成死循环（Vue 报 `Maximum recursive updates exceeded`，渲染被中断后按钮文案卡在旧值上）。正确做法是栈用普通数组、配一个只 `triggerRef()` 通知的 `tick`。
-- 被挂起（`isDeactivated`）的页面不再抢栈顶：首页与详情页共用同一份权限状态，`editable` 很容易被带着重算，隐藏页的文案变化不该盖掉当前页面；回到该页时由 `onActivated` 重新登记。
-- 栈逻辑（`putRegistration` / `dropRegistration` / `topAction`）是纯函数，单测在 `test/web/create-entry.test.ts`；因此它单独成文件，不放在导入 `.vue` 的 `createEntry.ts` 里。
+- 首页在 `keep-alive` 白名单里，切走时组件只被**挂起**（`onDeactivated`）、不走 `onUnmounted`，它那条登记会一直留在表里。早先取值只看栈顶，于是收藏 / 历史 / 设置 / 搜索这些**根本没登记过**的页面全都继承了首页的「添加动画」。
+- 现在每条登记都带 `route`（自己的路由名），读取时只认与当前路由同名的那条；没有登记就是 `null`，按钮不渲染。**失败关闭**：将来新页面忘了登记，最多是没有按钮，而不是长出一个别人的按钮。
+- **路由名在 `setup` 时取一次**（`ownRoute`），不能在写登记的 `watchEffect` 里读当前路由：`watchEffect` 是 pre-flush，首页切走时它会**先于** `onDeactivated` 重跑一次，那一刻读到的已是新路由名，首页的按钮就被登记到目标页名下了——表现为「第一次切页仍在、第二次才消失」。
+- 写栈的 `watchEffect` 不许读到它自己会写的响应式值。用 ref 计版本号时 `version.value++` 本身就是「读 + 写」，effect 会把自己的写入当依赖变化：多页同时存活时互相触发成死循环（Vue 报 `Maximum recursive updates exceeded`，渲染被中断后按钮文案卡在旧值上）。正确做法是栈用普通数组、配一个只 `triggerRef()` 通知的 `tick`。
+- 被挂起（`isDeactivated`）的页面不再写登记：首页与详情页共用同一份权限状态，`editable` 很容易被带着重算，隐藏页的文案变化不该盖掉当前页面；回到该页时由 `onActivated` 重新登记。
+- 纯函数（`putRegistration` / `dropRegistration` / `topAction`）都带路由名参数，单测在 `test/web/create-entry.test.ts`；因此它单独成文件，不放在导入 `.vue` 的 `createEntry.ts` 里。
 
 ## 三步
 

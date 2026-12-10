@@ -21,6 +21,17 @@ body {
 		--el-fill-color-blank: rgba(0, 0, 0, 0.24);
 		--el-border-color: rgba(255, 255, 255, 0.12);
 		--el-border-color-hover: rgba(255, 255, 255, 0.24);
+		// 禁用态的三个变量不在上面这套覆盖里：Element 的 `.el-select__wrapper.is-disabled`
+		// 底取 `--el-fill-color-light`、描边取 `--el-select-disabled-border`、值文字取
+		// `--el-select-disabled-color`。它们的亮色默认值实测是 rgb(245,247,250) 底 +
+		// rgb(228,231,237) 描边，压在深紫面板上就是一块白砖。
+		// 下载设置页的「类型」是 `:disabled="loading"`：页面刚切换过来的那一瞬正好是
+		// 禁用态，于是先闪一块白底、等设置读完再变深——即「切换时一闪而过的白底」。
+		// 按正常态同色系压暗一档：底比可用态淡、描边和文字更弱，读起来是「暂不可选」
+		// 而不是「这里有一块亮色控件」。
+		--el-fill-color-light: rgba(0, 0, 0, 0.18);
+		--el-select-disabled-border: rgba(255, 255, 255, 0.1);
+		--el-select-disabled-color: rgba(255, 255, 255, 0.45);
 		--el-text-color-regular: #{map.get(token.$theme, 'l-8')};
 		--el-text-color-placeholder: rgba(255, 255, 255, 0.34);
 		--el-text-color-secondary: #{map.get(token.$theme, 'l-6')};

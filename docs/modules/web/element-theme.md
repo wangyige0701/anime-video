@@ -123,6 +123,11 @@ simple 模式的三个状态各自要能一眼分辨，且都不能出现「纯�
   顶栏搜索框把这个变量设成 `var(--el-component-size)` 做胶囊形，写死 6px 会把胶囊抹平。
 - `el-select` 用同一套配色（`--el-fill-color-blank` / `--el-border-color` 换成同样的值、圆角 6px）：
   输入框与下拉框是同一类控件，只是右边多一个箭头，长得不一样会被当成两种东西。
+- **禁用态是另一组变量，必须单独覆盖**：`.el-select__wrapper.is-disabled` 的底取 `--el-fill-color-light`、
+  描边取 `--el-select-disabled-border`、值文字取 `--el-select-disabled-color`，都不经过上面那几个。
+  漏了就回到亮色默认值（实测 `rgb(245, 247, 250)` 底 + `rgb(228, 231, 237)` 描边），表现为
+  「`:disabled="loading"` 的下拉在页面刚切换过来时**闪一下白底**再变深」——下载设置页的「类型」踩过。
+  `input.scss` 里 textarea 的禁用态同一个道理（`--el-disabled-*`）。
 - **不要给局部再覆盖 `--el-input-bg-color`**（顶栏搜索框曾经这么干，结果同一页里比别的输入框亮一大截）。
   需要的是形状差异（胶囊），不是第二套配色。
 

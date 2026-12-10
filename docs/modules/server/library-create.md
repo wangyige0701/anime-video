@@ -5,13 +5,16 @@ id 派生与合并关系规范化。接口放在 `LibraryController`（`/data` �
 
 ## 接口
 
-| 方法 | 路径                   | 入参                                                                     | 返回                           |
-| ---- | ---------------------- | ------------------------------------------------------------------------ | ------------------------------ |
-| GET  | `/data/library/roots`  | —                                                                        | `[{ index, path }]`            |
-| POST | `/data/library/series` | `{ rootIndex, directoryName, season, seriesProfile? }`                   | `{ series, season, warnings }` |
-| POST | `/data/library/season` | `{ seriesId, directoryName, subjectIds, profile?, entry?, imageSizes? }` | `{ season, series, warnings }` |
+| 方法 | 路径                    | 入参                                                                     | 返回                           |
+| ---- | ----------------------- | ------------------------------------------------------------------------ | ------------------------------ |
+| GET  | `/data/library/roots`   | —                                                                        | `[{ index, path }]`            |
+| GET  | `/data/library/entries` | `?rootIndex=`                                                            | `{ directories, series[] }`    |
+| POST | `/data/library/series`  | `{ rootIndex, directoryName, season, seriesProfile? }`                   | `{ series, season, warnings }` |
+| POST | `/data/library/season`  | `{ seriesId, directoryName, subjectIds, profile?, entry?, imageSizes? }` | `{ season, series, warnings }` |
 
 `/library/roots` 是只读的根目录选项：抽屉提交的是 `rootIndex`，`path` 只用于「最终创建在哪儿」的预览。顺序必须与 `getDirectories()` 一致，否则下标会指到别的根。文件名与库文件内容都不在这里暴露（路径本来就在系列 DTO 里）。
+
+`/library/entries` 是某个根下的**目录现状**：`directories` 是直接子目录名（不含点目录），`series[]` 是扫描出的系列及其季目录名。抽屉用它做两件事——「系列目录名」可以直接选一个已有系列（往它里面加一季），以及**提交前判重**。只看系列列表不够：根下可能放着还没扫成系列的普通目录，同名新建一样 409。这里**不强制重扫**，结果稍旧最多漏报，创建时的 409 兜底；盘符离线直接 409，不伪装成空目录。
 
 `season` 的形状（`library/season` 就是它平铺 + `seriesId`）：
 
@@ -34,13 +37,13 @@ id 派生与合并关系规范化。接口放在 `LibraryController`（`/data` �
 4. `resolveCreateTarget(root, directoryName)` 建系列目录；`resolveCreateTarget(系列目录, 季名)` 建季目录；
    再 `mkdir` 系列下的 `.img`（同一事务里，只建目录不建文件）。
 5. 图集：下载的条目封面按 `imageSizes` 顺序在前（首图即季封面），`imageRefs` 按数组顺序追加、去重；下载失败只 warning，复用图片照常写入。
-4. `Series.getAllSeries(true)` / `Series.updateSeries()` 重扫，按「目录名 + 父目录」取实体。
+6. `Series.getAllSeries(true)` / `Series.updateSeries()` 重扫，按「目录名 + 父目录」取实体。
    **名称一律用 `path.basename(建出来的路径)`**：`resolveCreateTarget()` 内部做了 NFKC 与首尾空格处理，
    拿原始输入比对会找不到实体。
-5. 写季资料（`updateProfile`：`title/description/date/types/status/subjectIds`）→ 归属（`updateEntry`）
+7. 写季资料（`updateProfile`：`title/description/date/types/status/subjectIds`）→ 归属（`updateEntry`）
    → 图集（`downloadSubjectImages` 后按请求顺序 `updateImages`）→ 系列主节点字段（缺省复制首季资料）
    → `waitDataSave()`。
-6. 返回完整 DTO。扫描后找不到实体是 500（说明扫描与目录不一致），不是 400。
+8. 返回完整 DTO。扫描后找不到实体是 500（说明扫描与目录不一致），不是 400。
 
 ## 回滚
 
@@ -48,6 +51,17 @@ id 派生与合并关系规范化。接口放在 `LibraryController`（`/data` �
 万一在建目录与失败之间用户往里面放了文件，这里必须停下并把路径写进日志。
 
 新建季时**不碰系列目录**（它是既有的，`rmdir` 会删掉一个空的既有目录）。
+
+## 重名
+
+`resolveCreateTarget()` 在**建目录之前**用 `lstat` 判存在，冲突一律 409。两个调用点把这条
+「目录已存在」换成能指导下一步的说法（`describeExistingTarget()`）：
+
+- 系列目录已存在 → 提示「要往这个系列里加一季，请在系列目录名里直接选它」。
+  用户真正想要的多半是加季，而不是换个名字重开一个系列；
+- 季目录已存在 → 提示「该系列下已有同名目录，换一个季目录名」。
+
+前端已经用 `/library/entries` 做了判重，这里兜住列表过期（刚在资源管理器里建了同名目录）的情况。
 
 ## 资料与图片的缺省规则
 

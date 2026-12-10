@@ -1,7 +1,9 @@
 import type Koa from 'koa';
 import { Context, Controller, HttpMethod, Singleton } from 'koa-use-decorator-router';
+import { Status } from '~shared/http-status';
 import { ServerRoot } from '~shared/server-route-config';
 import { Common } from '~server/data/common';
+import { ApiError } from '~server/src/error';
 import { NotFoundError } from '~server/src/error/notFound';
 import { readIdMap } from '~server/src/library/id-map';
 import { Validate } from '~server/decorators/validate';
@@ -9,6 +11,7 @@ import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/sr
 import {
 	createSeason,
 	createSeries,
+	listLibraryEntries,
 	listLibraryRoots,
 	type SeasonCreateInput,
 	type SeriesCreateInput,
@@ -47,6 +50,24 @@ export class LibraryController {
 	@HttpMethod.Get('/library/roots')
 	public async getRoots(@Context() ctx: Koa.Context) {
 		return ctx.Success(listLibraryRoots(await Common.getDirectories()));
+	}
+
+	/**
+	 * 某个根目录下已有的系列与目录名（只读）。
+	 *
+	 * 新建抽屉用它在**提交前**判重，并让「系列目录名」可以直接选一个已有系列
+	 * （往它里面加一季，而不是建一个撞名的空壳）。只返回目录名、标题与季目录名，
+	 * 不含视频文件与库文件内容。
+	 */
+	@HttpMethod.Get('/library/entries')
+	public async getEntries(@Context() ctx: Koa.Context) {
+		const raw = ctx.query.rootIndex;
+		const rootIndex = typeof raw === 'string' ? Number(raw) : Number.NaN;
+		if (!Number.isInteger(rootIndex) || rootIndex < 0) {
+			const message = 'rootIndex 必须是非负整数';
+			throw new ApiError(Status.Failed, message, message);
+		}
+		return ctx.Success(await listLibraryEntries(rootIndex));
 	}
 
 	/**

@@ -92,7 +92,7 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `middlewares/`：请求日志、统一异常映射和 JSON 响应辅助。
 - `data/`：扫描允许的视频目录，构建 Series/Season/Episode 数据树，维护实例缓存、排序与库文件（`<库根>/.data/library.json`）持久化；`data/library/` 是库文件门面（前缀、id、图序编解码），`data/entity.ts` 提供字段派生、写入与失效的公共基类。
 - `src/library/paths.ts`：库内内部目录的常量（`.data`、`.trash`）、路径段判定（`isDataDirPath` / `isInternalDirPath`）、读写拒绝、`assertWritableDirectory()`（内部目录 + realpath 白名单，写入口用它而不是只判 `.data`）与 Windows 隐藏属性；`resolveCreateTarget()` 是「父目录 + 目录名 → 新目录」的唯一实现（名称策略、父目录授权、逃逸检查、`.data` 保护、已存在检查、建后复核）。
-- `src/library/create.ts`：新建系列 / 新建季的编排。顺序固定为「限流 → 磁盘余量 → 建系列目录 → 建季目录 → 建 `.img` → 扫描 → 写资料/归属/图集 → 落盘」；失败按「先季、再 `.img`、后系列」`rmdir` 回滚（只删空目录）。目录名只当名字用，路径一律由 `resolveCreateTarget()` 拼，**任何创建入口都不接受绝对路径**。
+- `src/library/create.ts`：新建系列 / 新建季的编排。顺序固定为「限流 → 磁盘余量 → 建系列目录 → 建季目录 → 建 `.img` → 扫描 → 写资料/归属/图集 → 落盘」；失败按「先季、再 `.img`、后系列」`rmdir` 回滚（只删空目录）。目录名只当名字用，路径一律由 `resolveCreateTarget()` 拼，**任何创建入口都不接受绝对路径**。 目录名规则只有一份（`shared/entry-name.ts`，前端表单也用它），`resolveCreateTarget()` 的 409 由 `describeExistingTarget()` 换成「要加一季就选已有系列 / 换个季目录名」；`GET /data/library/entries` 只读地给出某个根下的目录名与系列季目录名，供抽屉判重与「选已有系列」，**不强制重扫**（创建时的 409 是最终裁判）。
 - `src/library/slots.ts` + `server/data/season.ts` 的 `slots`：**空集占位不是集**。它只是季配置里的一行（`slot-<集号>`），没有文件、进不了 `episodes`、不进播放列表；集号只来自 Bangumi 正片剧集（`numberOfficialSlots()`，split cour 递推成连续集号，特别篇不占位），**不许按 `eps` 估算**。绑定落位时文件名必须由占位生成（`slotTargetName()`），这样 `parseEpisodeNumber()` 能解回同一集号，绑定才是确定的；沿用下载文件名会把 `- 00` 解析成第 0 话。落位成功后写官方标题/类型/`sourceId` 并 `consumeSlot()`；文件出现后扫描还会兜底清掉被覆盖的占位。删掉的占位记 `dismissedSlots`，再同步不补回来。见 [docs/modules/server/episode-slots.md](../docs/modules/server/episode-slots.md)。
 - `src/hls.ts`：原生 HLS 实例、分片预加载、TS/图片缓存和生命周期管理。
 - `src/security/csrf.ts`：CSRF 来源规则与令牌校验中间件；令牌签发在 `shared/csrf-secret.ts`。

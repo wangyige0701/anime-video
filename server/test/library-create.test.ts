@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Episode } from '~server/data/episode';
 import { Series } from '~server/data/series';
 import { LibraryRoot } from '~server/data/library';
-import { createSeason, createSeries, listLibraryRoots } from '~server/src/library/create';
+import { createSeason, createSeries, listLibraryEntries, listLibraryRoots } from '~server/src/library/create';
 import { readIdMap } from '~server/src/library/id-map';
 import { trashEpisodesDirOf } from '~server/src/library/paths';
 import { writeUploadChunk } from '~server/src/upload/chunks';
@@ -254,6 +254,45 @@ describe('根目录选项', () => {
 
 	it('空白名单给空数组，不补占位项', () => {
 		expect(listLibraryRoots([])).toEqual([]);
+	});
+});
+
+describe('根目录现状', () => {
+	/**
+	 * 抽屉靠这份数据做「选已有系列」与提交前判重。
+	 *
+	 * 两处容易漏：① 还没成系列的普通目录也会挡住同名新建，必须出现在 `directories` 里；
+	 * ② 判重比的是**季目录名**而不是季标题，标题可以随便改。
+	 */
+	it('列出目录名与已有系列（含季目录名）', async () => {
+		const root = await makeRoot('entries');
+		await useRoot(root);
+		// 空目录：扫描不出系列，但同名新建一样会 409
+		await fs.mkdir(path.join(root, '空的目录'));
+		const created = await createSeries(
+			{
+				rootIndex: 0,
+				directoryName: '某动画',
+				season: { directoryName: '第 1 季', subjectIds: [], profile: { title: '改过的标题' } },
+			},
+			noopLog,
+		);
+
+		const entries = await listLibraryEntries(0);
+		expect(entries.directories).toEqual(expect.arrayContaining(['某动画', '空的目录']));
+		// 内部目录不参与判重（本来就不可写）
+		expect(entries.directories.some((name) => name.startsWith('.'))).toBe(false);
+
+		const item = entries.series.find((series) => series.id === created.series.id);
+		expect(item).toMatchObject({ name: '某动画', path: path.join(root, '某动画') });
+		// 季给的是目录名，不是标题
+		expect(item?.seasons).toEqual([{ id: created.season.id, name: '第 1 季', title: '改过的标题' }]);
+	});
+
+	it('下标越界时拒绝：不能拿任意目录当根去列', async () => {
+		const root = await makeRoot('entries-index');
+		await useRoot(root);
+		await expect(listLibraryEntries(2)).rejects.toMatchObject({ code: 400 });
 	});
 });
 

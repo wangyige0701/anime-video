@@ -82,6 +82,82 @@ export function listLibraryRoots(directories: string[]): LibraryRootOption[] {
 	return directories.map((directory, index) => ({ index, path: directory }));
 }
 
+/** 根目录下已有的一个系列，供「选择已有系列」下拉使用 */
+export interface LibrarySeriesOption {
+	id: string;
+	/** 系列目录名：新建季时它就是父目录，也用来判重 */
+	name: string;
+	title: string;
+	path: string;
+	/** 已有季：新建季时用来判重，也是「并入现有季」的候选 */
+	seasons: Array<{ id: string; name: string; title: string }>;
+}
+
+/**
+ * 根目录下的目录现状（只读）。
+ *
+ * 新建抽屉在提交前要回答两个问题：这个系列目录名是不是已经有了？这个季目录名在目标系列里
+ * 是不是已经有了？只看系列列表不够——根下可能放着还没被扫描成系列的普通目录（没有视频、
+ * 或只有 `.img`），`createSeries()` 一样会 409。所以连目录名一起返回。
+ *
+ * **不强制重扫**：扫描是启动与 `updateSeries()` 的职责，这里只读缓存；
+ * 结果稍旧最多是漏报一个新目录，提交时服务端仍会 409，错误文案会指向正确做法。
+ */
+export async function listLibraryEntries(rootIndex: number): Promise<{
+	directories: string[];
+	series: LibrarySeriesOption[];
+}> {
+	const roots = await Common.getDirectories();
+	if (!Number.isInteger(rootIndex) || rootIndex < 0 || rootIndex >= roots.length) {
+		throw new ApiError(Status.Failed, '根目录下标无效', '根目录下标无效');
+	}
+	const root = path.resolve(roots[rootIndex]!);
+	const directories = await fs.readdir(root, { withFileTypes: true }).then(
+		(entries) =>
+			entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.')).map((entry) => entry.name),
+		(error: unknown) => {
+			// 盘符离线：建目录本来就做不了，如实说清楚，别让它伪装成「这里什么都没有」
+			const message = `根目录不可读：${error instanceof Error ? error.message : String(error)}`;
+			throw new ApiError(Status.Conflict, message, message);
+		},
+	);
+
+	const collator = new Intl.Collator('zh-CN-u-co-pinyin', { usage: 'sort', sensitivity: 'base' });
+	const series = (await Series.getAllSeries())
+		.filter((item) => path.dirname(item.getDirectory()) === root)
+		.sort((left, right) => collator.compare(left.getSeriesName(), right.getSeriesName()));
+	const options = await Promise.all(
+		series.map(async (item) => ({
+			id: await item.id,
+			name: item.getSeriesName(),
+			title: await item.title,
+			path: item.getDirectory(),
+			seasons: await Promise.all(
+				(await item.seasons).map(async (season) => ({
+					id: await season.id,
+					name: season.getSeasonName(),
+					title: await season.title,
+				})),
+			),
+		})),
+	);
+	return { directories, series: options };
+}
+
+/**
+ * 「目录已存在」的 409 换成能指导下一步的说法。
+ *
+ * 原始文案只有「目录已存在」：用户不知道是要改名，还是本来想往这个系列里加一季。
+ * 前端已经做了判重，这里兜住列表过期（刚在资源管理器里建了同名目录）的情况。
+ */
+function describeExistingTarget(error: unknown, label: string, hint: string) {
+	if (error instanceof ApiError && error.code === Status.Conflict) {
+		const message = `${label}已存在：${hint}`;
+		return new ApiError(Status.Conflict, message, message);
+	}
+	return error;
+}
+
 /**
  * 解析允许根目录。
  *
@@ -305,11 +381,25 @@ export async function createSeries(input: SeriesCreateInput, log: (message: stri
 
 	// `resolveCreateTarget()` 负责名称策略、父目录授权、逃逸检查、`.data` 保护、已存在检查（含悬空链接）。
 	// 之后一律用**它返回的路径**取目录名：归一化会改掉首尾空白与全角字符，拿原始输入比对会找不到实体
-	const seriesTarget = await resolveCreateTarget(root, input.directoryName);
+	let seriesTarget: string;
+	try {
+		seriesTarget = await resolveCreateTarget(root, input.directoryName);
+	} catch (error) {
+		throw describeExistingTarget(
+			error,
+			'系列目录',
+			'要往这个系列里加一季，请在「系列目录名」里直接选择它；否则换一个目录名',
+		);
+	}
 	const seriesName = path.basename(seriesTarget);
 	const created: { season?: string; series: string; img?: string } = { series: seriesTarget };
 	try {
-		const seasonTarget = await resolveCreateTarget(seriesTarget, input.season.directoryName);
+		let seasonTarget: string;
+		try {
+			seasonTarget = await resolveCreateTarget(seriesTarget, input.season.directoryName);
+		} catch (error) {
+			throw describeExistingTarget(error, '季目录', '该系列下已有同名目录，换一个季目录名');
+		}
 		created.season = seasonTarget;
 		const imgTarget = path.join(seriesTarget, '.img');
 		assertUserWritablePath(imgTarget);
@@ -375,7 +465,12 @@ export async function createSeason(
 	const seriesTarget = series.getDirectory();
 	const created: { season?: string; series: string } = { series: '' };
 	try {
-		const seasonTarget = await resolveCreateTarget(seriesTarget, input.directoryName);
+		let seasonTarget: string;
+		try {
+			seasonTarget = await resolveCreateTarget(seriesTarget, input.directoryName);
+		} catch (error) {
+			throw describeExistingTarget(error, '季目录', '这个系列下已有同名目录，换一个季目录名');
+		}
 		created.season = seasonTarget;
 
 		await Series.updateSeries(seriesId);

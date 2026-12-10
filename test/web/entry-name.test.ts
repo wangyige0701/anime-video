@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { joinPathPreview, sanitizeEntryName, suggestSeasonName } from '@/utils/entryName';
+import { directoryNameOfPath, joinPathPreview, sanitizeEntryName, suggestSeasonName } from '@/utils/entryName';
 
 /**
  * 目录名自动填充的前端净化。
@@ -63,5 +63,12 @@ describe('目录名建议值与路径预览', () => {
 		expect(joinPathPreview('/mnt/media/', '某动画')).toBe('/mnt/media/某动画');
 		expect(joinPathPreview('E:\\动画', '')).toBe('E:\\动画');
 		expect(joinPathPreview('', '某动画')).toBe('某动画');
+	});
+
+	it('从季的绝对路径反解目录名：判重比的是目录名，不是标题', () => {
+		expect(directoryNameOfPath('I:\\番剧\\某动画\\第 2 季')).toBe('第 2 季');
+		expect(directoryNameOfPath('/mnt/media/某动画/第 2 季/')).toBe('第 2 季');
+		expect(directoryNameOfPath('第 2 季')).toBe('第 2 季');
+		expect(directoryNameOfPath('')).toBe('');
 	});
 });

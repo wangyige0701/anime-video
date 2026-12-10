@@ -14,6 +14,28 @@ export interface LibraryRootOption {
 	path: string;
 }
 
+/** 根目录下已有的一个系列：新建抽屉可以选它来加一季，而不是建一个撞名的新系列 */
+export interface LibrarySeriesOption {
+	id: string;
+	/** 系列目录名（不可改名，也是判重依据） */
+	name: string;
+	title: string;
+	path: string;
+	/** 已有季的目录名：新建季时判重，同时是「并入现有季」的候选 */
+	seasons: Array<{ id: string; name: string; title: string }>;
+}
+
+/**
+ * 根目录下的目录现状。
+ *
+ * `directories` 含**还没被扫描成系列**的普通目录：新建系列一样会撞名，
+ * 只查系列列表会漏报，用户点了「创建」才看到 409。
+ */
+export interface LibraryRootEntries {
+	directories: string[];
+	series: LibrarySeriesOption[];
+}
+
 export interface CreateProfileInput {
 	title?: string;
 	description?: string;

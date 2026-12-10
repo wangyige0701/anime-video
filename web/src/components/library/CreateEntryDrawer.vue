@@ -8,7 +8,7 @@
 				<el-form
 					ref="step0Form"
 					:model="nameModel"
-					:rules="step0Rules"
+					:rules="directoryRules"
 					label-position="top"
 					:disabled="submitting"
 				>
@@ -32,11 +32,40 @@
 					</el-form-item>
 
 					<!--
-						系列目录名在这一步**可以不填**：它由步骤 2 选中的条目自动填入，
-						在这里标「必填」会把「先选番、再自动取名」的顺序堵死；错误提示留到确认页。
+						系列目录名：可以自己输入（新建系列），也可以直接选一个当前根目录下已有的系列
+						（往它里面加一季）。选已有系列时目录名不变，因此不会撞名。
+
+						用 autocomplete 而不是 select：`allow-create` 必须按回车/点选项才把输入提交成值，
+						用户打完字直接点「下一步」时模型还是空的；autocomplete 的 v-model 跟着打字走，
+						候选只是「顺手选一个已有系列」。
 					-->
-					<el-form-item v-if="isSeries" label="系列目录名" prop="seriesName">
-						<el-input v-model="seriesName" maxlength="80" placeholder="选中条目后自动填入，也可手动填写" />
+					<el-form-item v-if="isSeries" label="系列目录名" prop="seriesName" required>
+						<el-autocomplete
+							v-model="seriesName"
+							class="series-input"
+							placeholder="输入新目录名，或选一个已有系列"
+							:fetch-suggestions="fetchSeriesSuggestions"
+							:debounce="0"
+							:trigger-on-focus="true"
+							:fit-input-width="true"
+							value-key="value"
+							popper-class="create-entry-suggestions"
+							:disabled="!roots.length"
+							@select="handleSeriesNameChange"
+							@change="handleSeriesNameChange"
+						>
+							<template #default="{ item }">
+								<span class="series-option">
+									<span class="series-option-name">{{ item.title }}</span>
+									<span class="series-option-meta">{{ item.seasonCount }} 季 · {{ item.name }}</span>
+								</span>
+							</template>
+						</el-autocomplete>
+						<!-- 选中的是已有系列时把后果说清楚：这里只会新增一季，不会改系列目录与系列资料 -->
+						<p v-if="pickedSeries" class="series-hint">
+							已有系列，将向它添加一季（现有
+							{{ pickedSeries.seasons.length }} 季）。目录名不可改名，保持不变。
+						</p>
 					</el-form-item>
 
 					<el-form-item label="季目录名" prop="seasonName" required>
@@ -247,13 +276,19 @@
 				<el-form
 					ref="confirmForm"
 					:model="nameModel"
-					:rules="confirmRules"
+					:rules="directoryRules"
 					label-position="top"
 					class="confirm-form"
 					:disabled="submitting"
 				>
+					<!-- 选的是已有系列时目录名不可改：它已经是磁盘上的实体，这里只新增一季 -->
 					<el-form-item v-if="isSeries" label="系列目录名" prop="seriesName">
-						<el-input v-model="seriesName" maxlength="80" placeholder="例如：进击的巨人" />
+						<el-input
+							v-model="seriesName"
+							maxlength="80"
+							:disabled="!!pickedSeries"
+							placeholder="例如：进击的巨人"
+						/>
 					</el-form-item>
 					<el-form-item label="季目录名" prop="seasonName">
 						<el-input v-model="seasonName" maxlength="80" :placeholder="seasonPlaceholder" />
@@ -261,20 +296,24 @@
 					<el-form-item label="季标题（写在当前季上的条目资料）">
 						<el-input v-model="seasonTitle" maxlength="200" placeholder="留空则用条目名" />
 					</el-form-item>
-					<el-form-item v-if="isSeries" label="系列主节点标题">
+					<!-- 已有系列的主节点标题与简介已经存在，这一屏只加一季，不再写系列资料 -->
+					<el-form-item v-if="isSeries && !pickedSeries" label="系列主节点标题">
 						<el-input v-model="seriesTitle" maxlength="200" placeholder="留空则与季标题相同" />
 					</el-form-item>
-					<!-- 新建季才需要选并入方式：新建系列的首季固定是独立条目 -->
-					<el-form-item v-if="!isSeries" label="这一季怎么展示">
+					<!--
+						新建季与「往已有系列里加季」都要选并入方式：新建系列的首季固定独立，
+						因为那是这个系列唯一的一张卡。
+					-->
+					<el-form-item v-if="showEntryMode" label="这一季怎么展示">
 						<el-radio-group v-model="entryMode">
 							<el-radio value="independent">独立展示（首页单独成卡）</el-radio>
 							<el-radio value="merge">并入现有季</el-radio>
 						</el-radio-group>
 					</el-form-item>
-					<el-form-item v-if="!isSeries && entryMode === 'merge'" label="并入到">
+					<el-form-item v-if="showEntryMode && entryMode === 'merge'" label="并入到">
 						<el-select v-model="hostSeasonId" placeholder="选择目标季">
 							<el-option
-								v-for="season in props.seasons ?? []"
+								v-for="season in entrySeasonChoices"
 								:key="season.id"
 								:label="season.title"
 								:value="season.id"
@@ -421,19 +460,20 @@ import type {
 	BangumiDiscoverSearchInput,
 	BangumiDiscoverSubject,
 } from '@/@types/bangumi-discover';
-import type { CreateEntryResult, LibraryRootOption } from '@/@types/library-create';
+import type { CreateEntryResult, LibraryRootEntries, LibraryRootOption } from '@/@types/library-create';
 import type { BangumiImageSize } from '@/@types/bangumi-sync';
 import type { DialogManager } from '@/utils/dialog';
 import { ArrowDown, Check, Close, Right, Search as SearchIcon } from '@element-plus/icons-vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import type { SeriesImageFile } from '~types/videos';
-import { createLibrarySeason, createLibrarySeries, getLibraryRoots } from '@/api/library';
+import { createLibrarySeason, createLibrarySeries, getLibraryEntries, getLibraryRoots } from '@/api/library';
 import { getSeriesImages } from '@/api/series';
 import { getImageUrl } from '~shared/server-route-config';
 import { getSeriesPath } from '@/utils/series';
 import { getBangumiSubjects, searchBangumi } from '@/api/bangumi';
-import { ellipsisPath, joinPathPreview, sanitizeEntryName, suggestSeasonName } from '@/utils/entryName';
-import { requiredName } from '@/utils/formRules';
+import { ellipsisPath, joinPathPreview, suggestSeasonName } from '@/utils/entryName';
+import { directoryNameRule, entryNameRule, requiredName, uniqueNameRule } from '@/utils/formRules';
+import { isSameEntryName } from '~shared/entry-name';
 import {
 	quarterKeyOf,
 	rangeChoice,
@@ -469,7 +509,7 @@ const props = defineProps<{
 	/** 新建季时的现有季数，用来说明季目录名的命名建议（只进占位提示，不预填） */
 	seasonCount?: number;
 	/** 新建季时的「并入现有季」候选（来自详情页已经拿到的季列表，不额外请求） */
-	seasons?: Array<{ id: string; title: string }>;
+	seasons?: Array<{ id: string; title: string; directoryName: string }>;
 }>();
 
 const isSeries = computed(() => props.mode === 'series');
@@ -480,6 +520,13 @@ const error = ref('');
 /** 目录 */
 const roots = ref<LibraryRootOption[]>([]);
 const rootIndex = ref(0);
+/**
+ * 当前根目录下的目录名与已有系列。
+ *
+ * 系列目录名有两种用法：打一个新名字（新建系列），或直接选一个已有系列（往它里面加一季）。
+ * 后者必须从列表里来——磁盘上的目录已经存在，再「新建」同名目录只会 409。
+ */
+const rootEntries = ref<LibraryRootEntries>({ directories: [], series: [] });
 const seriesName = ref('');
 /**
  * 季目录名**没有默认值**：目录名是 id 的一部分、创建后不可改，
@@ -489,18 +536,109 @@ const seriesName = ref('');
 const seasonName = ref('');
 /** 两个输入框的表单模型：校验规则按字段名去这里取值，ref 变了这里跟着变 */
 const nameModel = computed(() => ({ seriesName: seriesName.value, seasonName: seasonName.value }));
-/** 季目录名的写法建议：`第 N 季`，N 由当前季数推出来 */
-const seasonPlaceholder = computed(() => `例如：${suggestSeasonName(isSeries.value ? 0 : (props.seasonCount ?? 0))}`);
+/** 选中的已有系列：目录名与列表某一项相同时视为「往它里面加季」，而不是新建同名目录 */
+const pickedSeries = computed(() => {
+	const name = seriesName.value.trim();
+	if (!name) {
+		return void 0;
+	}
+	return rootEntries.value.series.find((item) => isSameEntryName(item.name, name));
+});
+
+/**
+ * 新建系列时**不许撞名**的目录。
+ *
+ * 根下所有目录里排除「已有系列」那几项：那些本身就是去处（选中它们就是加季），
+ * 撞名的只有「建了目录却没有视频、扫描不出系列」的情况——对这个名字建系列会 409，
+ * 所以要在提交前就说清楚。
+ */
+const blockedSeriesNames = computed(() =>
+	rootEntries.value.directories.filter(
+		(name) => !rootEntries.value.series.some((item) => isSameEntryName(item.name, name)),
+	),
+);
+
+/** 目标系列下已有的季目录名：新建系列时为空，选已有系列 / 新建季时是判重基线 */
+const takenSeasonNames = computed(() => {
+	if (!isSeries.value) {
+		return (props.seasons ?? []).map((season) => season.directoryName);
+	}
+	return (pickedSeries.value?.seasons ?? []).map((season) => season.name);
+});
+
+/** 「这一季怎么展示」只在新建季、或往已有系列里加季时出现；新建系列的首季固定独立 */
+const showEntryMode = computed(() => !isSeries.value || Boolean(pickedSeries.value));
+/** 季目录名的写法建议：`第 N 季`，N 由目标系列现有的季数推出来 */
+const seasonPlaceholder = computed(() => {
+	const count = isSeries.value ? (pickedSeries.value?.seasons.length ?? 0) : (props.seasonCount ?? 0);
+	return `例如：${suggestSeasonName(count)}`;
+});
+
+/** 「并入目标」的季候选：来自被选中的系列，或详情页传进来的季列表 */
+const entrySeasonChoices = computed(() => pickedSeries.value?.seasons ?? props.seasons ?? []);
+
+/** 系列目录名的候选条目（`value` 是 autocomplete 的取值键，也是目录名） */
+interface SeriesSuggestion {
+	value: string;
+	name: string;
+	title: string;
+	seasonCount: number;
+}
+
+/**
+ * 系列目录名的候选：当前根目录下已有的系列。
+ *
+ * 本地过滤，不打接口（列表已经整份拿到了）；关键词同时匹配目录名与标题——
+ * 用户记得的往往是作品名（标题），而写进磁盘的是目录名。
+ */
+function fetchSeriesSuggestions(query: string, callback: (items: SeriesSuggestion[]) => void) {
+	const keyword = query.trim().toLowerCase();
+	callback(
+		rootEntries.value.series
+			.filter(
+				(item) =>
+					!keyword || item.name.toLowerCase().includes(keyword) || item.title.toLowerCase().includes(keyword),
+			)
+			.map((item) => ({
+				value: item.name,
+				name: item.name,
+				title: item.title,
+				seasonCount: item.seasons.length,
+			})),
+	);
+}
 
 const step0Form = useTemplateRef<FormInstance>('step0Form');
 const confirmForm = useTemplateRef<FormInstance>('confirmForm');
-/** 步骤 1：只有季目录名必填（系列目录名等步骤 2 自动填入） */
-const step0Rules: FormRules = { seasonName: [requiredName('季目录名')] };
-/** 确认页：两个目录名都必填 */
-const confirmRules: FormRules = {
-	seriesName: [requiredName('系列目录名')],
-	seasonName: [requiredName('季目录名')],
-};
+/**
+ * 目录名的校验规则（两步共用）。
+ *
+ * 必填与「不重名」都挂在这里，而不是靠禁用按钮：禁用的按钮点不动、也不说为什么。
+ * 重名的基线是响应式的（根目录、目标系列都会变），所以规则用 computed 生成。
+ */
+const directoryRules = computed<FormRules>(() => ({
+	...(isSeries.value
+		? {
+				seriesName: [
+					requiredName('系列目录名'),
+					directoryNameRule('系列目录名', {
+						// 根下已有目录都算「存在」：名字能落在磁盘上，就不该被名称策略再拦一次
+						existing: () => rootEntries.value.directories,
+						// 其中有目录扫不出系列：对这个名字「新建」只会 409，要引导去选已有系列
+						blocked: () => blockedSeriesNames.value,
+						blockedMessage:
+							'该根目录下已有同名目录，但它不是一个可识别的系列。换个名字，或从列表里选一个已有系列',
+					}),
+				],
+			}
+		: {}),
+	seasonName: [
+		requiredName('季目录名'),
+		// 重名先判：撞上已有季目录时，「不能重复」比「字符不合法」是更该先说的一句
+		uniqueNameRule('季目录', () => takenSeasonNames.value, '该系列下已有同名季目录，换一个名字'),
+		entryNameRule(),
+	],
+}));
 
 /** 检索 */
 const keyword = ref('');
@@ -616,10 +754,12 @@ function scrollToWeek(key: number) {
 
 const rootPath = computed(() => roots.value.find((root) => root.index === rootIndex.value)?.path ?? '');
 const seriesPreview = computed(() => {
-	if (isSeries.value) {
-		return joinPathPreview(rootPath.value, seriesName.value);
+	if (!isSeries.value) {
+		return props.seriesPath ? joinPathPreview(props.seriesPath, '') : (props.seriesId ?? '');
 	}
-	return props.seriesPath ? joinPathPreview(props.seriesPath, '') : (props.seriesId ?? '');
+	// 选已有系列时系列目录已经存在，预览要显示它的真实路径而不是「根 / 名字」
+	const existing = pickedSeries.value;
+	return existing ? existing.path : joinPathPreview(rootPath.value, seriesName.value);
 });
 const seasonPreview = computed(() => joinPathPreview(seriesPreview.value, seasonName.value));
 
@@ -705,9 +845,16 @@ const canLeaveStep1 = computed(() => pickedId.value !== null);
  * 两个目录名同样不进这里——空名字点「创建」会先过表单校验，错误贴在字段下方，
  * 而不是让按钮静默灰掉。
  */
-const canSubmit = computed(
-	() => !!detail.value && (isSeries.value || entryMode.value === 'independent' || !!hostSeasonId.value),
-);
+const canSubmit = computed(() => {
+	if (!detail.value) {
+		return false;
+	}
+	// 往已有系列里加季时要选「独立 / 并入」，与新建季同一套前提
+	if (showEntryMode.value) {
+		return entryMode.value === 'independent' || Boolean(hostSeasonId.value);
+	}
+	return true;
+});
 
 /** 校验某个步骤的表单：失败时 Element 已把错误写在字段下方，这里只回答「能不能继续」 */
 async function validateForm(form: FormInstance | null) {
@@ -731,17 +878,6 @@ function sublineOf(item: BangumiDiscoverCandidate | BangumiDiscoverSubject) {
 
 function coverOf(subject: BangumiDiscoverSubject) {
 	return subject.images.large ?? subject.images.common ?? subject.images.medium ?? subject.images.small ?? '';
-}
-
-/** 条目名洗成目录名；洗不出来就留空，让用户自己填 */
-function fillName(target: Ref<string>, candidate: BangumiDiscoverCandidate) {
-	if (target.value.trim()) {
-		return;
-	}
-	const name = sanitizeEntryName(candidate.nameCn || candidate.name);
-	if (name) {
-		target.value = name;
-	}
 }
 
 /** 读取该系列 .img 的图片清单；失败只留空列表，不影响创建 */
@@ -792,7 +928,60 @@ async function loadRoots() {
 	} catch {
 		// 列表拉不到时保持空数组：下一步按钮会禁用，并显示「还没有配置根目录」的提示
 	}
+	await loadEntries();
 }
+
+/**
+ * 读当前根目录下的目录名与已有系列。
+ *
+ * 失败不阻断：列表为空时「系列目录名」仍可手打，重名只能靠服务端 409 兜底，
+ * 而 409 的文案已经指向「换成选择已有系列」——总比整屏无法继续要好。
+ */
+async function loadEntries() {
+	if (!isSeries.value || !roots.value.length) {
+		return;
+	}
+	try {
+		rootEntries.value = await getLibraryEntries(rootIndex.value);
+	} catch {
+		rootEntries.value = { directories: [], series: [] };
+	}
+}
+
+/**
+ * 换目标系列后重校季目录名。
+ *
+ * 重名基线跟着「哪个系列」变：同一个名字在一个新系列里可用、在已有系列里可能已经被占。
+ * 只在季目录名非空时重校，避免用户还没填就弹出错误。
+ */
+function handleSeriesNameChange() {
+	// 并入目标与展示方式属于上一个目标系列，换了就得重选（旧季 id 可能不属于新系列）
+	entryMode.value = 'independent';
+	hostSeasonId.value = '';
+	const form = step0Form.value;
+	if (!form) {
+		return;
+	}
+	// 目录名本身就可能是「已有系列」或「建不了的目录」，选完立刻给结论，不等点下一步
+	void form.validateField('seriesName').catch(() => null);
+	if (seasonName.value.trim()) {
+		void form.validateField('seasonName').catch(() => null);
+	}
+}
+
+/**
+ * 切根目录：名字属于上一个根，留着会预览出一个不存在的路径，判重也失去意义。
+ *
+ * 重新拉一次目录列表（不同根下的系列完全不同），并清掉已选系列带来的副作用。
+ */
+watch(rootIndex, (value, previous) => {
+	if (!isSeries.value || value === previous) {
+		return;
+	}
+	seriesName.value = '';
+	rootEntries.value = { directories: [], series: [] };
+	void loadEntries();
+});
 
 /**
  * 检索。
@@ -879,13 +1068,8 @@ function loadMore() {
 
 async function pick(candidate: BangumiDiscoverCandidate) {
 	pickedId.value = candidate.id;
-	fillName(seriesName, candidate);
-	// 季目录名不跟着条目走：条目名是番剧名，季目录要的是「第几季」这类区分，
-	// 预填反而要用户先删掉再重打
-	if (isSeries.value && !seriesName.value.trim()) {
-		// 洗不出合法目录名时留空并说清楚，而不是让用户点了「创建」才看到服务端报错
-		ElMessage.warning('该名称不能用作目录名，请手动填写系列目录名');
-	}
+	// 目录名不再跟着条目走：系列目录名在第一步就已经填好（或选好了已有系列），
+	// 而季目录要的是「第几季」这类区分，拿番剧名预填反而要用户先删掉再重打
 	try {
 		const [subject] = await getBangumiSubjects([candidate.id]);
 		if (!subject) {
@@ -944,24 +1128,30 @@ async function submit() {
 			directoryName: seasonName.value.trim(),
 			subjectIds: [detail.value.id],
 			...(Object.keys(seasonProfile).length ? { profile: seasonProfile } : {}),
-			// 新建系列的首季固定独立；新建季由用户在确认页选
+			// 新建系列的首季固定独立；其余两种（新建季、往已有系列里加季）由用户在确认页选
 			entry: {
-				asEntry: isSeries.value || entryMode.value === 'independent',
+				asEntry: !showEntryMode.value || entryMode.value === 'independent',
 				hostSeasonId: entryMode.value === 'merge' ? hostSeasonId.value : '',
 			},
 			imageSizes: [...sizes.value],
 			imageRefs: [...pickedRefs.value],
 		};
-		const result = isSeries.value
-			? await createLibrarySeries({
+		/**
+		 * 三个分支：
+		 * - 系列模式 + 选中的是已有系列 → 往那个系列里加一季（`createLibrarySeason`）；
+		 * - 系列模式 + 新名字 → 建系列（连带首季）；
+		 * - 季模式（详情页「添加季」）→ 往 `props.seriesId` 里加一季。
+		 *
+		 * 选已有系列时不提交 `seriesProfile`：系列目录与资料都已经存在，这一屏只写这一季。
+		 */
+		const existingSeriesId = isSeries.value ? (pickedSeries.value?.id ?? '') : (props.seriesId ?? '');
+		const result = existingSeriesId
+			? await createLibrarySeason({ seriesId: existingSeriesId, ...season })
+			: await createLibrarySeries({
 					rootIndex: rootIndex.value,
 					directoryName: seriesName.value.trim(),
 					season,
 					...(seriesTitle.value.trim() ? { seriesProfile: { title: seriesTitle.value.trim() } } : {}),
-				})
-			: await createLibrarySeason({
-					seriesId: props.seriesId!,
-					...season,
 				});
 		for (const warning of result.warnings) {
 			ElMessage.warning(warning);
@@ -1024,5 +1214,42 @@ body .el-popover.el-popper.precise-time-popper {
 	border-color: #{map.get(token.$theme, 'l-3')};
 	background: map.get(token.$theme, 'd-5');
 	box-shadow: 0 0 10px map.get(token.$theme, 'd-4');
+}
+
+/**
+ * 系列目录名的候选弹层。
+ *
+ * 同样挂在 `body` 上，`scoped` 命不中；用 `popper-class` 限定，只影响本抽屉。
+ *
+ * 宽度与输入框一致（组件上开了 `fit-input-width`）：番剧名长短差别极大，
+ * 放任宽度跟着最长那条走，弹层会一会儿宽一会儿窄，比截断更难扫读。
+ */
+body .el-autocomplete__popper.create-entry-suggestions {
+	--el-bg-color-overlay: #{map.get(token.$theme, 'd-5')};
+	border-color: map.get(token.$theme, 'l-3');
+	background: map.get(token.$theme, 'd-5');
+
+	.el-popper__arrow::before {
+		border-color: map.get(token.$theme, 'l-3');
+		background: map.get(token.$theme, 'd-5');
+	}
+
+	.el-autocomplete-suggestion__wrap {
+		max-height: 272px;
+		padding: 4px 0;
+	}
+
+	li {
+		padding: 7px 12px;
+		// Element 默认 34px 行高是为单行准备的；这里每个候选两行，按内容撑开
+		line-height: 1.3;
+		color: map.get(token.$theme, 'l-8');
+
+		&:hover,
+		&.highlighted {
+			background-color: map.get(token.$theme, 'd-3');
+			color: map.get(token.$theme, 'l-9');
+		}
+	}
 }
 </style>

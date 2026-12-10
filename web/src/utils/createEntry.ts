@@ -2,7 +2,7 @@ import type { CreateEntryResult } from '@/@types/library-create';
 import { WebRoute } from '~shared/web-route-config';
 import { openDrawer } from '@/utils/drawer';
 import { useVideoStore } from '@/stores/video';
-import { useRouter } from 'vue-router';
+import router from '@/router';
 import CreateEntryDrawer from '@/components/library/CreateEntryDrawer.vue';
 
 export interface OpenCreateEntryOptions {
@@ -10,7 +10,8 @@ export interface OpenCreateEntryOptions {
 	seriesId?: string;
 	seriesPath?: string;
 	seasonCount?: number;
-	seasons?: Array<{ id: string; title: string }>;
+	/** 已有季：标题用于「并入现有季」下拉，目录名用于新建季的判重 */
+	seasons?: Array<{ id: string; title: string; directoryName: string }>;
 	/** 创建成功后的回调：新建季时由详情页重取系列 */
 	onCreated?: (result: CreateEntryResult) => void | Promise<void>;
 }
@@ -28,7 +29,6 @@ export async function openCreateEntry(
 	mode: 'series' | 'season',
 	options: OpenCreateEntryOptions = {},
 ): Promise<CreateEntryResult | null> {
-	const router = useRouter();
 	const videoStore = useVideoStore();
 	const result = await openDrawer<CreateEntryResult>({
 		component: CreateEntryDrawer,

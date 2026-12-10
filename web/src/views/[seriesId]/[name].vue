@@ -126,6 +126,7 @@ import DetailCollect from '@/components/detail/DetailCollect.vue';
 import MainSeasonSwitch from '@/components/detail/MainSeasonSwitch.vue';
 import type { EditableProfile } from '@/data/profile';
 import { createSeasonProfile, emptyProfile, profileFallbackOf } from '@/utils/seasonProfile';
+import { directoryNameOfPath } from '@/utils/entryName';
 import BangumiSync from '@/components/detail/BangumiSync.vue';
 import { openCreateEntry } from '@/utils/createEntry';
 import { useCreateEntryAction } from '@/utils/createEntryRegistry';
@@ -191,7 +192,14 @@ const seasons = shallowRef<Season[]>([]);
  * 只给 id / 名称 / 标题：抽屉只需要下拉选项，不需要 Season 实例（拿实例会把它
  * 和面板的生命周期绑在一起，面板卸载后还要清理引用）。
  */
-const seasonOptions = computed(() => seasons.value.map((season) => ({ id: season.id, title: season.title })));
+const seasonOptions = computed(() =>
+	seasons.value.map((season) => ({
+		id: season.id,
+		title: season.title,
+		// 判重要比目录名：标题可以随便改，目录名创建后不可改，且同一个系列下不能重复
+		directoryName: directoryNameOfPath(season.path),
+	})),
+);
 
 /**
  * 传给主季切换器的季列表。

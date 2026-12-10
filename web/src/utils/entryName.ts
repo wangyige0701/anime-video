@@ -69,6 +69,17 @@ export function suggestSeasonName(count: number) {
 }
 
 /**
+ * 绝对路径的最后一段 = 目录名。
+ *
+ * 季 DTO 的 `path` 是绝对路径（`I:\番剧\某动画\第 2 季`），而判重要比的是目录名。
+ * 服务端手里存的本来就是目录名，所以只在客户端做这一次反解。
+ */
+export function directoryNameOfPath(path: string) {
+	const segments = path.split(/[\\/]/).filter(Boolean);
+	return segments[segments.length - 1] ?? '';
+}
+
+/**
  * 路径预览：`根目录 / 目录名`。
  *
  * 只做展示，不参与提交——提交的是目录名与 `rootIndex`，绝对路径由服务端拼。

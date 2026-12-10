@@ -1,6 +1,7 @@
 import type { LibraryIdMap } from '~types/videos';
 import type {
 	CreateEntryResult,
+	LibraryRootEntries,
 	LibraryRootOption,
 	SeasonCreateRequest,
 	SeriesCreateInput,
@@ -26,6 +27,16 @@ export function getIdMap() {
  */
 export function getLibraryRoots() {
 	return API.get<any, LibraryRootOption[]>(`${ServerRoot.DATA}/library/roots`);
+}
+
+/**
+ * 根目录下已有的系列与目录名（只读）。
+ *
+ * 新建抽屉用它做两件事：系列目录名可以直接选一个已有系列（往它里面加一季），
+ * 以及提交前判重。不重扫库，结果可能稍旧——服务端创建时仍会 409，文案会指向正确做法。
+ */
+export function getLibraryEntries(rootIndex: number) {
+	return API.get<any, LibraryRootEntries>(`${ServerRoot.DATA}/library/entries`, { params: { rootIndex } });
 }
 
 /**

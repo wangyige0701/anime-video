@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PAIRING_CODE_LENGTH, type PairingScope } from '~shared/pairing';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
+import { restrictFileToOwner } from '~server/src/utils/private-file';
 
 /**
  * 配对状态：一次性配对码 + 长期 token。
@@ -85,6 +86,9 @@ async function persist(current: PairingState) {
 	const temporary = `${filePath()}.tmp`;
 	await writeFile(temporary, JSON.stringify(current), { encoding: 'utf8', mode: 0o600 });
 	await rename(temporary, filePath());
+	// 文件里有当前配对码（明文，有效期 5 分钟）与 token 哈希：Windows 下 rename 出来的
+	// 新文件是继承 ACL，同机其它账户可读，必须在落盘后再收紧一次
+	await restrictFileToOwner(filePath());
 	// 自己的写入同步 mtime，下一次 `ensureState()` 不会把自己刚写的内容再读一遍
 	stateMtimeMs = await fileMtimeMs();
 }

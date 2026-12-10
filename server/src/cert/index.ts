@@ -13,6 +13,7 @@ import {
 	type CertificatePair,
 } from './authority';
 import { getCertificateDirectory, getCertificateFiles } from './paths';
+import { restrictFileToOwner } from '~server/src/utils/private-file';
 import {
 	isCertificateTrusted,
 	isTrustStoreSupported,
@@ -183,6 +184,8 @@ export async function createCertificates(options: { force?: boolean; newCa?: boo
 		await writeSecret(files.serverCertificate, server.certificate, 0o644);
 		await writeSecret(files.serverPrivateKey, server.privateKey, 0o600);
 	}
+	// 本次没重建的那一份也补一次：老版本创建的私钥是继承 ACL，同机其它账户可读
+	await restrictCertificateKeys();
 
 	return {
 		createdAuthority: rebuildAuthority,
@@ -279,6 +282,24 @@ async function writeSecret(filePath: string, content: string, mode: number) {
 	await writeFile(filePath, content, { encoding: 'utf8', mode });
 	// Windows 上 chmod 只影响只读位，保持调用以便 Linux/macOS 收紧私钥权限
 	await chmod(filePath, mode).catch(() => void 0);
+	// 私钥（0600）在 Windows 上还要收紧 ACL：继承来的权限会让同机其它账户读到 CA 私钥
+	if (mode === 0o600) {
+		await restrictFileToOwner(filePath);
+	}
+}
+
+/**
+ * 给已有的私钥补一次权限收紧。
+ *
+ * 本次之前的版本创建的 `*.key` 是默认（继承）ACL：同机其它账户能读走 CA 私钥，
+ * 进而对本机 HTTPS 做中间人。签发路径已经在 `writeSecret()` 里收紧，这里管「文件早就
+ * 存在、这次并没有重签」的情况——启动与 `cert create` 都调一次，失败只当没做成。
+ */
+export async function restrictCertificateKeys(): Promise<void> {
+	const files = getCertificateFiles();
+	for (const filePath of [files.caPrivateKey, files.serverPrivateKey]) {
+		await restrictFileToOwner(filePath);
+	}
 }
 
 function daysUntil(date: Date) {

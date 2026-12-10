@@ -1,6 +1,6 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createCertificates, readCertificateStatus } from '~server/src/cert';
+import { createCertificates, readCertificateStatus, restrictCertificateKeys } from '~server/src/cert';
 import { getCertificateDirectory } from '~server/src/cert/paths';
 
 /**
@@ -32,6 +32,9 @@ export async function ensureDesktopCertificates() {
 	// 它不会覆盖已经存在的那一半
 	const status = await readCertificateStatus();
 	if (status.ready) {
+		// 证书齐全不重签，但私钥权限每次启动都补一次：老版本创建的文件是继承 ACL，
+		// 同机其它账户读得到 CA 私钥。失败只当没做成，不阻断启动。
+		await restrictCertificateKeys();
 		return false;
 	}
 

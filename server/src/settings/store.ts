@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Data } from '~server/data/data';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
+import { restrictFileToOwner } from '~server/src/utils/private-file';
 import {
 	DEFAULT_MIKAN_BASE_URL,
 	DEFAULT_MIKAN_CONCURRENCY,
@@ -186,6 +187,23 @@ async function getStore() {
  */
 let snapshot: AppSettings | null = null;
 
+/**
+ * 文件权限是否已在本进程内收紧过一次。
+ *
+ * 老版本写下的 `settings.json` 是继承 ACL（同机其它账户可读），升级后第一次读到就收紧，
+ * 不必等用户再点一次「保存」。失败也标记为已处理：这类文件通常在不支持 ACL 的卷上，
+ * 每次读设置都重试一次 `icacls` 只是白花 3 秒。
+ */
+let permissionsRestricted = false;
+
+async function restrictSettingsFile() {
+	if (permissionsRestricted) {
+		return;
+	}
+	permissionsRestricted = true;
+	await restrictFileToOwner(getSettingsFile());
+}
+
 export function clearSettingsCache() {
 	snapshot = null;
 }
@@ -197,6 +215,8 @@ export async function readSettings(): Promise<AppSettings> {
 	}
 	const store = await getStore();
 	snapshot = normalize(await store.read());
+	// 首次读到即收紧：文件里是 AI 密钥与下载器密码，不该对同机其它账户可读
+	await restrictSettingsFile();
 	return snapshot;
 }
 
@@ -222,6 +242,8 @@ export async function updateSettings(patch: SettingsPatch): Promise<AppSettings>
 	// 整体替换子对象：老文件可能缺字段，逐键赋值会留下默认值以外的脏数据
 	Object.assign(raw, next);
 	await store.save();
+	// 落盘是「写临时文件 → rename」，新文件的 ACL/mode 回到默认值，每次保存后都要再收紧一次
+	await restrictFileToOwner(getSettingsFile());
 
 	snapshot = next;
 	return snapshot;

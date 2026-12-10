@@ -21,6 +21,8 @@ hls.segmentMinDuration   -> HLS_SEGMENT_MIN_DURATION
 
 AI 接口与 Bangumi 的地址、密钥、代理、超时**不在 `config.yaml`**，也不读 `.env`：它们只属于当前用户，保存在应用数据目录的 `settings.json`，由应用内「设置」页维护。应用数据目录与全局目录白名单同规则：桌面端是系统用户目录（Windows `%LOCALAPPDATA%\Anime Video`），直接运行 server 项目时是服务目录，`ANIME_VIDEO_DATA_DIR` 两种模式都优先。仓库与安装包里不含任何凭据。
 
+凭据文件（`settings.json`、`pairing.json`、`certs/*.key`）每次落盘后都会把权限收紧到「只有当前用户可读写」（`server/src/utils/private-file.ts`：Windows 用 `icacls /inheritance:r`，POSIX 用 `chmod 0600`）。Windows 下这几个文件默认继承父目录的 ACL，同机其它账户能读走 AI 密钥与 CA 私钥——CA 私钥被读走等于本机 HTTPS 可被中间人。收紧失败只在 FAT32/exFAT 之类不支持 ACL 的卷上发生，不阻断保存。
+
 旧 `.env` 中的 `AI_*`、`BANGUMI_*`、`BGM_*` 可用 `pnpm --filter server exec tsx ../scripts/migrate-env.ts` 一次性迁移（只补空字段，不覆盖设置页已有值；`--dry-run` 只报告字段名）。迁移后 `.env` 不再参与运行，可自行删除。
 
 ## Application

@@ -40,6 +40,11 @@
 间距改为加在 `el-radio-group` 自己身上（`display: flex; flex-wrap: wrap; gap: 4px 16px`），
 长标题也能换行。
 
+**选项文字色**：EP 的选中态 label 取 `--el-color-primary`（这里是主题紫），落在同样偏紫的分组底上
+几乎看不见。改为按主题色阶定两档：未选中 `l-5`、选中 `l-7` + `font-weight: 600`。
+选中的是**带主题紫调的浅色（60% 白 + 40% 基色）**，不是纯白也不是高色阶（`l-8 / l-9` 的紫调
+会被稀释到接近白，正是要避开的）；靠亮两档 + 字重区分，而不是靠白度抢注意力。
+
 ## 验证
 
 - `server/test/video.test.ts`：跨系列用例改成走 `applyChangeSet([main], { series: { mainSeasonId } })`

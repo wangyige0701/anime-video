@@ -584,6 +584,25 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 		height: 22px;
 		margin-right: 0;
 	}
+
+	/**
+	 * 文字色按主题色阶重定，不跟 EP 的强调色。
+	 *
+	 * EP 的选中态 label 取 `--el-color-primary`（这里是主题紫），落在同样偏紫的分组底上
+	 * 几乎看不见；纯白（`$text-color-primary`）又会在深色底上发飘，白得和主题脱节。
+	 *
+	 * 取「未选中 = l-5（偏暗的紫）、选中 = l-7（60% 白混 40% 基色）+ 加粗」：
+	 * 选中项带着明确的主题紫调，靠亮两档与字重区分，不靠纯白抢注意力。
+	 * 等级高的色阶（l-8 / l-9）紫调会被稀释到接近白，正是要避开的。
+	 */
+	:deep(.el-radio__label) {
+		color: map.get(token.$theme, 'l-5');
+	}
+
+	:deep(.el-radio.is-checked .el-radio__label) {
+		color: map.get(token.$theme, 'l-7');
+		font-weight: 600;
+	}
 }
 
 /**

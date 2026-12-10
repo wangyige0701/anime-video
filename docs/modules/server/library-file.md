@@ -72,7 +72,9 @@ id = md5(idPrefix + "/" + 库内相对路径)
 
 整库复制后再把副本加为根目录，会出现两个同前缀的库。`loadAll` 检测到重复时抛出冲突，**两个库都不参与索引**（不猜哪个是正本），`pnpm server cli library status` 会列出冲突路径与前缀。
 
-修复：`pnpm server cli library reset-prefix --root <副本路径>`（默认 dry-run，写入加 `--apply --yes`，并且要求服务已停止）—— 备份 → 生成新前缀 → 重算该库全部 id → 重写图序键前缀 → 丢弃指向库外的 `mergedIds` / `mergedSeasonOrder` / `hostSeasonId` 与其它库前缀的图序键 → 产出 `idmap.json`。
+修复：`pnpm server cli library reset-prefix --root <副本路径>`（默认 dry-run，写入加 `--apply --yes`，并且要求服务已停止）—— 备份 → 生成新前缀 → 重算该库全部 id（系列 / 季 / 集，以及指向季的 `hostSeasonId`、`mainSeasonId`）→ 重写图序键前缀 → 丢弃指向库外的 `mergedIds` / `mergedSeasonOrder` / `hostSeasonId` / `mainSeasonId` 与其它库前缀的图序键 → 产出 `idmap.json`。
+
+**凡是指向某实体 id 的字段，新增时都必须登记到 `resetPrefixContent()`**：它只做纯数据变换，漏一个字段不会报错，只会在副本里留下解析不出来的旧 id（读取层静默回落，用户看到的是「选择丢了」）。
 
 新前缀会避开**全部已配置根目录**的前缀，而不只是当前这个库。纯数据变换在 `server/src/library/reset-prefix.ts`（`resetPrefixContent()`，有单测），CLI 只负责备份、停机检测与写盘。
 

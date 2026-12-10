@@ -10,7 +10,10 @@ import { makeEntityId } from '~server/data/library/ids';
  * - `series/seasons/episodes[].id` 重算；
  * - `mergedIds` / `mergedSeasonOrder` 指向本库的项换成新 id，**指向库外的项丢弃**
  *   （副本与原库的合并关系本来就该断开，留着只会在下次扫描被当成悬空值清掉）；
- * - `hostSeasonId` 同理（它本来就只引用同系列的季）；
+ * - `hostSeasonId` 与 `mainSeasonId` 同理：两者都是「指向某一季」的外键，
+ *   `hostSeasonId` 只引用同系列的季，`mainSeasonId` 可以指向合并成员的季。
+ *   换前缀后不重算就会留下一个永远解析不出来的指针——读取层只会静默回落，
+ *   用户看到的是「副本里主季选择丢了」，而库文件里还留着旧 id；
  * - `mergedImageOrder` 的**键前缀**换成新前缀（键里含 idPrefix，不换等于全部解析失败，
  *   图片顺序静默清空）；其它库前缀的键一并丢弃——跨库 `mergedIds` 已经断开，
  *   这些成员图不会再进入池子。
@@ -111,6 +114,20 @@ export function resetPrefixContent(raw: unknown, newPrefix: string): ResetPrefix
 				}
 				episode.id = makeEntityId(newPrefix, [name, seasonName, fileName]);
 				episodes += 1;
+			}
+		}
+
+		// 主季指针：与 `hostSeasonId` 同一条规则（按「旧 id → 季名」索引重算，
+		// 指不到本库的季就清空，让系列回落到自身字段）。漏掉这一段不会报错，
+		// 只会让副本里的主季指针悬空——读取层静默回落，等于悄悄丢掉这次选择。
+		const mainSeasonId = typeof item.mainSeasonId === 'string' ? item.mainSeasonId : '';
+		if (mainSeasonId) {
+			const owner = seasonOwners.get(mainSeasonId);
+			if (owner) {
+				item.mainSeasonId = makeEntityId(newPrefix, [owner.seriesName, owner.seasonName]);
+			} else {
+				item.mainSeasonId = '';
+				dropped += 1;
 			}
 		}
 

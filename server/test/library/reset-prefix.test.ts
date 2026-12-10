@@ -14,6 +14,8 @@ function library() {
 				id: makeEntityId(OLD, ['主系列']),
 				name: '主系列',
 				images: [{ path: '.img/cover.png', sort: 1 }],
+				// 主季可以指向合并成员的季（与 hostSeasonId 同一类外键，必须一起重算）
+				mainSeasonId: makeEntityId(OLD, ['成员系列', '第一季']),
 				mergedIds: [makeEntityId(OLD, ['成员系列']), makeEntityId('cccccccccccc', ['别的库'])],
 				mergedSeasonOrder: [
 					makeEntityId(OLD, ['成员系列', '第一季']),
@@ -66,6 +68,8 @@ describe('reset-prefix 纯变换', () => {
 		expect(main.mergedIds).toEqual([makeEntityId(NEW, ['成员系列'])]);
 		expect(main.mergedSeasonOrder).toEqual([makeEntityId(NEW, ['成员系列', '第一季'])]);
 		expect(main.seasons[0].hostSeasonId).toBe(makeEntityId(NEW, ['成员系列', '第一季']));
+		// 主季指针同源重算：漏掉它，副本里的主季会悬空（读取层静默回落，选择等于丢了）
+		expect(main.mainSeasonId).toBe(makeEntityId(NEW, ['成员系列', '第一季']));
 
 		// 图序键：本库前缀换成新的；别的库的键随合并关系一起丢弃（成员已不在池子里）
 		expect(main.mergedImageOrder).toEqual([`${NEW}/主系列/.img/cover.png`, `${NEW}/成员系列/.img/poster.png`]);
@@ -99,6 +103,20 @@ describe('reset-prefix 纯变换', () => {
 		const result = resetPrefixContent(source, NEW);
 		expect((result.file.series as any[])[0].seasons[0].hostSeasonId).toBe('');
 		expect(result.dropped).toBe(4);
+	});
+
+	it('悬空主季指针清空并计入丢弃，不留旧前缀的 id', () => {
+		const source = library();
+		(source.series[0] as any).mainSeasonId = makeEntityId(OLD, ['已删除的季']);
+		const result = resetPrefixContent(source, NEW);
+		const main = (result.file.series as any[])[0];
+		expect(main.mainSeasonId).toBe('');
+		expect(result.dropped).toBe(4);
+		// 库外前缀的指针同样按「指不到」处理，不能原样留着
+		(source.series[0] as any).mainSeasonId = makeEntityId('cccccccccccc', ['外库', '第一季']);
+		const external = resetPrefixContent(source, NEW);
+		expect((external.file.series as any[])[0].mainSeasonId).toBe('');
+		expect(external.dropped).toBe(4);
 	});
 
 	it('缺少 name 的系列直接报错，不猜 id', () => {

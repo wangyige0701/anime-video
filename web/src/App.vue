@@ -31,7 +31,7 @@
 					:top-visible="scrolled > BACK_TO_TOP_THRESHOLD"
 					:add-label="createEntryAction?.label"
 					@top="backToTop"
-					@add="runCreateEntry"
+					@add="startCreateEntry"
 				/>
 			</el-main>
 		</el-container>
@@ -48,7 +48,7 @@ import { useRoute } from 'vue-router';
 import { WebRoute } from '~shared/web-route-config';
 import { useVideoStore } from './stores/video';
 import { useDeviceStore } from './stores/device';
-import { createEntryAction, runCreateEntry } from '@/utils/createEntryRegistry';
+import { runCreateEntry, useCreateEntryActionState } from '@/utils/createEntryRegistry';
 import { endReachedEmitter } from './events/end-reached';
 import { useThemeStore } from './stores/theme';
 import { useSystemStore } from './stores/system';
@@ -78,6 +78,22 @@ const HEADER_SCROLLED_THRESHOLD = 8;
 const scrollbarRef = useTemplateRef('scrollbar');
 const scrolled = ref(0);
 const route = useRoute();
+
+/**
+ * 当前页面的「添加」动作。
+ *
+ * 只有首页（添加动画）与系列详情页（添加季）会登记，其余页面（收藏 / 历史 / 设置 /
+ * 搜索）一律为 `null`，悬浮工具据此不渲染添加入口。判定放在注册表里按路由名做，
+ * 不在这里列白名单：新页面不需要记得「我要屏蔽」，没登记就是没有。
+ */
+const createEntryAction = useCreateEntryActionState();
+
+/** 路由名与登记时保持同一个口径（非字符串名按空串，匹配不到任何登记） */
+const routeName = computed(() => (typeof route.name === 'string' ? route.name : ''));
+
+function startCreateEntry() {
+	void runCreateEntry(routeName.value);
+}
 
 function onScroll({ scrollTop }: { scrollTop: number }) {
 	scrolled.value = scrollTop;

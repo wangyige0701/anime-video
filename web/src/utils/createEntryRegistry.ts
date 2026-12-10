@@ -9,6 +9,7 @@ import {
 	watchEffect,
 	type MaybeRefOrGetter,
 } from 'vue';
+import { useRoute, type RouteLocationNormalizedLoaded } from 'vue-router';
 
 /**
  * 「添加」动作的注册表。
@@ -16,6 +17,10 @@ import {
  * 悬浮工具在 `App.vue`（滚动状态与回到顶部都在那里），而「添加什么」是页面级的：
  * 首页是给片库添一部动画，详情页是给当前系列添一个季。页面挂载时注册、卸载时注销，
  * 工具组只读 `label` 与 `run`，不关心当前路由是哪个。
+ *
+ * **登记必须带上路由名，只有当前页面自己的登记才算数**（见 `useCreateEntryActionState()`）。
+ * 早先按「栈顶」取，首页在 `keep-alive` 白名单里、切走后记录不会注销，于是收藏 / 历史 /
+ * 设置 / 搜索这些**根本没登记过的页面**全都继承了首页的「添加动画」按钮。
  *
  * 单独成文件（不挂在 `createEntry.ts` 里）是为了让这段纯状态逻辑能被 `test/web/` 直接测：
  * 那个文件会导入抽屉组件（`.vue`），根测试环境不编译单文件组件。
@@ -31,10 +36,12 @@ export interface CreateEntryAction {
  *
  * `owner` 是每次调用的唯一标识：同一个页面可能被 `keep-alive` 反复激活，
  * 只有它能区分「这条记录还是不是我自己写的」。
+ * `route` 是登记时所在的路由名，读取时只有与当前路由同名的那条才会被采纳。
  */
 interface CreateEntryRegistration {
 	owner: symbol;
 	action: CreateEntryAction | null;
+	route: string;
 }
 
 /**
@@ -53,7 +60,7 @@ interface CreateEntryRegistration {
 let stack: CreateEntryRegistration[] = [];
 const tick = shallowRef(0);
 
-/** 写栈并通知：只有读 `tick` 的 `createEntryAction` 会因此重算 */
+/** 写栈并通知：只有读 `tick` 的 `useCreateEntryActionState()` 会因此重算 */
 function write(next: CreateEntryRegistration[]) {
 	stack = next;
 	triggerRef(tick);
@@ -64,8 +71,9 @@ export function putRegistration(
 	list: readonly CreateEntryRegistration[],
 	owner: symbol,
 	action: CreateEntryAction | null,
+	route: string,
 ): CreateEntryRegistration[] {
-	return [...list.filter((item) => item.owner !== owner), { owner, action }];
+	return [...list.filter((item) => item.owner !== owner), { owner, action, route }];
 }
 
 /** 注销：页面卸载只删自己那条，不碰别人留下的记录 */
@@ -74,16 +82,36 @@ export function dropRegistration(list: readonly CreateEntryRegistration[], owner
 	return next.length === list.length ? [...list] : next;
 }
 
-/** 栈顶动作：最后登记且仍存活的那个页面说了算，空记录同样会压住下面的页面 */
-export function topAction(list: readonly CreateEntryRegistration[]): CreateEntryAction | null {
-	return list.at(-1)?.action ?? null;
+/**
+ * 某个路由的动作。
+ *
+ * 只认 `route` 与入参相同的那条（同路由取最后一条，兼容「同一页面重复登记」）。
+ * 没有登记——收藏 / 历史 / 设置 / 搜索这类页面——就是 `null`，不会再借用别页的按钮。
+ */
+export function topAction(list: readonly CreateEntryRegistration[], route: string): CreateEntryAction | null {
+	const matched = list.filter((item) => item.route === route);
+	return matched.at(-1)?.action ?? null;
 }
 
-/** 当前页面提供的动作；没有注册时悬浮工具不显示「添加」项（手机与只读设备就是这种情况） */
-export const createEntryAction = computed(() => {
-	tick.value;
-	return topAction(stack);
-});
+/** 路由名统一成字符串；`useRoute()` 在 setup 之外返回 `undefined` 时按空串处理（不匹配任何登记） */
+function routeNameOf(route: RouteLocationNormalizedLoaded | undefined) {
+	return typeof route?.name === 'string' ? route.name : '';
+}
+
+/**
+ * 当前页面的动作。
+ *
+ * 是 hook 而不是模块级 computed：要读当前路由，只能在组件 `setup` 里拿到 `useRoute()`。
+ * 返回的 computed 同时依赖登记表的 `tick` 与 `route.name`，切页或重新登记都会重算。
+ */
+export function useCreateEntryActionState() {
+	const route = useRoute();
+	return computed(() => {
+		// 只读 `tick` 用来订阅登记表的变化；`triggerRef` 只通知、不读值，不会被自己追踪
+		tick.value;
+		return topAction(stack, routeNameOf(route));
+	});
+}
 
 /**
  * 在页面里注册「添加」动作。
@@ -94,18 +122,27 @@ export const createEntryAction = computed(() => {
 export function useCreateEntryAction(action: MaybeRefOrGetter<CreateEntryAction | null>) {
 	const owner = Symbol('create-entry');
 	const instance = getCurrentInstance();
+	/**
+	 * 自己的路由名在 `setup` 时取一次，之后不再跟着路由变化。
+	 *
+	 * 不能在 `put` 里读当前路由：首页在 `keep-alive` 白名单里，切走时 `watchEffect`
+	 * （pre-flush）会先于 `onDeactivated` 重跑一次，那时读到的是**新**路由名，
+	 * 首页的「添加动画」就被登记到收藏页名下了——实测就是这么漏过去的。
+	 */
+	const ownRoute = routeNameOf(useRoute());
 	const put = () => {
-		// 页面被 `keep-alive` 挂起时不再抢栈顶：它已经不在屏幕上，此时它的文案变化
+		// 页面被 `keep-alive` 挂起时不再登记：它已经不在屏幕上，此时它的文案变化
 		// 不该盖掉当前页面（首页与详情页共用同一份权限状态，`editable` 很容易被带着重算）。
 		// 真正回到该页时由 `onActivated` 重新登记。
 		if (instance?.isDeactivated) {
 			return;
 		}
-		write(putRegistration(stack, owner, toValue(action)));
+		// 带上自己的路由名：只有当前页面自己的登记会被采纳，切页后别页的按钮不会漏过来
+		write(putRegistration(stack, owner, toValue(action), ownRoute));
 	};
 	const stop = watchEffect(put);
-	// 被缓存后重新激活时依赖没变、`watchEffect` 不会重跑：必须自己重新顶回栈顶，
-	// 否则会显示上一个页面的文案（详情页卸载后栈里只剩自己时也要走这一步）
+	// 被缓存后重新激活时依赖没变、`watchEffect` 不会重跑：必须自己重新登记一次，
+	// 否则停留期间权限或文案变化不会生效。
 	onActivated(put);
 	onUnmounted(() => {
 		stop();
@@ -113,7 +150,7 @@ export function useCreateEntryAction(action: MaybeRefOrGetter<CreateEntryAction 
 	});
 }
 
-/** 由悬浮工具调用；动作自己处理权限与参数 */
-export async function runCreateEntry() {
-	await topAction(stack)?.run();
+/** 由悬浮工具调用；动作自己处理权限与参数。路由名必须与登记时一致才有动作可跑 */
+export async function runCreateEntry(route: string) {
+	await topAction(stack, route)?.run();
 }

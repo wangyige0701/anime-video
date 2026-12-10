@@ -183,6 +183,13 @@ export interface ApplyInput {
 		title?: string;
 		/** 主节点图集（有序，`.img/x.jpg`）；提供即覆盖，空数组表示清空 */
 		images?: string[];
+		/**
+		 * 用户选定的主季：系列资料（简介/日期/类型/状态）从这一季投影。
+		 *
+		 * 缺省表示不修改。只在确认页选了一季才提交——同步本身不再自动决定主季，
+		 * 唯一季由界面默认选中，等价于「同步完就用它」。
+		 */
+		mainSeasonId?: string;
 	};
 	seasons?: Array<{
 		seasonId: string;
@@ -206,7 +213,7 @@ export interface ApplyInput {
 }
 
 export interface ApplyResult {
-	/** 本次写入的系列字段：`title`（用户填的系列名）与 `images`（主节点图集） */
+	/** 本次写入的系列字段：`title`（用户填的系列名）、`images`（主节点图集）、`mainSeasonId`（主季） */
 	series: string[];
 	seasons: Array<{
 		seasonId: string;
@@ -1079,6 +1086,12 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 
 	const result: ApplyResult = { series: [], seasons: [] };
 
+	// 主季由用户在确认页选定：先只校验归属（必须在这个合并组里），
+	// 写入放到季资料之后——指针指向的那一季可能正是本次才写好资料的。
+	if (input.series?.mainSeasonId && !seasonById.has(input.series.mainSeasonId)) {
+		throw new ApiError(Status.Failed, '主季必须是本系列或合并组内的季');
+	}
+
 	// 先做结构性校验，避免写到一半才发现 id 不属于这个合并组
 	for (const item of input.seasons ?? []) {
 		const season = seasonById.get(item.seasonId);
@@ -1242,6 +1255,13 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 			images: item.images?.length ?? 0,
 			entry: !isUndefined(item.asEntry),
 		});
+	}
+
+	// 主季在季资料写完之后再设：投影是读时派生，此时指针已指向最终值，
+	// 页头不会出现「资料换了、主季还是旧的那一季」的中间态。
+	if (input.series?.mainSeasonId && (await main.mainSeasonId) !== input.series.mainSeasonId) {
+		await main.setMainSeason(input.series.mainSeasonId);
+		result.series.push('mainSeasonId');
 	}
 
 	// 季可能来自成员系列，保存要等整组落盘

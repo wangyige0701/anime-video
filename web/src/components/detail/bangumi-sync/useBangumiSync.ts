@@ -84,6 +84,8 @@ export interface BangumiSyncInput {
 	scope: BangumiSyncScope;
 	/** 打开时的名字：系列标题（系列级）或季标题（季级），同时作为系列标题输入框的初值 */
 	title?: string;
+	/** 打开时的主季 id：确认页据此标出「与当前一致」，空串表示还没有主季 */
+	mainSeasonId?: string;
 }
 
 /** 季资料一行的字段（`title` 与其余资料字段共用同一套展示） */
@@ -195,6 +197,13 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 标题与季标题互相独立，也不参与主季投影：这里改的只是系列自己的名字。
 	 */
 	const seriesTitle = ref(props.title ?? '');
+	/**
+	 * 用户选定的主季。
+	 *
+	 * 初值是打开时的主季；候选只有本次同步涉及的季，所以它可能不在候选里——
+	 * 那种情况下由 `selectedMainSeasonId` 兜底到第一季，界面与提交用同一个值。
+	 */
+	const mainSeasonId = ref(props.mainSeasonId ?? '');
 
 	/** 任何一步请求进行中都算忙碌：此时关闭对话框会让请求结果无处落地 */
 	const busy = computed(() => status.matching || status.previewing || status.applying);
@@ -202,17 +211,49 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	const mappedCount = computed(() => seasons.value.filter((season) => season.subjectIds.length).length);
 	/** 进度文案：字符串拼装在纯函数里，组件只负责渲染 */
 	const progressText = computed(() => describeSearchProgress(progress.value));
+	/**
+	 * 主季候选：本次同步涉及的季。
+	 *
+	 * 只列预览里的季，不列整个合并组——用户在这一步看到的是「这次同步会写成什么样」，
+	 * 从中选一个当主季才说得通；委派给没同步的季会让页头资料与刚才确认的内容对不上。
+	 */
+	const mainSeasonOptions = computed(() =>
+		(preview.value?.seasons ?? []).map((season) => ({
+			id: season.seasonId,
+			label: season.title.trim() || season.path,
+		})),
+	);
+
+	/** 界面上真正生效的主季：用户选的在候选里就用它，否则落到第一季（唯一季时就是唯一那一季） */
+	const selectedMainSeasonId = computed(() => {
+		const options = mainSeasonOptions.value;
+		if (options.some((option) => option.id === mainSeasonId.value)) {
+			return mainSeasonId.value;
+		}
+		return options[0]?.id ?? '';
+	});
+
 	const applyInput = computed(() => {
 		if (!preview.value) {
 			return {};
 		}
 		const input = buildApplyInput(preview.value, selection.value);
-		const title = seriesTitle.value.trim();
-		// 只有系列级能写系列标题；且只在真的改过时才提交（初值就是当前标题）
-		if (props.scope.kind !== 'series' || !title || title === (props.title ?? '').trim()) {
+		// 系列自身的两项：标题与主季。都只在系列级、且真的改过时才提交
+		const seriesInput: { title?: string; mainSeasonId?: string } = {};
+		if (props.scope.kind === 'series') {
+			const title = seriesTitle.value.trim();
+			if (title && title !== (props.title ?? '').trim()) {
+				seriesInput.title = title;
+			}
+			// 唯一季会被默认选中，所以「打开时没有主季」的系列提交后就有了
+			if (selectedMainSeasonId.value && selectedMainSeasonId.value !== (props.mainSeasonId ?? '')) {
+				seriesInput.mainSeasonId = selectedMainSeasonId.value;
+			}
+		}
+		if (!seriesInput.title && !seriesInput.mainSeasonId) {
 			return input;
 		}
-		return { ...input, series: { ...input.series, title } };
+		return { ...input, series: { ...input.series, ...seriesInput } };
 	});
 
 	/**
@@ -635,6 +676,10 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		seriesTitle.value = value;
 	}
 
+	function setMainSeason(value: string) {
+		mainSeasonId.value = value;
+	}
+
 	return {
 		status,
 		started,
@@ -655,6 +700,9 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		seriesTitle,
 		seriesTitleSuggestions,
 		setSeriesTitle,
+		mainSeasonOptions,
+		selectedMainSeasonId,
+		setMainSeason,
 		seriesImageUrls,
 		profileRows,
 		summary,

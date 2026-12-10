@@ -145,6 +145,12 @@ export interface BangumiApplyInput {
 		title?: string;
 		/** 主节点图集（有序，`.img/x.jpg`）；提供即覆盖，空数组表示清空 */
 		images?: string[];
+		/**
+		 * 用户在确认页选定的主季；缺省表示不修改。
+		 *
+		 * 只列本次同步涉及的季，唯一季时界面默认选中它。
+		 */
+		mainSeasonId?: string;
 	};
 	seasons?: Array<{
 		seasonId: string;

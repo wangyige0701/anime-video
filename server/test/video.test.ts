@@ -13,6 +13,7 @@ import { LibraryRoot } from '~server/data/library';
 import { SeasonController } from '~server/controller/SeasonController';
 import { EpisodeController } from '~server/controller/EpisodeController';
 import { SeriesController } from '~server/controller/SeriesController';
+import { applyChangeSet } from '~server/src/integrations/bangumi/sync';
 import { seriesMainSeasonSchema } from '~server/src/schema/series-fields';
 import { NotFoundError } from '~server/src/error/notFound';
 import { getDataDirectory } from '~server/src/utils/user-data-dir';
@@ -755,14 +756,16 @@ describe('Video Data Config', () => {
 			await Series.detachSeries(mainId, memberId);
 			expect(await main.description).toBe((await main.getConfig()).description);
 
-			// 切回本系列的季后，成员季的资料不再参与投影（回到本系列那一季自己的资料）
+			// 切回本系列的季：走同步 apply 的 series.mainSeasonId（用户在同一屏确认资料与主季）
 			const ownSeason = (await main.seasons)[0]!;
-			await main.setMainSeason(await ownSeason.id);
+			const switched = await applyChangeSet([main], { series: { mainSeasonId: await ownSeason.id } });
+			expect(switched.series).toContain('mainSeasonId');
 			expect(await main.mainSeasonId).toBe(await ownSeason.id);
 			expect(await main.title).toBe((await main.getConfig()).title);
 			expect(await main.description).not.toBe('统一写成员季');
 
-			// 不属于这个合并组的季仍然拒绝
+			// 不属于这个合并组的季仍然拒绝，且校验发生在写入之前
+			await expect(applyChangeSet([main], { series: { mainSeasonId: 'not-a-season' } })).rejects.toThrow('主季');
 			await expect(main.setMainSeason('not-a-season')).rejects.toThrow('本系列或合并组');
 		} finally {
 			await fs.rm(memberDirectory, { recursive: true, force: true });

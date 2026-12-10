@@ -76,8 +76,10 @@
 
 **主季的建立与约束**：
 
-- 同步（`applyChangeSet`）与新建（`createSeries` / `createSeason`）在系列还没有主季时，把第一个
-  绑上条目的季设为它；
+- **同步确认页可以显式选择主季**（`apply` 的 `series.mainSeasonId`）：候选是本次同步涉及的季，
+  只有一个时默认选中；显式选择优先于下面的自动规则，写入放在季资料之后。
+  没传时才按老规则：同步（`applyChangeSet`）与新建（`createSeries` / `createSeason`）在系列还没有主季时，
+  把第一个绑上条目的季设为它；
 - 主季**禁止解绑**：同步提交空 `subjectIds` 且该季是主季 → 400，唯一出口是删除该季目录；
 - **主季可以指向合并成员系列的季**：合并只是展示聚合，成员系列是独立目录，
   所以归属判断沿 `mergedIds` 走一层（`Series.ownsSeason()`）。投影按同样顺序解析

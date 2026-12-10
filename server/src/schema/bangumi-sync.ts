@@ -149,6 +149,13 @@ export const bangumiApplySchema = z.object({
 			// 漏在这里声明不会报错——`Validate` 用 `result.data` 覆盖请求体，未声明的字段会被静默丢弃，
 			// 表现是「确认页选了封面、写入结果里没有 images」
 			images: z.array(z.string().trim().min(1)).max(30).optional(),
+			/**
+			 * 用户选定的主季：系列资料（简介/日期/类型/状态）从这一季投影。
+			 *
+			 * 缺省表示不修改。界面只列本次同步涉及的季，只有一个时默认选中；
+			 * 归属校验在编排层（必须属于本系列或合并成员）。
+			 */
+			mainSeasonId: z.string().trim().min(1).optional(),
 		})
 		.optional(),
 	seasons: z.array(z.object(seasonApplyShape)).optional(),

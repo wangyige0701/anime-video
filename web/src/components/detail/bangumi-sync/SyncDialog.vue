@@ -72,9 +72,13 @@
 					:series-title="seriesTitle"
 					:series-title-initial="props.title ?? ''"
 					:series-title-suggestions="seriesTitleSuggestions"
+					:main-season-options="mainSeasonOptions"
+					:main-season-id="selectedMainSeasonId"
+					:main-season-initial="props.mainSeasonId ?? ''"
 					:series-image-urls="seriesImageUrls"
 					:image-failures="imageFailures"
 					@update-series-title="setSeriesTitle"
+					@update-main-season="setMainSeason"
 					@update-field="setSeasonProfileField"
 					@update-entry="setSeasonEntry"
 					@pick-images="pickImages"
@@ -128,12 +132,15 @@ const props = withDefaults(
 		scope: BangumiSyncScope;
 		/** 说明页展示的名字：系列标题或季标题 */
 		title?: string;
+		/** 打开时的主季 id：确认页据此默认选中并标出「与当前一致」 */
+		mainSeasonId?: string;
 		dialog: DialogManager<number>;
 		/** 被合并系列的标题，说明页用它讲清检索范围；季级不传 */
 		mergedTitles?: string[];
 	}>(),
 	{
 		title: '',
+		mainSeasonId: '',
 		mergedTitles: () => [],
 	},
 );
@@ -160,6 +167,9 @@ const {
 	seriesTitle,
 	seriesTitleSuggestions,
 	setSeriesTitle,
+	mainSeasonOptions,
+	selectedMainSeasonId,
+	setMainSeason,
 	profileRows,
 	summaryText,
 	seriesImageUrls,

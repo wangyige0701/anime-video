@@ -56,6 +56,29 @@
 				</span>
 			</div>
 
+			<!--
+				主季：系列资料（简介/日期/类型/状态）从哪一季投影。
+				候选只有本次同步涉及的季，唯一季时默认选中并禁用——用户没得选，但要知道同步完就是它。
+			-->
+			<div v-if="mainSeasonOptions?.length" class="row" :class="{ changed: mainSeasonChanged }">
+				<span class="row-check"></span>
+				<span class="row-label">主季</span>
+				<div class="row-body main-season-body">
+					<el-radio-group
+						:model-value="props.mainSeasonId ?? ''"
+						:disabled="mainSeasonOptions.length <= 1"
+						@update:model-value="onMainSeasonChange"
+					>
+						<el-radio v-for="option in mainSeasonOptions" :key="option.id" :value="option.id">
+							{{ option.label }}
+						</el-radio>
+					</el-radio-group>
+				</div>
+				<span class="state" :class="mainSeasonChanged ? 'state--diff' : 'state--same'">
+					{{ mainSeasonState }}
+				</span>
+			</div>
+
 			<!-- 封面图片：缩略图直接铺在行内，添加/修改都从这里进弹窗 -->
 			<div class="row image-row">
 				<span class="row-check"></span>
@@ -203,6 +226,12 @@ const props = defineProps<{
 	seriesTitleInitial?: string;
 	/** 「用条目名」候选：本次预览里各季条目的标题 */
 	seriesTitleSuggestions?: string[];
+	/** 主季候选：本次同步涉及的季，顺序即展示顺序 */
+	mainSeasonOptions?: Array<{ id: string; label: string }>;
+	/** 当前选中的主季 id（唯一季时就是它） */
+	mainSeasonId?: string;
+	/** 打开对话框时的主季：用来判断「与当前一致 / 将切换 / 将设为主季」 */
+	mainSeasonInitial?: string;
 	/** 主节点已选图片的缩略图地址（顺序即最终顺序） */
 	seriesImageUrls?: string[];
 	/** 上次提交时下载失败的图片；非空说明提交被拦下 */
@@ -213,6 +242,7 @@ const emit = defineEmits<{
 	(e: 'update-field', index: number, key: BangumiProfileFieldKey, value: boolean): void;
 	(e: 'update-entry', index: number, value: boolean): void;
 	(e: 'update-series-title', value: string): void;
+	(e: 'update-main-season', value: string): void;
 	(e: 'pick-images', nodeKey: string): void;
 }>();
 
@@ -232,6 +262,22 @@ function onSeriesTitleChange(value: string) {
 /** 恢复成打开对话框时的标题：改了才显示这个按钮，没改时它只会是噪音 */
 function restoreTitle() {
 	onSeriesTitleChange(props.seriesTitleInitial ?? '');
+}
+
+/** 主季是否真的换了：唯一季时默认就选中，没主季的系列因此会显示「将设为主季」 */
+const mainSeasonChanged = computed(
+	() => Boolean(props.mainSeasonId) && props.mainSeasonId !== (props.mainSeasonInitial ?? ''),
+);
+
+const mainSeasonState = computed(() => {
+	if (!mainSeasonChanged.value) {
+		return '保持当前值';
+	}
+	return props.mainSeasonInitial ? '将切换' : '将设为主季';
+});
+
+function onMainSeasonChange(value: string | number | boolean | undefined) {
+	emit('update-main-season', String(value ?? ''));
 }
 
 /** 这一季有多少处会变化：资料字段 + 归属 */
@@ -514,6 +560,29 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 			border-color: rgba(255, 255, 255, 0.32);
 			background-color: rgba(255, 255, 255, 0.06);
 		}
+	}
+}
+
+/**
+ * 主季单选：候选通常 1–3 个，标签是季标题（可能很长）。
+ *
+ * 允许换行，长标题不挤成一行；`el-radio` 默认 32px 高，这里收到 22px，
+ * 与标题行的输入框、资料行的小字保持同一档视觉密度。
+ */
+.main-season-body {
+	flex-wrap: wrap;
+	gap: 4px 8px;
+
+	// 间距加在 radio-group 内部：它自己是一个整体，外层 gap 只会把它整体推开
+	.el-radio-group {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 16px;
+	}
+
+	.el-radio {
+		height: 22px;
+		margin-right: 0;
 	}
 }
 

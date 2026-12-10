@@ -88,6 +88,8 @@ async function open() {
 					buildCurrentSnapshot(series.value, members.seasons),
 				),
 				title: series.value.title,
+				// 确认页的主季单选据此默认选中；没有主季时界面落到第一季
+				mainSeasonId: series.value.mainSeasonId,
 				mergedTitles: members.titles,
 			},
 		});

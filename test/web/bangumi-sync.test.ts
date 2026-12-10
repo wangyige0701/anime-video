@@ -274,8 +274,9 @@ describe('summarizeSelection', () => {
 		const summary = summarizeSelection(buildApplyInput(data, createSelection(data)));
 		expect(summary).toEqual({
 			seasons: 2,
-			// 系列标题不在这里产生：`buildApplyInput()` 只拼季，系列标题由对话框单独传
+			// 系列标题与主季不在这里产生：`buildApplyInput()` 只拼季，两项都由对话框单独传
 			seriesTitle: 0,
+			mainSeason: 0,
 			// 两季各一个季标题
 			titles: 2,
 			// 预览里没有季资料，profiles 为 0；两个季默认独立，各算一项
@@ -294,10 +295,17 @@ describe('summarizeSelection', () => {
 		expect(describeSelectionSummary(summary)).toBe('将写入 1 项：系列标题');
 	});
 
+	it('切换主季也计一项：只改主季时不会被当成空提交拦掉', () => {
+		const summary = summarizeSelection({ series: { mainSeasonId: 's1' } });
+		expect(summary).toMatchObject({ mainSeason: 1, total: 1 });
+		expect(describeSelectionSummary(summary)).toBe('将写入 1 项：主季');
+	});
+
 	it('空提交的 total 为 0', () => {
 		expect(summarizeSelection({})).toEqual({
 			seasons: 0,
 			seriesTitle: 0,
+			mainSeason: 0,
 			titles: 0,
 			orders: 0,
 			episodes: 0,
@@ -542,6 +550,7 @@ describe('describeSelectionSummary', () => {
 	const empty = {
 		seasons: 0,
 		seriesTitle: 0,
+		mainSeason: 0,
 		titles: 0,
 		orders: 0,
 		episodes: 0,

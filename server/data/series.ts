@@ -707,6 +707,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 *
 	 * @param imageRefs `.img/<文件名>` 引用数组（系列目录内相对路径），不要传绝对路径。
 	 *                  入参即最终集合与顺序，不存在的引用被过滤；全空时保持原配置。
+	 *                  **要清空图集请用 `replaceImages([])`**：空数组在这里是「没有有效值」，
+	 *                  不是「删除全部引用」。
 	 */
 	public async updateImages(imageRefs: string[]) {
 		const filterImages = await this.filterImageRefs(imageRefs);

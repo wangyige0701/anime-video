@@ -1389,4 +1389,35 @@ describe('Video Data Config', () => {
 	it('Should map a missing video resource to a not-found error', async () => {
 		await expect(Series.getSeriesById('not-found')).rejects.toBeInstanceOf(NotFoundError);
 	});
+
+	/**
+	 * `PUT /data/series/:id/images/set` 传空数组 = 清空图集。
+	 *
+	 * `Series.updateImages()` 对空数组是「保持原配置」（过滤掉不存在引用后什么都不写），
+	 * 控制器若直接转给它，接口会 200 但一个字都没落盘——前端乐观置空、刷新后旧图集回弹。
+	 * 这里从控制器入口走一遍，断言的落库结果才是用户看到的那一份。
+	 */
+	it('Should clear every series image when set receives an empty list', async () => {
+		const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === '视频1')!;
+		const seriesId = await series.id;
+		await series.updateImages(['.img/1.webp', '.img/2.jpg']);
+		await series.waitDataSave();
+		expect(await series.images).toHaveLength(2);
+
+		const ctx = {
+			params: { seriesId, operation: 'set' },
+			request: { body: { images: [] } },
+			log: { info: () => {} },
+			Success: (input: unknown) => input,
+		} as unknown as Koa.Context;
+		await new SeriesController().updateSeriesImages(ctx, seriesId, 'set');
+
+		// 断言磁盘上的库文件，而不是内存里的对象：这条用例要证明的正是「真的落盘了」
+		const record = (await getJsonFIle()).find((item: { name: string }) => item.name === '视频1');
+		expect(record.images).toEqual([]);
+
+		// 收尾：把图集恢复成夹具的原样，避免影响同文件里依赖图片的后续用例
+		await series.updateImages(['.img/1.webp', '.img/2.jpg']);
+		await series.waitDataSave();
+	});
 });

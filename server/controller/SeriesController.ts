@@ -436,7 +436,15 @@ export class SeriesController {
 		} else if (operation === 'remove') {
 			await series.removeImages(images);
 		} else if (operation === 'set') {
-			await series.updateImages(images);
+			// `set` 的入参是「最终图集」。空数组是明确的「一张都不留」：
+			// `updateImages()` 把空数组当成「没给有效值」直接跳过，接口会返回 200
+			// 但一个字都没写，前端乐观置空后一刷新旧图集又回来（静默不保存）。
+			// 这里走严格版的 `replaceImages()`，空数组按清空处理。
+			if (images.length) {
+				await series.updateImages(images);
+			} else {
+				await series.replaceImages([]);
+			}
 		}
 		await series.waitDataSave();
 		ctx.log.info(

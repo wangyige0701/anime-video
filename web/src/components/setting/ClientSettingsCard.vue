@@ -41,7 +41,12 @@
 				<p v-else-if="!devices.length && tokenCount" class="device-empty">
 					暂时读不到设备列表（配对已关闭或请求失败）
 				</p>
-				<p v-else-if="!devices.length" class="device-empty">暂无已配对设备</p>
+				<!-- 真正的空态：配个设备图标，且颜色比另两条（读取中 / 读不到）再弱一档——
+				     否则「暂无已配对设备」在深色底上和正常正文看不出区别 -->
+				<div v-else-if="!devices.length" class="device-empty is-none">
+					<el-icon class="device-empty-icon"><Cellphone /></el-icon>
+					<span>暂无已配对设备</span>
+				</div>
 				<ul v-else class="device-items">
 					<li v-for="device in devices" :key="device.id" class="device-item">
 						<div class="device-head">
@@ -75,6 +80,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
+import { Cellphone } from '@element-plus/icons-vue';
 import SettingSection from '@/components/setting/SettingSection.vue';
 import SettingField from '@/components/setting/SettingField.vue';
 import {
@@ -368,9 +374,26 @@ onBeforeUnmount(() => {
 }
 
 .device-empty {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	margin: 0;
 	font-size: 13px;
 	color: map.get(token.$theme, 'l-6');
+}
+
+/**
+ * 真正的空态弱化到 `l-4`：`l-6` 在深色卡片底上仍像正常正文，
+ * 而这里只是「没有数据」的占位，不该和设备名抢注意力。
+ */
+.device-empty.is-none {
+	padding: 4px 0;
+	color: map.get(token.$theme, 'l-4');
+}
+
+.device-empty-icon {
+	font-size: 22px;
+	color: map.get(token.$theme, 'l-3');
 }
 
 .device-items {

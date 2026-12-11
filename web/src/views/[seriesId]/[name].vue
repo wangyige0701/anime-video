@@ -993,6 +993,20 @@ onBeforeUnmount(() => {
 		padding-right: var(--padding);
 	}
 
+	/**
+	 * 窄屏标题：独占整行，压在海报与信息卡上方。
+	 *
+	 * 它和 `.top` 是**兄弟**，不是 `.top` 的后代。这段规则原来写在 `.top { ... }` 里面，
+	 * 编译成 `.top .mobile-title` 永远匹配不到——`margin-bottom` 一直没生效，标题底部
+	 * 与海报/信息卡顶部实测间距 0（贴在一起）。同一条位置错误也让 `.top .title` 的
+	 * 窄屏字号从来没命中过，标题一直按桌面 1.6rem 渲染；字号是视觉决策，这里不改，
+	 * 只把间距补回来。
+	 */
+	.mobile-title {
+		// 标题字号大，12px 仍然贴；16px 与信息卡内部 8px 的行距拉开层次
+		margin-bottom: 16px;
+	}
+
 	.top {
 		gap: 12px;
 		margin-bottom: 14px;
@@ -1000,27 +1014,6 @@ onBeforeUnmount(() => {
 		.info {
 			gap: 8px;
 			font-size: 0.875rem;
-		}
-
-		.title {
-			font-size: 1.15rem;
-		}
-
-		/**
-		 * 窄屏标题是 `.top` 之前的独立一块（`.mobile-title`）：海报右侧信息列只剩 214px，
-		 * 标题放在里面会被压成三行竖条。标题独占整行后，海报与信息列仍保持左右布局。
-		 */
-		.mobile-title {
-			margin-bottom: 12px;
-		}
-
-		.title {
-			font-size: 1.15rem;
-		}
-
-		.title-row {
-			flex-wrap: wrap;
-			gap: 8px;
 		}
 	}
 

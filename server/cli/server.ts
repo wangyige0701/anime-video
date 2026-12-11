@@ -15,6 +15,7 @@ globalThis.__APP_CONFIG__ = config;
 const [
 	{ response },
 	{ error },
+	{ noStore },
 	{ closeLogger, createLogger, logger, requestLog },
 	{ csrf },
 	{ cors },
@@ -24,6 +25,7 @@ const [
 ] = await Promise.all([
 	import('~server/middlewares/response'),
 	import('~server/middlewares/error'),
+	import('~server/middlewares/no-store'),
 	import('~server/middlewares/logger'),
 	import('~server/src/security/csrf'),
 	import('~server/middlewares/cors'),
@@ -53,6 +55,8 @@ export default function getInstance() {
 	bindSystemInfoBroadcast();
 
 	app.use(requestLog())
+		// 实时 JSON 不缓存：配对码 5 分钟作废，缓存里的旧码会直接表现成「刚生成的码无效」
+		.use(noStore())
 		.use(error())
 		.use(body())
 		.use(response())

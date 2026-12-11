@@ -1,7 +1,7 @@
 # 新建系列 / 新建季抽屉（`web/src/components/library/`）
 
 - 状态：当前实现（P7c）。三步流程、入口、提交链路、图集排序、时间范围筛选与翻页均已就绪。
-- 代码入口：`utils/createEntryRegistry.ts`（页面注册「添加」动作的注册栈 + `useCreateEntryAction()`）、`utils/createEntry.ts`（`openCreateEntry()`）、`components/common/FloatingTools.vue`（悬浮工具组）、`CreateEntryDrawer.vue`（三步表单）、`create-entry.scss`（样式）、`utils/entryName.ts`（自动填充前的净化）。
+- 代码入口：`utils/createEntryRegistry.ts`（页面注册「添加」动作的登记表 + `useCreateEntryAction()`）、`utils/createEntry.ts`（`openCreateEntry()`）、`components/common/FloatingTools.vue`（悬浮工具组）、`CreateEntryDrawer.vue`（三步表单）、`create-entry.scss`（样式）、`utils/entryName.ts`（自动填充前的净化）。
 - 容器：`utils/drawer/` 的 `openDrawer()`（el-drawer，720px / 上限 82vw / 窄屏铺满，主题在 `assets/elements/drawer.scss`）。
 - 相关：设计 `03` 第四节、`docs/modules/server/library-create.md`、`docs/modules/web/season-detail.md`。
 
@@ -21,9 +21,9 @@
 - 首页在 `keep-alive` 白名单里，切走时组件只被**挂起**（`onDeactivated`）、不走 `onUnmounted`，它那条登记会一直留在表里。早先取值只看栈顶，于是收藏 / 历史 / 设置 / 搜索这些**根本没登记过**的页面全都继承了首页的「添加动画」。
 - 现在每条登记都带 `route`（自己的路由名），读取时只认与当前路由同名的那条；没有登记就是 `null`，按钮不渲染。**失败关闭**：将来新页面忘了登记，最多是没有按钮，而不是长出一个别人的按钮。
 - **路由名在 `setup` 时取一次**（`ownRoute`），不能在写登记的 `watchEffect` 里读当前路由：`watchEffect` 是 pre-flush，首页切走时它会**先于** `onDeactivated` 重跑一次，那一刻读到的已是新路由名，首页的按钮就被登记到目标页名下了——表现为「第一次切页仍在、第二次才消失」。
-- 写栈的 `watchEffect` 不许读到它自己会写的响应式值。用 ref 计版本号时 `version.value++` 本身就是「读 + 写」，effect 会把自己的写入当依赖变化：多页同时存活时互相触发成死循环（Vue 报 `Maximum recursive updates exceeded`，渲染被中断后按钮文案卡在旧值上）。正确做法是栈用普通数组、配一个只 `triggerRef()` 通知的 `tick`。
+- 写登记的 `watchEffect` 不许读到它自己会写的响应式值。用 ref 计版本号时 `version.value++` 本身就是「读 + 写」，effect 会把自己的写入当依赖变化：多页同时存活时互相触发成死循环（Vue 报 `Maximum recursive updates exceeded`，渲染被中断后按钮文案卡在旧值上）。正确做法是登记表用普通数组、配一个只 `triggerRef()` 通知的 `tick`。
 - 被挂起（`isDeactivated`）的页面不再写登记：首页与详情页共用同一份权限状态，`editable` 很容易被带着重算，隐藏页的文案变化不该盖掉当前页面；回到该页时由 `onActivated` 重新登记。
-- 纯函数（`putRegistration` / `dropRegistration` / `topAction`）都带路由名参数，单测在 `test/web/create-entry.test.ts`；因此它单独成文件，不放在导入 `.vue` 的 `createEntry.ts` 里。
+- 纯函数（`putRegistration` / `dropRegistration` / `actionForRoute`）都带路由名参数，`routeNameOf()` 是「路由名 → 字符串」的唯一口径（`App.vue` 也用它），单测在 `test/web/create-entry.test.ts`；因此它单独成文件，不放在导入 `.vue` 的 `createEntry.ts` 里。
 
 ## 三步
 

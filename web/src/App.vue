@@ -48,7 +48,7 @@ import { useRoute } from 'vue-router';
 import { WebRoute } from '~shared/web-route-config';
 import { useVideoStore } from './stores/video';
 import { useDeviceStore } from './stores/device';
-import { runCreateEntry, useCreateEntryActionState } from '@/utils/createEntryRegistry';
+import { routeNameOf, runCreateEntry, useCreateEntryActionState } from '@/utils/createEntryRegistry';
 import { endReachedEmitter } from './events/end-reached';
 import { useThemeStore } from './stores/theme';
 import { useSystemStore } from './stores/system';
@@ -89,7 +89,7 @@ const route = useRoute();
 const createEntryAction = useCreateEntryActionState();
 
 /** 路由名与登记时保持同一个口径（非字符串名按空串，匹配不到任何登记） */
-const routeName = computed(() => (typeof route.name === 'string' ? route.name : ''));
+const routeName = computed(() => routeNameOf(route));
 
 function startCreateEntry() {
 	void runCreateEntry(routeName.value);

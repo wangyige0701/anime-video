@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropRegistration, putRegistration, topAction, type CreateEntryAction } from '@/utils/createEntryRegistry';
+import { dropRegistration, putRegistration, actionForRoute, type CreateEntryAction } from '@/utils/createEntryRegistry';
 
 /**
  * 「添加」动作注册表的语义。
@@ -20,7 +20,7 @@ describe('添加动作注册表', () => {
 		const detail = Symbol('detail');
 		let list = putRegistration([], index, action('添加动画'), 'Index');
 		list = putRegistration(list, detail, action('添加季'), 'Detail');
-		expect(topAction(list, 'Detail')?.label).toBe('添加季');
+		expect(actionForRoute(list, 'Detail')?.label).toBe('添加季');
 	});
 
 	it('详情页卸载后栈顶回落到首页', () => {
@@ -29,7 +29,7 @@ describe('添加动作注册表', () => {
 		let list = putRegistration([], index, action('添加动画'), 'Index');
 		list = putRegistration(list, detail, action('添加季'), 'Detail');
 		list = dropRegistration(list, detail);
-		expect(topAction(list, 'Index')?.label).toBe('添加动画');
+		expect(actionForRoute(list, 'Index')?.label).toBe('添加动画');
 	});
 
 	it('同一页面重复登记只留一条，并移到栈顶', () => {
@@ -40,7 +40,7 @@ describe('添加动作注册表', () => {
 		// keep-alive 复访：首页再次登记，必须盖过还留在栈里的详情页
 		list = putRegistration(list, index, action('添加动画'), 'Index');
 		expect(list).toHaveLength(2);
-		expect(topAction(list, 'Index')?.label).toBe('添加动画');
+		expect(actionForRoute(list, 'Index')?.label).toBe('添加动画');
 	});
 
 	it('空动作压住同一页面（手机与只读设备不该继承别页的按钮）', () => {
@@ -48,9 +48,9 @@ describe('添加动作注册表', () => {
 		const detail = Symbol('detail');
 		let list = putRegistration([], index, action('添加动画'), 'Index');
 		list = putRegistration(list, detail, null, 'Detail');
-		expect(topAction(list, 'Detail')).toBeNull();
+		expect(actionForRoute(list, 'Detail')).toBeNull();
 		// 详情页卸载后仍然回到首页的按钮
-		expect(topAction(dropRegistration(list, detail), 'Index')?.label).toBe('添加动画');
+		expect(actionForRoute(dropRegistration(list, detail), 'Index')?.label).toBe('添加动画');
 	});
 
 	/**
@@ -60,19 +60,19 @@ describe('添加动作注册表', () => {
 	it('没登记的页面拿不到别页的动作', () => {
 		const index = Symbol('index');
 		const list = putRegistration([], index, action('添加动画'), 'Index');
-		expect(topAction(list, 'Collect')).toBeNull();
-		expect(topAction(list, 'History')).toBeNull();
-		expect(topAction(list, 'SettingDownload')).toBeNull();
+		expect(actionForRoute(list, 'Collect')).toBeNull();
+		expect(actionForRoute(list, 'History')).toBeNull();
+		expect(actionForRoute(list, 'SettingDownload')).toBeNull();
 		// 同一个登记表里，首页自己的路由仍然有动作
-		expect(topAction(list, 'Index')?.label).toBe('添加动画');
+		expect(actionForRoute(list, 'Index')?.label).toBe('添加动画');
 	});
 
 	it('路由名变化时取新路由的那条（同一页面换了路由重新登记）', () => {
 		const owner = Symbol('page');
 		let list = putRegistration([], owner, action('旧路由'), 'SettingAi');
 		list = putRegistration(list, owner, action('新路由'), 'SettingBangumi');
-		expect(topAction(list, 'SettingBangumi')?.label).toBe('新路由');
-		expect(topAction(list, 'SettingAi')).toBeNull();
+		expect(actionForRoute(list, 'SettingBangumi')?.label).toBe('新路由');
+		expect(actionForRoute(list, 'SettingAi')).toBeNull();
 	});
 
 	it('注销别人的记录不会误删，也不会原地改数组', () => {

@@ -24,6 +24,11 @@
 		>
 			<div class="device-panel">
 				<p v-if="devicesLoading" class="device-empty">读取中…</p>
+				<!-- 列表接口在「配对已关闭」时会被服务端拒掉（/pair/* 一并 403），
+				     而状态接口仍能报出设备数：两者相矛盾时要说明原因，不能假装没有设备 -->
+				<p v-else-if="!devices.length && tokenCount" class="device-empty">
+					暂时读不到设备列表（配对已关闭或请求失败）
+				</p>
 				<p v-else-if="!devices.length" class="device-empty">暂无已配对设备</p>
 				<ul v-else class="device-items">
 					<li v-for="device in devices" :key="device.id" class="device-item">
@@ -37,7 +42,7 @@
 							<button
 								type="button"
 								class="device-remove"
-								:disabled="revokingId === device.id"
+								:disabled="!!revokingId"
 								@click="removeDevice(device)"
 							>
 								{{ revokingId === device.id ? '撤销中…' : '撤销' }}
@@ -46,7 +51,13 @@
 					</li>
 				</ul>
 				<div class="device-actions">
-					<el-button :disabled="!devices.length || resetting" :loading="resetting" @click="resetAll">
+					<!-- 判据同时看计数：列表请求失败（devices 为空）但服务端确实有 token 时，
+					     只按列表长度置灰会让「全部清除」变成点不动的按钮 -->
+					<el-button
+						:disabled="(!devices.length && !tokenCount) || resetting"
+						:loading="resetting"
+						@click="resetAll"
+					>
 						全部清除
 					</el-button>
 				</div>

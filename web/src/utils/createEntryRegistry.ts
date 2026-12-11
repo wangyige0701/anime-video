@@ -45,14 +45,15 @@ interface CreateEntryRegistration {
 }
 
 /**
- * 注册栈。
+ * 登记表（按页面分条，不是单个槽位）。
  *
- * 不能用单个 `current` 槽位：首页在 `keep-alive` 白名单里，从详情页返回时它**不会重新挂载**，
- * `watchEffect` 的依赖（`editable`）也没变，不会重跑。若详情页卸载时把槽位清空，
- * 首页就再也不会写回去，「添加动画」按钮从此消失。
- * 改成按页面分条登记后，详情页卸载只删自己那条，栈顶自然回落成首页那条。
+ * 用单个 `current` 槽位的写法撑不住 `keep-alive`：首页从详情页返回时**不会重新挂载**，
+ * `watchEffect` 的依赖（`editable`）也没变、不会重跑；详情页卸载时若把槽位清空，
+ * 首页就再也写不回去，「添加动画」按钮从此消失。分条登记后详情页只删自己那条，
+ * 首页那条仍在原处——而且每条都带自己的路由名，读取时按当前路由筛选，
+ * 没登记过的页面拿不到任何动作。
  *
- * 栈是普通数组、另配一个只用来通知的 `tick`：写栈的 `watchEffect` 不能读到它自己会写的响应式值。
+ * 表是普通数组、另配一个只用来通知的 `tick`：写表的 `watchEffect` 不能读到它自己会写的响应式值。
  * 用 ref 计版本号时 `version.value++` 本身就是「读 + 写」，effect 会把自己的写入当成依赖变化，
  * 首页与详情页同时存活时互相触发成死循环（Vue 报 Maximum recursive updates），
  * 渲染被中断后按钮文案就卡在旧值上。`triggerRef` 只通知订阅者、不读值，才不会被自己追踪。
@@ -60,13 +61,13 @@ interface CreateEntryRegistration {
 let stack: CreateEntryRegistration[] = [];
 const tick = shallowRef(0);
 
-/** 写栈并通知：只有读 `tick` 的 `useCreateEntryActionState()` 会因此重算 */
+/** 写表并通知：只有读 `tick` 的 `useCreateEntryActionState()` 会因此重算 */
 function write(next: CreateEntryRegistration[]) {
 	stack = next;
 	triggerRef(tick);
 }
 
-/** 登记或覆盖：同一页面只保留一条，并移到栈顶（复访时它就是当前页） */
+/** 登记或覆盖：同一页面只保留一条，并排到末尾（同路由取最后一条时拿到的就是它） */
 export function putRegistration(
 	list: readonly CreateEntryRegistration[],
 	owner: symbol,
@@ -88,13 +89,18 @@ export function dropRegistration(list: readonly CreateEntryRegistration[], owner
  * 只认 `route` 与入参相同的那条（同路由取最后一条，兼容「同一页面重复登记」）。
  * 没有登记——收藏 / 历史 / 设置 / 搜索这类页面——就是 `null`，不会再借用别页的按钮。
  */
-export function topAction(list: readonly CreateEntryRegistration[], route: string): CreateEntryAction | null {
+export function actionForRoute(list: readonly CreateEntryRegistration[], route: string): CreateEntryAction | null {
 	const matched = list.filter((item) => item.route === route);
 	return matched.at(-1)?.action ?? null;
 }
 
-/** 路由名统一成字符串；`useRoute()` 在 setup 之外返回 `undefined` 时按空串处理（不匹配任何登记） */
-function routeNameOf(route: RouteLocationNormalizedLoaded | undefined) {
+/**
+ * 路由名统一成字符串；`useRoute()` 在 setup 之外返回 `undefined` 时按空串处理（不匹配任何登记）。
+ *
+ * 导出是为了让 `App.vue` 的「点按钮时用哪个路由名」与读取时用的口径完全一致——
+ * 两边各写一份 `typeof route.name === 'string'` 迟早会有一边忘了改。
+ */
+export function routeNameOf(route: RouteLocationNormalizedLoaded | undefined) {
 	return typeof route?.name === 'string' ? route.name : '';
 }
 
@@ -109,7 +115,7 @@ export function useCreateEntryActionState() {
 	return computed(() => {
 		// 只读 `tick` 用来订阅登记表的变化；`triggerRef` 只通知、不读值，不会被自己追踪
 		tick.value;
-		return topAction(stack, routeNameOf(route));
+		return actionForRoute(stack, routeNameOf(route));
 	});
 }
 
@@ -152,5 +158,5 @@ export function useCreateEntryAction(action: MaybeRefOrGetter<CreateEntryAction 
 
 /** 由悬浮工具调用；动作自己处理权限与参数。路由名必须与登记时一致才有动作可跑 */
 export async function runCreateEntry(route: string) {
-	await topAction(stack, route)?.run();
+	await actionForRoute(stack, route)?.run();
 }

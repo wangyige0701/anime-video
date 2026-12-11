@@ -446,6 +446,10 @@ class MainActivity : ComponentActivity() {
         if (::webView.isInitialized) {
             webView.onPause()
         }
+        // 配对成功后服务端种的登录 cookie 由 WebView 自动收下，但只有 flush 才保证写进
+        // 持久化存储。只在桥里配对那一次 flush 是不够的：进程被系统回收时，页面加载时
+        // 写入的 cookie 可能还没落盘，下次启动就变成「没配对」。
+        CookieManager.getInstance().flush()
         super.onPause()
     }
 

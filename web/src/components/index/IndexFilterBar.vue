@@ -53,22 +53,53 @@
 			后者看不到还有哪些可选。三组之间用竖线分隔，避免被读成同一组选项。
 		-->
 		<div v-else class="bar-compact">
-			<div v-for="group in compactGroups" :key="group.key" class="seg-group">
+			<!--
+				三组开关放进独立的横向滚动区：窄屏上「三组 + 展开按钮」的固有宽度约 290px，
+				320–360 宽的机型放不下时，之前是整行溢出、展开按钮被切在栏外。
+				现在只有这一段滚动，展开按钮始终钉在行尾；能滚的方向会给一个小箭头提示。
+			-->
+			<div class="seg-area">
+				<div ref="segScroll" class="seg-scroll" @scroll.passive="updateScrollHints">
+					<div class="seg-track">
+						<div v-for="group in compactGroups" :key="group.key" class="seg-group">
+							<button
+								v-for="item in group.options"
+								:key="item.value"
+								type="button"
+								class="seg-item"
+								:class="{ 'is-active': item.value === group.current }"
+								:aria-pressed="item.value === group.current"
+								:title="`${group.label}：${item.title ?? item.label}`"
+								@click="group.apply(item.value)"
+							>
+								{{ item.label }}
+							</button>
+						</div>
+					</div>
+				</div>
+
+				<!-- 两端滚动提示：只在对应方向还有内容时出现，点一下滚一屏 -->
 				<button
-					v-for="item in group.options"
-					:key="item.value"
+					v-show="canScrollLeft"
 					type="button"
-					class="seg-item"
-					:class="{ 'is-active': item.value === group.current }"
-					:aria-pressed="item.value === group.current"
-					:title="`${group.label}：${item.title ?? item.label}`"
-					@click="group.apply(item.value)"
+					class="scroll-hint is-left"
+					aria-label="向左查看更多筛选"
+					title="向左查看更多筛选"
+					@click="scrollSegments(-1)"
 				>
-					{{ item.label }}
+					<el-icon :size="12"><ArrowLeft /></el-icon>
+				</button>
+				<button
+					v-show="canScrollRight"
+					type="button"
+					class="scroll-hint is-right"
+					aria-label="向右查看更多筛选"
+					title="向右查看更多筛选"
+					@click="scrollSegments(1)"
+				>
+					<el-icon :size="12"><ArrowRight /></el-icon>
 				</button>
 			</div>
-
-			<span class="compact-spacer" aria-hidden="true"></span>
 
 			<!-- 展开与收起都由这个按钮控制：标签与时间轴整块铺开会吃掉小半屏 -->
 			<button
@@ -114,7 +145,7 @@
 </template>
 
 <script setup lang="ts">
-import { ArrowDown, ArrowUp } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from '@element-plus/icons-vue';
 import type { SeriesFilterMode, SeriesSortMode } from '@/utils/seriesQuery';
 import type { IndexDisplayMode } from '@/utils/entries';
 import { useIndexFilterStore } from '@/stores/indexFilter';
@@ -155,6 +186,70 @@ const contentCollapsed = computed(() => compact.value && collapsed.value);
 const activeCount = computed(() => filter.types.length + filter.statuses.length + (filter.dateRange ? 1 : 0));
 
 const root = useTemplateRef('root');
+
+/**
+ * 开关行的滚动容器。
+ *
+ * 三组开关的固有宽度约 290px，加上展开按钮后，320–360 宽的机型放不下。
+ * 之前整行溢出，展开按钮被切在栏外（截图里只露出半个圆）；现在只让这一段滚动，
+ * 展开按钮留在行尾不动。
+ */
+const segScroll = useTemplateRef('segScroll');
+
+/** 左右是否还有隐藏内容：决定两端提示箭头是否出现 */
+const canScrollLeft = ref(false);
+const canScrollRight = ref(false);
+
+/**
+ * 刷新滚动提示。
+ *
+ * 用 1px 容差而不是严格相等：窄屏上每组开关宽度是小数（33.6px 之类），
+ * `scrollLeft` 会停在 0.5，`scrollWidth - clientWidth` 也会差零点几，
+ * 严格判等会让「已经滚到头」仍亮着箭头。
+ */
+function updateScrollHints() {
+	const el = segScroll.value;
+	if (!el) {
+		canScrollLeft.value = false;
+		canScrollRight.value = false;
+		return;
+	}
+	canScrollLeft.value = el.scrollLeft > 1;
+	canScrollRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+}
+
+/** 提示箭头点击：滚一屏的六成，保留一点上下文，比整屏跳过去更容易接上 */
+function scrollSegments(direction: -1 | 1) {
+	const el = segScroll.value;
+	if (!el) {
+		return;
+	}
+	el.scrollBy({ left: direction * Math.max(72, el.clientWidth * 0.6), behavior: 'smooth' });
+}
+
+/**
+ * 滚动区只在紧凑版面渲染，宽度还会随断点与屏幕旋转变化：
+ * 每次进入紧凑版面重新挂观察器，用元素自身的尺寸变化触发重算。
+ */
+let segObserver: ResizeObserver | undefined;
+
+function watchSegmentOverflow() {
+	segObserver?.disconnect();
+	segObserver = void 0;
+	const el = segScroll.value;
+	if (el) {
+		segObserver = new ResizeObserver(updateScrollHints);
+		segObserver.observe(el);
+	}
+	updateScrollHints();
+}
+
+onMounted(() => void nextTick(watchSegmentOverflow));
+watch(compact, () => void nextTick(watchSegmentOverflow));
+onBeforeUnmount(() => {
+	segObserver?.disconnect();
+	segObserver = void 0;
+});
 
 /**
  * 把过滤栏的实际高度发布到 `:root`，供全局悬浮件避让。
@@ -439,7 +534,8 @@ const compactGroups = computed<CompactGroup[]>(() => [
 		// 标签组里每个选项的最小高度（`IndexFilterOptions` 的 `.option` 读它）
 		--filter-row-h: 30px;
 		--filter-gap: 6px;
-		--filter-pad-x: 10px;
+		// 横向内边距收窄到 8px：这一条栏在窄屏上寸土寸金，省下的 4px 直接给开关行
+		--filter-pad-x: 8px;
 		--filter-pad-y: 6px;
 		// 内容铺开的极限高度，超过后在栏内滚动（24vh 在 812 屏上约五行）
 		--filter-content-max: 24vh;
@@ -453,20 +549,102 @@ const compactGroups = computed<CompactGroup[]>(() => [
 	/**
 	 * 紧凑版面的开关行：三组小分段控件，选项全部直接可见。
 	 *
-	 * 每项 24px、轨道 28px、整条收起态 40px：375 屏可用宽度 315px，三个完整分段控件
-	 * （约 400px）放不下一行，因此选项收成两个字；分成两行又要 86px，会把列表压掉一行半。
+	 * 每项 24px、轨道 28px、整条收起态 40px。三组加展开按钮约 290px：
+	 * 375 屏勉强放得下，320–360 屏放不下，因此开关区允许横向滚动（见 `.seg-scroll`），
+	 * 而不是把展开按钮挤出栏外；分成两行要 86px，会把列表压掉一行半，不做。
 	 */
 	.bar-compact {
 		display: flex;
 		flex-direction: row;
 		align-items: center;
-		gap: 5px;
+		gap: 4px;
 		width: 100%;
 	}
 
-	.compact-spacer {
+	/**
+	 * 开关行：左侧滚动区 + 行尾展开按钮。
+	 *
+	 * 三组开关固有宽度约 290px，320–360 宽的机型放不下，之前整行溢出、展开按钮
+	 * 被切在栏外。改成「只有开关区滚动」后，展开按钮始终留在视野内。
+	 */
+	.seg-area {
+		position: relative;
+		display: flex;
 		flex: 1 1 auto;
-		min-width: 4px;
+		min-width: 0;
+	}
+
+	.seg-scroll {
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow-x: auto;
+		overflow-y: hidden;
+		// 滚到头时不要把页面或上层横滑一起带走
+		overscroll-behavior-x: contain;
+		// 原生条在深色栏上是一条灰带、还会吃掉几像素高度；提示交给两端箭头
+		scrollbar-width: none;
+		-ms-overflow-style: none;
+
+		&::-webkit-scrollbar {
+			display: none;
+		}
+	}
+
+	// `max-content` 让各组按自身宽度排开、不被 flex 压扁；内容不足时右侧自然留白
+	.seg-track {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: 5px;
+		width: max-content;
+	}
+
+	/**
+	 * 两端滚动提示。
+	 *
+	 * 不用「小圆点压字」：16px 的实底圆会把旁边那个选项的首字整个盖住（320 屏上
+	 * 「按季」被挡成半截）。改成一条 22px 的**边缘渐隐带 + 里面一个小箭头**——
+	 * 渐隐用 `sidebar-bg`（与 `IndexFilterOptions` 的右沿渐隐同一手法），
+	 * 只是把边缘内容淡出，既提示「这边还有」，也不硬遮。
+	 * 绝对定位、不占布局宽度，否则提示一出现又把内容挤窄。
+	 */
+	.scroll-hint {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		z-index: 2;
+		display: inline-flex;
+		align-items: center;
+		width: 26px;
+		padding: 0;
+		color: map.get(token.$theme, 'l-9');
+		background: none;
+		border: 0;
+		cursor: pointer;
+
+		// 箭头落在这条渐隐带的内侧：那里的内容已经淡掉大半，不会与文字硬碰；
+		// 投影只为把箭头从选中项的紫色实底上「抬」起来
+		.el-icon {
+			filter: drop-shadow(0 1px 2px rgba(#000, 0.55));
+		}
+
+		&.is-left {
+			left: 0;
+			justify-content: flex-start;
+			padding-left: 4px;
+			background: linear-gradient(90deg, #{map.get(token.$theme, 'sidebar-bg')}, transparent);
+		}
+
+		&.is-right {
+			right: 0;
+			justify-content: flex-end;
+			padding-right: 4px;
+			background: linear-gradient(270deg, #{map.get(token.$theme, 'sidebar-bg')}, transparent);
+		}
+
+		&:active {
+			opacity: 0.72;
+		}
 	}
 
 	.seg-group {

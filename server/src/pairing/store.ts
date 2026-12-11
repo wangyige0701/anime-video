@@ -13,13 +13,28 @@ import { restrictFileToOwner } from '~server/src/utils/private-file';
  *
  * token 只存 SHA-256，文件被读走也拿不到可用的凭据；校验用 `timingSafeEqual`，
  * 避免按字节比较带来的时序差异。
+ *
+ * 每条 token 还登记一份设备信息（设备名、平台、来源地址、配对与最近活跃时间），
+ * 供设置页列出「谁配过对」并逐个撤销。这些字段只用于展示与排查，不参与鉴权：
+ * 换个 IP、改个设备名都不影响 token 是否有效。
  */
 
 const FILE_NAME = 'pairing.json';
 /** 最近活跃时间的落盘节流：每次请求都写盘没有意义 */
 const TOUCH_INTERVAL_MS = 60 * 1000;
+/** 设备名 / 平台描述 / IP 的存储上限：都来自客户端输入，不设上限就是一个可以撑大的写入口 */
+const NAME_MAX = 40;
+const PLATFORM_MAX = 48;
+const IP_MAX = 64;
 
 interface StoredToken {
+	/**
+	 * 设备记录 id（16 位十六进制），只用于「按设备撤销」。
+	 *
+	 * 与凭据无关：不能拿 `hash` 当 id，那等于把凭据哈希的一部分暴露给接口。
+	 * 老文件没有这个字段，读入后为空串，由 `ensureState()` 补一个并落盘。
+	 */
+	id: string;
 	hash: string;
 	createdAt: number;
 	lastSeenAt: number;
@@ -27,7 +42,15 @@ interface StoredToken {
 	 * 该设备的权限。缺省按只读处理：这个字段是后加的，升级前的 `pairing.json` 里没有，
 	 * 而那些 token 都是当时「局域网设备只能看」的产物。
 	 */
-	scope?: PairingScope;
+	scope: PairingScope;
+	/** 配对时客户端自报的设备名（机型 / 浏览器），只用于展示，不参与任何判定 */
+	name: string;
+	/** 系统描述，例如 `Android 15`；与 `name` 分开，是为了列表里能一行说清「什么机器 + 什么系统」 */
+	platform: string;
+	/** 首次配对的来源地址 */
+	createdIp: string;
+	/** 最近一次带该 token 的请求来源，随 DHCP 变化，仅供参考 */
+	lastIp: string;
 }
 
 interface StoredCode {
@@ -82,6 +105,36 @@ function readCodeSlot(value: unknown): StoredCode | null {
 }
 
 /**
+ * 读入一条设备记录。
+ *
+ * 老文件只有 `hash` / `createdAt` / `lastSeenAt`：缺的字段一律给空值或默认值，
+ * 尤其 `scope` 缺失按只读处理——那个年代的 token 都是「局域网只能看」的产物。
+ * 任何字符串都按上限截断，避免历史脏数据（或手工编辑过的文件）撑大内存。
+ */
+function readToken(value: unknown): StoredToken | null {
+	if (!value || typeof value !== 'object') {
+		return null;
+	}
+	const raw = value as Partial<StoredToken>;
+	if (typeof raw.hash !== 'string' || !raw.hash) {
+		return null;
+	}
+	const text = (input: unknown, max: number) => (typeof input === 'string' ? input.slice(0, max) : '');
+	const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : Date.now();
+	return {
+		id: text(raw.id, 32),
+		hash: raw.hash,
+		createdAt,
+		lastSeenAt: typeof raw.lastSeenAt === 'number' ? raw.lastSeenAt : createdAt,
+		scope: raw.scope === 'admin' ? 'admin' : 'read',
+		name: text(raw.name, NAME_MAX),
+		platform: text(raw.platform, PLATFORM_MAX),
+		createdIp: text(raw.createdIp, IP_MAX),
+		lastIp: text(raw.lastIp, IP_MAX),
+	};
+}
+
+/**
  * 把磁盘内容规整成当前结构，兼容升级前的单槽格式。
  *
  * 旧文件是 `{ code: { value, expiresAt, scope? }, tokens }`：单槽、权限挂在码自己身上。
@@ -105,9 +158,9 @@ function parseState(parsed: unknown): PairingState {
 		}
 	}
 	const tokens = Array.isArray(raw.tokens)
-		? (raw.tokens as Partial<StoredToken>[]).filter((token) => typeof token.hash === 'string')
+		? (raw.tokens as unknown[]).map(readToken).filter((token): token is StoredToken => token !== null)
 		: [];
-	return { codes, tokens: tokens as StoredToken[] };
+	return { codes, tokens };
 }
 
 /**
@@ -130,6 +183,12 @@ async function ensureState(): Promise<PairingState> {
 		state = { codes: {}, tokens: [] };
 	}
 	stateMtimeMs = mtime;
+	// 升级前签发的 token 没有 id，不补就没法「按设备撤销」：补一次并落盘，
+	// 之后每次读盘都带着它，不会每次请求都重新生成（那会让列表里的 id 一直变）
+	if (state.tokens.some((token) => !token.id)) {
+		state.tokens = state.tokens.map((token) => (token.id ? token : { ...token, id: randomDeviceId() }));
+		await persist(state);
+	}
 	return state;
 }
 
@@ -155,6 +214,22 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 
 function hashToken(token: string) {
 	return createHash('sha256').update(token).digest('hex');
+}
+
+/** 设备记录 id：16 位十六进制，与凭据无关，可以出现在接口与日志里 */
+function randomDeviceId() {
+	return randomBytes(8).toString('hex');
+}
+
+/** 去掉控制字符再按上限截断：设备名来自客户端，直接落盘会让列表与日志变得难以阅读 */
+function cleanText(value: string | undefined, max: number) {
+	if (typeof value !== 'string') {
+		return '';
+	}
+	return value
+		.replace(/[\u0000-\u001f\u007f]+/g, ' ')
+		.trim()
+		.slice(0, max);
 }
 
 function randomCode() {
@@ -239,20 +314,51 @@ export function consumePairingCode(input: string): Promise<PairingScope | null> 
 	});
 }
 
-/** 签发长期 token，只在签发时返回明文。权限随码走，调用方不能自行放大 */
-export function issueToken(scope: PairingScope = 'read') {
+/** 配对时客户端能提供、且值得记录的信息；都不参与鉴权，只用于在设置页认设备 */
+export interface DeviceMeta {
+	/** 设备名：手机机型或浏览器名，为空时列表显示「未知设备」 */
+	name?: string;
+	/** 系统描述，例如 `Android 15` */
+	platform?: string;
+	/** 配对请求的来源地址 */
+	ip?: string;
+}
+
+/**
+ * 签发长期 token，只在签发时返回明文。权限随码走，调用方不能自行放大。
+ *
+ * 同时落一条设备记录：时间、来源地址、设备名都在里面，设置页据此列出「谁配过对」。
+ */
+export function issueToken(scope: PairingScope = 'read', meta: DeviceMeta = {}) {
 	return enqueue(async () => {
 		const current = await ensureState();
 		const token = randomBytes(32).toString('base64url');
 		const now = Date.now();
-		current.tokens = [...current.tokens, { hash: hashToken(token), createdAt: now, lastSeenAt: now, scope }];
+		const ip = cleanText(meta.ip, IP_MAX);
+		const record: StoredToken = {
+			id: randomDeviceId(),
+			hash: hashToken(token),
+			createdAt: now,
+			lastSeenAt: now,
+			scope,
+			name: cleanText(meta.name, NAME_MAX),
+			platform: cleanText(meta.platform, PLATFORM_MAX),
+			createdIp: ip,
+			lastIp: ip,
+		};
+		current.tokens = [...current.tokens, record];
 		await persist(current);
-		return { token, createdAt: now, scope };
+		return { token, deviceId: record.id, createdAt: now, scope };
 	});
 }
 
-/** 在已加载的状态里按哈希查找 token，命中则更新活跃时间（节流写盘） */
-async function lookupToken(current: PairingState, token: string) {
+/**
+ * 在已加载的状态里按哈希查找 token，命中则更新活跃时间与来源地址（都有节流）。
+ *
+ * `fromIp` 由调用方从 socket 取：手机在局域网里换 IP 很常见，记下来是为了设置页能
+ * 显示「最近从哪来过」，不是鉴权依据——换了 IP 照样能用，只看 token。
+ */
+async function lookupToken(current: PairingState, token: string, fromIp = '') {
 	if (!token) {
 		return null;
 	}
@@ -265,8 +371,13 @@ async function lookupToken(current: PairingState, token: string) {
 		return null;
 	}
 	const now = Date.now();
-	if (now - matched.lastSeenAt > TOUCH_INTERVAL_MS) {
+	const ip = cleanText(fromIp, IP_MAX);
+	// IP 变化要立刻落盘（否则列表一直显示第一次的地址），但正常请求按分钟节流
+	if ((ip && ip !== matched.lastIp) || now - matched.lastSeenAt > TOUCH_INTERVAL_MS) {
 		matched.lastSeenAt = now;
+		if (ip) {
+			matched.lastIp = ip;
+		}
 		await persist(current);
 	}
 	return matched;
@@ -281,11 +392,61 @@ export function verifyToken(token: string) {
 }
 
 /** 校验 token 并给出权限；无效返回 `null`。缺省权限按只读处理 */
-export function verifyTokenScope(token: string): Promise<PairingScope | null> {
+export function verifyTokenScope(token: string, fromIp = ''): Promise<PairingScope | null> {
 	return enqueue(async () => {
 		const current = await ensureState();
-		const matched = await lookupToken(current, token);
-		return matched ? (matched.scope ?? 'read') : null;
+		const matched = await lookupToken(current, token, fromIp);
+		return matched ? matched.scope : null;
+	});
+}
+
+/** 一台已配对设备的对外视图：不含 token 哈希，可以安全地回到前端 */
+export interface PairingDeviceView {
+	id: string;
+	/** 设备名，未知时为空串（升级前配对的设备拿不到机型） */
+	name: string;
+	platform: string;
+	scope: PairingScope;
+	createdAt: number;
+	lastSeenAt: number;
+	createdIp: string;
+	lastIp: string;
+}
+
+/** 列出所有已配对设备，最近配对的排在前面 */
+export function listDevices(): Promise<PairingDeviceView[]> {
+	return enqueue(async () => {
+		const current = await ensureState();
+		return current.tokens
+			.map((token) => ({
+				id: token.id,
+				name: token.name,
+				platform: token.platform,
+				scope: token.scope,
+				createdAt: token.createdAt,
+				lastSeenAt: token.lastSeenAt,
+				createdIp: token.createdIp,
+				lastIp: token.lastIp,
+			}))
+			.sort((left, right) => right.createdAt - left.createdAt);
+	});
+}
+
+/**
+ * 撤销单台设备，返回是否真的删掉了。
+ *
+ * 只删这一条 token：配对码与其它设备都不受影响（`revokeTokens()` 才是「全部清空」）。
+ */
+export function revokeDevice(id: string) {
+	return enqueue(async () => {
+		const current = await ensureState();
+		const next = current.tokens.filter((token) => token.id !== id);
+		if (next.length === current.tokens.length) {
+			return false;
+		}
+		current.tokens = next;
+		await persist(current);
+		return true;
 	});
 }
 

@@ -92,6 +92,42 @@ export function useCompactLayout() {
 const HANDHELD_UA = /Android|iPhone|iPad|iPod|HarmonyOS|Mobile/i;
 
 /**
+ * 浏览器与系统的粗略名称，配对时上报，服务端在设置页据此认出「这台是谁」。
+ *
+ * 顺序不能乱：Edge 的 UA 里同时有 `Chrome` 和 `Safari`，Chrome 的 UA 里也有 `Safari`，
+ * 从最具体的往下判，否则永远只会命中 `Safari`。
+ *
+ * 只做「够用」的识别：这串文字只出现在设备列表里给人看，不参与任何判定，
+ * 识别不出就叫「浏览器」，不必为此维护一张完整的 UA 表。
+ */
+export function describeBrowser(ua: string) {
+	// Edge 三端的产品标记不一样：桌面 `Edg/`、安卓 `EdgA/`、iOS `EdgiOS/`
+	const name = /Edg(A|iOS)?\//.test(ua)
+		? 'Edge'
+		: /OPR\/|Opera/.test(ua)
+			? 'Opera'
+			: /Firefox|FxiOS/.test(ua)
+				? 'Firefox'
+				: /Chrome|CriOS/.test(ua)
+					? 'Chrome'
+					: /Safari/.test(ua)
+						? 'Safari'
+						: '浏览器';
+	const platform = /Android/.test(ua)
+		? 'Android'
+		: /iPhone|iPad|iPod/.test(ua)
+			? 'iOS'
+			: /Windows/.test(ua)
+				? 'Windows'
+				: /Mac OS X|Macintosh/.test(ua)
+					? 'macOS'
+					: /Linux/.test(ua)
+						? 'Linux'
+						: '';
+	return { name, platform };
+}
+
+/**
  * 是否是手持设备（手机 / 平板 / 安卓壳）。
  *
  * 用于「只在电脑上提供的功能」：AI 接口配置、Bangumi 配置与数据同步、配对码查看。

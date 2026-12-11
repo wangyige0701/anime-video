@@ -1,11 +1,11 @@
 import type Koa from 'koa';
-import { Context, Controller, HttpMethod, Singleton } from 'koa-use-decorator-router';
+import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import { Status } from '~shared/http-status';
 import { APP_TOKEN_COOKIE, APP_TOKEN_HEADER, type PairingScope } from '~shared/pairing';
 import { ServerRoot } from '~shared/server-route-config';
 import { Validate } from '~server/decorators/validate';
 import { readClientToken } from '~server/middlewares/app-token';
-import { isLocalRequest } from '~server/src/security/local-host';
+import { clientAddress, isLocalRequest } from '~server/src/security/local-host';
 import { ApiError } from '~server/src/error';
 import { isAttemptBlocked, recordAttemptFailure, recordAttemptSuccess } from '~server/src/pairing/attempts';
 import {
@@ -13,11 +13,13 @@ import {
 	getPairingCode,
 	getPairingSummary,
 	issueToken,
+	listDevices,
+	revokeDevice,
 	revokeTokens,
 	rotatePairingCode,
 	verifyTokenScope,
 } from '~server/src/pairing/store';
-import { pairingRequestSchema } from '~server/src/schema/pairing';
+import { PAIRING_DEVICE_ID_PATTERN, pairingRequestSchema } from '~server/src/schema/pairing';
 
 /** cookie 有效期取 10 年：配对属于「这台设备长期可用」，不该过一段时间就失效 */
 const TOKEN_MAX_AGE_MS = 10 * 365 * 24 * 60 * 60 * 1000;
@@ -58,7 +60,11 @@ export class PairingController {
 			throw new ApiError(Status.Forbidden, '配对尝试过于频繁，请稍后再试', '配对尝试过于频繁，请稍后再试');
 		}
 
-		const { code } = ctx.request.body as { code: string };
+		const { code, name, platform } = ctx.request.body as {
+			code: string;
+			name?: string;
+			platform?: string;
+		};
 		// 权限由配对码决定：客户端提交的只是那 6 位数字，不能自己声明想要什么权限
 		const scope = await consumePairingCode(code);
 		if (!scope) {
@@ -72,7 +78,8 @@ export class PairingController {
 		}
 
 		recordAttemptSuccess(source);
-		const { token } = await issueToken(scope);
+		// 设备名与平台只是给人看的，来源地址取 socket（不信任请求头里的任何地址字段）
+		const { token } = await issueToken(scope, { name, platform, ip: clientAddress(ctx) });
 		ctx.cookies.set(APP_TOKEN_COOKIE, token, {
 			httpOnly: true,
 			sameSite: 'strict',
@@ -81,7 +88,7 @@ export class PairingController {
 			maxAge: TOKEN_MAX_AGE_MS,
 			overwrite: true,
 		});
-		ctx.log.info({ event: 'pairing.paired', source, scope }, 'Device paired');
+		ctx.log.info({ event: 'pairing.paired', source, scope, name, platform }, 'Device paired');
 		// 浏览器用 cookie，原生客户端取这里的 token 放进请求头
 		return ctx.Success({ token, header: APP_TOKEN_HEADER, scope });
 	}
@@ -121,7 +128,9 @@ export class PairingController {
 		const required = __APP_CONFIG__.pairing.enabled;
 		const local = isLocalRequest(ctx);
 		// 本机天然是管理员；局域网设备看自己的 token 权限，没用 token 就是 null
-		const scope: PairingScope | null = local ? 'admin' : await verifyTokenScope(readClientToken(ctx));
+		const scope: PairingScope | null = local
+			? 'admin'
+			: await verifyTokenScope(readClientToken(ctx), clientAddress(ctx));
 		const summary = await getPairingSummary();
 		// 本机额外给出 token 数量，方便排查「到底配对过几台设备」
 		return ctx.Success({
@@ -132,6 +141,42 @@ export class PairingController {
 			adminTokenCount: local ? summary.adminTokenCount : null,
 			codeExpiresAt: local ? summary.codeExpiresAt : null,
 		});
+	}
+
+	/**
+	 * 已配对设备清单。
+	 *
+	 * 只给本机看：里面有每台设备的来源 IP，属于「谁在什么时候从这里进来过」的信息，
+	 * 没有必要让局域网里的其它设备知道。返回体不含 token 哈希，只有设备记录 id。
+	 */
+	@HttpMethod.Get('/devices')
+	public async getDevices(@Context() ctx: Koa.Context) {
+		if (!isLocalRequest(ctx)) {
+			throw new ApiError(Status.Forbidden, '只能在运行服务的电脑上查看已配对设备');
+		}
+		return ctx.Success({ devices: await listDevices() });
+	}
+
+	/**
+	 * 撤销单台设备（换手机、手机丢了、看到不认识的设备）。
+	 *
+	 * 与 `POST /reset` 的区别：只删这一条 token，其它设备照常使用，配对码也不动。
+	 * 客户端在下次请求时拿到 401，回到配对页。
+	 */
+	@HttpMethod.Delete('/devices/:deviceId')
+	public async revokeDeviceById(@Context() ctx: Koa.Context, @Inject('deviceId') deviceId: string) {
+		if (!isLocalRequest(ctx)) {
+			throw new ApiError(Status.Forbidden, '只能在运行服务的电脑上撤销配对');
+		}
+		if (!PAIRING_DEVICE_ID_PATTERN.test(deviceId)) {
+			throw new ApiError(Status.Failed, '设备标识格式不正确');
+		}
+		const revoked = await revokeDevice(deviceId);
+		if (!revoked) {
+			throw new ApiError(Status.NotFound, '该设备不存在或已被移除');
+		}
+		ctx.log.info({ event: 'pairing.device_revoked', deviceId }, 'Paired device revoked');
+		return ctx.Success({ revoked });
 	}
 
 	/** 清除全部配对（换手机、怀疑被陌生设备配过时使用） */

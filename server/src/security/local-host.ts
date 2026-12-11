@@ -128,14 +128,14 @@ export function isAllowedHost(hostHeader: string | undefined, allowed = allowedH
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1']);
 
 /** 取客户端地址，双栈监听时 IPv4 会以 `::ffff:192.168.1.5` 的形式出现，统一剥掉前缀 */
-function remoteAddress(ctx: Context) {
+export function clientAddress(ctx: Context) {
 	const address = (ctx.request.socket.remoteAddress ?? '').toLowerCase();
 	return address.startsWith('::ffff:') ? address.slice(7) : address;
 }
 
 /** 请求是否来自回环地址（本机进程） */
 export function isLoopbackRequest(ctx: Context) {
-	return LOOPBACK_ADDRESSES.has(remoteAddress(ctx));
+	return LOOPBACK_ADDRESSES.has(clientAddress(ctx));
 }
 
 /**
@@ -151,6 +151,6 @@ export function isLocalRequest(ctx: Context) {
 	if (isTrustProxyEnabled()) {
 		return false;
 	}
-	const address = remoteAddress(ctx);
+	const address = clientAddress(ctx);
 	return !!address && localHostnames().has(address);
 }

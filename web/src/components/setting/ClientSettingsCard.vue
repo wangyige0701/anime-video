@@ -18,9 +18,39 @@
 			<el-button :loading="refreshing" @click="reloadCode">{{ generateText }}</el-button>
 		</SettingField>
 
-		<SettingField label="已配对设备" hint="清除后所有手机都需要重新配对">
-			<span class="token-count">{{ tokenCountText }}</span>
-			<el-button :disabled="!tokenCount || resetting" :loading="resetting" @click="resetAll"> 清除 </el-button>
+		<SettingField
+			label="已配对设备"
+			hint="撤销一台设备后它需要重新配对；配对时间与来源地址由服务端记录，仅本机可见"
+		>
+			<div class="device-panel">
+				<p v-if="devicesLoading" class="device-empty">读取中…</p>
+				<p v-else-if="!devices.length" class="device-empty">暂无已配对设备</p>
+				<ul v-else class="device-items">
+					<li v-for="device in devices" :key="device.id" class="device-item">
+						<div class="device-head">
+							<span class="device-name">{{ deviceTitle(device) }}</span>
+							<span v-if="device.scope === 'admin'" class="device-scope">管理</span>
+							<span class="device-time">配对于 {{ formatMoment(device.createdAt) }}</span>
+						</div>
+						<div class="device-foot">
+							<span class="device-meta">{{ deviceMeta(device) }}</span>
+							<button
+								type="button"
+								class="device-remove"
+								:disabled="revokingId === device.id"
+								@click="removeDevice(device)"
+							>
+								{{ revokingId === device.id ? '撤销中…' : '撤销' }}
+							</button>
+						</div>
+					</li>
+				</ul>
+				<div class="device-actions">
+					<el-button :disabled="!devices.length || resetting" :loading="resetting" @click="resetAll">
+						全部清除
+					</el-button>
+				</div>
+			</div>
 		</SettingField>
 
 		<template #footer>
@@ -32,11 +62,20 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import SettingSection from '@/components/setting/SettingSection.vue';
 import SettingField from '@/components/setting/SettingField.vue';
-import { getPairingCode, getPairingStatus, regeneratePairingCode, resetPairing } from '@/api/pairing';
+import {
+	getPairedDevices,
+	getPairingCode,
+	getPairingStatus,
+	regeneratePairingCode,
+	resetPairing,
+	revokePairedDevice,
+	type PairedDeviceView,
+} from '@/api/pairing';
 import { formatDuration } from '@/utils/duration';
+import { formatMoment } from '@/utils/format';
 
 /**
  * 安卓客户端设置。
@@ -47,6 +86,9 @@ import { formatDuration } from '@/utils/duration';
 const loading = ref(false);
 const refreshing = ref(false);
 const resetting = ref(false);
+const devicesLoading = ref(false);
+const revokingId = ref('');
+const devices = ref<PairedDeviceView[]>([]);
 const code = ref('');
 const expiresAt = ref(0);
 const tokenCount = ref(0);
@@ -83,6 +125,72 @@ const meta = computed(() => [
 	{ label: '已配对', value: tokenCountText.value },
 	{ label: '发现服务', value: 'UDP 47825' },
 ]);
+
+/** 升级前配对的设备没有机型可报，只有 token；给它一个明确的称呼，别显示空白 */
+function deviceTitle(device: PairedDeviceView) {
+	return device.name || '未知设备';
+}
+
+/**
+ * 一行说清「什么系统、从哪来、最近何时活跃」。
+ *
+ * IP 优先用 `lastIp`：手机上 DHCP 续租很常见，首次地址早已失效，`createdIp` 只在
+ * 一个都没记录时兜底。最近活跃与配对时间相差不到一分钟就不重复显示。
+ */
+function deviceMeta(device: PairedDeviceView) {
+	const parts = [device.platform, device.lastIp || device.createdIp].filter((part) => !!part);
+	if (device.lastSeenAt - device.createdAt > 60_000) {
+		parts.push(`最近 ${formatMoment(device.lastSeenAt)}`);
+	}
+	return parts.length ? parts.join(' · ') : '未记录设备信息';
+}
+
+async function loadDevices() {
+	devicesLoading.value = true;
+	try {
+		const { devices: list } = await getPairedDevices();
+		devices.value = list;
+	} catch {
+		// 非本机访问会被服务端拒绝：列表留空即可，配对码那一栏已经表达了同样的限制
+		devices.value = [];
+	} finally {
+		devicesLoading.value = false;
+	}
+}
+
+/**
+ * 撤销单台设备。
+ *
+ * 二次确认是必要的：撤销后手机立刻变成未配对，而重新配对要人跑到电脑前看码——
+ * 误点一次的代价比一次确认大得多。
+ */
+async function removeDevice(device: PairedDeviceView) {
+	const confirmed = await ElMessageBox.confirm(
+		`撤销「${deviceTitle(device)}」的配对？之后这台设备要重新输入配对码才能使用。`,
+		'撤销配对',
+		{ type: 'warning', confirmButtonText: '撤销', cancelButtonText: '取消' },
+	)
+		.then(() => true)
+		.catch(() => false);
+	if (!confirmed) {
+		return;
+	}
+	revokingId.value = device.id;
+	try {
+		await revokePairedDevice(device.id);
+		devices.value = devices.value.filter((item) => item.id !== device.id);
+		// 计数按列表重算，避免再发一次 status 请求；管理数取决于被删那台的权限
+		tokenCount.value = devices.value.length;
+		adminTokenCount.value = devices.value.filter((item) => item.scope === 'admin').length;
+		ElMessage.success('已撤销该设备的配对');
+	} catch (caught) {
+		ElMessage.warning(caught instanceof Error ? caught.message : '撤销失败，请稍后重试');
+		// 服务端可能已经被别处改过（例如 CLI 清了全部配对），重取一次以真实状态为准
+		void loadDevices();
+	} finally {
+		revokingId.value = '';
+	}
+}
 
 async function loadCode() {
 	refreshing.value = true;
@@ -138,6 +246,8 @@ async function resetAll() {
 	try {
 		const { revoked } = await resetPairing();
 		tokenCount.value = 0;
+		adminTokenCount.value = 0;
+		devices.value = [];
 		ElMessage.success(revoked > 0 ? `已清除 ${revoked} 台设备` : '没有已配对的设备');
 	} finally {
 		resetting.value = false;
@@ -154,6 +264,7 @@ onMounted(() => {
 		}
 	}, 1000);
 	void loadStatus();
+	void loadDevices();
 	void loadCode();
 });
 
@@ -191,9 +302,113 @@ onBeforeUnmount(() => {
 	color: map.get(token.$theme, 'l-6');
 }
 
-.token-count {
+/**
+ * 已配对设备列表。
+ *
+ * 每台两行：第一行「设备名 + 权限 + 配对时间」，第二行「系统 · 地址 · 最近活跃 + 撤销」。
+ * 名称与地址都可能很长（机型名、IPv6），一律单行省略——这里要的是「一眼认出是哪台」，
+ * 完整值放在 `title` 里，比多行换行把卡片撑高更好扫。
+ */
+.device-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 100%;
+}
+
+.device-empty {
+	margin: 0;
 	font-size: 13px;
+	color: map.get(token.$theme, 'l-6');
+}
+
+.device-items {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.device-item {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 10px;
+	border: 1px solid rgba(#fff, 0.08);
+	border-radius: 8px;
+	background-color: rgba(#000, 0.18);
+}
+
+.device-head,
+.device-foot {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.device-name {
+	font-size: 13px;
+	font-weight: 500;
 	color: map.get(token.$theme, 'l-9');
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.device-scope {
+	flex-shrink: 0;
+	padding: 0 5px;
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 17px;
+	/* 底色用中性半透明白、文字用 Element 的警告色：主题有五种，写死紫色会有一半对不上 */
+	color: var(--el-color-warning);
+	background-color: rgba(#fff, 0.1);
+	border-radius: 4px;
+}
+
+.device-time {
+	flex-shrink: 0;
+	margin-left: auto;
+	font-size: 11px;
+	color: map.get(token.$theme, 'l-6');
+}
+
+.device-meta {
+	flex: 1;
+	min-width: 0;
+	font-size: 11px;
+	color: map.get(token.$theme, 'l-6');
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.device-remove {
+	flex-shrink: 0;
+	padding: 0;
+	font-size: 12px;
+	color: var(--el-color-danger);
+	background: none;
+	border: 0;
+	cursor: pointer;
+
+	&:hover {
+		filter: brightness(1.1);
+	}
+
+	&:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+}
+
+.device-actions {
+	display: flex;
+	justify-content: flex-end;
 }
 
 .download-link {

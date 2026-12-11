@@ -1,5 +1,6 @@
 package com.animevideo.shell
 
+import android.os.Build
 import org.json.JSONObject
 import java.net.ConnectException
 import java.net.HttpURLConnection
@@ -96,7 +97,15 @@ object PairingClient {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             connection.setRequestProperty("Accept", "application/json")
-            val body = JSONObject().put("code", code).toString()
+            /*
+             * 设备名与系统一起上报：服务端把它记进「已配对设备」列表，之后在电脑上能看出
+             * 来的是哪台手机。只是展示信息，不参与鉴权，识别不出也不影响配对。
+             */
+            val body = JSONObject()
+                .put("code", code)
+                .put("name", deviceName())
+                .put("platform", "Android ${Build.VERSION.RELEASE}")
+                .toString()
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
             val status = connection.responseCode
@@ -160,6 +169,24 @@ object PairingClient {
         is SocketTimeoutException -> "连接超时，确认手机与电脑在同一局域网"
         is ConnectException -> "电脑上的服务没有响应，确认服务已启动且端口未被防火墙拦下"
         else -> error.message ?: error.javaClass.simpleName
+    }
+
+    /**
+     * 机型名给人在电脑上认设备用。
+     *
+     * `Build.MODEL` 常是全大写代号（如 `22081212C`），单看认不出来；补上厂商更好认，
+     * 但厂商名已经包含在机型里时（`Pixel 7` 之类）不要重复拼。两者都拿不到就写「安卓设备」，
+     * 列表里至少不是空白。
+     */
+    private fun deviceName(): String {
+        val manufacturer = Build.MANUFACTURER.orEmpty().trim()
+        val model = Build.MODEL.orEmpty().trim()
+        return when {
+            manufacturer.isEmpty() -> model.ifEmpty { "安卓设备" }
+            model.isEmpty() -> manufacturer
+            model.startsWith(manufacturer, ignoreCase = true) -> model
+            else -> "$manufacturer $model"
+        }
     }
 
     /** 首次探测用：记录服务器证书但不做校验，配合「用户确认指纹」使用 */

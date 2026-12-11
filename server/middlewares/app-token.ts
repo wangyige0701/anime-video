@@ -3,7 +3,7 @@ import { APP_TOKEN_COOKIE, APP_TOKEN_HEADER, PAIRING_ROOT, isPairingPath } from 
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
 import { verifyTokenScope } from '~server/src/pairing/store';
-import { isLoopbackRequest } from '~server/src/security/local-host';
+import { clientAddress, isLoopbackRequest } from '~server/src/security/local-host';
 
 /**
  * 设备配对校验。
@@ -49,7 +49,7 @@ export function appToken(): Middleware {
 		if (isPairingPath(ctx.path)) {
 			return await next();
 		}
-		const scope = await verifyTokenScope(readClientToken(ctx));
+		const scope = await verifyTokenScope(readClientToken(ctx), clientAddress(ctx));
 		if (scope) {
 			// 权限交给后面的 `localOnly()`：管理码配对的设备可以改服务端数据
 			ctx.state.pairingScope = scope;

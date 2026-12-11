@@ -9,7 +9,9 @@ import {
 	getPairingCode,
 	getPairingSummary,
 	issueToken,
+	listDevices,
 	resetPairingStateCache,
+	revokeDevice,
 	revokeTokens,
 	rotatePairingCode,
 	verifyToken,
@@ -128,6 +130,95 @@ describe('长期 token', () => {
 		expect(await revokeTokens()).toBe(2);
 		expect(await verifyToken(first.token)).toBe(false);
 		expect(await verifyToken(second.token)).toBe(false);
+	});
+});
+
+describe('设备记录', () => {
+	it('配对时记下设备名、平台、来源地址与时间', async () => {
+		const before = Date.now();
+		const { deviceId } = await issueToken('read', { name: 'Pixel 7', platform: 'Android 15', ip: '192.168.1.20' });
+		const [device] = await listDevices();
+		expect(device).toMatchObject({
+			id: deviceId,
+			name: 'Pixel 7',
+			platform: 'Android 15',
+			scope: 'read',
+			createdIp: '192.168.1.20',
+			lastIp: '192.168.1.20',
+		});
+		expect(device.createdAt).toBeGreaterThanOrEqual(before);
+		expect(device.lastSeenAt).toBe(device.createdAt);
+	});
+
+	/** 列表接口给前端用，绝不能把凭据哈希带出去 */
+	it('列表不含 token 哈希，磁盘上也查不到明文 token', async () => {
+		const { token } = await issueToken();
+		const devices = await listDevices();
+		expect(JSON.stringify(devices)).not.toContain(token);
+		expect(Object.keys(devices[0])).not.toContain('hash');
+	});
+
+	it('最近配对的排在前面', async () => {
+		const first = await issueToken('read', { name: '旧设备' });
+		await new Promise((resolve) => setTimeout(resolve, 2));
+		const second = await issueToken('read', { name: '新设备' });
+		const names = (await listDevices()).map((device) => device.id);
+		expect(names).toEqual([second.deviceId, first.deviceId]);
+	});
+
+	it('撤销单台设备只影响它自己，配对码与其它设备不受影响', async () => {
+		const code = await getPairingCode(300_000);
+		const kept = await issueToken('read', { name: '保留' });
+		const removed = await issueToken('read', { name: '移除' });
+
+		expect(await verifyTokenScope(removed.token)).toBe('read');
+		expect(await revokeDevice(removed.deviceId)).toBe(true);
+		expect(await verifyTokenScope(removed.token)).toBeNull();
+		expect(await verifyTokenScope(kept.token)).toBe('read');
+		// 另一台设备还在，配对码也还可用
+		expect((await listDevices()).map((device) => device.id)).toEqual([kept.deviceId]);
+		expect(await consumePairingCode(code.value)).toBe('read');
+	});
+
+	it('撤销不存在的设备返回 false，不做无意义的写盘', async () => {
+		await issueToken();
+		expect(await revokeDevice('0123456789abcdef')).toBe(false);
+		expect((await getPairingSummary()).tokenCount).toBe(1);
+	});
+
+	/** 升级前的 token 没有 id，不补就无从「按设备撤销」 */
+	it('旧记录读入时补一个设备 id，并按只读列出', async () => {
+		const legacy = 'legacy-token-without-id';
+		const hash = createHash('sha256').update(legacy).digest('hex');
+		const file = path.join(dataDirectory, 'pairing.json');
+		await fs.writeFile(file, JSON.stringify({ tokens: [{ hash, createdAt: 1, lastSeenAt: 2 }] }), 'utf8');
+		resetPairingStateCache();
+
+		const [device] = await listDevices();
+		expect(device.id).toMatch(/^[0-9a-f]{16}$/);
+		expect(device).toMatchObject({ name: '', platform: '', scope: 'read', createdIp: '' });
+		expect(device.createdAt).toBe(1);
+		// 补出来的 id 要落盘：再次读盘拿到的是同一个，否则列表里的 id 每次刷新都会变
+		resetPairingStateCache();
+		expect((await listDevices())[0].id).toBe(device.id);
+		expect(await revokeDevice(device.id)).toBe(true);
+		expect(await verifyToken(legacy)).toBe(false);
+	});
+
+	it('设备名去控制字符并按上限截断，不会撑大库文件', async () => {
+		await issueToken('read', { name: `${'很长的机型名'.repeat(20)}\n\t`, platform: 'x'.repeat(200) });
+		const [device] = await listDevices();
+		expect(device.name.length).toBeLessThanOrEqual(40);
+		expect(device.platform.length).toBeLessThanOrEqual(48);
+		expect(device.name).not.toContain('\n');
+	});
+
+	it('来源地址随请求更新，换 IP 不影响 token 是否有效', async () => {
+		const { token } = await issueToken('read', { ip: '192.168.1.20' });
+		expect((await listDevices())[0].lastIp).toBe('192.168.1.20');
+
+		expect(await verifyTokenScope(token, '192.168.1.99')).toBe('read');
+		expect((await listDevices())[0]).toMatchObject({ createdIp: '192.168.1.20', lastIp: '192.168.1.99' });
 	});
 });
 

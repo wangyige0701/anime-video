@@ -292,6 +292,7 @@
 - 外观分组读 `config/theme.ts` 的 `THEME_OPTIONS` 渲染色板，`color` 必须与 `scss/mixin/themes.scss` 的 `$themes` 一致（`test/web/theme-storage.test.ts` 会比对两处并校验亮度）；主题持久化在 `utils/themeStorage.ts`，用同步 `localStorage`（异步存储会让首帧闪一下默认配色），读取时用 `parseTheme` 校验枚举值。`stores/theme.ts` 清 class 必须遍历枚举**值**，`for..in` 拿到的是字符串枚举的键。
 - **主题基色决定整页亮度**：页面背景是「黑 + 基色」的渐变（`themes.scss` 里 `color.mix(#000, $color, 5%…50%)`），基色亮度上去了整页就是一块发光的糖果色。四个非紫主题的基色亮度要压到星夜紫 `#7b61ff` 的 ±15% 以内（WCAG 相对亮度 ≈ 0.19–0.22），变暗靠降明度/饱和度而不是往基色里兑灰，否则色相会发脏。
 - **配对码过期就变回默认态**（`components/setting/ClientSettingsCard.vue`）：`activeCode` 只在 `expiresAt > now` 时成立，倒计时每秒 tick 到期即清空 `code` / `expiresAt`，界面回到 `------` + 「未生成」，按钮文案从「重新生成」变回「生成配对码」。旧码在服务端已作废，留在页面上只会让人拿去配对再失败；也不要自动续一个——生成必须由用户点按钮显式触发。`loadCode()` 拿到已过期的返回值同样按未生成处理。
+- **已配对设备是列表，不是计数**：`GET /pair/devices` 给每台的设备名、平台、配对时间、最近来源地址，`DELETE /pair/devices/:id` 单台撤销（二次确认，撤销后那台立刻要重新配对）。接口只给本机，非本机会 403，列表留空即可、不弹错。设备名来自客户端上报（浏览器走 `describeBrowser()`，安卓壳上报 `Build.MODEL`），**升级前配对的设备没有这一项，要显示「未知设备」而不是空白**。展示字段一律单行省略 + 完整值放 `title`，机型名与 IPv6 都能很长。
 - 播放器偏好直接读写 `stores/player.ts`（`setVolume` / `setIsAutoPlay` / `setIsSubtitleTrack`），不另建状态：设置页与播放器共享同一份值，改动即时生效并写入本机存储。
 
 ## 播放器现有架构

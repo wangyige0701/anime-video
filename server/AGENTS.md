@@ -79,7 +79,7 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `cli/listen.ts`：按 `server.protocol` / `web.protocol` 创建 `http` 或 `https` 监听，并把 `EADDRINUSE` 转成带端口号的结论；不自动换端口。
 - `cli/pair.ts`：配对管理命令（`pair code|status|reset`），直接读写数据目录里的配对状态，不经过 manager，服务未启动时也能用。
 - `src/discovery/`：`protocol.ts` 定义探测包与应答结构，`identity.ts` 组装应答（含证书 SHA-256 指纹），`service.ts` 是 UDP socket 的生命周期与限流。发现挂在 API 进程内，不单独起进程。
-- `src/pairing/`：`store.ts` 管理配对码与长期 token（只存 SHA-256、写入串行化、`pairing.json` 落在数据目录），`attempts.ts` 按来源地址限流配对尝试。
+- `src/pairing/`：`store.ts` 管理配对码与长期 token（只存 SHA-256、写入串行化、`pairing.json` 落在数据目录）。**配对码按权限分两个槽**（`codes.read` / `codes.admin`），两码并存、各自一次性消耗；单槽时代取另一种权限的码会把上一个顶掉，「打开设置页」就能静默作废终端里刚拿到的管理码。读取兼容旧的单槽 `{ code: {...} }` 格式。`attempts.ts` 按来源地址限流配对尝试。
 - `src/download/`：安装包分发的读取、页面渲染与路由（`/download/`、`/download/app.apk`、`/download/version.json`）。文件放在应用数据目录，`server/cli/web.ts` 里必须注册在 history fallback **之前**，否则会被改写成前端路由。
 - `middlewares/app-token.ts`：在 CSRF 之前校验配对，回环地址与 `/pair` 路径放行。`pairing.enabled = false` 表示**不允许局域网访问**（局域网一律 403，仅回环可用），不是「免配对」，见「访问控制」；`controller/PairingController.ts` 提供 `POST /pair`、`GET /pair/code|status`、`POST /pair/reset`。
 - `cli/server.ts`：API 实现，创建 Koa 和装饰器路由扫描器，按顺序注册请求日志、错误、body、响应辅助和路由中间件。
@@ -382,6 +382,8 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - **权限绑在 token 上，绑不到网段上**。`pnpm server cli pair code` 出只读码，`pair code --admin` 出管理码；客户端提交的只是 6 位数字，不能自己声明要什么权限。所以同网段的人即使能访问接口，也拿不到管理权。
 - **关闭配对不等于开放**：`enabled=false` 只影响局域网，回环照常；此时也不再签发新 token（`POST /pair` 直接 403），已配对设备同样被拒。
 - **NAS / 无头部署靠管理码**：那台机器上没有浏览器，管理只能从另一台 PC 做。在服务机上执行 `pair code --admin`，在那台 PC 的页面输入即可；权限存在 cookie 里（10 年），之后一直有效。
+- **配对码分两个槽，两码互不顶掉**：只读码与管理码各自独立、各自一次性消耗。曾经是单槽——终端里拿到管理码后，只要再打开一次设置页（只读码请求）就把它静默作废，表现成「刚生成的码，输入却提示不正确或已过期，刷新后才好」。消耗时两个槽都查，谁匹配消耗谁。
+- **客户端凭据只存在设备上，重装客户端必须重新配对**：安卓壳 `allowBackup="false"`，token 是 WebView 的 HttpOnly cookie（`CookieManager.flush()` 只保证落盘，不跨安装），卸载即清空；服务端 `pairing.json` 不受影响（桌面态在 `%LOCALAPPDATA%\Anime Video`，安装器只删 `{app}`），所以重装客户端后设置页里的「已配对设备」数量仍在，只是那台设备少了凭据。排查时先看这个数：数量没变就是客户端凭据丢了，不是服务端记录丢了。
 - **`/data` 下没有「客户端自己产生」的写数据**：播放进度、收藏、历史都存在设备本地（前端 `storage` 的 IndexedDB，安卓壳走原生 SQLite），服务端只存片库。所以把 `/data` 的写操作收归本机与管理设备不影响手机。新增写接口默认继承这条规则，不需要单独登记；新增只读接口也默认对局域网开放。
 - **升级前的 token 没有 `scope` 字段**，一律按只读处理——它们都是「局域网只能看」时期的产物。要升成管理设备，用管理码重新配对。
 

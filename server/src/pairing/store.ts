@@ -30,8 +30,24 @@ interface StoredToken {
 	scope?: PairingScope;
 }
 
+interface StoredCode {
+	value: string;
+	expiresAt: number;
+}
+
+/** 两个权限各有一个码槽；顺序即「同一个码碰撞时先认哪一个」 */
+const CODE_SCOPES = ['read', 'admin'] as const satisfies readonly PairingScope[];
+
 interface PairingState {
-	code: { value: string; expiresAt: number; scope?: PairingScope } | null;
+	/**
+	 * 每个权限一个独立码槽。
+	 *
+	 * 曾经是单槽：换权限就顶掉上一个码。结果是终端里 `pair code --admin` 拿到的管理码，
+	 * 会被「打开设置页」这一个只读码请求静默作废——屏幕上那串数字还在，输入却提示
+	 * 「配对码不正确或已过期」，刷新后拿到新码才成功。分槽后两个界面各显示各自的码，
+	 * 消耗一个不影响另一个，同时仍满足「一串数字只对应一种权限」。
+	 */
+	codes: Partial<Record<PairingScope, StoredCode>>;
 	tokens: StoredToken[];
 }
 
@@ -53,6 +69,47 @@ async function fileMtimeMs() {
 	}
 }
 
+/** 只认「有字符串 value + 数字 expiresAt」的对象，其它一律当没写 */
+function readCodeSlot(value: unknown): StoredCode | null {
+	if (!value || typeof value !== 'object') {
+		return null;
+	}
+	const slot = value as Partial<StoredCode>;
+	if (typeof slot.value !== 'string' || typeof slot.expiresAt !== 'number') {
+		return null;
+	}
+	return { value: slot.value, expiresAt: slot.expiresAt };
+}
+
+/**
+ * 把磁盘内容规整成当前结构，兼容升级前的单槽格式。
+ *
+ * 旧文件是 `{ code: { value, expiresAt, scope? }, tokens }`：单槽、权限挂在码自己身上。
+ * 读到它就按码自带的 scope 放回对应槽（没有 scope 字段的都是「只读」年代的产物）。
+ */
+function parseState(parsed: unknown): PairingState {
+	const raw = (parsed ?? {}) as { codes?: unknown; code?: unknown; tokens?: unknown };
+	const codes: Partial<Record<PairingScope, StoredCode>> = {};
+	if (raw.codes && typeof raw.codes === 'object') {
+		for (const scope of CODE_SCOPES) {
+			const slot = readCodeSlot((raw.codes as Record<string, unknown>)[scope]);
+			if (slot) {
+				codes[scope] = slot;
+			}
+		}
+	} else {
+		const legacy = readCodeSlot(raw.code);
+		if (legacy) {
+			const scope = (raw.code as { scope?: unknown }).scope === 'admin' ? 'admin' : 'read';
+			codes[scope] = legacy;
+		}
+	}
+	const tokens = Array.isArray(raw.tokens)
+		? (raw.tokens as Partial<StoredToken>[]).filter((token) => typeof token.hash === 'string')
+		: [];
+	return { codes, tokens: tokens as StoredToken[] };
+}
+
 /**
  * 读取配对状态，文件被别的进程改过就重新读。
  *
@@ -67,14 +124,10 @@ async function ensureState(): Promise<PairingState> {
 		return state;
 	}
 	try {
-		const parsed = JSON.parse(await readFile(filePath(), 'utf8')) as Partial<PairingState>;
-		state = {
-			code: parsed.code && typeof parsed.code.value === 'string' ? parsed.code : null,
-			tokens: Array.isArray(parsed.tokens) ? parsed.tokens.filter((token) => typeof token.hash === 'string') : [],
-		};
+		state = parseState(JSON.parse(await readFile(filePath(), 'utf8')));
 	} catch {
 		// 文件不存在或内容损坏都按「没有任何配对」处理，下一次写入会重建它
-		state = { code: null, tokens: [] };
+		state = { codes: {}, tokens: [] };
 	}
 	stateMtimeMs = mtime;
 	return state;
@@ -109,6 +162,21 @@ function randomCode() {
 }
 
 /**
+ * 生成一个不与**另一个权限**重复的码。
+ *
+ * 两个槽并存后，理论上可能出现同一个 6 位数字同时代表两种权限（概率百万分之一），
+ * 那会破坏「一串数字只对应一种权限」的前提，重掷一次即可。
+ */
+function freshCode(current: PairingState, scope: PairingScope) {
+	const other = scope === 'read' ? 'admin' : 'read';
+	let value = randomCode();
+	while (current.codes[other]?.value === value) {
+		value = randomCode();
+	}
+	return value;
+}
+
+/**
  * 取当前配对码；不存在或已过期时生成新的。
  *
  * 权限不同就换码：屏幕上显示的那串数字对应的权限必须唯一，否则「查看配对码」拿到一个
@@ -118,18 +186,20 @@ export function getPairingCode(ttlMs: number, scope: PairingScope = 'read') {
 	return enqueue(async () => {
 		const current = await ensureState();
 		const now = Date.now();
-		if (current.code && current.code.expiresAt > now && (current.code.scope ?? 'read') === scope) {
-			return { ...current.code, scope };
+		const existing = current.codes[scope];
+		if (existing && existing.expiresAt > now) {
+			return { ...existing, scope };
 		}
-		const value = randomCode();
-		current.code = { value, expiresAt: now + ttlMs, scope };
+		const value = freshCode(current, scope);
+		const expiresAt = now + ttlMs;
+		current.codes[scope] = { value, expiresAt };
 		await persist(current);
-		return { ...current.code, scope };
+		return { value, expiresAt, scope };
 	});
 }
 
 /**
- * 强制换一个新码，旧的立即作废。
+ * 换掉**该权限**的码，另一个权限的码不受影响。
  *
  * `getPairingCode()` 在有效期内会返回原来那个码——这是「查看配对码」该有的语义。
  * 面板上的「重新生成」要的是相反的结果：不管旧码还剩多久，都换成新的。
@@ -137,25 +207,35 @@ export function getPairingCode(ttlMs: number, scope: PairingScope = 'read') {
 export function rotatePairingCode(ttlMs: number, scope: PairingScope = 'read') {
 	return enqueue(async () => {
 		const current = await ensureState();
-		const value = randomCode();
-		current.code = { value, expiresAt: Date.now() + ttlMs, scope };
+		const value = freshCode(current, scope);
+		const expiresAt = Date.now() + ttlMs;
+		current.codes[scope] = { value, expiresAt };
 		await persist(current);
-		return { ...current.code, scope };
+		return { value, expiresAt, scope };
 	});
 }
 
-/** 校验并消耗配对码：一次性，成功即失效。返回码携带的权限，失败返回 `null` */
+/**
+ * 校验并消耗配对码：一次性，成功即失效。返回码携带的权限，失败返回 `null`。
+ *
+ * 两个槽都试：用户手里拿的是哪张就消耗哪张，另一张保持可用。因此「终端里的管理码」
+ * 与「设置页上的只读码」可以同时有效，不会因为先后顺序互相作废。
+ */
 export function consumePairingCode(input: string): Promise<PairingScope | null> {
 	return enqueue(async () => {
 		const current = await ensureState();
 		const now = Date.now();
-		if (!current.code || current.code.expiresAt <= now || current.code.value !== input.trim()) {
-			return null;
+		const trimmed = input.trim();
+		for (const scope of CODE_SCOPES) {
+			const slot = current.codes[scope];
+			if (!slot || slot.expiresAt <= now || slot.value !== trimmed) {
+				continue;
+			}
+			delete current.codes[scope];
+			await persist(current);
+			return scope;
 		}
-		const scope = current.code.scope ?? 'read';
-		current.code = null;
-		await persist(current);
-		return scope;
+		return null;
 	});
 }
 
@@ -209,13 +289,13 @@ export function verifyTokenScope(token: string): Promise<PairingScope | null> {
 	});
 }
 
-/** 清空所有 token（配对码一并作废），返回被清除的数量 */
+/** 清空所有 token 与两个权限的配对码，返回被清除的设备数量 */
 export function revokeTokens() {
 	return enqueue(async () => {
 		const current = await ensureState();
 		const count = current.tokens.length;
 		current.tokens = [];
-		current.code = null;
+		current.codes = {};
 		await persist(current);
 		return count;
 	});
@@ -225,11 +305,14 @@ export function getPairingSummary() {
 	return enqueue(async () => {
 		const current = await ensureState();
 		const now = Date.now();
+		const validUntil = (slot: StoredCode | undefined) => (slot && slot.expiresAt > now ? slot.expiresAt : null);
 		return {
 			tokenCount: current.tokens.length,
 			// 分权之后需要知道「有几台管理设备」，排查「谁能改数据」时直接看这个数
 			adminTokenCount: current.tokens.filter((token) => token.scope === 'admin').length,
-			codeExpiresAt: current.code && current.code.expiresAt > now ? current.code.expiresAt : null,
+			// 优先报只读码：设置页显示的就是它；没有有效只读码时才退回管理码，
+			// 这样 CLI 的 `pair status` 说的是「面板上那个码还能用多久」
+			codeExpiresAt: validUntil(current.codes.read) ?? validUntil(current.codes.admin),
 		};
 	});
 }

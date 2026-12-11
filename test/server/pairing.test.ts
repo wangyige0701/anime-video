@@ -175,13 +175,40 @@ describe('设备权限', () => {
 		expect(await consumePairingCode(readCode.value)).toBe('read');
 	});
 
-	/** 屏幕上显示的那串数字必须只对应一种权限，否则用户没法从码判断自己拿到什么 */
-	it('请求另一种权限时换码，不复用当前码', async () => {
+	/**
+	 * 两个权限各有独立码槽。
+	 *
+	 * 曾经是单槽：取另一种权限的码会把上一个顶掉。于是终端里 `pair code --admin`
+	 * 拿到的管理码，会被「打开设置页」这一个只读码请求静默作废——屏幕上数字还在，
+	 * 输入却提示「配对码不正确或已过期」，刷新后拿到新码才成功。
+	 */
+	it('先取管理码再取只读码，管理码依然可用', async () => {
+		const adminCode = await getPairingCode(300_000, 'admin');
+		const readCode = await getPairingCode(300_000, 'read');
+		expect(readCode.value).not.toBe(adminCode.value);
+		expect(await consumePairingCode(adminCode.value)).toBe('admin');
+		expect(await consumePairingCode(readCode.value)).toBe('read');
+	});
+
+	it('先取只读码再取管理码，只读码依然可用', async () => {
 		const readCode = await getPairingCode(300_000, 'read');
 		const adminCode = await getPairingCode(300_000, 'admin');
 		expect(adminCode.value).not.toBe(readCode.value);
-		expect(await consumePairingCode(readCode.value)).toBeNull();
+		expect(await consumePairingCode(readCode.value)).toBe('read');
 		expect(await consumePairingCode(adminCode.value)).toBe('admin');
+	});
+
+	/** 升级前的单槽格式：权限挂在码自己身上，读入后仍按那个权限使用 */
+	it('旧单槽格式按码自带的权限读入', async () => {
+		const file = path.join(dataDirectory, 'pairing.json');
+		const value = '975310';
+		await fs.writeFile(
+			file,
+			JSON.stringify({ code: { value, expiresAt: Date.now() + 300_000, scope: 'admin' }, tokens: [] }),
+			'utf8',
+		);
+		await fs.utimes(file, new Date(), new Date(Date.now() + 5_000));
+		expect(await consumePairingCode(value)).toBe('admin');
 	});
 });
 

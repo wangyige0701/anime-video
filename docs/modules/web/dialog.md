@@ -98,7 +98,33 @@ watchEffect(() => {
 - 对话框内容不能用 Provide/Inject 拿页面上下文、不能用路由；需要这些能力时说明该内容不应该做成对话框。
 - `DialogManager` 只暴露当前用得到的控制面（确认、取消、按钮、可关闭）。需要 `getRef`、动态改 `el-dialog` 属性时再按需扩展，不要先建一套通用 API。
 
-## 9. 验证
+## 9. 简单确认：`confirmDialog()`
+
+绝大多数「确定要这么做吗」不需要专门写一个内容组件。`utils/dialog/confirm.ts` 封装了这一类：
+
+```ts
+const confirmed = await confirmDialog({
+	title: '撤销配对',
+	message: '撤销「Pixel 7 Pro」的配对？之后这台设备要重新输入配对码才能使用。',
+	confirmText: '撤销',
+	danger: true,
+});
+if (!confirmed) {
+	return;
+}
+```
+
+- 返回 `true` / `false`，**不抛错**：取消是正常路径，调用方不需要 `try/catch`；
+- `danger` 让确认按钮走 danger 色（撤销、删除一类不可轻易撤销的操作）；
+- 内容是 `components/common/ConfirmDialog.vue`，它在 `setup` 里就声明好页脚按钮——放到
+  `onMounted` 会有一帧没有按钮的弹窗。
+
+**不要用 `ElMessageBox` 做同样的事。** 那套弹窗由 Element 直接挂到 `body`，样式读的是默认亮色
+变量，不在 `assets/elements/dialog.scss` 的覆盖范围里：深色主题下表现为一块白底方块、位置跑偏、
+遮罩与圆角都对不上（`docs/changes/web/2026-12-11-paired-device-layout-dialog.md` 有截图描述）。
+
+## 10. 验证
+
 
 ```bash
 pnpm exec vitest run test/web/dialog-manager.test.ts test/web/dialog-devtools.test.ts

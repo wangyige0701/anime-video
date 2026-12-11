@@ -211,6 +211,7 @@
 
 - **内容永远是组件**：`openDialog({ component, componentProps, dialogProps, title })`。页面里不再出现「打开状态」布尔值和关窗后的 `reset()`，状态随应用销毁一起释放。
 - 内容组件通过 `dialog` 属性拿控制器：`confirm` / `cancel` / `setButtons` / `closable` / `unclosable`。页脚按钮按当前状态**整组替换**（`setButtons`），不要逐个显隐——两步流程的按钮集合完全不同，逐个开关最容易漏掉残留。
+- **简单二次确认用 `utils/dialog/confirm.ts` 的 `confirmDialog()`**（`title` / `message` / `confirmText` / `danger`，返回 `true/false`，不抛错）。**不要用 `ElMessageBox`**：它挂在 `body` 上、读的是 Element 默认亮色变量，不在 `assets/elements/dialog.scss` 的覆盖范围内，深色主题下就是一块白底方块，还会跑偏。
 - 对话框挂在一个**独立的应用**里：拿不到主应用的 `provide`、没有路由，需要的数据在打开时作为属性传进去；Pinia 用 `stores/pinia.ts` 的共享实例，其余 `el-*` 组件与 `v-loading` 由编译期解析，不受影响。
 - 关闭动效结束后 `unmount()` 并移除容器。**卸载前必须调 `releaseDevtoolsApp()`**：Devtools 会为每个应用在 `window.__VUE_DEVTOOLS_KIT_PLUGIN_BUFFER__` 压一条记录，卸载不会自动清，每条都抓着应用与组件树，反复开合会让浏览器内存持续上涨。
 - `router.afterEach` 统一 `closeAllDialogs()`：对话框不在路由树里，切页不收会盖住新页面。调用方必须 `catch` 掉取消，把「用户取消」与「真的失败」分开。

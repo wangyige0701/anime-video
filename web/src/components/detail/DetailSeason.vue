@@ -190,12 +190,13 @@ import type { DownloadTaskView } from '@/api/download';
 import UploadVideoDialog from '@/components/library/UploadVideoDialog.vue';
 import SourceSearchDrawer from '@/components/library/SourceSearchDrawer.vue';
 import { openDialog } from '@/utils/dialog';
+import { confirmDialog } from '@/utils/dialog/confirm';
 import { openDrawer } from '@/utils/drawer';
 import { useCompactLayout } from '@/utils/device';
 import { useEditable } from '@/utils/permission';
 import { buildSeasonRows, seasonRowKey, slotTitleOf, type SeasonRow } from '@/utils/seasonTimeline';
 import { deleteSeasonSlot, syncSeasonSlots } from '@/api/season';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
 import { useDraggable } from 'vue-draggable-plus';
 
@@ -293,13 +294,12 @@ async function runSlotCommand(command: string, slot: SeasonSlot) {
 }
 
 async function removeSlot(slot: SeasonSlot) {
-	const confirmed = await ElMessageBox.confirm(
-		`删除「${slotTitleOf(slot)}」这条空集占位？之后再按 Bangumi 补齐也不会把它补回来。`,
-		'删除占位',
-		{ type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
-	)
-		.then(() => true)
-		.catch(() => false);
+	const confirmed = await confirmDialog({
+		title: '删除占位',
+		message: `删除「${slotTitleOf(slot)}」这条空集占位？之后再按 Bangumi 补齐也不会把它补回来。`,
+		confirmText: '删除',
+		danger: true,
+	});
 	if (!confirmed) {
 		return;
 	}

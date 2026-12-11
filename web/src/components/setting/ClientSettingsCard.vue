@@ -18,11 +18,23 @@
 			<el-button :loading="refreshing" @click="reloadCode">{{ generateText }}</el-button>
 		</SettingField>
 
-		<SettingField
-			label="已配对设备"
-			hint="撤销一台设备后它需要重新配对；配对时间与来源地址由服务端记录，仅本机可见"
-		>
+		<SettingField label="已配对设备" align="top" wide>
 			<div class="device-panel">
+				<!-- 说明与「全部清除」同一行：文字占满剩余宽度、长了就换行，按钮钉在右端 -->
+				<div class="device-toolbar">
+					<p class="device-hint">撤销一台设备后它需要重新配对；配对时间与来源地址由服务端记录，仅本机可见</p>
+					<!-- 判据同时看计数：列表请求失败（devices 为空）但服务端确实有 token 时，
+					     只按列表长度置灰会让「全部清除」变成点不动的按钮 -->
+					<el-button
+						size="small"
+						:disabled="(!devices.length && !tokenCount) || resetting"
+						:loading="resetting"
+						@click="resetAll"
+					>
+						全部清除
+					</el-button>
+				</div>
+
 				<p v-if="devicesLoading" class="device-empty">读取中…</p>
 				<!-- 列表接口在「配对已关闭」时会被服务端拒掉（/pair/* 一并 403），
 				     而状态接口仍能报出设备数：两者相矛盾时要说明原因，不能假装没有设备 -->
@@ -50,17 +62,6 @@
 						</div>
 					</li>
 				</ul>
-				<div class="device-actions">
-					<!-- 判据同时看计数：列表请求失败（devices 为空）但服务端确实有 token 时，
-					     只按列表长度置灰会让「全部清除」变成点不动的按钮 -->
-					<el-button
-						:disabled="(!devices.length && !tokenCount) || resetting"
-						:loading="resetting"
-						@click="resetAll"
-					>
-						全部清除
-					</el-button>
-				</div>
 			</div>
 		</SettingField>
 
@@ -73,7 +74,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
 import SettingSection from '@/components/setting/SettingSection.vue';
 import SettingField from '@/components/setting/SettingField.vue';
 import {
@@ -85,6 +86,7 @@ import {
 	revokePairedDevice,
 	type PairedDeviceView,
 } from '@/api/pairing';
+import { confirmDialog } from '@/utils/dialog/confirm';
 import { formatDuration } from '@/utils/duration';
 import { formatMoment } from '@/utils/format';
 
@@ -173,16 +175,16 @@ async function loadDevices() {
  * 撤销单台设备。
  *
  * 二次确认是必要的：撤销后手机立刻变成未配对，而重新配对要人跑到电脑前看码——
- * 误点一次的代价比一次确认大得多。
+ * 误点一次的代价比一次确认大得多。走项目的 `openDialog()`（`confirmDialog()`），
+ * 不用 `ElMessageBox`：那套不读主题变量，深色下会变成一块白底方块。
  */
 async function removeDevice(device: PairedDeviceView) {
-	const confirmed = await ElMessageBox.confirm(
-		`撤销「${deviceTitle(device)}」的配对？之后这台设备要重新输入配对码才能使用。`,
-		'撤销配对',
-		{ type: 'warning', confirmButtonText: '撤销', cancelButtonText: '取消' },
-	)
-		.then(() => true)
-		.catch(() => false);
+	const confirmed = await confirmDialog({
+		title: '撤销配对',
+		message: `撤销「${deviceTitle(device)}」的配对？之后这台设备要重新输入配对码才能使用。`,
+		confirmText: '撤销',
+		danger: true,
+	});
 	if (!confirmed) {
 		return;
 	}
@@ -252,7 +254,23 @@ async function reloadCode() {
 	}
 }
 
+/**
+ * 清除全部配对。
+ *
+ * 同样要二次确认：所有手机与远端电脑一起掉线，而重新配对要逐台走到电脑前看码。
+ * 数量以服务端已知的 `tokenCount` 为准（列表可能读不到），文案里说清会影响几台。
+ */
 async function resetAll() {
+	const count = devices.value.length || tokenCount.value;
+	const confirmed = await confirmDialog({
+		title: '清除全部配对',
+		message: `清除已配对的 ${count} 台设备？所有手机与电脑都会立刻断开，需要重新输入配对码才能使用。`,
+		confirmText: '全部清除',
+		danger: true,
+	});
+	if (!confirmed) {
+		return;
+	}
 	resetting.value = true;
 	try {
 		const { revoked } = await resetPairing();
@@ -325,6 +343,28 @@ onBeforeUnmount(() => {
 	flex-direction: column;
 	gap: 8px;
 	width: 100%;
+}
+
+/**
+ * 说明 + 「全部清除」的行内工具条。
+ *
+ * 两者必须在同一行（用户明确要求）：说明 `flex: 1` 占满剩余宽度、允许换行，
+ * 按钮 `flex-shrink: 0` 钉在右端。`align-items: center` 让说明换到两行时按钮仍在
+ * 垂直中线上，不会被顶到行首。
+ */
+.device-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.device-hint {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	font-size: 12px;
+	line-height: 1.5;
+	color: map.get(token.$theme, 'l-6');
 }
 
 .device-empty {
@@ -415,11 +455,6 @@ onBeforeUnmount(() => {
 		opacity: 0.5;
 		cursor: default;
 	}
-}
-
-.device-actions {
-	display: flex;
-	justify-content: flex-end;
 }
 
 .download-link {

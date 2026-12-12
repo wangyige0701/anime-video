@@ -468,6 +468,10 @@ function barHeight(count: number) {
 		background-color: map.get(token.$theme, 'd-8');
 		border: 1px solid map.get(token.$theme, 'd-5');
 		border-radius: 10px;
+		// 必须高于过滤栏上排的控件：`el-segmented` 的 label 是 flex 子项且自带 `z-index: 1`
+		// （flex 子项的 z-index 不要求定位即生效），面板用 auto 时「按系列 / 时间 / 排序」的文字
+		// 会直接透在浮出的面板上
+		z-index: 2;
 		box-shadow:
 			0 -10px 28px rgba(#000, 0.42),
 			0 0 0 1px rgba(#000, 0.24);

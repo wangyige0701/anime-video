@@ -122,9 +122,15 @@
 		<!--
 			内容带：窄屏铺不下时在栏内滚动。滚动交给 `el-scrollbar`（原生条在 Windows 上是
 			带箭头的灰轨道，与深色栏完全不搭）；`max-height` 由窄屏块里的 `--filter-content-max` 给，
-			桌面没有这条变量，`var()` 失效即退回 `none`，正好是「不限制、单行铺开」。
+			桌面没有这条变量，`var()` 失效即退回 `none`（不限高——但不等于不裁剪，
+			时间模式还要靠 `.is-date` 放开 overflow 才能让浮出的面板不被这条带子切掉）。
 		-->
-		<el-scrollbar v-show="!contentCollapsed" class="content" max-height="var(--filter-content-max)">
+		<el-scrollbar
+			v-show="!contentCollapsed"
+			class="content"
+			:class="{ 'is-date': filter.mode === 'date' }"
+			max-height="var(--filter-content-max)"
+		>
 			<div class="content-inner">
 				<IndexFilterOptions
 					v-if="filter.mode === 'types'"
@@ -457,6 +463,21 @@ const compactGroups = computed<CompactGroup[]>(() => [
 	:deep(.el-scrollbar__wrap) {
 		overscroll-behavior: contain;
 	}
+
+	/**
+	 * 时间轴的宿主必须放开 overflow。
+	 *
+	 * 刻度面板是「绝对定位向上浮出 112px」，而 `el-scrollbar` 的根与 wrap 恒为 hidden / auto，
+	 * 会把面板裁成内容带那 26px——表现为只剩刻度上半截、月份数字贴着条顶。
+	 * 只对时间模式放开：标签 / 状态模式仍然靠这一层横向滚动，放开会让溢出的选项冲出栏外。
+	 */
+	&.is-date {
+		overflow: visible;
+
+		:deep(.el-scrollbar__wrap) {
+			overflow: visible;
+		}
+	}
 }
 
 .content-inner {
@@ -544,6 +565,31 @@ const compactGroups = computed<CompactGroup[]>(() => [
 		padding: var(--filter-pad-y) var(--filter-pad-x);
 		// 窄屏是贴在标签栏上方的一条栏，圆角收一档，避免 375 屏上显得过圆
 		border-radius: 10px;
+	}
+
+	/**
+	 * 窄屏回到「可裁剪 + 可滚动」：内容用 `max-height` 限制在 `24vh`，
+	 * 超出时在栏内滚动（`el-scrollbar` 的 wrap 拿回 auto），而不是撑出栏外。
+	 * 时间轴在这里是文档流里的常驻块，不靠浮出，所以裁剪不会切掉面板。
+	 */
+	.content,
+	.content.is-date {
+		overflow: hidden;
+
+		:deep(.el-scrollbar__wrap) {
+			overflow: auto;
+		}
+	}
+
+	/**
+	 * 时间模式下内容带的下限。
+	 *
+	 * 时间轴是固定 132px 的整块，`24vh` 在矮屏（横屏 500px 高只剩 120px）会把最下面的
+	 * 月份数字切掉一截，还得在栏内滚一下才看得全。下限抬到面板高度，最多让栏高多十几像素；
+	 * 标签 / 状态模式不改，它们本来就很少超过 24vh。
+	 */
+	.content.is-date {
+		--filter-content-max: max(24vh, 136px);
 	}
 
 	/**

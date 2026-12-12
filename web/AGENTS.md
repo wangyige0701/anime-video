@@ -82,7 +82,7 @@
 
 「全部关闭」是详情页层面的悬浮按钮（`views/[seriesId]/[name].vue`），复用「回到顶部」的圆形样式，`position: fixed` 在右侧留白区、header 下方，只在 `activeSeasonId` 有值时出现。不要把它塞进每个季标题里，也不要做「全部展开」——面板是 accordion，一次只会打开一个。
 
-详情页的动作提示统一用 `el-tooltip`（`show-after=300`、`hide-after=0`、`enterable=false`），不要再写原生 `title`：系统提示的延迟与样式和旁边的浮层不是一个观感。**例外只有三类**：① `Transition` 的直接子节点（「全部关闭」「回到顶部」等）必须是元素，而 `ElTooltip` 的根是 Fragment，包上去会让进出场动画失效；② `el-popover` / `el-dropdown` 的 `#reference` 或默认插槽会被 `ElOnlyChild` 收成**唯一**触发元素，控件外面不能再套 tooltip（日期重置、状态删除、主季切换都属此类）；③ 纯文本省略（集标题、文件名、长季名）保留原生 `title`，它本来就不是动作。给 `el-dropdown` 整个入口加提示时，把 `el-tooltip` 包在 **Dropdown 外层**（不能放进默认插槽），并用 `@visible-change` 在菜单展开时 `:disabled`，否则提示会浮在菜单上方。
+动作提示统一用 `el-tooltip`（`show-after=300`、`hide-after=0`、`enterable=false`），不要再写原生 `title`：系统提示的延迟与样式和旁边的浮层不是一个观感。详情页按钮与首页卡片右下角的收藏/移除按钮都按这条来；卡片上的按钮贴在海报下沿，`placement` 用 `top`（`bottom` 会压到标题），tooltip 的根是 Fragment，不影响 `.card-action` 的绝对定位。**例外只有三类**：① `Transition` 的直接子节点（「全部关闭」「回到顶部」等）必须是元素，而 `ElTooltip` 的根是 Fragment，包上去会让进出场动画失效；② `el-popover` / `el-dropdown` 的 `#reference` 或默认插槽会被 `ElOnlyChild` 收成**唯一**触发元素，控件外面不能再套 tooltip（日期重置、状态删除、主季切换都属此类）；③ 纯文本省略（集标题、文件名、长季名）保留原生 `title`，它本来就不是动作。给 `el-dropdown` 整个入口加提示时，把 `el-tooltip` 包在 **Dropdown 外层**（不能放进默认插槽），并用 `@visible-change` 在菜单展开时 `:disabled`，否则提示会浮在菜单上方。
 
 ### 刷新策略
 

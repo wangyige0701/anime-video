@@ -36,38 +36,58 @@
 			这样按钮的 `bottom` 正好落在海报下沿。
 		-->
 		<div v-if="props.collectible || props.removable" class="card-actions">
-			<button
+			<!--
+				提示统一走 `el-tooltip`，与详情页同一套参数：原生 `title` 的延迟与样式
+				在深色卡片上不是一个观感。tooltip 的根是 Fragment，只把按钮本身当触发元素，
+				不影响 `.card-actions` 的绝对定位与 `.card-action` 的右下角锚点。
+			-->
+			<el-tooltip
 				v-if="props.collectible"
-				type="button"
-				class="card-action"
-				:class="{ 'is-active': props.collected }"
-				data-no-drag
-				:title="props.collected ? '取消收藏' : '加入收藏'"
-				:aria-label="props.collected ? '取消收藏' : '加入收藏'"
-				:aria-pressed="props.collected"
-				@click.stop.prevent="emit('toggleCollect')"
+				:content="collectLabel"
+				placement="top"
+				:show-after="300"
+				:hide-after="0"
+				:enterable="false"
 			>
-				<el-icon :size="15">
-					<StarFilled v-if="props.collected" />
-					<Star v-else />
-				</el-icon>
-			</button>
-			<button
+				<button
+					type="button"
+					class="card-action"
+					:class="{ 'is-active': props.collected }"
+					data-no-drag
+					:aria-label="collectLabel"
+					:aria-pressed="props.collected"
+					@click.stop.prevent="emit('toggleCollect')"
+				>
+					<el-icon :size="15">
+						<StarFilled v-if="props.collected" />
+						<Star v-else />
+					</el-icon>
+				</button>
+			</el-tooltip>
+			<el-tooltip
 				v-if="props.removable"
-				type="button"
-				class="card-action is-remove"
-				data-no-drag
-				:title="props.removeTitle"
-				:aria-label="props.removeTitle"
-				@click.stop.prevent="emit('remove')"
+				:content="props.removeTitle"
+				placement="top"
+				:show-after="300"
+				:hide-after="0"
+				:enterable="false"
 			>
-				<el-icon :size="15"><Delete /></el-icon>
-			</button>
+				<button
+					type="button"
+					class="card-action is-remove"
+					data-no-drag
+					:aria-label="props.removeTitle"
+					@click.stop.prevent="emit('remove')"
+				>
+					<el-icon :size="15"><Delete /></el-icon>
+				</button>
+			</el-tooltip>
 		</div>
 	</div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 import { Delete, Star, StarFilled } from '@element-plus/icons-vue';
 import AppImage from '@/components/common/AppImage.vue';
@@ -133,6 +153,9 @@ const emit = defineEmits<{
 	(e: 'remove'): void;
 	(e: 'select'): void;
 }>();
+
+/** 收藏按钮的提示兼无障碍名称：随状态在「加入收藏 / 取消收藏」之间切换 */
+const collectLabel = computed(() => (props.collected ? '取消收藏' : '加入收藏'));
 
 /**
  * 多选模式下点击海报只切换选中。

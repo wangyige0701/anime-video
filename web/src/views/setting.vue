@@ -28,7 +28,7 @@
 
 <script setup lang="ts">
 import type { Component } from 'vue';
-import { Brush, Cellphone, Connection, Download, MagicStick, VideoPlay } from '@element-plus/icons-vue';
+import { Brush, Cellphone, Connection, Download, MagicStick, Picture, VideoPlay } from '@element-plus/icons-vue';
 import { useEditable } from '@/utils/permission';
 
 definePage({
@@ -51,6 +51,7 @@ definePage({
 type SettingRouteName =
 	| 'SettingAppearance'
 	| 'SettingPlayer'
+	| 'SettingImage'
 	| 'SettingClient'
 	| 'SettingAi'
 	| 'SettingBangumi'
@@ -67,6 +68,7 @@ const groups: SettingGroup[] = [
 		items: [
 			{ label: '外观', name: 'SettingAppearance', icon: Brush },
 			{ label: '播放器', name: 'SettingPlayer', icon: VideoPlay },
+			{ label: '图片', name: 'SettingImage', icon: Picture },
 			{ label: '客户端', name: 'SettingClient', icon: Cellphone },
 		],
 	},

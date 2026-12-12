@@ -53,6 +53,12 @@ $theme: ();
 				rgba(color.mix(#000, $color, 10%), 0.5);
 			#{var.varName('loading', 'bg')}: rgba(color.mix(#000, $color, 80%), 0.3);
 			#{var.varName('season', 'bg')}: rgba(color.mix(#fff, $color, 10%), 0.3);
+			// 图片占位的流光：Material / Spotify 那套「半透明玻璃块 + 斜向柔光扫过」。
+			// 块是页面底色的提亮（白蒙版），不掺黑也不掺主题色——掺黑成脏块，掺主题色在
+			// 亮背景主题上会糊成一片。两道白色蒙版在所有主题下都表现为「同色更亮」。
+			#{var.varName('shimmer', 'bg')}: rgba(#fff, 0.1);
+			#{var.varName('shimmer', 'mid')}: rgba(#fff, 0.13);
+			#{var.varName('shimmer', 'highlight')}: rgba(#fff, 0.17);
 			#{var.varName('detail', 'metadata', 'bg')}: rgba(color.mix(#000, $color, 35%), 0.85);
 
 			// 播放器样式
@@ -94,6 +100,9 @@ $theme: ();
 	$theme: map.set($theme, 'header-bg', var(--header-bg));
 	$theme: map.set($theme, 'loading-bg', var(--loading-bg));
 	$theme: map.set($theme, 'season-bg', var(--season-bg));
+	$theme: map.set($theme, 'shimmer-bg', var(--shimmer-bg));
+	$theme: map.set($theme, 'shimmer-mid', var(--shimmer-mid));
+	$theme: map.set($theme, 'shimmer-highlight', var(--shimmer-highlight));
 	$theme: map.set($theme, 'detail-metadata-bg', var(--detail-metadata-bg));
 	$theme: map.set($theme, 'video-mask-bg', var(--video-mask-bg));
 	$theme: map.set($theme, 'video-bg', var(--video-bg));

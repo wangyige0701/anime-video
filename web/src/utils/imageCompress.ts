@@ -9,22 +9,21 @@
  *
  * 预算取业界通用口径（web.dev / HTTP Archive）：内容图 ≤ 200KB、全宽大图 ≤ 500KB，
  * 尺寸按显示尺寸 × 2（更高 DPI 的额外像素肉眼分辨不出），JPEG/WebP 质量 75–85 是
- * 「视觉无损」区间，再往上只是白加体积。对应到本项目：
+ * 「视觉无损」区间。对应到本项目：
  *
- * - 小于 200KB 的图不压：重编码的收益抵不过一次有损损失；
- * - 压缩结果上限 500KB：超过就继续降质量（按显示尺寸算的目标一般远低于这个值）；
- * - 质量从 0.85 起步、最低 0.7：再低细节就糊了，宁可用原图。
+ * - **超过体积阈值的图一律压缩**，阈值由设置页的滑块决定（默认 200KB，最小 50KB）；
+ * - **不设结果体积上限**：占用体积的是像素，目标尺寸按显示尺寸算，结果自然收敛；
+ *   为了凑某个 KB 数去降质量只会掉清晰度；
+ * - 质量固定 0.85（与 JPEG 0.9 视觉相当），不分档试探。
  *
- * 体积判断在解码之前：200KB 以下的图直接跳过，不做无谓的解码与重编码；
+ * 体积判断在解码之前：阈值以下的图直接跳过，不做无谓的解码与重编码；
  * 代价是「体积很小但尺寸极大」的纯色图不会被缩尺寸，但这类图本来就没有细节可失真。
  */
 
 /** 压缩预算：改这些值等于改全站图片的观感与体积，谨慎 */
 export const IMAGE_BUDGET = {
-	/** 低于该体积不压缩（200KB = 内容图的通用上限） */
-	skipBytes: 200 * 1024,
-	/** 压缩结果上限，超了就继续降质量 */
-	maxBytes: 500 * 1024,
+	/** 默认体积阈值（设置页滑块可改，范围见 `utils/imageSettings.ts`） */
+	defaultMinBytes: 200 * 1024,
 	/** 高 DPI 倍数上限：3x 屏多出来的像素看不出，只会白占体积 */
 	maxDpr: 2,
 	/** 单边像素上限，防止超宽横幅把画布撑爆 */
@@ -38,10 +37,8 @@ export const IMAGE_BUDGET = {
 	 * 1.25 是「肉眼开始能看出差别」的经验阈值。
 	 */
 	sizeTolerance: 1.25,
-	/** 起始质量：WebP 0.85 与 JPEG 0.9 视觉相当（75–85 区间的上沿） */
-	startQuality: 0.85,
-	/** 质量下限：再低细节会糊，不如保留原图 */
-	minQuality: 0.7,
+	/** 固定质量：WebP 0.85 与 JPEG 0.9 视觉相当（75–85 区间的上沿） */
+	quality: 0.85,
 	/** 同时进行的压缩任务数：解码 + 编码都吃主线程，排队避免长任务卡顿 */
 	concurrency: 3,
 	/** objectURL 缓存条数：超过就淘汰最旧的一条并释放 */
@@ -57,6 +54,8 @@ export interface CompressionPlanInput {
 	/** 容器 CSS 宽度（页面实际显示宽度） */
 	displayWidth: number;
 	devicePixelRatio?: number;
+	/** 体积阈值：低于它不压；缺省用 `IMAGE_BUDGET.defaultMinBytes`（设置页可改） */
+	minBytes?: number;
 }
 
 export interface CompressionPlan {
@@ -78,6 +77,7 @@ export function planImageCompression({
 	naturalHeight,
 	displayWidth,
 	devicePixelRatio = 1,
+	minBytes = IMAGE_BUDGET.defaultMinBytes,
 }: CompressionPlanInput): CompressionPlan {
 	const natural = { width: naturalWidth, height: naturalHeight };
 	// 尺寸还没测出来（隐藏容器、首帧）或图本身就是坏的：先不碰它
@@ -91,7 +91,7 @@ export function planImageCompression({
 	);
 	// 原图只比目标宽一点点时重编码没有任何可感知收益
 	const oversized = naturalWidth > targetWidth * IMAGE_BUDGET.sizeTolerance;
-	const heavy = bytes > IMAGE_BUDGET.skipBytes;
+	const heavy = bytes > minBytes;
 	if (!oversized && !heavy) {
 		return { needed: false, ...natural };
 	}
@@ -183,38 +183,14 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
 	});
 }
 
-/**
- * 在体积预算内编码。
- *
- * 逐档降质量而不是一步到位：多数图 0.85 就已达标，少数细节密集的图才需要降；
- * 全部档位都超预算时返回最后（最小）的那一份——它至少比原图小，仍比原图清晰。
- */
-async function encodeWithinBudget(canvas: HTMLCanvasElement) {
-	const type = encodeType();
-	let smallest: Blob | null = null;
-	for (let quality = IMAGE_BUDGET.startQuality; quality >= IMAGE_BUDGET.minQuality - 1e-6; quality -= 0.05) {
-		const blob = await toBlob(canvas, type, quality);
-		if (!blob) {
-			return null;
-		}
-		if (!smallest || blob.size < smallest.size) {
-			smallest = blob;
-		}
-		if (blob.size <= IMAGE_BUDGET.maxBytes) {
-			return blob;
-		}
-	}
-	return smallest;
-}
-
-async function runCompression(src: string, displayWidth: number, devicePixelRatio: number) {
+async function runCompression(src: string, displayWidth: number, devicePixelRatio: number, minBytes: number) {
 	const response = await fetch(src, { credentials: 'include', cache: 'force-cache' });
 	if (!response.ok) {
 		return null;
 	}
 	const source = await response.blob();
-	// 预算内的图不压：解码与重编码的成本换来的是质量损失
-	if (source.size <= IMAGE_BUDGET.skipBytes) {
+	// 阈值以下的图不压：解码与重编码的成本换来的是质量损失
+	if (source.size <= minBytes) {
 		return null;
 	}
 	const bitmap = await createImageBitmap(source);
@@ -225,6 +201,7 @@ async function runCompression(src: string, displayWidth: number, devicePixelRati
 			naturalHeight: bitmap.height,
 			displayWidth,
 			devicePixelRatio,
+			minBytes,
 		});
 		if (!plan.needed) {
 			return null;
@@ -251,7 +228,7 @@ async function runCompression(src: string, displayWidth: number, devicePixelRati
 		if (scaled !== bitmap) {
 			scaled.close();
 		}
-		const blob = await encodeWithinBudget(canvas);
+		const blob = await toBlob(canvas, encodeType(), IMAGE_BUDGET.quality);
 		// 画布交还给 GC：2048px 的 RGBA 画布是 16MB，留着就是白占内存
 		canvas.width = 0;
 		canvas.height = 0;
@@ -273,23 +250,25 @@ async function runCompression(src: string, displayWidth: number, devicePixelRati
 /**
  * 取一张图的展示版本。
  *
- * 返回 `null` 表示「不用换图」——体积在预算内、尺寸已经合适、或压缩失败，
+ * 返回 `null` 表示「不用换图」——体积在阈值以下、尺寸已经合适、或压缩失败，
  * 调用方保持原图即可。失败不抛错：图片是最不该阻塞页面的资源。
  */
 export function compressImageForDisplay(
 	src: string,
-	options: { displayWidth: number; devicePixelRatio?: number },
+	options: { displayWidth: number; devicePixelRatio?: number; minBytes?: number },
 ): Promise<CompressedImage | null> {
 	if (!src) {
 		return Promise.resolve(null);
 	}
+	const minBytes = options.minBytes ?? IMAGE_BUDGET.defaultMinBytes;
 	const devicePixelRatio = options.devicePixelRatio ?? (globalThis.devicePixelRatio || 1);
 	const scale = Math.min(Math.max(devicePixelRatio, 1), IMAGE_BUDGET.maxDpr);
 	const targetWidth = Math.min(
 		IMAGE_BUDGET.maxSide,
 		Math.max(IMAGE_BUDGET.minWidth, Math.round(options.displayWidth * scale)),
 	);
-	const key = `${src}|${targetWidth}`;
+	// 阈值进缓存键：设置页改了阈值后，原来「判定为不用压」的结果必须失效重判
+	const key = `${src}|${targetWidth}|${minBytes}`;
 	const cached = cache.get(key);
 	if (cached) {
 		return cached.promise;
@@ -297,7 +276,7 @@ export function compressImageForDisplay(
 	const promise = (async () => {
 		await acquire();
 		try {
-			return await runCompression(src, options.displayWidth, devicePixelRatio);
+			return await runCompression(src, options.displayWidth, devicePixelRatio, minBytes);
 		} catch {
 			// 跨域图（例如 Bangumi 远程封面）没有 CORS 头，fetch 会直接失败：
 			// 这类图退回原图，不弹错、不阻塞

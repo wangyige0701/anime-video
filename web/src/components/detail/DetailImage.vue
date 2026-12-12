@@ -11,6 +11,10 @@
 				:class="{ transition: status.transition }"
 				:style="{ '--count': props.images.length > 1 ? props.images.length + 1 : 1 }"
 			>
+				<!--
+					详情页不做懒加载：多图轮播会在「图不在视口内」时切过去（横向平移），
+					懒加载会让切到的那一张先空着再出现。这里图少、又是首屏内容，全部直出。
+				-->
 				<template v-for="(image, index) in props.images" :key="image">
 					<AppImage
 						class="image-view"
@@ -19,6 +23,7 @@
 						preview
 						:preview-list="previewSrcList"
 						:initial-index="index"
+						:lazy="false"
 					/>
 				</template>
 				<template v-if="props.images.length > 1">
@@ -29,6 +34,7 @@
 						preview
 						:preview-list="previewSrcList"
 						:initial-index="0"
+						:lazy="false"
 					/>
 				</template>
 				<!-- 空图集也要有明确说明：否则这里只是一个看不出是什么的灰块 -->

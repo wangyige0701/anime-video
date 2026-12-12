@@ -574,15 +574,19 @@ tooltip 使用实现 `Measurable` 的 `virtualTrigger`，位置来源于鼠标�
 
 ## 图片渲染
 
-列表与详情页的图片统一用 `components/common/AppImage.vue`，**不要再直接写 `el-image`**：它在 `el-image` 外面多了一层「显示图优化」——把原图先缩到「容器实测宽度 × DPR」再交给浏览器。卡片 183px、详情页海报 220px，而片库原图常是 1300–4000px，浏览器直接缩到 1/7 时降采样质量有限，细线与文字边缘出锯齿（用户报的「预览失真」）。
+列表与详情页的图片统一用 `components/common/AppImage.vue`，**不要再直接写 `el-image`**。它做两件事：
 
-- **`src` 永远是原图**：压缩结果只写进内部的 `displaySrc`；`preview` / `previewList` / `initialIndex` 交给 `el-image` 的预览层，点开看的是原图。
-- `compress` 是「是否允许压缩」的开关（默认开）；图标、远程图等场景显式关掉或继续用 `el-image`。跨域图没有 CORS 头，`fetch` 必然失败并退回原图——`CreateEntryDrawer` 的 Bangumi 封面因此仍用 `el-image`，不要接过来。
-- **先缩尺寸、再看质量**：目标尺寸按显示尺寸算，所以结果通常几十 KB，`500KB` 只是上限；不要为了「大一点」把目标调成固定 1600px，那等于把失真放回来。预算常量都在 `utils/imageCompress.ts` 的 `IMAGE_BUDGET`。
-- 压缩在**进入视口后**才触发（一屏几十张同时解码会连成长任务），并发 3，结果按 `src|目标宽度` 缓存在内存（刷新后重算）；压缩失败不报错、不阻塞，界面保持原图。
-- 纯逻辑（要不要压、压到多大）在 `planImageCompression()`，用例在 `test/web/image-compress.test.ts`；改预算必须同步改用例。
+1. **按显示尺寸压缩**：把原图缩到「容器实测宽度 × DPR」再交给浏览器。卡片 183px、详情页海报 220px，原图常是 1300–4000px，浏览器直接缩到 1/7 时降采样质量有限，细线与文字边缘出锯齿（用户报的「预览失真」）。
+2. **加载期流光占位**：半透明玻璃块 + 10° 斜向柔光扫过（Material / Spotify 骨架屏范式），只在进入视口后出现。
 
-压缩预算、竞态处理、缓存与已知限制见 [docs/modules/web/image-render.md](../docs/modules/web/image-render.md)。
+- **`src` 永远是原图**：压缩结果只写进内部 `displaySrc`；`preview` / `previewList` / `initialIndex` 交给 `el-image` 预览层，点开看的是原图。
+- **阈值由设置页控制**（设置 → 图片 → 压缩阈值，滑块 50–2000KB、默认 200KB、存本机 settings 表）。**超过阈值才压，结果不设体积上限**——体积由像素决定，目标尺寸按显示算自然收敛；为凑 KB 数降质量只会掉清晰度。
+- `compress` 是「是否允许压缩」的开关（默认开）。跨域图没有 CORS 头，`fetch` 必然失败并退回原图——`CreateEntryDrawer` 的 Bangumi 封面因此仍用 `el-image`。
+- **进入视口前 400px 就开始加载**（滚动快也不会看到空白），并发 3，结果按 `src|目标宽度|阈值` 缓存在内存；失败不报错、不阻塞。
+- **占位配色在主题里**（`themes.scss` 的 `shimmer-*`，白色蒙版，不要掺黑或掺主题色——前者是脏块、后者在亮背景主题上糊成一片）；节奏 `--shimmer-duration` 在 `assets/root.scss`；相位由 `utils/shimmer.ts` 按全局时钟计算，保证后出现的占位与正在跑的同相位。占位最少展示 300ms，避免一闪而过。
+- 纯逻辑（要不要压、压到多大、阈值归一化）在 `planImageCompression()` / `normalizeImageMinBytes()`，用例在 `test/web/image-compress.test.ts`、`test/web/image-settings.test.ts`；改预算或阈值范围必须同步改用例。
+
+实现细节、竞态与已知限制见 [docs/modules/web/image-render.md](../docs/modules/web/image-render.md)。
 
 ## Vue 组件规范
 

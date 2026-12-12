@@ -1,77 +1,91 @@
-# 图片渲染与展示图压缩
+# 图片渲染：按显示尺寸压缩 + 流光占位
 
 ## 1. 职责边界
 
 `components/common/AppImage.vue` 是列表与详情页共用的图片渲染件，替代直接使用 `el-image`：
 
-- **负责**：按容器实测宽度把原图缩到「显示尺寸 × DPR」再交给浏览器显示；点击预览时给出原图；预览列表、贴合方式、错误/占位插槽与 `el-image` 一致。
+- **负责**：进入视口后才加载；按容器实测宽度把原图缩到「显示尺寸 × DPR」再显示；加载期给出流光占位；点击预览时给出原图。
 - **不负责**：不改原图文件、不做服务端缩略图、不缓存到磁盘、不处理视频预览图（那是 `VideoPlayer` 的轨道）。
 
-`utils/imageCompress.ts` 是压缩规则与实现的唯一入口：预算常量、是否压缩的判定、画布重编码都在这里；组件只负责「什么时候压」与「把结果写回 `src`」。
+`utils/imageCompress.ts` 负责「要不要压、压到多大」与画布重编码；`utils/shimmer.ts` 只负责占位动画的相位；组件与 hook 只决定「什么时候开始」。
 
 ## 2. 状态与数据流
 
 ```text
 props.src（原图地址）
-   ├─ displaySrc 初值 = src            ← 先显示原图，不留空白
    └─ onMounted
-        ├─ compress=false → 结束
-        ├─ lazy=false    → 立即 upgrade()
-        └─ lazy=true     → IntersectionObserver（rootMargin 200px）→ upgrade()
+        ├─ lazy=false → begin()
+        └─ lazy=true  → IntersectionObserver（提前 400px）→ begin()
 
-upgrade(src)
-   ├─ host.clientWidth <= 0 → 返回，等 ResizeObserver 再调
-   ├─ compressImageForDisplay(src, { displayWidth })
+begin(src)
+   ├─ phase = 'loading'，占位动画上场（`--shimmer-phase` 按全局时钟算）
+   ├─ compressImageForDisplay(src, { displayWidth, minBytes })
    │     ├─ fetch(src, credentials: include, cache: force-cache)
-   │     ├─ blob.size <= 200KB → 返回 null（用原图）
-   │     ├─ createImageBitmap(blob) → planImageCompression()
-   │     ├─ createImageBitmap(blob, { resizeWidth, resizeQuality: 'high' })
-   │     ├─ canvas → toBlob(webp, 0.85…) 逐档降质量到 500KB 以内
+   │     ├─ blob.size <= minBytes → null（不压）
+   │     ├─ createImageBitmap → planImageCompression()
+   │     ├─ createImageBitmap(resizeQuality: 'high') → canvas → toBlob(webp, 0.85)
    │     └─ URL.createObjectURL(blob)
-   ├─ 结果无效 / 已卸载 / src 已变 → 丢弃
-   └─ displaySrc = objectURL            ← 只换显示层，预览列表仍是原图
+   ├─ displaySrc = 压缩结果或原图   → <img> 加载
+   └─ @load → 至少展示 300ms 后 phase = 'ready'（占位消失）
+        @error → phase = 'error'（el-image 默认「加载失败」）
 ```
 
-- 预览：`preview` 为真时把 `previewList`（缺省为 `[src]`）原样交给 `el-image` 的 `preview-src-list`，**永远指向原图**，与 `displaySrc` 无关。
-- 切换图片：`watch(src)` 立刻把 `displaySrc` 重置为新的原图，再重新压缩；旧结果按 `src !== options.src()` 丢弃。
-- 失败：`fetch` 被 CORS 拒绝、解码失败、画布不可用都返回 `null`，界面保持原图，不报错也不阻塞。
+- 加载前 `displaySrc` 是 1×1 透明 GIF，不是空串：el-image 会把空串写成 `<img src="">`，浏览器判定失败并渲染「加载失败」。
+- 预览：`preview` 为真时把 `previewList`（缺省为 `[src]`）原样交给 `el-image`，**永远指向原图**。
+- 切换图片：`watch(src)` 回到占位态并重新 `begin()`；旧结果按 `src !== loadingSrc` 丢弃。
+- 失败：CORS、解码、画布异常一律返回 `null`，退回原图；真正 404 由 el-image 的错误态表达。
 
-## 3. 关键约束
+## 3. 压缩规则
 
-预算常量在 `IMAGE_BUDGET`，改动等于改全站观感：
+阈值由设置页控制（设置 → 图片 → 压缩阈值，滑块 50KB–2000KB，步长 10KB，默认 200KB），存在本机 settings 表。
 
-| 常量                          | 值         | 依据                                                             |
-| ----------------------------- | ---------- | ---------------------------------------------------------------- |
-| `skipBytes`                   | 200KB      | 内容图的通用体积上限；低于它重编码只会掉质量                     |
-| `maxBytes`                    | 500KB      | 用户在意的上限（全宽大图的行业口径），超了继续降质量             |
-| `maxDpr`                      | 2          | 3x 屏多出来的像素肉眼分辨不出，只白占体积                        |
-| `maxSide`                     | 2048       | 防止超宽横幅把画布与内存撑爆                                     |
-| `minWidth`                    | 240        | 目标过小会在高分屏上糊；列表 183px / 手机详情 116px 都从这里兜底 |
-| `sizeTolerance`               | 1.25       | 原图比目标宽不到 25% 时不缩，避免为了十几 KB 掉尺寸              |
-| `startQuality` / `minQuality` | 0.85 / 0.7 | WebP 0.85 与 JPEG 0.9 视觉相当；低于 0.7 宁可保留原图            |
+| 项       | 取值                       | 说明                                                                         |
+| -------- | -------------------------- | ---------------------------------------------------------------------------- |
+| 阈值     | 50–2000KB，默认 200KB      | **超过才压**。50KB 下限是刻意的：不允许「什么都压」                          |
+| 结果体积 | **不设上限**               | 体积由像素决定；目标按显示尺寸算，结果自然收敛。为凑 KB 数降质量只会掉清晰度 |
+| 尺寸     | 显示宽度 × DPR，DPR 封顶 2 | 3x 屏多出的像素肉眼分辨不出                                                  |
+| 单边     | 240–2048                   | 下限防高分屏压糊，上限防超宽横幅撑爆画布                                     |
+| 尺寸容差 | 原图比目标宽 25% 以内不缩  | 400px 对 366px 只差 9%，为十几 KB 掉尺寸不值                                 |
+| 质量     | 固定 0.85                  | WebP 0.85 ≈ JPEG 0.9，75–85 区间的上沿                                       |
 
 其它约束：
 
-- **目标尺寸只看显示尺寸**：图显示 183px 就没有必要留 1366px——缩放比越大，浏览器降采样越容易出锯齿，这正是「预览失真」的来源。因此压缩结果通常只有几十 KB，500KB 是上限而不是目标值。
-- **体积超标但尺寸合适时走原尺寸重编码**（不缩小），只有真正超出 `sizeTolerance` 才改尺寸。
-- **并发 3**（`concurrency`）：解码 + 编码都在主线程，一屏几十张同时跑会连成几十毫秒的长任务。
-- **结果缓存按 `src|目标宽度`**：列表与详情页显示尺寸不同，各压一份；缓存上限 64 条，淘汰时 `revokeObjectURL`。缓存只在当前页面存活，刷新后重新压。
-- **不要给 `displaySrc` 写 `<img>` 以外的用途**：objectURL 由模块缓存持有，组件卸载不 revoke（可能被其它实例复用）。
-- 跨域图（Bangumi 远程封面）没有 CORS 头，`fetch` 必然失败并退回原图——`CreateEntryDrawer` 因此仍用 `el-image`，不要改成 `AppImage` 再期待它压缩。
+- **体积超标但尺寸合适时走原尺寸重编码**（不缩小），只有真正超出容差才改尺寸。
+- **并发 3**：解码 + 编码都在主线程，一屏几十张同时跑会连成几十毫秒的长任务。
+- **缓存键 `src|目标宽度|阈值`**：列表与详情页显示尺寸不同各压一份；阈值改了要让原来「判定为不压」的结果失效，所以阈值也进键。上限 64 条，淘汰时 `revokeObjectURL`。
+- 跨域图（Bangumi 远程封面）没有 CORS 头，`fetch` 必然失败并退回原图——`CreateEntryDrawer` 因此仍用 `el-image`。
 
-## 4. 扩展点与已知限制
+## 4. 流光占位
 
-- 新页面要用统一的图片显示，直接用 `<AppImage :src="…" fit="cover" />`；图标类、远程图等不需要压缩的场景显式 `:compress="false"`。
-- 多图轮播传 `preview` + `:preview-list` + `:initial-index`（见 `DetailImage.vue`）。
-- **DPR 变化不重算**：窗口从 1x 屏拖到 2x 屏而 CSS 宽度不变时，压缩图仍是 1x 分辨率，会略糊。要修得监听 `matchMedia('(resolution: …dppx)')`，目前没有实际场景，先不做。
-- **`DetailImageManage` 的缩略图仍是原生 `<img>`**：那是管理面板里的小方块，不参与预览，压缩收益低于接入成本。
-- 已知不覆盖：SVG（矢量无需压缩，但会走一遍 fetch 与解码）、动图（WebP 会保留首帧，压缩后失去动画）——片库里两类都少见，命中时按体积判断结果处理。
+用的成熟骨架屏范式（Material / Spotify 一脉）：**半透明玻璃块 + 斜向柔光扫过**。不是窄白条（在深块上像一道激光），也不是黑块（彩色页面上是一块脏斑）。
 
-## 5. 验证方式
+- **结构**：伪元素盖在 el-image 根上（不额外加 DOM、不改使用方布局），`inset: 0`。
+- **底色**：`rgba(#fff, 0.1)`（`shimmer-bg`）——页面底色的白色提亮，五个主题下都表现为「同色、稍亮」，不发黑。
+- **扫光**：`linear-gradient(100deg, …)`——**10° 倾角**，水平扫光看起来像一块板在平移，带角度才有光掠过表面的感觉。三段 `mid → highlight → mid`（0.13 / 0.17）让光带边缘柔和，没有硬边。
+- **尺寸**：`background-size: 250%`，光带约覆盖 85% 容器宽，行经时是一整段柔光而非一条线。
+- **节奏**：`--shimmer-duration` 在 `assets/root.scss`，1.8s 一道；再快会闪、再慢像静止。
+- **只在视口内可见**：观察器提前 400px 开始加载，滚动快的用户进到眼前时动画已经在跑，而不是刚插入。
+- **最短展示 300ms**：本地图几十毫秒就加载完，不托底会闪一下就没——比没有动画更难受。
+- **相位一致**：CSS 拿不到「已经流逝的时间」，`utils/shimmer.ts` 用全局零点算出负 `animation-delay` 写到 `--shimmer-phase`，所有占位对齐到同一条时间轴；五主题实测同一屏 13 个占位相位差 < 5ms。
+- **轮廓**：1px 内描边 `rgba(#fff, 0.07)`。底色是白蒙版，深海蓝这类亮背景主题上块面很淡，没有描边看不出图片位。
+- 类名是 `is-shimmering`，不能叫 `is-loading`：el-image 自己也用 `is-loading` 标记内部加载态，同名会让占位在未进入视口时就冒出来。
 
-- `pnpm exec vitest run test/web/image-compress.test.ts`：预算与尺寸规则（7 例）。
+配色变量 `shimmer-bg` / `shimmer-mid` / `shimmer-highlight` 定义在 `themes.scss`（虽然五套主题当前取同一组白蒙版，但按规范放在主题里，将来做主题专属调色只改一处）。
+
+## 5. 扩展点与已知限制
+
+- 新页面统一用 `<AppImage :src="…" fit="cover" />`；图标、远程图等不需要压缩的场景 `:compress="false"`。
+- 多图轮播传 `preview` + `:preview-list` + `:initial-index`（见 `DetailImage.vue`）；详情页把 `:lazy` 关掉，否则轮播切到视口外的图会先空一下。
+- **DPR 变化不重算**：窗口从 1x 屏拖到 2x 屏而 CSS 宽度不变时，压缩图仍是 1x 分辨率，会略糊。
+- `DetailImageManage` 的缩略图仍是原生 `<img>`，不参与预览，未接入。
+- SVG 会走一遍 fetch 与解码；动图（GIF）压缩后只剩首帧，片库里两类都少见。
+
+## 6. 验证方式
+
+- `pnpm exec vitest run test/web/image-compress.test.ts test/web/image-settings.test.ts`：预算、阈值归一化、上下限与步长。
 - 浏览器实测（Edge + `playwright-core`，服务端与 `pnpm web dev` 同时跑）：
-    - 首页大图卡片：`img.currentSrc` 变为 `blob:`、`naturalWidth ≈ 容器宽 × 2`；
-    - 体积小于 200KB 的 400px 图保持 `http://…/image/…` 原地址（未压缩）；
-    - 详情页点击海报：`.el-image-viewer__img` 的 `naturalWidth` 等于原图像素，证明预览用的是原图；
-    - 控制台无 `pageerror`，卡片尺寸与改动前一致。
+    - 首屏只有视口附近 10 张加载，其余停在 1×1 占位（懒加载生效）；
+    - 滚动后新图 `is-shimmering` 出现，1s 内消失；
+    - 阈值设 500KB：441KB 的原图不再压缩（全站 blob 数 0）；设 60KB：同一张图被压缩；
+    - 详情页点击海报：`.el-image-viewer__img` 的 `naturalWidth` 等于原图像素；
+    - 控制台无 `pageerror`，卡片尺寸不随加载变化。

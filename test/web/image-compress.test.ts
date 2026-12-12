@@ -47,7 +47,7 @@ describe('planImageCompression', () => {
 	it('小于体积预算的图不压', () => {
 		// 体积在预算内、尺寸也和目标接近（400px 对 366px，差 9%）
 		const plan = planImageCompression({
-			bytes: IMAGE_BUDGET.skipBytes - 1,
+			bytes: IMAGE_BUDGET.defaultMinBytes - 1,
 			naturalWidth: 400,
 			naturalHeight: 560,
 			displayWidth: 183,
@@ -58,7 +58,7 @@ describe('planImageCompression', () => {
 
 	it('体积刚好到预算就开始压（边界含等于之上）', () => {
 		const plan = planImageCompression({
-			bytes: IMAGE_BUDGET.skipBytes + 1,
+			bytes: IMAGE_BUDGET.defaultMinBytes + 1,
 			naturalWidth: 400,
 			naturalHeight: 560,
 			displayWidth: 183,
@@ -68,6 +68,18 @@ describe('planImageCompression', () => {
 		// 原图比目标窄：不放大，只重编码
 		expect(plan.width).toBe(400);
 		expect(plan.height).toBe(560);
+	});
+
+	it('体积阈值可由设置页覆盖：调高后同一张图不再压', () => {
+		const image = {
+			bytes: 300 * 1024,
+			naturalWidth: 400,
+			naturalHeight: 560,
+			displayWidth: 183,
+			devicePixelRatio: 2,
+		};
+		expect(planImageCompression(image).needed).toBe(true);
+		expect(planImageCompression({ ...image, minBytes: 1024 * 1024 }).needed).toBe(false);
 	});
 
 	it('尺寸远大于目标时即使体积小也压（失真来自尺寸，不是体积）', () => {

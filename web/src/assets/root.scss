@@ -28,6 +28,35 @@ html:root {
 	--el-color-primary-dark-2: #{map.get(token.$theme, 'd-2')};
 }
 
+/**
+ * 图片占位的流光动画。
+ *
+ * 节奏在全局定义（`--shimmer-duration`），两档白色蒙版在主题里（`themes.scss` 的
+ * `shimmer-*`，将来按主题微调也能改一处）；组件（`AppImage`）只引用变量。
+ * 相位不在这里给——CSS 拿不到「已经流逝的时间」，由 `utils/shimmer.ts` 按全局时钟
+ * 写入 `--shimmer-phase`，保证后出现的占位与正在跑的那几块同相位。
+ */
+html:root {
+	/* 一道光扫过占位宽度的节奏：1.8s 接近 Material 骨架屏的观感，太快会闪、太慢像静止 */
+	--shimmer-duration: 1.8s;
+}
+
+/**
+ * 斜向扫光。
+ *
+ * 渐变本身带 10° 倾角（`100deg`），从右上方扫向左下方——水平扫光看着像「一块板在平移」，
+ * 带角度才有「光从表面掠过」的感觉。
+ */
+@keyframes image-shimmer {
+	from {
+		background-position: 150% 0;
+	}
+
+	to {
+		background-position: -50% 0;
+	}
+}
+
 ::selection {
 	background: map.get(token.$theme, 'l-6');
 	color: map.get(token.$theme, 'd-3');

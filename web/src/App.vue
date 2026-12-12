@@ -51,6 +51,7 @@ import { useDeviceStore } from './stores/device';
 import { routeNameOf, runCreateEntry, useCreateEntryActionState } from '@/utils/createEntryRegistry';
 import { endReachedEmitter } from './events/end-reached';
 import { useThemeStore } from './stores/theme';
+import { useImageSettingsStore } from './stores/imageSettings';
 import { useSystemStore } from './stores/system';
 import { routeLoading } from './router/loading';
 import { setScrollTarget } from './router/scroll';
@@ -214,7 +215,8 @@ onBeforeMount(async () => {
 		return;
 	}
 	systemStore.start();
-	await videoStore.initialize();
+	// 图片压缩阈值要先于首屏渲染读出来，否则第一屏会按默认阈值多压或少压几张
+	await Promise.all([videoStore.initialize(), useImageSettingsStore().initialize()]);
 });
 
 onBeforeUnmount(() => {

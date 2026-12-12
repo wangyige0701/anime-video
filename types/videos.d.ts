@@ -180,8 +180,13 @@ export interface ImagePruneJob {
 	state: 'running' | 'done';
 	total: number;
 	done: number;
-	/** 已删除的引用名 */
-	deleted: string[];
+	/**
+	 * 已删除的项：系列 id + `.img/` 引用名。
+	 *
+	 * 不能只回文件名——不同系列可以有同名文件，前端按名字摘行会把另一系列的
+	 * 同名列也一起删掉，`total` 也会多减。
+	 */
+	deleted: Array<{ seriesId: string; name: string }>;
 	/** 跳过项与原因（期间被引用、文件已不在、刚创建……） */
 	failed: Array<{ seriesId: string; name: string; message: string }>;
 }

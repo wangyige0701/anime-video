@@ -68,4 +68,4 @@ docs/modules/
 | web    | [image-render.md](web/image-render.md)               | 图片渲染件：canvas 压缩预算、固定目标宽度、预览原图与缓存/并发边界         |
 | web    | [search.md](web/search.md)                           | 搜索结果页：路径参数、跳转时的 push/replace 规则、卡片复用                 |
 | web    | [series-merge.md](web/series-merge.md)               | 首页系列合并：拖拽四阶段、`mergedIds` 单一数据源、叠层上限与季拼接         |
-| server | [image-prune.md](server/image-prune.md)              | 零引用图片清理：扫描口径、三条安全边界、后台任务进度与 `@AdminOnly` 授权   |
+| server | [image-prune.md](server/image-prune.md)              | 零引用图片清理：扫描口径、四条安全边界、后台任务进度与 `@AdminOnly` 授权   |

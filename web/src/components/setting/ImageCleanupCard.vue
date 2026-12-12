@@ -3,7 +3,8 @@
 		<div class="toolbar">
 			<p class="summary">{{ summary }}</p>
 			<div class="actions">
-				<el-button size="small" :loading="scanning" @click="runScan">扫描</el-button>
+				<!-- 清理进行中不允许重新扫描：扫描会清空当前任务，进度条就断了 -->
+				<el-button size="small" :loading="scanning" :disabled="pruning" @click="runScan">扫描</el-button>
 				<el-button v-if="prunable.length" size="small" type="danger" :loading="pruning" @click="startPrune">
 					删除 {{ prunable.length }} 个文件
 				</el-button>
@@ -39,7 +40,7 @@
 			<p class="result-title">跳过 {{ job.failed.length }} 个：</p>
 			<ul class="result-list">
 				<li v-for="(item, index) in job.failed" :key="index">
-					<span class="result-name">{{ shortName(item.name) || item.seriesId }}</span>
+					<span class="result-name">{{ shortName(item.name) || item.seriesId || '清理任务' }}</span>
 					<span class="result-reason">{{ item.message }}</span>
 				</li>
 			</ul>
@@ -53,6 +54,7 @@ import type { ImagePruneItem, ImagePruneJob, ImagePruneScan } from '~types/video
 import { getPruneJob, pruneUnusedImages, scanUnusedImages } from '@/api/imagePrune';
 import { confirmDialog } from '@/utils/dialog/confirm';
 import { formatFileSize, formatMoment } from '@/utils/format';
+import { applyPruneResult } from '@/utils/imagePrune';
 import SettingSection from './SettingSection.vue';
 
 /**
@@ -85,7 +87,11 @@ const summary = computed(() => {
 	}
 	const { total, referenced } = result.value;
 	if (!items.value.length) {
-		return `共 ${total} 张图片，全部都有引用，没有可清理的。`;
+		// 清单空有两种原因：本来就没有零引用（全部有引用），或上一次清理把它们删掉了。
+		// 后者再说「全部都有引用」就是错的——`total` 已经把删掉的数量减去。
+		return referenced >= total
+			? `共 ${total} 张图片，全部都有引用，没有可清理的。`
+			: `共 ${total} 张图片，${referenced} 张被引用，没有待清理的。`;
 	}
 	return `共 ${total} 张图片，${referenced} 张被引用；零引用 ${items.value.length} 张（可删除 ${prunable.value.length} 张，${formatFileSize(result.value.unusedBytes)}）。`;
 });
@@ -174,13 +180,9 @@ function watchJob(jobId: string) {
 			}
 			pruning.value = false;
 			pollTimer = null;
-			// 删除结果落定：把已删掉的项从清单里摘掉，剩下的（被跳过）保留给人看
-			const removed = new Set(snapshot.deleted.map((name) => name));
+			// 删除结果落定：已删项从清单、总数与可释放体积里一起摘掉
 			if (result.value) {
-				result.value = {
-					...result.value,
-					items: result.value.items.filter((item) => !removed.has(item.name)),
-				};
+				result.value = applyPruneResult(result.value, snapshot.deleted);
 			}
 			const skipped = snapshot.failed.length;
 			ElMessage.success(
@@ -191,7 +193,10 @@ function watchJob(jobId: string) {
 		} catch (error) {
 			pruning.value = false;
 			stopPolling();
-			ElMessage.error(`读取清理进度失败：${(error as Error).message}`);
+			// 任务查询失败（过期 / 网络）不能让进度条永远停在「正在删除…」：
+			// 清掉快照，提示重新扫描拿到真实结果。
+			job.value = null;
+			ElMessage.error(`读取清理进度失败，请重新扫描确认结果：${(error as Error).message}`);
 		}
 	};
 	pollTimer = window.setTimeout(tick, 250);

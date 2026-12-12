@@ -15,6 +15,9 @@ import { Series, isImageReference } from '~server/data/series';
  * 1. **只删 `.img/` 的直接子文件**：文件名来自 `Series.getImageLibrary()`（它已经过滤了
  *    点开头的临时文件、非图片扩展名与子目录），删除前再走一次 `isImageReference()`，
  *    并把真实路径与系列目录做前缀复核——接口不接受客户端给的任意路径。
+ *    另外要求 `.img` 本身是**真实目录**（`lstat` 不是链接）：它一旦被换成指向另一个
+ *    系列或库外的 Junction/符号链接，`getImageLibrary()` 列出来的就是别人的文件，
+ *    而按路径前缀是看不出来的。
  * 2. **删除前重新取一次引用关系**：扫描到确认之间用户可能刚好把这张图绑进图集，
  *    按扫描时的结论删就等于删掉一张正在用的图。逐项复核，被引用的一律跳过并记为失败原因。
  * 3. **十分钟内新建的文件不动**：上传/同步是「先落文件、再写图集」两步，中间有一个很短的
@@ -28,6 +31,24 @@ const PROTECT_MS = 10 * 60 * 1000;
 /** 清理任务在内存里保留多久；到点后前端再查就是 404，重新扫一次即可 */
 const JOB_TTL_MS = 30 * 60 * 1000;
 
+/**
+ * `.img` 是否仍是一个真实目录（而不是指向别处的链接）。
+ *
+ * 删除前的边界不能只比字符串：`getImageLibrary()` 枚举的是目录**内容**，`.img` 一旦被
+ * 换成指向另一个系列或库外的 Junction/符号链接（同步工具误建、用户手工换过），
+ * 列出来的就是**别人的**文件，而拼出来的路径仍然以「本系列目录/.img」开头。
+ * `lstat` 不跟随链接，能把这种情况直接挡掉；目录不存在也返回 false，调用方在此之前
+ * 已经按「文件不存在」处理过，不会被误报成越界。
+ */
+export async function hasRealImageDirectory(directory: string): Promise<boolean> {
+	try {
+		const stats = await fs.lstat(path.join(directory, '.img'));
+		return stats.isDirectory() && !stats.isSymbolicLink();
+	} catch {
+		return false;
+	}
+}
+
 interface ScanEntry extends ImagePruneItem {
 	/** 绝对路径，只在服务端使用 */
 	absolute: string;
@@ -38,7 +59,8 @@ interface JobStore {
 	state: ImagePruneJob['state'];
 	total: number;
 	done: number;
-	deleted: string[];
+	/** 已删项必须带 `seriesId`：不同系列可以有同名文件（都叫 `.img/cover.jpg`） */
+	deleted: Array<{ seriesId: string; name: string }>;
 	failed: Array<{ seriesId: string; name: string; message: string }>;
 	startedAt: number;
 	finishedAt: number | null;
@@ -196,6 +218,8 @@ async function runPrune(job: JobStore, items: Array<{ seriesId: string; name: st
 		const library = await series.getImageLibrary();
 		const byName = new Map(library.map((file) => [file.name, file]));
 		const directory = series.getDirectory();
+		// `.img` 是链接时列出来的可能是别的目录的文件：这个系列一项都不删
+		const imageDirectoryIsReal = await hasRealImageDirectory(directory);
 		for (const item of list) {
 			job.done += 1;
 			const file = byName.get(item.name);
@@ -205,6 +229,10 @@ async function runPrune(job: JobStore, items: Array<{ seriesId: string; name: st
 			}
 			if (file.usedBySeries || file.usedBySeasons.length > 0) {
 				job.failed.push({ seriesId, name: item.name, message: '已被图集引用，保留' });
+				continue;
+			}
+			if (!imageDirectoryIsReal) {
+				job.failed.push({ seriesId, name: item.name, message: '图片目录不是真实目录（可能是链接），已跳过' });
 				continue;
 			}
 			if (!isImageReference(item.name)) {
@@ -224,7 +252,7 @@ async function runPrune(job: JobStore, items: Array<{ seriesId: string; name: st
 					continue;
 				}
 				await fs.unlink(absolute);
-				job.deleted.push(item.name);
+				job.deleted.push({ seriesId, name: item.name });
 			} catch (error) {
 				job.failed.push({ seriesId, name: item.name, message: (error as Error).message });
 			}

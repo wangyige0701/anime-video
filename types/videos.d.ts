@@ -141,6 +141,52 @@ export interface SeriesImageFile {
 }
 
 /**
+ * 一张零引用图片（`GET /data/images/unused`）。
+ *
+ * 「零引用」= 系列图集与所有季图集都没提到它。删除入口只接受这份清单里的条目，
+ * 服务端会按系列 id + 引用名逐项复核，客户端给不出任意路径。
+ */
+export interface ImagePruneItem {
+	seriesId: string;
+	/** 系列标题（列表按它分组，比目录名可读） */
+	seriesTitle: string;
+	/** `.img/<文件名>` */
+	name: string;
+	size: number;
+	/** 文件修改时间（毫秒时间戳） */
+	modifiedAt: number;
+	/**
+	 * 十分钟内新建：可能是「先落文件、再写图集」的中间态，只展示不删除。
+	 */
+	protected: boolean;
+}
+
+/** 零引用图片扫描结果 */
+export interface ImagePruneScan {
+	/** 扫描时间（毫秒时间戳） */
+	scannedAt: number;
+	/** `.img` 里的图片总数 */
+	total: number;
+	/** 其中被引用的数量 */
+	referenced: number;
+	/** 可清理项的总字节数（不含 `protected`） */
+	unusedBytes: number;
+	items: ImagePruneItem[];
+}
+
+/** 一次清理任务的过程快照（`GET /data/images/unused/prune/:jobId`） */
+export interface ImagePruneJob {
+	id: string;
+	state: 'running' | 'done';
+	total: number;
+	done: number;
+	/** 已删除的引用名 */
+	deleted: string[];
+	/** 跳过项与原因（期间被引用、文件已不在、刚创建……） */
+	failed: Array<{ seriesId: string; name: string; message: string }>;
+}
+
+/**
  * 列表接口的一项：系列摘要 + 轻量季摘要。
  *
  * 季摘要字段**刻意不叫 `seasons`**：详情 DTO 的 `seasons` 是完整季（含 episodes），

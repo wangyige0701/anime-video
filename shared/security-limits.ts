@@ -41,6 +41,13 @@ export const RATE_LIMITS = {
 	sourceSearch: 40,
 	/** 按 Bangumi 条目补空集占位（要拉条目剧集，一次新建季会自动触发一次） */
 	seasonSlots: 30,
+	/**
+	 * 零引用图片清理。
+	 *
+	 * 一次扫描 + 一次确认是正常节奏；留 6 次是为了容错（扫描后改了图集、需要重来一遍）。
+	 * 删除本身会写盘，不能被脚本刷成高频 IO。
+	 */
+	imagePrune: 6,
 } as const;
 
 export type RateAction = keyof typeof RATE_LIMITS;
@@ -55,4 +62,5 @@ export const RATE_ACTION_LABELS: Record<RateAction, string> = {
 	downloadTask: '创建下载任务',
 	sourceSearch: '搜索资源',
 	seasonSlots: '补齐空集占位',
+	imagePrune: '清理图片',
 };

@@ -11,6 +11,22 @@ export function formatBytes(bytes: number) {
 	return `${(bytes / gib).toFixed(1)} GB`;
 }
 
+/**
+ * 文件体积 → `12 KB` / `1.4 MB`。
+ *
+ * 与 `formatBytes` 分开：那个是给内存总量用的（只出 GB，一块 20KB 的图片会显示成
+ * 「0.0 GB」）。这里按最常见的量级选单位，图片清理列表才有可读数字。
+ */
+export function formatFileSize(bytes: number) {
+	if (!Number.isFinite(bytes) || bytes <= 0) {
+		return '0 KB';
+	}
+	if (bytes < 1024 * 1024) {
+		return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+	}
+	return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 export function normalizePercentage(value: number) {
 	return Math.min(Math.max(value, 0), 100);
 }

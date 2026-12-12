@@ -33,14 +33,15 @@ export const IMAGE_BUDGET = {
 	/** 目标宽度下限：图标级尺寸被压到 80px 以下会在高分屏上糊 */
 	minWidth: 240,
 	/**
-	 * 目标宽度阶梯。
+	 * 海报基准显示宽度。
 	 *
-	 * 按显示尺寸算出精确宽度再压，会让「同一张封面」在列表（183px）和详情页（220px）
-	 * 落成两份不同的 blob、解码两份像素。往上取到最近一档，两块就共用同一个 blob
-	 * （2.5x 下 457 与 550 都落到 560），列表点进详情命中同一份。
-	 * 代价是容器没用满整档时多出一点像素，远小于多压一份的开销。
+	 * 目标宽度 = 它 × 清晰度倍数，**不取容器实测宽度**。AppImage 只服务海报：
+	 * 首页卡片 183px、详情页 220px，两处相差 20%。若各按自己的宽度算档位，
+	 * 一旦倍数把两者分到不同档（3x 下 549 与 660 → 560 与 720），同一张原图就会被
+	 * 编码两次、留下两份 blob。按最宽的一处（220）固定，全站同一张图只有一份；
+	 * 小容器用大一点的图只是多几十 KB，比多一份 blob 划算。
 	 */
-	widthSteps: [240, 320, 440, 560, 720, 960, 1280, 1600, 2048],
+	posterWidth: 220,
 	/**
 	 * 原图宽度超过目标的这个倍数才值得缩放。
 	 *
@@ -60,10 +61,8 @@ export interface CompressionPlanInput {
 	/** 原图像素尺寸 */
 	naturalWidth: number;
 	naturalHeight: number;
-	/** 容器 CSS 宽度（页面实际显示宽度） */
-	displayWidth: number;
-	/** 清晰度倍数：目标宽度 = 显示宽度 × 它；缺省 `IMAGE_BUDGET.defaultPixelRatio` */
-	pixelRatio?: number;
+	/** 目标宽度（像素）：已由 `displayTargetWidth()` 算出并入档 */
+	targetWidth: number;
 	/** 体积阈值：低于它不压；缺省用 `IMAGE_BUDGET.defaultMinBytes`（设置页可改） */
 	minBytes?: number;
 }
@@ -77,13 +76,21 @@ export interface CompressionPlan {
 }
 
 /**
- * 把任意目标宽度对齐到阶梯上（向上取整档，夹在 `[minWidth, maxSide]`）。
+ * 展示图的目标宽度：海报基准宽 × 清晰度倍数。
  *
- * 纯函数，缓存键与缩放尺寸都用它：同一档 = 同一份 blob。
+ * 纯函数，全站唯一来源。**与容器实测宽度无关**是刻意的：列表卡片 183px 与详情页海报
+ * 220px 若各算各的，倍数一变就会差出一档（3x 下 549 与 660），同一张原图被编码两次、
+ * 生成两份 blob。固定基准后，同一张图在任何位置都是同一个目标宽度，只压一次。
+ *
+ * 不做「档位对齐」：目标来自设置而不是容器，同一档设置下本来就是同一个值（2.5x → 550），
+ * 再加一层阶梯只会把 550 抬到 560——多出像素、多出体积，换不来任何一致性。
  */
-export function bucketImageWidth(width: number) {
-	const clamped = Math.min(IMAGE_BUDGET.maxSide, Math.max(IMAGE_BUDGET.minWidth, Math.round(width)));
-	return IMAGE_BUDGET.widthSteps.find((step) => step >= clamped) ?? IMAGE_BUDGET.maxSide;
+export function displayTargetWidth(pixelRatio: number = IMAGE_BUDGET.defaultPixelRatio) {
+	const ratio = Math.min(IMAGE_BUDGET.maxPixelRatio, Math.max(IMAGE_BUDGET.minPixelRatio, pixelRatio));
+	return Math.min(
+		IMAGE_BUDGET.maxSide,
+		Math.max(IMAGE_BUDGET.minWidth, Math.round(IMAGE_BUDGET.posterWidth * ratio)),
+	);
 }
 
 /**
@@ -95,17 +102,14 @@ export function planImageCompression({
 	bytes,
 	naturalWidth,
 	naturalHeight,
-	displayWidth,
-	pixelRatio = IMAGE_BUDGET.defaultPixelRatio,
+	targetWidth,
 	minBytes = IMAGE_BUDGET.defaultMinBytes,
 }: CompressionPlanInput): CompressionPlan {
 	const natural = { width: naturalWidth, height: naturalHeight };
 	// 尺寸还没测出来（隐藏容器、首帧）或图本身就是坏的：先不碰它
-	if (naturalWidth <= 0 || naturalHeight <= 0 || displayWidth <= 0) {
+	if (naturalWidth <= 0 || naturalHeight <= 0 || targetWidth <= 0) {
 		return { needed: false, ...natural };
 	}
-	const ratio = Math.min(IMAGE_BUDGET.maxPixelRatio, Math.max(IMAGE_BUDGET.minPixelRatio, pixelRatio));
-	const targetWidth = bucketImageWidth(displayWidth * ratio);
 	// 原图只比目标宽一点点时重编码没有任何可感知收益
 	const oversized = naturalWidth > targetWidth * IMAGE_BUDGET.sizeTolerance;
 	const heavy = bytes > minBytes;
@@ -144,7 +148,12 @@ interface CacheEntry {
 	value: DisplayImage | null;
 }
 
-/** 同一张图在同一目标尺寸下只处理一次：列表滚上滚下、详情页来回切都会命中 */
+/**
+ * 每个原图地址只保留**一份**展示版本。
+ *
+ * 键里不再带目标宽度：目标由 `displayTargetWidth()` 统一算出（基准宽 × 倍数），
+ * 任何位置问同一张图都是同一个尺寸，所以「原图 + 设置」就足以定位唯一一份。
+ */
 const cache = new Map<string, CacheEntry>();
 
 /**
@@ -171,15 +180,25 @@ function sourceUrlOf(src: string, blob: Blob) {
 	return url;
 }
 
-/** 缓存键：同键 = 同一份 blob。目标宽度已对齐阶梯，列表与详情页才会共用 */
-function cacheKey(src: string, targetWidth: number, minBytes: number) {
-	return `${src}|${targetWidth}|${minBytes}`;
+/**
+ * 缓存键：原图 + 当前设置。
+ *
+ * 不再带目标宽度——宽度由「同一张图只升不降」的规则决定（见 `compressImageForDisplay`）。
+ * 设置进键：改了倍数或阈值，旧结果必须失效重判。
+ */
+function cacheKey(src: string, minBytes: number, pixelRatio: number) {
+	return `${src}|${minBytes}|${pixelRatio}`;
 }
 
-/** 目标宽度：显示宽度 × 清晰度倍数（1–4），再对齐到阶梯 */
-function targetWidthOf(displayWidth: number, pixelRatio: number) {
-	const ratio = Math.min(IMAGE_BUDGET.maxPixelRatio, Math.max(IMAGE_BUDGET.minPixelRatio, pixelRatio));
-	return bucketImageWidth(displayWidth * ratio);
+/**
+ * 丢掉全部压好的展示版本。
+ *
+ * 设置改动后旧结果没有意义：不清掉的话，每一档倍数都会在内存里留一整份（每张几十到几百 KB）。
+ * **只清引用、不调 `revokeObjectURL`**：可能还有 `<img>` 正显示着这些地址，撤销会让它立即变成
+ * 加载失败；交还给 GC 是最安全的收尾。
+ */
+export function clearDisplayCache() {
+	cache.clear();
 }
 
 let running = 0;
@@ -210,17 +229,23 @@ function remember(key: string, promise: Promise<DisplayImage | null>) {
 	return promise;
 }
 
-/** 目标尺寸与阈值的组合下，这份展示版本是不是已经就绪（同步、不触发处理） */
+/**
+ * 已经就绪的那一份展示版本（同步、不触发处理）。
+ *
+ * 不再按容器宽度过滤：手上这份哪怕比容器需要的像素少（列表先压了 560，详情页要 720），
+ * 也先挂上去，避免「明明有图还要闪一次占位」；尺寸不够由 `compressImageForDisplay`
+ * 在后台升级并替换，地址变了再换掉 `<img>`。
+ */
 export function peekDisplayImage(
 	src: string,
-	options: { displayWidth: number; pixelRatio?: number; minBytes?: number },
+	options: { pixelRatio?: number; minBytes?: number } = {},
 ): DisplayImage | null {
-	if (!src || options.displayWidth <= 0) {
+	if (!src) {
 		return null;
 	}
 	const minBytes = options.minBytes ?? IMAGE_BUDGET.defaultMinBytes;
 	const pixelRatio = options.pixelRatio ?? IMAGE_BUDGET.defaultPixelRatio;
-	return cache.get(cacheKey(src, targetWidthOf(options.displayWidth, pixelRatio), minBytes))?.value ?? null;
+	return cache.get(cacheKey(src, minBytes, pixelRatio))?.value ?? null;
 }
 
 /** 检测浏览器支持哪种画布编码格式：WebP 同观感小 25–35%，不支持时才退回 JPEG */
@@ -245,10 +270,15 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
 
 /** 原图直出：包一层 objectURL，避免 `<img>` 再请求一次 */
 function originalImage(src: string, source: Blob): DisplayImage {
-	return { url: sourceUrlOf(src, source), bytes: source.size, originalBytes: source.size, compressed: false };
+	return {
+		url: sourceUrlOf(src, source),
+		bytes: source.size,
+		originalBytes: source.size,
+		compressed: false,
+	};
 }
 
-async function runCompression(src: string, displayWidth: number, pixelRatio: number, minBytes: number) {
+async function runCompression(src: string, targetWidth: number, minBytes: number) {
 	const response = await fetch(src, { credentials: 'include', cache: 'force-cache' });
 	if (!response.ok) {
 		return null;
@@ -264,8 +294,7 @@ async function runCompression(src: string, displayWidth: number, pixelRatio: num
 			bytes: source.size,
 			naturalWidth: bitmap.width,
 			naturalHeight: bitmap.height,
-			displayWidth,
-			pixelRatio,
+			targetWidth,
 			minBytes,
 		});
 		if (!plan.needed) {
@@ -319,26 +348,29 @@ async function runCompression(src: string, displayWidth: number, pixelRatio: num
  * 返回 `null` 只代表「拿不到可用字节」（跨域、404、fetch 抛错），调用方继续用原始 URL。
  * 体积在阈值以下、尺寸已经合适、编码失败这些情况都会返回**原图的 objectURL**，
  * 而不是 null——这样 `<img>` 不会为同一张图再发一次请求。
+ *
+ * 目标尺寸只由 `displayTargetWidth()` 决定（基准宽 × 倍数），与调用方容器无关；
+ * 因此同一张原图在同一档设置下**只会有一份 blob**。列表点进详情、详情回列表都命中它。
  */
 export function compressImageForDisplay(
 	src: string,
-	options: { displayWidth: number; pixelRatio?: number; minBytes?: number },
+	options: { pixelRatio?: number; minBytes?: number } = {},
 ): Promise<DisplayImage | null> {
 	if (!src) {
 		return Promise.resolve(null);
 	}
 	const minBytes = options.minBytes ?? IMAGE_BUDGET.defaultMinBytes;
 	const pixelRatio = options.pixelRatio ?? IMAGE_BUDGET.defaultPixelRatio;
-	// 阈值与倍数都进缓存键：设置页改过之后，原来的结果必须失效重判
-	const key = cacheKey(src, targetWidthOf(options.displayWidth, pixelRatio), minBytes);
+	const key = cacheKey(src, minBytes, pixelRatio);
 	const cached = cache.get(key);
 	if (cached) {
 		return cached.promise;
 	}
+	const targetWidth = displayTargetWidth(pixelRatio);
 	const promise = (async () => {
 		await acquire();
 		try {
-			return await runCompression(src, options.displayWidth, pixelRatio, minBytes);
+			return await runCompression(src, targetWidth, minBytes);
 		} catch {
 			// 跨域图（例如 Bangumi 远程封面）没有 CORS 头，fetch 会直接失败：
 			// 这类图退回原图，不弹错、不阻塞

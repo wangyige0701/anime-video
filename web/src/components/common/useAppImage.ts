@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useImageSettingsStore } from '@/stores/imageSettings';
 import { compressImageForDisplay, peekDisplayImage } from '@/utils/imageCompress';
 import { shimmerPhase } from '@/utils/shimmer';
@@ -6,11 +6,13 @@ import { shimmerPhase } from '@/utils/shimmer';
 /**
  * `AppImage` 的状态与资源管理。
  *
- * 组件只负责模板；观察器、异步压缩与清理责任都收在这里（规范要求 hook 明确资源所有权）：
+ * 组件只负责模板；观察器、异步压缩与设置变化的响应都收在这里（规范要求 hook 明确资源所有权）：
  *
  * - `IntersectionObserver`：进入视口前 400px 就开始加载，滚动快的用户滑到眼前时动画
  *   已经在跑（而不是刚插入、连一次扫光都没看到）；
- * - `ResizeObserver`：容器宽度变化（窗口缩放、响应式断点）时按新尺寸重算；
+ * - **不按容器宽度重算**：目标尺寸由 `displayTargetWidth()` 统一给出（海报基准宽 × 倍数），
+ *   容器缩放只影响 CSS 显示，图片本身仍是同一份 blob；
+ * - 设置改动（清晰度倍数 / 阈值）：首页被 keep-alive 缓存，`onActivated` 时按新设置重压；
  * - 异步压缩的竞态：拿到结果时 `src` 已经变了，就不能再往界面上写。
  *
  * 加载状态分四档，占位动画只在 `loading` 时出现：
@@ -93,8 +95,6 @@ export function useAppImage(options: AppImageOptions) {
 	let loadingStartedAt = 0;
 	let readyTimer: number | null = null;
 	let intersectionObserver: IntersectionObserver | null = null;
-	let resizeObserver: ResizeObserver | null = null;
-	let resizeTimer: number | null = null;
 
 	function element() {
 		return options.element();
@@ -111,26 +111,25 @@ export function useAppImage(options: AppImageOptions) {
 	 * 开始加载一张图。
 	 *
 	 * 先亮占位动画，压缩完成后把地址交给 `<img>`，由 `onLoad` / `onError` 收尾。
-	 * 压缩返回 `null` 表示「不需要压」，这时直接用原图。
+	 * 压缩返回 `null` 表示「拿不到字节」，这时直接用原图。
 	 *
 	 * 已经压过的图（列表点进详情、同一张图再挂载）直接从缓存里取 URL，跳过占位动画——
 	 * 挂载 blob 只要几毫秒，这时再闪一下流光反而更突兀。
 	 */
-	async function begin(src: string) {
+	async function begin(src: string, flags: { force?: boolean } = {}) {
 		if (!src) {
 			// 没有封面就是空块，不是错误：容器底色已经表达得很清楚
 			phase.value = 'idle';
 			return;
 		}
+		// 设置改过：上一次的成果不能算数，要走一遍完整流程
+		if (flags.force) {
+			warmSrc = '';
+		}
 		loadingSrc = src;
 		loadingStartedAt = performance.now();
-		const host = element();
-		const width = host?.clientWidth ?? 0;
 		const { minBytes, pixelRatio } = imageSettings;
-		const warm =
-			options.compress() && width > 0
-				? peekDisplayImage(src, { displayWidth: width, minBytes, pixelRatio })
-				: null;
+		const warm = options.compress() ? peekDisplayImage(src, { minBytes, pixelRatio }) : null;
 		// 这张图已经压好或在本组件显示过：直接挂回去，不回到占位态
 		if (warm || src === warmSrc) {
 			displaySrc.value = warm ? warm.url : src;
@@ -142,10 +141,7 @@ export function useAppImage(options: AppImageOptions) {
 		if (options.compress()) {
 			shimmerStyle.value = { '--shimmer-phase': shimmerPhase() };
 		}
-		const result =
-			options.compress() && width > 0
-				? await compressImageForDisplay(src, { displayWidth: width, minBytes, pixelRatio })
-				: null;
+		const result = options.compress() ? await compressImageForDisplay(src, { minBytes, pixelRatio }) : null;
 		// 图片已经换了、组件已销毁：这次结果属于上一张图，不能往界面上写
 		if (disposed || src !== loadingSrc || src !== options.src()) {
 			return;
@@ -153,41 +149,11 @@ export function useAppImage(options: AppImageOptions) {
 		displaySrc.value = result ? result.url : src;
 	}
 
-	/** 容器宽度变化后按新尺寸重压；已经加载好的图不重复折腾 */
-	function scheduleResize() {
-		if (resizeTimer !== null) {
-			window.clearTimeout(resizeTimer);
-		}
-		resizeTimer = window.setTimeout(() => {
-			resizeTimer = null;
-			if (!visible || phase.value === 'idle') {
-				return;
-			}
-			const src = options.src();
-			if (!src) {
-				return;
-			}
-			// 只重算压缩尺寸，不回到占位态：换地址会让图片闪一下
-			void compressImageForDisplay(src, {
-				displayWidth: element()?.clientWidth ?? 0,
-				minBytes: imageSettings.minBytes,
-				pixelRatio: imageSettings.pixelRatio,
-			}).then((result) => {
-				if (!result || disposed || src !== options.src()) {
-					return;
-				}
-				displaySrc.value = result.url;
-			});
-		}, 200);
-	}
-
 	function observe() {
 		const host = element();
 		if (!host) {
 			return;
 		}
-		resizeObserver = new ResizeObserver(scheduleResize);
-		resizeObserver.observe(host);
 		if (!options.lazy()) {
 			visible = true;
 			void begin(options.src());
@@ -257,19 +223,47 @@ export function useAppImage(options: AppImageOptions) {
 		},
 	);
 
+	/** 设置改过之后要重压：首页被 keep-alive 缓存，不主动重来就要等刷新 */
+	let stale = false;
+
+	/** 元素此刻是否真的在屏幕上（keep-alive 失活时会被移出文档，尺寸为 0） */
+	function onScreen() {
+		const host = element();
+		if (!host) {
+			return false;
+		}
+		const rect = host.getBoundingClientRect();
+		return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+	}
+
+	watch(
+		() => imageSettings.revision,
+		() => {
+			stale = true;
+			if (!visible || !onScreen()) {
+				// 不在眼前（正在设置页调滑块）：等回到页面再重压，避免白烧 CPU
+				return;
+			}
+			stale = false;
+			void begin(options.src(), { force: true });
+		},
+	);
+
+	onActivated(() => {
+		// 只有「在设置页改了倍数/阈值」这一种情况需要重来；其余情况回来时图还是同一份
+		if (visible && stale) {
+			stale = false;
+			void begin(options.src(), { force: true });
+		}
+	});
+
 	onMounted(observe);
 
 	onBeforeUnmount(() => {
 		disposed = true;
 		clearReadyTimer();
-		if (resizeTimer !== null) {
-			window.clearTimeout(resizeTimer);
-			resizeTimer = null;
-		}
 		intersectionObserver?.disconnect();
 		intersectionObserver = null;
-		resizeObserver?.disconnect();
-		resizeObserver = null;
 	});
 
 	return { displaySrc, phase, shimmerStyle, markLoaded, markFailed };

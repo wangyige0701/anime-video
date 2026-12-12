@@ -15,7 +15,7 @@
 props.src（原图地址）
    └─ onMounted
         ├─ lazy=false → begin()
-        └─ lazy=true  → IntersectionObserver（提前 400px）→ begin()
+        └─ lazy=true  → IntersectionObserver（root=滚动容器，提前 400px）→ begin()
 
 begin(src)
    ├─ phase = 'loading'，占位动画上场（`--shimmer-phase` 按全局时钟算）
@@ -56,10 +56,19 @@ begin(src)
 
 - **体积超标但尺寸合适时走原尺寸重编码**（不缩小），只有真正超出容差才改尺寸。
 - **并发 3**：解码 + 编码都在主线程，一屏几十张同时跑会连成几十毫秒的长任务。
-- **缓存键 `src|目标宽度|阈值`**：列表与详情页显示尺寸不同各压一份；阈值改了要让原来「判定为不压」的结果失效，所以阈值也进键。上限 64 条，淘汰时 `revokeObjectURL`。
 - 跨域图（Bangumi 远程封面）没有 CORS 头，`fetch` 必然失败并退回原图——`CreateEntryDrawer` 因此仍用 `el-image`。
 
-## 4. 流光占位
+## 4. 缓存与复用
+
+**同一张原图只压一次。**
+
+- **目标宽度对齐阶梯**：`IMAGE_BUDGET.widthSteps = [240, 320, 440, 560, 720, 960, 1280, 1600, 2048]`，算出「显示宽度 × DPR」后**向上取档**。列表卡片 183px（DPR 2 → 366）与详情页海报 220px（→ 440）都落到 **440** 档，共用同一份 blob。按精确宽度压会让同一张封面产生两份 blob、解码两份像素。
+- **缓存键 `src|目标宽度|阈值`**：键相同就只压一次——缓存里存的是 Promise，并发请求也共用同一次任务；阈值改了要让「判定为不压」的结果失效，所以阈值也进键。
+- **`peekCompressedImage()`**：同步取已落地的结果。同一张图再次挂载（列表点进详情）时直接挂上 blob，不再走 300ms 占位动画——否则明明有缓存，却要闪一下流光。
+- **上限 64 条 FIFO**，淘汰时延迟到 Promise 落地再 `revokeObjectURL`（任务还在飞时拿不到 URL）。
+- **不做「远离视口就卸载」**：压缩图只有几十 KB，卸载换来的是滚回来时的重新解码，收益为负（已评估并放弃）。因此长列表里已加载的图会一直挂在 `<img>` 上，这是刻意的取舍。
+
+## 5. 流光占位
 
 用的成熟骨架屏范式（Material / Spotify 一脉）：**半透明玻璃块 + 斜向柔光扫过**。不是窄白条（在深块上像一道激光），也不是黑块（彩色页面上是一块脏斑）。
 
@@ -68,7 +77,7 @@ begin(src)
 - **扫光**：`linear-gradient(100deg, …)`——**10° 倾角**，水平扫光看起来像一块板在平移，带角度才有光掠过表面的感觉。三段 `mid → highlight → mid`（0.13 / 0.17）让光带边缘柔和，没有硬边。
 - **尺寸**：`background-size: 250%`，光带约覆盖 85% 容器宽，行经时是一整段柔光而非一条线。
 - **节奏**：`--shimmer-duration` 在 `assets/root.scss`，1.8s 一道；再快会闪、再慢像静止。
-- **只在视口内可见**：观察器提前 400px 开始加载，滚动快的用户进到眼前时动画已经在跑，而不是刚插入。
+- **只在视口附近可见**：观察器以**滚动容器**为 `root`、提前 400px 开始加载。`root` 不能省：`rootMargin` 只扩 `root`，默认视口会被中间那层 `overflow: auto` 裁掉，提前量等于没写（实测视口下方 329px 的卡片在 `root: null` 下判不相交）。
 - **最短展示 300ms**：本地图几十毫秒就加载完，不托底会闪一下就没——比没有动画更难受。
 - **相位一致**：CSS 拿不到「已经流逝的时间」，`utils/shimmer.ts` 用全局零点算出负 `animation-delay` 写到 `--shimmer-phase`，所有占位对齐到同一条时间轴；五主题实测同一屏 13 个占位相位差 < 5ms。
 - **轮廓**：1px 内描边 `rgba(#fff, 0.07)`。底色是白蒙版，深海蓝这类亮背景主题上块面很淡，没有描边看不出图片位。
@@ -76,7 +85,7 @@ begin(src)
 
 配色变量 `shimmer-bg` / `shimmer-mid` / `shimmer-highlight` 定义在 `themes.scss`（虽然五套主题当前取同一组白蒙版，但按规范放在主题里，将来做主题专属调色只改一处）。
 
-## 5. 扩展点与已知限制
+## 6. 扩展点与已知限制
 
 - 新页面统一用 `<AppImage :src="…" fit="cover" />`；图标、远程图等不需要压缩的场景 `:compress="false"`。
 - 多图轮播传 `preview` + `:preview-list` + `:initial-index`（见 `DetailImage.vue`）；详情页把 `:lazy` 关掉，否则轮播切到视口外的图会先空一下。
@@ -84,7 +93,7 @@ begin(src)
 - `DetailImageManage` 的缩略图仍是原生 `<img>`，不参与预览，未接入。
 - SVG 会走一遍 fetch 与解码；动图（GIF）压缩后只剩首帧，片库里两类都少见。
 
-## 6. 验证方式
+## 7. 验证方式
 
 - `pnpm exec vitest run test/web/image-compress.test.ts test/web/image-settings.test.ts`：预算、阈值归一化、上下限与步长。
 - 浏览器实测（Edge + `playwright-core`，服务端与 `pnpm web dev` 同时跑）：
@@ -92,4 +101,7 @@ begin(src)
     - 滚动后新图 `is-shimmering` 出现，1s 内消失；
     - 阈值设 500KB：441KB 的原图不再压缩（全站 blob 数 0）；设 60KB：同一张图被压缩；
     - 详情页点击海报：`.el-image-viewer__img` 的 `naturalWidth` 等于原图像素；
+    - 列表 → 详情（SPA 内点击）：两处 `img.currentSrc` 是**同一个 blob URL**（`440x627`），导航后没有新的图片请求；
+    - 首屏只加载视口内 + 下方 400px（实测最远一张 `top = 1229`，视口 900）；
+    - 直接 `scrollTop = 2250` 跳转：页面上方的卡片立即进入加载（不再需要再滚一下才出图）；
     - 控制台无 `pageerror`，卡片尺寸不随加载变化。

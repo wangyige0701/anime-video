@@ -31,6 +31,15 @@ export const IMAGE_BUDGET = {
 	/** 目标宽度下限：图标级尺寸被压到 80px 以下会在高分屏上糊 */
 	minWidth: 240,
 	/**
+	 * 目标宽度阶梯。
+	 *
+	 * 按显示尺寸 × DPR 算出精确宽度再压，会让「同一张封面」在列表（183px → 366）和
+	 * 详情页（220px → 440）落成两份不同的 blob、解码两份像素。往上取到最近一档，
+	 * 两张就共用同一个 blob（366 与 440 都落到 440），列表滚上滚下、点进详情都命中同一份。
+	 * 代价是容器没用满整档时多出一点像素（440 对 366 多 44%），远小于多压一份的开销。
+	 */
+	widthSteps: [240, 320, 440, 560, 720, 960, 1280, 1600, 2048],
+	/**
 	 * 原图宽度超过目标的这个倍数才值得缩放。
 	 *
 	 * 400px 的图显示在 366px 的目标里只差 9%，重编码换来的十几 KB 不值得一次有损损失；
@@ -67,6 +76,16 @@ export interface CompressionPlan {
 }
 
 /**
+ * 把任意目标宽度对齐到阶梯上（向上取整档，夹在 `[minWidth, maxSide]`）。
+ *
+ * 纯函数，缓存键与缩放尺寸都用它：同一档 = 同一份 blob。
+ */
+export function bucketImageWidth(width: number) {
+	const clamped = Math.min(IMAGE_BUDGET.maxSide, Math.max(IMAGE_BUDGET.minWidth, Math.round(width)));
+	return IMAGE_BUDGET.widthSteps.find((step) => step >= clamped) ?? IMAGE_BUDGET.maxSide;
+}
+
+/**
  * 算出「这张图要不要压、压到多大」。
  *
  * 纯函数，不碰 DOM：预算规则全部集中在这里，测试与组件共用同一份判断。
@@ -85,10 +104,7 @@ export function planImageCompression({
 		return { needed: false, ...natural };
 	}
 	const scale = Math.min(Math.max(devicePixelRatio, 1), IMAGE_BUDGET.maxDpr);
-	const targetWidth = Math.min(
-		IMAGE_BUDGET.maxSide,
-		Math.max(IMAGE_BUDGET.minWidth, Math.round(displayWidth * scale)),
-	);
+	const targetWidth = bucketImageWidth(displayWidth * scale);
 	// 原图只比目标宽一点点时重编码没有任何可感知收益
 	const oversized = naturalWidth > targetWidth * IMAGE_BUDGET.sizeTolerance;
 	const heavy = bytes > minBytes;
@@ -117,11 +133,22 @@ export interface CompressedImage {
 
 interface CacheEntry {
 	promise: Promise<CompressedImage | null>;
-	url: string | null;
+	/** 落地后的结果（供同步查询）；还没压完时是 null */
+	value: CompressedImage | null;
 }
 
 /** 同一张图在同一目标尺寸下只压一次：列表滚上滚下、详情页来回切都会命中 */
 const cache = new Map<string, CacheEntry>();
+
+/** 缓存键：同键 = 同一份 blob。目标宽度已对齐阶梯，列表与详情页才会共用 */
+function cacheKey(src: string, targetWidth: number, minBytes: number) {
+	return `${src}|${targetWidth}|${minBytes}`;
+}
+
+/** 目标宽度：显示宽度 × DPR（封顶 2），再对齐到阶梯 */
+function targetWidthOf(displayWidth: number, devicePixelRatio: number) {
+	return bucketImageWidth(displayWidth * Math.min(Math.max(devicePixelRatio, 1), IMAGE_BUDGET.maxDpr));
+}
 
 let running = 0;
 const waiting: (() => void)[] = [];
@@ -142,10 +169,10 @@ function release() {
 }
 
 function remember(key: string, promise: Promise<CompressedImage | null>) {
-	const entry: CacheEntry = { promise, url: null };
+	const entry: CacheEntry = { promise, value: null };
 	cache.set(key, entry);
 	void promise.then((result) => {
-		entry.url = result ? result.url : null;
+		entry.value = result;
 	});
 	if (cache.size > IMAGE_BUDGET.cacheSize) {
 		const oldestKey = cache.keys().next().value;
@@ -161,6 +188,19 @@ function remember(key: string, promise: Promise<CompressedImage | null>) {
 		}
 	}
 	return promise;
+}
+
+/** 目标尺寸与阈值的组合下，这份结果是不是已经压好了（同步、不触发压缩） */
+export function peekCompressedImage(
+	src: string,
+	options: { displayWidth: number; devicePixelRatio?: number; minBytes?: number },
+): CompressedImage | null {
+	if (!src || options.displayWidth <= 0) {
+		return null;
+	}
+	const minBytes = options.minBytes ?? IMAGE_BUDGET.defaultMinBytes;
+	const devicePixelRatio = options.devicePixelRatio ?? (globalThis.devicePixelRatio || 1);
+	return cache.get(cacheKey(src, targetWidthOf(options.displayWidth, devicePixelRatio), minBytes))?.value ?? null;
 }
 
 /** 检测浏览器支持哪种画布编码格式：WebP 同观感小 25–35%，不支持时才退回 JPEG */
@@ -262,13 +302,8 @@ export function compressImageForDisplay(
 	}
 	const minBytes = options.minBytes ?? IMAGE_BUDGET.defaultMinBytes;
 	const devicePixelRatio = options.devicePixelRatio ?? (globalThis.devicePixelRatio || 1);
-	const scale = Math.min(Math.max(devicePixelRatio, 1), IMAGE_BUDGET.maxDpr);
-	const targetWidth = Math.min(
-		IMAGE_BUDGET.maxSide,
-		Math.max(IMAGE_BUDGET.minWidth, Math.round(options.displayWidth * scale)),
-	);
 	// 阈值进缓存键：设置页改了阈值后，原来「判定为不用压」的结果必须失效重判
-	const key = `${src}|${targetWidth}|${minBytes}`;
+	const key = cacheKey(src, targetWidthOf(options.displayWidth, devicePixelRatio), minBytes);
 	const cached = cache.get(key);
 	if (cached) {
 		return cached.promise;

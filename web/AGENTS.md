@@ -582,7 +582,10 @@ tooltip 使用实现 `Measurable` 的 `virtualTrigger`，位置来源于鼠标�
 - **`src` 永远是原图**：压缩结果只写进内部 `displaySrc`；`preview` / `previewList` / `initialIndex` 交给 `el-image` 预览层，点开看的是原图。
 - **阈值由设置页控制**（设置 → 图片 → 压缩阈值，滑块 50–2000KB、步长 10KB、默认 200KB、刻度 50/500/1000/2000，右侧数字点击即全选可手输，存本机 settings 表）。**超过阈值才压，结果不设体积上限**——体积由像素决定，目标尺寸按显示算自然收敛；为凑 KB 数降质量只会掉清晰度。
 - `compress` 是「是否允许压缩」的开关（默认开）。跨域图没有 CORS 头，`fetch` 必然失败并退回原图——`CreateEntryDrawer` 的 Bangumi 封面因此仍用 `el-image`。
-- **进入视口前 400px 就开始加载**（滚动快也不会看到空白），并发 3，结果按 `src|目标宽度|阈值` 缓存在内存；失败不报错、不阻塞。
+- **进入视口前 400px 就开始加载**（滚动快也不会看到空白），并发 3，结果按 `src|目标宽度|阈值` 缓存在内存（上限 64 条，淘汰时 revoke）；失败不报错、不阻塞。
+- **观察器的 `root` 必须是滚动容器**：`rootMargin` 只扩 `root`，默认视口会被中间那层 `overflow: auto` 裁掉，提前量等于没写（实测视口下方 329px 的卡片在 `root: null` 下判不相交，快滚/跳转会停在占位）。`useAppImage` 的 `nearestScrollParent()` 负责找。
+- **同一张原图只压一次**：目标宽度向上对齐 `IMAGE_BUDGET.widthSteps`（列表 366 与详情页 440 都落到 440），列表与详情共用同一份 blob；`peekCompressedImage()` 让再挂载的图跳过占位动画。**不要**按精确宽度压，那会给同一张封面留两份 blob。
+- **不做视口外卸载**：压缩图只有几十 KB，卸载换来的是滚回来时重新解码，收益为负（已评估）。
 - **占位配色在主题里**（`themes.scss` 的 `shimmer-*`，白色蒙版，不要掺黑或掺主题色——前者是脏块、后者在亮背景主题上糊成一片）；节奏 `--shimmer-duration` 在 `assets/root.scss`；相位由 `utils/shimmer.ts` 按全局时钟计算，保证后出现的占位与正在跑的同相位。占位最少展示 300ms，避免一闪而过。
 - 纯逻辑（要不要压、压到多大、阈值归一化）在 `planImageCompression()` / `normalizeImageMinBytes()`，用例在 `test/web/image-compress.test.ts`、`test/web/image-settings.test.ts`；改预算或阈值范围必须同步改用例。
 

@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useImageSettingsStore } from '@/stores/imageSettings';
-import { compressImageForDisplay } from '@/utils/imageCompress';
+import { compressImageForDisplay, peekCompressedImage } from '@/utils/imageCompress';
 import { shimmerPhase } from '@/utils/shimmer';
 
 /**
@@ -48,6 +48,27 @@ const MIN_LOADING_MS = 300;
 /** 视口外提前量：约一屏卡片的高度，快速滚动时动画已经跑起来 */
 const PRELOAD_MARGIN = '400px 0px';
 
+/**
+ * 最近的滚动祖先。
+ *
+ * `rootMargin` 只在 `root` 是滚动容器时才向外扩：默认 `root: null`（视口）时，目标会先被
+ * 中间那层 `overflow: auto` 的滚动容器裁掉，`400px` 的提前量完全失效——图片只会在真正滚到
+ * 眼前时才加载，快速滚动还会因为「一直在裁切区外」而不触发任何回调，卡片停在占位上。
+ * 实测：视口下方 329px 的卡片，`root: null + 400px` 判不相交，`root: 滚动容器 + 400px` 才相交。
+ */
+function nearestScrollParent(node: HTMLElement | null): HTMLElement | null {
+	let parent = node?.parentElement ?? null;
+	while (parent) {
+		const style = getComputedStyle(parent);
+		const scrollable = /(auto|scroll|overlay)/.test(style.overflowY) || /(auto|scroll)/.test(style.overflowX);
+		if (scrollable && parent.scrollHeight > parent.clientHeight + 1) {
+			return parent;
+		}
+		parent = parent.parentElement;
+	}
+	return null;
+}
+
 export function useAppImage(options: AppImageOptions) {
 	/** 图片压缩阈值由设置页控制，每次压缩都取最新值 */
 	const imageSettings = useImageSettingsStore();
@@ -62,6 +83,13 @@ export function useAppImage(options: AppImageOptions) {
 	let visible = false;
 	/** 当前加载对应的 src：异步结果回来时用它判断是否已经过期 */
 	let loadingSrc = '';
+	/**
+	 * 已经在这个组件里完整显示过的 src。
+	 *
+	 * 同一张图被换回来（A → B → A）时跳过占位动画：图片还在浏览器缓存里，
+	 * 再闪一下流光反而像「重新加载」。
+	 */
+	let warmSrc = '';
 	let loadingStartedAt = 0;
 	let readyTimer: number | null = null;
 	let intersectionObserver: IntersectionObserver | null = null;
@@ -84,6 +112,9 @@ export function useAppImage(options: AppImageOptions) {
 	 *
 	 * 先亮占位动画，压缩完成后把地址交给 `<img>`，由 `onLoad` / `onError` 收尾。
 	 * 压缩返回 `null` 表示「不需要压」，这时直接用原图。
+	 *
+	 * 已经压过的图（列表点进详情、同一张图再挂载）直接从缓存里取 URL，跳过占位动画——
+	 * 挂载 blob 只要几毫秒，这时再闪一下流光反而更突兀。
 	 */
 	async function begin(src: string) {
 		if (!src) {
@@ -93,15 +124,25 @@ export function useAppImage(options: AppImageOptions) {
 		}
 		loadingSrc = src;
 		loadingStartedAt = performance.now();
+		const host = element();
+		const width = host?.clientWidth ?? 0;
+		const minBytes = imageSettings.minBytes;
+		const warm =
+			options.compress() && width > 0 ? peekCompressedImage(src, { displayWidth: width, minBytes }) : null;
+		// 这张图已经压好或在本组件显示过：直接挂回去，不回到占位态
+		if (warm || src === warmSrc) {
+			displaySrc.value = warm ? warm.url : src;
+			phase.value = 'ready';
+			warmSrc = src;
+			return;
+		}
 		phase.value = 'loading';
 		if (options.compress()) {
 			shimmerStyle.value = { '--shimmer-phase': shimmerPhase() };
 		}
-		const host = element();
-		const width = host?.clientWidth ?? 0;
 		const result =
 			options.compress() && width > 0
-				? await compressImageForDisplay(src, { displayWidth: width, minBytes: imageSettings.minBytes })
+				? await compressImageForDisplay(src, { displayWidth: width, minBytes })
 				: null;
 		// 图片已经换了、组件已销毁：这次结果属于上一张图，不能往界面上写
 		if (disposed || src !== loadingSrc || src !== options.src()) {
@@ -159,8 +200,8 @@ export function useAppImage(options: AppImageOptions) {
 				intersectionObserver = null;
 				void begin(options.src());
 			},
-			// 提前一屏开始：滚动再快，进视口时图已经在加载、动画也在跑
-			{ rootMargin: PRELOAD_MARGIN },
+			// `root` 必须是滚动容器，否则提前量会被中间那层 overflow 裁掉（见 nearestScrollParent）
+			{ root: nearestScrollParent(host), rootMargin: PRELOAD_MARGIN },
 		);
 		intersectionObserver.observe(host);
 	}
@@ -171,18 +212,24 @@ export function useAppImage(options: AppImageOptions) {
 		if (phase.value !== 'loading' || displaySrc.value === EMPTY_SRC) {
 			return;
 		}
+		const settle = () => {
+			// 期间换了图：不能把 ready 写回去，也不能覆盖 warmSrc
+			if (phase.value !== 'loading') {
+				return;
+			}
+			phase.value = 'ready';
+			warmSrc = loadingSrc;
+		};
 		const remain = MIN_LOADING_MS - (performance.now() - loadingStartedAt);
 		clearReadyTimer();
 		if (remain > 0) {
 			readyTimer = window.setTimeout(() => {
 				readyTimer = null;
-				if (phase.value === 'loading') {
-					phase.value = 'ready';
-				}
+				settle();
 			}, remain);
 			return;
 		}
-		phase.value = 'ready';
+		settle();
 	}
 
 	function markFailed() {

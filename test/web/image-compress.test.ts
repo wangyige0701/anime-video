@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IMAGE_BUDGET, planImageCompression } from '../../web/src/utils/imageCompress';
+import { IMAGE_BUDGET, bucketImageWidth, planImageCompression } from '../../web/src/utils/imageCompress';
 
 /**
  * 展示图的压缩预算。
@@ -8,20 +8,40 @@ import { IMAGE_BUDGET, planImageCompression } from '../../web/src/utils/imageCom
  * 体积下不来、失真也还在；切换阈值也是同一个道理（200KB 以下重编码是纯损失）。
  * 因此规则全部钉在纯函数里，用用例锁住边界。
  */
+describe('bucketImageWidth', () => {
+	it('向上对齐到阶梯：列表 366 与详情页 440 落到同一档', () => {
+		expect(bucketImageWidth(366)).toBe(440);
+		expect(bucketImageWidth(440)).toBe(440);
+	});
+
+	it('两端夹取：低于下限取 240，高于上限取 2048', () => {
+		expect(bucketImageWidth(40)).toBe(IMAGE_BUDGET.minWidth);
+		expect(bucketImageWidth(6000)).toBe(IMAGE_BUDGET.maxSide);
+	});
+
+	it('阶梯本身是单调递增的，不会把大容器映射到更小的档', () => {
+		const steps = IMAGE_BUDGET.widthSteps;
+		expect([...steps].sort((a, b) => a - b)).toEqual([...steps]);
+		expect(new Set(steps).size).toBe(steps.length);
+		expect(bucketImageWidth(500)).toBe(560);
+	});
+});
+
 describe('planImageCompression', () => {
 	/** 列表卡片：183px 宽，2x 屏 */
 	const card = { bytes: 900 * 1024, naturalWidth: 1366, naturalHeight: 1948, displayWidth: 183 };
 
-	it('按显示尺寸 × DPR 缩放，高度按比例', () => {
+	it('按显示尺寸 × DPR 对齐到宽度阶梯，高度按比例', () => {
 		const plan = planImageCompression({ ...card, devicePixelRatio: 2 });
 		expect(plan.needed).toBe(true);
-		expect(plan.width).toBe(366);
-		expect(plan.height).toBe(Math.round((366 * 1948) / 1366));
+		// 183 × 2 = 366 → 向上取到 440 这一档
+		expect(plan.width).toBe(440);
+		expect(plan.height).toBe(Math.round((440 * 1948) / 1366));
 	});
 
 	it('DPR 超过 2 不再放大目标：3x 屏多出来的像素看不出来', () => {
 		expect(planImageCompression({ ...card, devicePixelRatio: 3 }).width).toBe(
-			card.displayWidth * IMAGE_BUDGET.maxDpr,
+			planImageCompression({ ...card, devicePixelRatio: 2 }).width,
 		);
 		// 1x 屏上 183px 的卡片按 240 的宽度下限取，不留一档更小的尺寸
 		expect(planImageCompression({ ...card, devicePixelRatio: 1 }).width).toBe(IMAGE_BUDGET.minWidth);
@@ -91,7 +111,7 @@ describe('planImageCompression', () => {
 			devicePixelRatio: 2,
 		});
 		expect(plan.needed).toBe(true);
-		expect(plan.width).toBe(366);
+		expect(plan.width).toBe(440);
 	});
 
 	it('尺寸没测出来（隐藏容器）时不动它', () => {

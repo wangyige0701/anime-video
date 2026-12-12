@@ -34,14 +34,14 @@ describe('displayTargetWidth', () => {
 });
 
 describe('planImageCompression', () => {
-	/** 1366×1948 的大图，目标 560 宽 */
-	const poster = { bytes: 900 * 1024, naturalWidth: 1366, naturalHeight: 1948, targetWidth: 560 };
+	/** 1366×1948 的大图，目标 550 宽（默认 2.5x 的唯一取值） */
+	const poster = { bytes: 900 * 1024, naturalWidth: 1366, naturalHeight: 1948, targetWidth: 550 };
 
 	it('原图比目标宽时缩到目标，高度按比例', () => {
 		const plan = planImageCompression(poster);
 		expect(plan.needed).toBe(true);
-		expect(plan.width).toBe(560);
-		expect(plan.height).toBe(Math.round((560 * 1948) / 1366));
+		expect(plan.width).toBe(550);
+		expect(plan.height).toBe(Math.round((550 * 1948) / 1366));
 	});
 
 	it('目标越大，缩得越少', () => {
@@ -66,12 +66,12 @@ describe('planImageCompression', () => {
 	});
 
 	it('小于体积预算、尺寸也接近目标的图不压', () => {
-		// 400px 的封面放进 560 的目标：没超出 1.25 倍容差，重编码是纯损失
+		// 400px 的封面放进 550 的目标：没超出 1.25 倍容差，重编码是纯损失
 		const plan = planImageCompression({
 			bytes: IMAGE_BUDGET.defaultMinBytes - 1,
 			naturalWidth: 400,
 			naturalHeight: 560,
-			targetWidth: 560,
+			targetWidth: 550,
 		});
 		expect(plan).toEqual({ needed: false, width: 400, height: 560 });
 	});
@@ -81,7 +81,7 @@ describe('planImageCompression', () => {
 			bytes: IMAGE_BUDGET.defaultMinBytes + 1,
 			naturalWidth: 400,
 			naturalHeight: 560,
-			targetWidth: 560,
+			targetWidth: 550,
 		});
 		expect(plan.needed).toBe(true);
 		// 原图比目标窄：不放大，只重编码
@@ -90,7 +90,7 @@ describe('planImageCompression', () => {
 	});
 
 	it('体积阈值可由设置页覆盖：调高后同一张图不再压', () => {
-		const image = { bytes: 300 * 1024, naturalWidth: 400, naturalHeight: 560, targetWidth: 560 };
+		const image = { bytes: 300 * 1024, naturalWidth: 400, naturalHeight: 560, targetWidth: 550 };
 		expect(planImageCompression(image).needed).toBe(true);
 		expect(planImageCompression({ ...image, minBytes: 1024 * 1024 }).needed).toBe(false);
 	});
@@ -100,10 +100,10 @@ describe('planImageCompression', () => {
 			bytes: 80 * 1024,
 			naturalWidth: 3000,
 			naturalHeight: 4000,
-			targetWidth: 560,
+			targetWidth: 550,
 		});
 		expect(plan.needed).toBe(true);
-		expect(plan.width).toBe(560);
+		expect(plan.width).toBe(550);
 	});
 
 	it('尺寸没测出来（隐藏容器）时不动它', () => {

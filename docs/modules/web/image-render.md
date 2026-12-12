@@ -19,7 +19,7 @@ props.src（原图地址）
 
 begin(src)
    ├─ phase = 'loading'，占位动画上场（`--shimmer-phase` 按全局时钟算）
-   ├─ compressImageForDisplay(src, { displayWidth, minBytes, pixelRatio })
+   ├─ compressImageForDisplay(src, { minBytes, pixelRatio })
    │     ├─ fetch(src, credentials: include, cache: force-cache)
    │     ├─ blob.size <= minBytes → 原图的 objectURL（不压，也不再请求第二次）
    │     ├─ createImageBitmap → planImageCompression()
@@ -37,7 +37,7 @@ begin(src)
 
 ## 3. 压缩规则
 
-**规则不是「按原图乘固定比例」，而是按显示尺寸定目标**：
+**规则不是「按原图乘固定比例」，也不是「按容器实测宽度」，而是按固定基准定目标**：
 
 ```text
 目标宽度 = 海报基准宽 220 × 清晰度倍数（默认 2.5，范围 1–4）
@@ -121,7 +121,7 @@ begin(src)
     - 倍数 2x / 2.5x / 3x / 4x：同一张海报分别生成 440 / 550 / 660 / 880 宽的 blob（66 / 91 / 118 / 179KB），每个倍数只有一份；
     - 详情页点击海报：`.el-image-viewer__img` 的 `naturalWidth` 等于原图像素（预览永远走原图，不经压缩）；
     - 首屏 15 次图片请求、**没有一张图被请求两次**（未压缩的图同样用 blob 显示），`URL.revokeObjectURL` 调用数为 0；
-    - 列表 → 详情（SPA 内点击）：两处 `img.currentSrc` 是**同一个 blob URL**（`440x627`），导航后没有新的图片请求；
+    - 列表 → 详情（SPA 内点击）：两处 `img.currentSrc` 是**同一个 blob URL**（2.5x 下 `550x784`），导航后没有新的图片请求；
     - 首屏只加载视口内 + 下方 400px（实测最远一张 `top = 1229`，视口 900）；
     - 直接 `scrollTop = 2250` 跳转：页面上方的卡片立即进入加载（不再需要再滚一下才出图）；
     - 控制台无 `pageerror`，卡片尺寸不随加载变化。

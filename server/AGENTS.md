@@ -91,11 +91,11 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `cli/worker.ts`：管理器派生的服务 worker 入口，只动态导入目标服务并处理 ready、IPC shutdown 和 manager 断开。
 - `cli/manager/`：CLI 管理器的本地 IPC 客户端、常驻 daemon、协议和运行端点；不参与 HTTP 请求路由。`status` 在管理器端点不存在时返回停止状态且不启动 daemon。停止 worker 先通过 IPC 优雅关闭；超时后 Windows 使用 `taskkill /T /F` 终止整个 worker 进程树，避免 tsx 子进程继续占用服务端口。
 - `controller/`：装饰器控制器；按 data、video、image、system 等领域暴露 HTTP 接口。
-- `decorators/`：项目自定义装饰器，当前 `Validate` 使用 Zod 校验并替换解析后的 request body。**替换意味着未在 schema 里声明的字段会被静默丢弃**（Zod 默认 strip）：新增请求字段必须同时改 `src/schema/`，否则表现是「前端传了、写入结果里没有」，而且不报错。改 schema 后至少留一条 `safeParse` 往返用例把字段钉住。校验失败的响应 `message` 由 `formatValidationMessage()` 组装成「字段路径：中文原因」一行，只取第一条问题——`ZodError.message` 是整段 issues 的 JSON，直接回传会让前端弹出一大段 JSON；因此参数模式里每个约束都要带中文提示，不要依赖 Zod 的默认英文文案。
+- `decorators/`：项目自定义装饰器。`Validate` 使用 Zod 校验并替换解析后的 request body；`AdminOnly` 用 `createMiddlewareDecorator` 把「本机或管理设备」声明在方法上（见「访问控制」）。**替换意味着未在 schema 里声明的字段会被静默丢弃**（Zod 默认 strip）：新增请求字段必须同时改 `src/schema/`，否则表现是「前端传了、写入结果里没有」，而且不报错。改 schema 后至少留一条 `safeParse` 往返用例把字段钉住。校验失败的响应 `message` 由 `formatValidationMessage()` 组装成「字段路径：中文原因」一行，只取第一条问题——`ZodError.message` 是整段 issues 的 JSON，直接回传会让前端弹出一大段 JSON；因此参数模式里每个约束都要带中文提示，不要依赖 Zod 的默认英文文案。
 - `middlewares/`：请求日志、统一异常映射和 JSON 响应辅助。
 - `data/`：扫描允许的视频目录，构建 Series/Season/Episode 数据树，维护实例缓存、排序与库文件（`<库根>/.data/library.json`）持久化；`data/library/` 是库文件门面（前缀、id、图序编解码），`data/entity.ts` 提供字段派生、写入与失效的公共基类。
 - `src/library/paths.ts`：库内内部目录的常量（`.data`、`.trash`）、路径段判定（`isDataDirPath` / `isInternalDirPath`）、读写拒绝、`assertWritableDirectory()`（内部目录 + realpath 白名单，写入口用它而不是只判 `.data`）与 Windows 隐藏属性；`resolveCreateTarget()` 是「父目录 + 目录名 → 新目录」的唯一实现（名称策略、父目录授权、逃逸检查、`.data` 保护、已存在检查、建后复核）。
-- `src/library/create.ts`：新建系列 / 新建季的编排。顺序固定为「限流 → 磁盘余量 → 建系列目录 → 建季目录 → 建 `.img` → 扫描 → 写资料/归属/图集 → 落盘」；失败按「先季、再 `.img`、后系列」`rmdir` 回滚（只删空目录）。目录名只当名字用，路径一律由 `resolveCreateTarget()` 拼，**任何创建入口都不接受绝对路径**。 目录名规则只有一份（`shared/entry-name.ts`，前端表单也用它），`resolveCreateTarget()` 的 409 由 `describeExistingTarget()` 换成「要加一季就选已有系列 / 换个季目录名」；`GET /data/library/entries` 只读地给出某个根下的目录名与系列季目录名，供抽屉判重与「选已有系列」，**不强制重扫**（创建时的 409 是最终裁判）。
+- `src/library/create.ts`：新建系列 / 新建季的编排。顺序固定为「限流 → 磁盘余量 → 建系列目录 → 建季目录 → 建 `.img` → 扫描 → 写资料/归属/图集 → 落盘」；失败按「先季、再 `.img`、后系列」`rmdir` 回滚（只删空目录）。目录名只当名字用，路径一律由 `resolveCreateTarget()` 拼，**任何创建入口都不接受绝对路径**。 目录名规则只有一份（`shared/entry-name.ts`，前端表单也用它），`resolveCreateTarget()` 的 409 由 `describeExistingTarget()` 换成「要加一季就选已有系列 / 换个季目录名」；`GET /data/library/entries` 只读地给出某个根下的目录名与系列季目录名，供抽屉判重与「选已有系列」，**不强制重扫**（创建时的 409 是最终裁判）；该接口返回的是库目录结构，标了 `@AdminOnly()`，只给本机与管理设备。
 - `src/library/slots.ts` + `server/data/season.ts` 的 `slots`：**空集占位不是集**。它只是季配置里的一行（`slot-<集号>`），没有文件、进不了 `episodes`、不进播放列表；集号只来自 Bangumi 正片剧集（`numberOfficialSlots()`，split cour 递推成连续集号，特别篇不占位），**不许按 `eps` 估算**。绑定落位时文件名必须由占位生成（`slotTargetName()`），这样 `parseEpisodeNumber()` 能解回同一集号，绑定才是确定的；沿用下载文件名会把 `- 00` 解析成第 0 话。落位成功后写官方标题/类型/`sourceId` 并 `consumeSlot()`；文件出现后扫描还会兜底清掉被覆盖的占位。删掉的占位记 `dismissedSlots`，再同步不补回来。见 [docs/modules/server/episode-slots.md](../docs/modules/server/episode-slots.md)。
 - `src/hls.ts`：原生 HLS 实例、分片预加载、TS/图片缓存和生命周期管理。
 - `src/security/csrf.ts`：CSRF 来源规则与令牌校验中间件；令牌签发在 `shared/csrf-secret.ts`。
@@ -373,13 +373,15 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 
 前置反向代理（NAS + nginx）由 `server.trustProxy` + `server.allowedProxyHosts` 控制，默认关闭；开启后回环不再免鉴权，写操作只认 admin token。语义、行为矩阵与 nginx 示例见 `docs/modules/server/reverse-proxy.md`。
 
-| 来源                                 | `GET /data/**` | `PUT/POST/DELETE /data/**` | `GET /data/settings` | `/pair/code`、`/pair/reset` | `/pair`、`/pair/status`            |
-| ------------------------------------ | -------------- | -------------------------- | -------------------- | --------------------------- | ---------------------------------- |
-| 本机（回环或本机网卡 IP）            | 放行           | 放行                       | 放行                 | 放行                        | 放行                               |
-| 管理码配对的设备                     | 放行           | 放行                       | 放行                 | 403                         | `/pair` 校验配对码，`/status` 放行 |
-| 只读码配对的设备                     | 放行           | 403                        | 403                  | 403                         | 同上                               |
-| 未配对设备                           | 401            | 401                        | 401                  | 403                         | 同上                               |
-| `pairing.enabled=false` 的局域网设备 | 403            | 403                        | 403                  | 403                         | 仅 `/pair/status`                  |
+| 来源                                 | `GET /data/**` | `PUT/POST/DELETE /data/**` | 敏感 GET（`@AdminOnly`） | `/pair/code`、`/pair/reset` | `/pair`、`/pair/status`            |
+| ------------------------------------ | -------------- | -------------------------- | ------------------------ | --------------------------- | ---------------------------------- |
+| 本机（回环或本机网卡 IP）            | 放行           | 放行                       | 放行                     | 放行                        | 放行                               |
+| 管理码配对的设备                     | 放行           | 放行                       | 放行                     | 403                         | `/pair` 校验配对码，`/status` 放行 |
+| 只读码配对的设备                     | 放行           | 403                        | 403                      | 403                         | 同上                               |
+| 未配对设备                           | 401            | 401                        | 401                      | 403                         | 同上                               |
+| `pairing.enabled=false` 的局域网设备 | 403            | 403                        | 403                      | 403                         | 仅 `/pair/status`                  |
+
+「敏感 GET」目前是：`/data/settings`（回显 AI / Bangumi 配置）、`/data/library/roots`（绝对路径）、`/data/library/entries`（库目录结构）、`/data/series/:seriesId/images`（`.img` 文件名清单）、`/data/images/unused` 与任务查询（清理入口）。它们都用 `@AdminOnly()` 声明，不写进路径表。
 
 要点：
 
@@ -389,7 +391,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - **配对码分两个槽，两码互不顶掉**：只读码与管理码各自独立、各自一次性消耗。曾经是单槽——终端里拿到管理码后，只要再打开一次设置页（只读码请求）就把它静默作废，表现成「刚生成的码，输入却提示不正确或已过期，刷新后才好」。消耗时两个槽都查，谁匹配消耗谁。
 - **客户端凭据只存在设备上，重装客户端必须重新配对**：安卓壳 `allowBackup="false"`，token 是 WebView 的 HttpOnly cookie（`CookieManager.flush()` 只保证落盘，不跨安装），卸载即清空；服务端 `pairing.json` 不受影响（桌面态在 `%LOCALAPPDATA%\Anime Video`，安装器只删 `{app}`），所以重装客户端后设置页里的「已配对设备」数量仍在，只是那台设备少了凭据。排查时先看这个数：数量没变就是客户端凭据丢了，不是服务端记录丢了。
 - **设置页能逐台认设备**：每台显示设备名（安卓壳上报 `Build.MODEL`，浏览器上报 `describeBrowser()` 的结果）、平台、配对时间、最近来源地址，可单台撤销。**不要把它做成「设备指纹免配对」**：Android 上卸载后仍存活的东西（`ANDROID_ID`）不是秘密，一旦当凭据就等于一个不可轮换的长期口令，而配对码是「人在这台电脑前」的唯一证明。
-- **例外要显式声明**：`GET /data/images/unused`（零引用图片扫描）虽然只是读，但它是「删除」的前一步、只服务于管理动作，用 `@AdminOnly()` 拦到本机/管理设备。判断标准是「这条读接口是否会暴露不该给只读设备的东西、或是否会引导出写操作」，不是「方法是不是 GET」。
+- **例外要显式声明**：`GET` 默认对局域网开放，但会暴露不该给只读设备的东西、或会引导出写操作的读接口，用 `@AdminOnly()` 就地声明（见上表末尾的清单）。判断标准不是「方法是不是 GET」，而是「只读设备有没有消费方、返回里有没有绝对路径 / 凭据 / 文件名」。新增这类接口时加装饰器，不要往 `LOCAL_ONLY_RULES` 里塞正则。
 - **`/data` 下没有「客户端自己产生」的写数据**：播放进度、收藏、历史都存在设备本地（前端 `storage` 的 IndexedDB，安卓壳走原生 SQLite），服务端只存片库。所以把 `/data` 的写操作收归本机与管理设备不影响手机。新增写接口默认继承这条规则，不需要单独登记；新增只读接口也默认对局域网开放。
 - **升级前的 token 没有 `scope` 字段**，一律按只读处理——它们都是「局域网只能看」时期的产物。要升成管理设备，用管理码重新配对。
 

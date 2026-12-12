@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useImageSettingsStore } from '@/stores/imageSettings';
-import { compressImageForDisplay, peekCompressedImage } from '@/utils/imageCompress';
+import { compressImageForDisplay, peekDisplayImage } from '@/utils/imageCompress';
 import { shimmerPhase } from '@/utils/shimmer';
 
 /**
@@ -129,7 +129,7 @@ export function useAppImage(options: AppImageOptions) {
 		const { minBytes, pixelRatio } = imageSettings;
 		const warm =
 			options.compress() && width > 0
-				? peekCompressedImage(src, { displayWidth: width, minBytes, pixelRatio })
+				? peekDisplayImage(src, { displayWidth: width, minBytes, pixelRatio })
 				: null;
 		// 这张图已经压好或在本组件显示过：直接挂回去，不回到占位态
 		if (warm || src === warmSrc) {

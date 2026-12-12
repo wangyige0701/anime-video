@@ -52,8 +52,6 @@ export const IMAGE_BUDGET = {
 	quality: 0.85,
 	/** 同时进行的压缩任务数：解码 + 编码都吃主线程，排队避免长任务卡顿 */
 	concurrency: 3,
-	/** objectURL 缓存条数：超过就淘汰最旧的一条并释放 */
-	cacheSize: 64,
 } as const;
 
 export interface CompressionPlanInput {
@@ -123,25 +121,55 @@ export function planImageCompression({
 	};
 }
 
-/** 已压缩结果：objectURL 与它的像素尺寸，供调用方决定是否接受 */
-export interface CompressedImage {
+/**
+ * 一张图的展示版本：objectURL 与字节数。
+ *
+ * 可能来自重编码（`compressed` 为真），也可能只是把原图包成一个 objectURL——
+ * 后者是为了让 `<img>` 直接用已经 `fetch` 下来的那份字节，不再请求第二次。
+ * 两种情况对调用方没有区别：给它一个 URL 就行。
+ */
+export interface DisplayImage {
 	url: string;
-	width: number;
-	height: number;
-	/** 压缩后的字节数 */
+	/** 展示版本的字节数（未压缩时等于原图） */
 	bytes: number;
-	/** 原图字节数，便于日志与排查 */
+	/** 原图字节数，便于排查 */
 	originalBytes: number;
+	/** 是否真的重编码过 */
+	compressed: boolean;
 }
 
 interface CacheEntry {
-	promise: Promise<CompressedImage | null>;
+	promise: Promise<DisplayImage | null>;
 	/** 落地后的结果（供同步查询）；还没压完时是 null */
-	value: CompressedImage | null;
+	value: DisplayImage | null;
 }
 
-/** 同一张图在同一目标尺寸下只压一次：列表滚上滚下、详情页来回切都会命中 */
+/** 同一张图在同一目标尺寸下只处理一次：列表滚上滚下、详情页来回切都会命中 */
 const cache = new Map<string, CacheEntry>();
+
+/**
+ * 原图的 objectURL，按 src 去重。
+ *
+ * 不压缩的图（体积在阈值内、尺寸也合适）以前直接让 `<img>` 用原始 URL，于是同一张图
+ * 要走两次请求：一次 `fetch` 量体积、一次 `<img>` 取图。把 fetch 到的 Blob 包成
+ * objectURL 后只剩一次请求。
+ *
+ * 这里按 src 而不是按「src + 目标尺寸」建 URL：原图字节与尺寸无关，列表、详情、缩放
+ * 后的重压都应该复用同一个 URL，**同一个图片资源只建一次**。
+ *
+ * 不释放：压缩/原图的 Blob 都是几 MB 量级，释放换来的只是重新解码与重新请求。
+ */
+const sourceUrls = new Map<string, string>();
+
+function sourceUrlOf(src: string, blob: Blob) {
+	const cached = sourceUrls.get(src);
+	if (cached) {
+		return cached;
+	}
+	const url = URL.createObjectURL(blob);
+	sourceUrls.set(src, url);
+	return url;
+}
 
 /** 缓存键：同键 = 同一份 blob。目标宽度已对齐阶梯，列表与详情页才会共用 */
 function cacheKey(src: string, targetWidth: number, minBytes: number) {
@@ -172,33 +200,21 @@ function release() {
 	waiting.shift()?.();
 }
 
-function remember(key: string, promise: Promise<CompressedImage | null>) {
+function remember(key: string, promise: Promise<DisplayImage | null>) {
 	const entry: CacheEntry = { promise, value: null };
 	cache.set(key, entry);
 	void promise.then((result) => {
 		entry.value = result;
 	});
-	if (cache.size > IMAGE_BUDGET.cacheSize) {
-		const oldestKey = cache.keys().next().value;
-		if (oldestKey) {
-			const oldest = cache.get(oldestKey);
-			cache.delete(oldestKey);
-			// 释放延迟到 promise 落地：任务还在飞的时候拿不到 URL
-			void oldest?.promise.then((result) => {
-				if (result) {
-					URL.revokeObjectURL(result.url);
-				}
-			});
-		}
-	}
+	// 不做淘汰：几条到几百条 objectURL 只占几 MB，淘汰后的重新解码与重新请求更贵
 	return promise;
 }
 
-/** 目标尺寸与阈值的组合下，这份结果是不是已经压好了（同步、不触发压缩） */
-export function peekCompressedImage(
+/** 目标尺寸与阈值的组合下，这份展示版本是不是已经就绪（同步、不触发处理） */
+export function peekDisplayImage(
 	src: string,
 	options: { displayWidth: number; pixelRatio?: number; minBytes?: number },
-): CompressedImage | null {
+): DisplayImage | null {
 	if (!src || options.displayWidth <= 0) {
 		return null;
 	}
@@ -227,6 +243,11 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
 	});
 }
 
+/** 原图直出：包一层 objectURL，避免 `<img>` 再请求一次 */
+function originalImage(src: string, source: Blob): DisplayImage {
+	return { url: sourceUrlOf(src, source), bytes: source.size, originalBytes: source.size, compressed: false };
+}
+
 async function runCompression(src: string, displayWidth: number, pixelRatio: number, minBytes: number) {
 	const response = await fetch(src, { credentials: 'include', cache: 'force-cache' });
 	if (!response.ok) {
@@ -235,7 +256,7 @@ async function runCompression(src: string, displayWidth: number, pixelRatio: num
 	const source = await response.blob();
 	// 阈值以下的图不压：解码与重编码的成本换来的是质量损失
 	if (source.size <= minBytes) {
-		return null;
+		return originalImage(src, source);
 	}
 	const bitmap = await createImageBitmap(source);
 	try {
@@ -248,7 +269,8 @@ async function runCompression(src: string, displayWidth: number, pixelRatio: num
 			minBytes,
 		});
 		if (!plan.needed) {
-			return null;
+			// 尺寸也合适：直接用原图，但同样包成 objectURL
+			return originalImage(src, source);
 		}
 		// 一次到位的高质量缩放：交给浏览器自己的滤波器，比 drawImage 逐级缩小更锐利
 		const scaled =
@@ -264,7 +286,7 @@ async function runCompression(src: string, displayWidth: number, pixelRatio: num
 		canvas.height = plan.height;
 		const context = canvas.getContext('2d');
 		if (!context) {
-			return null;
+			return originalImage(src, source);
 		}
 		context.imageSmoothingEnabled = true;
 		context.imageSmoothingQuality = 'high';
@@ -277,14 +299,14 @@ async function runCompression(src: string, displayWidth: number, pixelRatio: num
 		canvas.width = 0;
 		canvas.height = 0;
 		if (!blob) {
-			return null;
+			// 编码失败（极老的浏览器）：退回原图，画面不能空
+			return originalImage(src, source);
 		}
 		return {
 			url: URL.createObjectURL(blob),
-			width: plan.width,
-			height: plan.height,
 			bytes: blob.size,
 			originalBytes: source.size,
+			compressed: true,
 		};
 	} finally {
 		bitmap.close();
@@ -294,13 +316,14 @@ async function runCompression(src: string, displayWidth: number, pixelRatio: num
 /**
  * 取一张图的展示版本。
  *
- * 返回 `null` 表示「不用换图」——体积在阈值以下、尺寸已经合适、或压缩失败，
- * 调用方保持原图即可。失败不抛错：图片是最不该阻塞页面的资源。
+ * 返回 `null` 只代表「拿不到可用字节」（跨域、404、fetch 抛错），调用方继续用原始 URL。
+ * 体积在阈值以下、尺寸已经合适、编码失败这些情况都会返回**原图的 objectURL**，
+ * 而不是 null——这样 `<img>` 不会为同一张图再发一次请求。
  */
 export function compressImageForDisplay(
 	src: string,
 	options: { displayWidth: number; pixelRatio?: number; minBytes?: number },
-): Promise<CompressedImage | null> {
+): Promise<DisplayImage | null> {
 	if (!src) {
 		return Promise.resolve(null);
 	}

@@ -19,13 +19,13 @@ props.src（原图地址）
 
 begin(src)
    ├─ phase = 'loading'，占位动画上场（`--shimmer-phase` 按全局时钟算）
-   ├─ compressImageForDisplay(src, { displayWidth, minBytes })
+   ├─ compressImageForDisplay(src, { displayWidth, minBytes, pixelRatio })
    │     ├─ fetch(src, credentials: include, cache: force-cache)
-   │     ├─ blob.size <= minBytes → null（不压）
+   │     ├─ blob.size <= minBytes → 原图的 objectURL（不压，也不再请求第二次）
    │     ├─ createImageBitmap → planImageCompression()
    │     ├─ createImageBitmap(resizeQuality: 'high') → canvas → toBlob(webp, 0.85)
    │     └─ URL.createObjectURL(blob)
-   ├─ displaySrc = 压缩结果或原图   → <img> 加载
+   ├─ displaySrc = 展示用 objectURL   → <img> 加载
    └─ @load → 至少展示 300ms 后 phase = 'ready'（占位消失）
         @error → phase = 'error'（el-image 默认「加载失败」）
 ```
@@ -33,7 +33,7 @@ begin(src)
 - 加载前 `displaySrc` 是 1×1 透明 GIF，不是空串：el-image 会把空串写成 `<img src="">`，浏览器判定失败并渲染「加载失败」。
 - 预览：`preview` 为真时把 `previewList`（缺省为 `[src]`）原样交给 `el-image`，**永远指向原图**。
 - 切换图片：`watch(src)` 回到占位态并重新 `begin()`；旧结果按 `src !== loadingSrc` 丢弃。
-- 失败：CORS、解码、画布异常一律返回 `null`，退回原图；真正 404 由 el-image 的错误态表达。
+- **每张图只请求一次**：`fetch` 下来的字节要么被重编码，要么原样包成 objectURL；`<img>` 永远吃 blob，不会再走一次 HTTP。返回 `null` 只代表「拿不到字节」（跨域、404、fetch 抛错），这时才回落到原始 URL，由 el-image 的错误态兜底。
 
 ## 3. 压缩规则
 
@@ -80,9 +80,10 @@ begin(src)
 
 - **目标宽度对齐阶梯**：`IMAGE_BUDGET.widthSteps = [240, 320, 440, 560, 720, 960, 1280, 1600, 2048]`，算出「显示宽度 × 倍数」后**向上取档**。默认 2.5x 下列表卡片 183px（457）与详情页海报 220px（550）都落到 **560** 档，共用同一份 blob；倍数调到 3x 时两者分别落到 560 / 720，就各压一份（档位不同）。按精确宽度压一定会产生两份 blob、解码两份像素。
 - **缓存键 `src|目标宽度|阈值`**：键相同就只压一次——缓存里存的是 Promise，并发请求也共用同一次任务；阈值改了要让「判定为不压」的结果失效，所以阈值也进键。
-- **`peekCompressedImage()`**：同步取已落地的结果。同一张图再次挂载（列表点进详情）时直接挂上 blob，不再走 300ms 占位动画——否则明明有缓存，却要闪一下流光。
-- **上限 64 条 FIFO**，淘汰时延迟到 Promise 落地再 `revokeObjectURL`（任务还在飞时拿不到 URL）。
-- **不做「远离视口就卸载」**：压缩图只有几十 KB，卸载换来的是滚回来时的重新解码，收益为负（已评估并放弃）。因此长列表里已加载的图会一直挂在 `<img>` 上，这是刻意的取舍。
+- **`peekDisplayImage()`**：同步取已就绪的结果。同一张图再次挂载（列表点进详情）时直接挂上 blob，不再走 300ms 占位动画——否则明明有缓存，却要闪一下流光。
+- **原图的 objectURL 按 `src` 去重**：`sourceUrls` 只保留一份。同一张封面在列表、详情、缩放后的重压之间共用同一个 URL，**不会给同一份资源建第二次 objectURL**。
+- **不做淘汰、不做释放**（明确决策）：压缩图几十 KB、原图几百 KB，全部加起来几 MB 量级；淘汰与 `revokeObjectURL` 换来的是重新解码、重新请求，甚至可能打断正在显示的 `<img>`。真要回收，等它实际影响功能再说。
+- **也不做「远离视口就卸载」**：同理，卸载换不来收益。
 
 ## 5. 流光占位
 
@@ -117,7 +118,8 @@ begin(src)
     - 滚动后新图 `is-shimmering` 出现，1s 内消失；
     - 阈值设 500KB：441KB 的原图不再压缩（全站 blob 数 0）；设 60KB：同一张图被压缩；
     - 倍数 2x / 2.5x / 3x / 4x：同一张海报分别生成 440 / 560 / 720 / 960 宽的 blob（66 / 94 / 134 / 206KB）；
-    - 详情页点击海报：`.el-image-viewer__img` 的 `naturalWidth` 等于原图像素；
+    - 详情页点击海报：`.el-image-viewer__img` 的 `naturalWidth` 等于原图像素（预览永远走原图，不经压缩）；
+    - 首屏 15 次图片请求、**没有一张图被请求两次**（未压缩的图同样用 blob 显示），`URL.revokeObjectURL` 调用数为 0；
     - 列表 → 详情（SPA 内点击）：两处 `img.currentSrc` 是**同一个 blob URL**（`440x627`），导航后没有新的图片请求；
     - 首屏只加载视口内 + 下方 400px（实测最远一张 `top = 1229`，视口 900）；
     - 直接 `scrollTop = 2250` 跳转：页面上方的卡片立即进入加载（不再需要再滚一下才出图）；

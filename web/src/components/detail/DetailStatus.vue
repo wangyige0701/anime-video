@@ -17,6 +17,7 @@
 				<div v-if="!statusName" class="placeholder">选择状态</div>
 				<div v-else class="status-container" :class="[statusClass(currentStatus), visible ? 'hover' : '']">
 					<span>{{ statusName }}</span>
+					<!-- 原生 title：按钮在 el-popover 的 reference 插槽里，外包 tooltip 会破坏唯一触发元素 -->
 					<el-button v-if="!visible && editable" text class="del-btn" @click.stop="removeStatus" title="删除">
 						<template #icon>
 							<el-icon size="1.1rem"><CircleCloseFilled /></el-icon>

@@ -18,6 +18,8 @@
 				<div v-if="isPlaceholder" class="placeholder">选择上线时间</div>
 				<div v-else class="date-container" :class="{ hover: visible }">
 					<span>{{ date[0] }} / {{ date[1]?.toString().padStart(2, '0') }}</span>
+					<!-- 原生 title：按钮在 el-popover 的 reference 插槽里，reference 会被 ElOnlyChild
+					     收成唯一元素，外面再包 tooltip 会让弹层拿不到触发元素 -->
 					<el-button v-if="!visible && editable" class="reset" text @click.stop="removeDate" title="重置">
 						<el-icon :class="{ loading: status.loading }" size="1.2rem"><RefreshLeft /></el-icon>
 					</el-button>

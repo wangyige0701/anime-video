@@ -22,32 +22,42 @@
 				<!-- 合并后的系列里，季可能来自不同目录，标出来源才分得清 -->
 				<span v-if="props.groupTitle" class="group">{{ props.groupTitle }}</span>
 				<!-- 新增是写操作，与标题编辑、集类型标记同一档：手机与只读设备不提供 -->
-				<el-dropdown
+				<el-tooltip
 					v-if="desktopEditable"
-					class="ingest-entry"
-					trigger="click"
-					placement="bottom-end"
-					@command="runIngestCommand"
-					@click.stop
+					content="给这一季新增视频"
+					placement="bottom"
+					:show-after="300"
+					:hide-after="0"
+					:enterable="false"
+					:disabled="menuOpen"
 				>
-					<button class="upload-entry" type="button" title="给这一季新增视频" @click.stop>
-						<el-icon :size="14"><Upload /></el-icon>
-						<span>新增</span>
-					</button>
-					<template #dropdown>
-						<el-dropdown-menu>
-							<el-dropdown-item command="upload">上传本地文件</el-dropdown-item>
-							<el-dropdown-item command="network">从网络获取（蜜柑）</el-dropdown-item>
-							<!--
-								只在绑定了条目时提供：集数只能来自 Bangumi 剧集，不许按集数估算。
-								新建季时服务端已经自动补过一次，这里是「之后才发现缺集」的补救入口。
-							-->
-							<el-dropdown-item v-if="props.season.subjectIds.length" command="slots" divided>
-								按 Bangumi 补齐集数
-							</el-dropdown-item>
-						</el-dropdown-menu>
-					</template>
-				</el-dropdown>
+					<el-dropdown
+						class="ingest-entry"
+						trigger="click"
+						placement="bottom-end"
+						@command="runIngestCommand"
+						@visible-change="menuOpen = $event"
+						@click.stop
+					>
+						<button class="upload-entry" type="button" @click.stop>
+							<el-icon :size="14"><Upload /></el-icon>
+							<span>新增</span>
+						</button>
+						<template #dropdown>
+							<el-dropdown-menu>
+								<el-dropdown-item command="upload">上传本地文件</el-dropdown-item>
+								<el-dropdown-item command="network">从网络获取（蜜柑）</el-dropdown-item>
+								<!--
+									只在绑定了条目时提供：集数只能来自 Bangumi 剧集，不许按集数估算。
+									新建季时服务端已经自动补过一次，这里是「之后才发现缺集」的补救入口。
+								-->
+								<el-dropdown-item v-if="props.season.subjectIds.length" command="slots" divided>
+									按 Bangumi 补齐集数
+								</el-dropdown-item>
+							</el-dropdown-menu>
+						</template>
+					</el-dropdown>
+				</el-tooltip>
 			</div>
 		</template>
 		<div class="episode-panel" v-loading="status.sorting">
@@ -86,18 +96,26 @@
 							避免每张卡片都挂一个「标为特别篇」显得吵。
 							集类型标记是写操作，手机与只读设备不提供。
 						-->
-						<span
+						<el-tooltip
 							v-if="row.kind === 'episode' && editable"
-							class="kind"
-							:class="{
-								'kind--special': row.episode.kind === 'special',
-								'kind--busy': row.episode.kindRef,
-							}"
-							:title="row.episode.kind === 'special' ? '点击标为正片' : '点击标为特别篇'"
-							@click.stop="toggleEpisodeKind(row.episode)"
+							:content="row.episode.kind === 'special' ? '点击标为正片' : '点击标为特别篇'"
+							placement="top"
+							:show-after="300"
+							:hide-after="0"
+							:enterable="false"
+							:disabled="row.episode.kindRef"
 						>
-							{{ row.episode.kind === 'special' ? '特别篇' : '+ 特别篇' }}
-						</span>
+							<span
+								class="kind"
+								:class="{
+									'kind--special': row.episode.kind === 'special',
+									'kind--busy': row.episode.kindRef,
+								}"
+								@click.stop="toggleEpisodeKind(row.episode)"
+							>
+								{{ row.episode.kind === 'special' ? '特别篇' : '+ 特别篇' }}
+							</span>
+						</el-tooltip>
 						<!--
 							最后观看标记跟在集类型标签之后：类型标签是常驻的，
 							绝对定位到卡片右上角会和「特别篇」重叠。
@@ -118,47 +136,67 @@
 							占位的动作：补文件的两条路径与「删掉这条占位」收在一个菜单里，
 							不额外占用行内的横向空间。
 						-->
-						<el-dropdown
+						<el-tooltip
 							v-if="row.kind === 'slot' && desktopEditable"
-							class="episode-more slot-actions"
-							trigger="click"
-							placement="bottom-end"
-							@command="runSlotCommand($event, row.slot)"
-							@click.stop
+							content="给这一集补文件"
+							placement="top"
+							:show-after="300"
+							:hide-after="0"
+							:enterable="false"
+							:disabled="menuOpen"
 						>
-							<button class="more" type="button" title="给这一集补文件" @click.stop>
-								<el-icon :size="14"><Plus /></el-icon>
-							</button>
-							<template #dropdown>
-								<el-dropdown-menu>
-									<el-dropdown-item command="upload">上传本地文件</el-dropdown-item>
-									<el-dropdown-item command="network">从蜜柑获取</el-dropdown-item>
-									<el-dropdown-item command="remove" divided>删除这条占位</el-dropdown-item>
-								</el-dropdown-menu>
-							</template>
-						</el-dropdown>
+							<el-dropdown
+								class="episode-more slot-actions"
+								trigger="click"
+								placement="bottom-end"
+								@command="runSlotCommand($event, row.slot)"
+								@visible-change="menuOpen = $event"
+								@click.stop
+							>
+								<button class="more" type="button" aria-label="给这一集补文件" @click.stop>
+									<el-icon :size="14"><Plus /></el-icon>
+								</button>
+								<template #dropdown>
+									<el-dropdown-menu>
+										<el-dropdown-item command="upload">上传本地文件</el-dropdown-item>
+										<el-dropdown-item command="network">从蜜柑获取</el-dropdown-item>
+										<el-dropdown-item command="remove" divided>删除这条占位</el-dropdown-item>
+									</el-dropdown-menu>
+								</template>
+							</el-dropdown>
+						</el-tooltip>
 						<!--
 							更多操作：更换片源这类「改动这一集」的动作都收在这里，
 							P9 的「复制磁力 / 交给下载器」也挂同一个菜单，不再往集号行堆按钮。
 						-->
-						<el-dropdown
+						<el-tooltip
 							v-if="row.kind === 'episode' && editable"
-							class="episode-more"
-							trigger="click"
-							placement="bottom-end"
-							@command="runEpisodeCommand($event, row.episode)"
-							@click.stop
+							content="更多操作"
+							placement="top"
+							:show-after="300"
+							:hide-after="0"
+							:enterable="false"
+							:disabled="menuOpen"
 						>
-							<button class="more" type="button" title="更多操作" @click.stop>
-								<el-icon :size="14"><MoreFilled /></el-icon>
-							</button>
-							<template #dropdown>
-								<el-dropdown-menu>
-									<el-dropdown-item command="replace">更换片源</el-dropdown-item>
-									<el-dropdown-item command="replace-network">从蜜柑更换片源</el-dropdown-item>
-								</el-dropdown-menu>
-							</template>
-						</el-dropdown>
+							<el-dropdown
+								class="episode-more"
+								trigger="click"
+								placement="bottom-end"
+								@command="runEpisodeCommand($event, row.episode)"
+								@visible-change="menuOpen = $event"
+								@click.stop
+							>
+								<button class="more" type="button" aria-label="更多操作" @click.stop>
+									<el-icon :size="14"><MoreFilled /></el-icon>
+								</button>
+								<template #dropdown>
+									<el-dropdown-menu>
+										<el-dropdown-item command="replace">更换片源</el-dropdown-item>
+										<el-dropdown-item command="replace-network">从蜜柑更换片源</el-dropdown-item>
+									</el-dropdown-menu>
+								</template>
+							</el-dropdown>
+						</el-tooltip>
 					</span>
 					<div v-if="row.kind === 'episode'" class="episode-title" @click="stopEditClick">
 						<TextEditor
@@ -232,6 +270,16 @@ const editable = useEditable();
  * 服务端仍以 `localOnly` 为最终裁判，这里只是不给入口。
  */
 const desktopEditable = computed(() => editable.value && !useCompactLayout().value);
+
+/**
+ * 下拉菜单是否展开。
+ *
+ * 三个动作入口（「新增」「补文件」「更多」）都包了 `el-tooltip`。**tooltip 必须在
+ * `el-dropdown` 外层**：Dropdown 的默认插槽会被 `ElOnlyChild` 收成唯一触发器，
+ * 里面再塞 tooltip（根是 Fragment）就拿不到触发元素、点击也失效。菜单展开时禁用
+ * tooltip，否则「更多操作」的提示会浮在菜单上方。
+ */
+const menuOpen = ref(false);
 
 const emit = defineEmits<{
 	(e: 'play', episode: Episode): void;

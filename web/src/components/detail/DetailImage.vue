@@ -45,16 +45,18 @@
 				否则 0 张或 1 张图的系列根本没有地方上传第二张。
 				必须 stop 掉 click，否则会同时触发图片组件的大图预览。
 			-->
-			<button
+			<el-tooltip
 				v-if="editable"
-				type="button"
-				class="manage"
-				title="管理图片（上传 / 排序）"
-				aria-label="管理图片"
-				@click.stop="$emit('manage')"
+				content="管理图片（上传 / 排序）"
+				placement="top"
+				:show-after="300"
+				:hide-after="0"
+				:enterable="false"
 			>
-				<el-icon :size="14"><Picture /></el-icon>
-			</button>
+				<button type="button" class="manage" aria-label="管理图片" @click.stop="$emit('manage')">
+					<el-icon :size="14"><Picture /></el-icon>
+				</button>
+			</el-tooltip>
 		</div>
 		<div class="dots" v-if="props.images.length > 1">
 			<span

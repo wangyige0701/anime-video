@@ -12,18 +12,27 @@
 				上传入口与排序面板同一个弹窗：图集就是「有哪些图 + 什么顺序」，
 				分成两个入口会让人以为上传之后还得再找地方排序。
 			-->
-			<label v-if="props.upload" class="upload" :class="{ busy: uploading }" :title="uploadTitle">
-				<el-icon :size="14"><UploadFilled /></el-icon>
-				<span>{{ uploadLabel }}</span>
-				<input
-					class="file"
-					type="file"
-					multiple
-					:accept="ACCEPT"
-					:disabled="uploading"
-					@change="onPickImages"
-				/>
-			</label>
+			<el-tooltip
+				v-if="props.upload"
+				:content="uploadTitle"
+				placement="top"
+				:show-after="300"
+				:hide-after="0"
+				:enterable="false"
+			>
+				<label class="upload" :class="{ busy: uploading }">
+					<el-icon :size="14"><UploadFilled /></el-icon>
+					<span>{{ uploadLabel }}</span>
+					<input
+						class="file"
+						type="file"
+						multiple
+						:accept="ACCEPT"
+						:disabled="uploading"
+						@change="onPickImages"
+					/>
+				</label>
+			</el-tooltip>
 		</div>
 		<el-scrollbar max-height="52vh">
 			<div v-if="!images.length" class="empty">

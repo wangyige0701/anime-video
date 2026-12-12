@@ -17,6 +17,7 @@
 			popper-class="main-season-popper"
 		>
 			<template #reference>
+				<!-- 原生 title：这里必须是 el-popover reference 的唯一子元素，外面不能再包 tooltip -->
 				<button type="button" class="trigger" :disabled="loading" :title="currentLabel">
 					<span class="trigger-text">{{ currentLabel }}</span>
 					<el-icon class="chevron" :size="12"><ArrowDown /></el-icon>

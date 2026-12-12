@@ -1,18 +1,21 @@
 <template>
-	<button
-		type="button"
-		class="detail-collect"
-		:class="{ 'is-collected': collected }"
-		:title="label"
-		:aria-label="label"
-		:aria-pressed="collected"
-		@click="toggle"
-	>
-		<el-icon :size="17">
-			<StarFilled v-if="collected" />
-			<Star v-else />
-		</el-icon>
-	</button>
+	<!-- 图标按钮统一用 tooltip 而不是原生 `title`：原生提示的延迟与样式由系统决定，
+	     和旁边 Bangumi 同步的浮层不是一个观感（详情页播放列表里的动作图标同理） -->
+	<el-tooltip :content="label" placement="bottom" :show-after="300" :hide-after="0" :enterable="false">
+		<button
+			type="button"
+			class="detail-collect"
+			:class="{ 'is-collected': collected }"
+			:aria-label="label"
+			:aria-pressed="collected"
+			@click="toggle"
+		>
+			<el-icon :size="17">
+				<StarFilled v-if="collected" />
+				<Star v-else />
+			</el-icon>
+		</button>
+	</el-tooltip>
 </template>
 
 <script setup lang="ts">

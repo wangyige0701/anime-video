@@ -4,17 +4,19 @@
 		<div class="header">
 			<span class="title">剧情简介</span>
 			<!-- 进入编辑或保存中时隐藏入口，保存完成后再出现 -->
-			<el-button
+			<el-tooltip
 				v-if="!editing && !status.modifyDescription && editable"
-				class="edit"
-				text
-				size="small"
-				title="编辑剧情简介"
+				content="编辑剧情简介"
+				placement="bottom"
+				:show-after="300"
+				:hide-after="0"
+				:enterable="false"
 				:disabled="props.disabled"
-				@click="editDescription"
 			>
-				<el-icon size="inherit"><Edit /></el-icon>
-			</el-button>
+				<el-button class="edit" text size="small" :disabled="props.disabled" @click="editDescription">
+					<el-icon size="inherit"><Edit /></el-icon>
+				</el-button>
+			</el-tooltip>
 		</div>
 		<!-- 没有简介时不留一块空白：标题与编辑入口还在，点编辑可以直接写 -->
 		<div

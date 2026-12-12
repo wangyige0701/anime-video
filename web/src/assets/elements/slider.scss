@@ -60,4 +60,31 @@ body {
 			}
 		}
 	}
+
+	/**
+	 * 带刻度的滑块（设置页「压缩阈值」）。
+	 *
+	 * 注意这里是 `.el-slider--panel` 的**兄弟**，不能写进它里面——两个类挂在同一个节点上，
+	 * 嵌套成后代选择器就永远匹配不到（刻度会退回 Element 默认的 14px 灰色）。
+	 *
+	 * 刻度文字是绝对定位画在滑轨下方的，用 `l-6`（说明文字那一档）而不是 Element 默认的
+	 * `--el-color-info`：后者是中性灰 `rgb(144,147,153)`，落在主题底色上发脏。
+	 */
+	.el-slider--with-marks {
+		.el-slider__marks-text {
+			margin-top: 10px;
+			font-size: 0.6875rem;
+			line-height: 1.4;
+			color: map.get(token.$theme, 'l-7');
+			font-variant-numeric: tabular-nums;
+		}
+
+		.el-slider__marks-stop {
+			// 刻度点默认高 6px 却按滑轨顶边对齐，看起来会偏下 1px（滑轨只有 4px 高）
+			top: 50%;
+			transform: translate(-50%, -50%);
+			// 比滑轨亮一档：落在已滑过的渐变段上也要看得见
+			background-color: rgba(255, 255, 255, 0.42);
+		}
+	}
 }

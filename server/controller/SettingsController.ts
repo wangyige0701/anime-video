@@ -2,6 +2,7 @@ import { isUndefined } from '@wang-yige/utils';
 import type Koa from 'koa';
 import { Context, Controller, HttpMethod, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
+import { AdminOnly } from '~server/decorators/admin-only';
 import { Validate } from '~server/decorators/validate';
 import { settingsUpdateSchema } from '~server/src/schema/settings';
 import {
@@ -22,6 +23,13 @@ import type { SettingsPatch } from '~server/src/settings/store';
 @Singleton()
 @Controller(ServerRoot.DATA)
 export class SettingsController {
+	/**
+	 * 读取设置。
+	 *
+	 * 只是读，但回显 AI / Bangumi 配置（密钥脱敏到尾部四位，baseUrl、模型名、代理地址、
+	 * Bangumi 用户名仍在），所以只给本机与管理设备——声明在方法上，不再依赖路径表特例。
+	 */
+	@AdminOnly()
 	@HttpMethod.Get('/settings')
 	public async getSettings(@Context() ctx: Koa.Context) {
 		return ctx.Success(toSettingsView(await readSettings()));

@@ -80,9 +80,9 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `cli/pair.ts`：配对管理命令（`pair code|status|reset`），直接读写数据目录里的配对状态，不经过 manager，服务未启动时也能用。
 - `src/discovery/`：`protocol.ts` 定义探测包与应答结构，`identity.ts` 组装应答（含证书 SHA-256 指纹），`service.ts` 是 UDP socket 的生命周期与限流。发现挂在 API 进程内，不单独起进程。
 - `src/pairing/`：`store.ts` 管理配对码与长期 token（只存 SHA-256、写入串行化、`pairing.json` 落在数据目录）。**配对码按权限分两个槽**（`codes.read` / `codes.admin`），两码并存、各自一次性消耗；单槽时代取另一种权限的码会把上一个顶掉，「打开设置页」就能静默作废终端里刚拿到的管理码。读取兼容旧的单槽 `{ code: {...} }` 格式。`attempts.ts` 按来源地址限流配对尝试。
-  - **每条 token 同时是一条设备记录**：`id`（16 位十六进制，与凭据无关，可出现在接口与日志里）、`name` / `platform`（客户端配对时自报，只用于展示）、`createdIp` / `lastIp`（来源 socket 地址）、`createdAt` / `lastSeenAt`。这些字段**不参与鉴权**：换 IP、改设备名都不影响 token 是否有效。
-  - **不要拿 `hash` 当设备 id**：那是凭据哈希，暴露给接口等于削弱凭据；`listDevices()` 只回 `id` 与展示字段，`revokeDevice(id)` 只删这一条（配对码与其它设备不动，`revokeTokens()` 才是全清）。
-  - 旧文件里的 token 没有 `id`，`ensureState()` 读到会补一个并落盘一次（不补就没法按设备撤销）；`scope` 缺失按只读处理。
+    - **每条 token 同时是一条设备记录**：`id`（16 位十六进制，与凭据无关，可出现在接口与日志里）、`name` / `platform`（客户端配对时自报，只用于展示）、`createdIp` / `lastIp`（来源 socket 地址）、`createdAt` / `lastSeenAt`。这些字段**不参与鉴权**：换 IP、改设备名都不影响 token 是否有效。
+    - **不要拿 `hash` 当设备 id**：那是凭据哈希，暴露给接口等于削弱凭据；`listDevices()` 只回 `id` 与展示字段，`revokeDevice(id)` 只删这一条（配对码与其它设备不动，`revokeTokens()` 才是全清）。
+    - 旧文件里的 token 没有 `id`，`ensureState()` 读到会补一个并落盘一次（不补就没法按设备撤销）；`scope` 缺失按只读处理。
 - `src/download/`：安装包分发的读取、页面渲染与路由（`/download/`、`/download/app.apk`、`/download/version.json`）。文件放在应用数据目录，`server/cli/web.ts` 里必须注册在 history fallback **之前**，否则会被改写成前端路由。
 - `middlewares/app-token.ts`：在 CSRF 之前校验配对，回环地址与 `/pair` 路径放行。`pairing.enabled = false` 表示**不允许局域网访问**（局域网一律 403，仅回环可用），不是「免配对」，见「访问控制」；`controller/PairingController.ts` 提供 `POST /pair`、`GET /pair/code|status|devices`、`POST /pair/code`、`POST /pair/reset`、`DELETE /pair/devices/:deviceId`。`/pair/devices` 两个方法与 `/pair/code` 一样**只给本机**（`isLocalRequest()`），且 `/pair/*` 走的是「跳过 token 校验、由控制器自己判权限」那一路，新增端点别漏了本机校验。
 - `cli/server.ts`：API 实现，创建 Koa 和装饰器路由扫描器，按顺序注册请求日志、错误、body、响应辅助和路由中间件。
@@ -361,6 +361,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - path/query/body 参数优先通过 `@Inject()`、注入转换函数和 `@Validate()` 校验；复杂 body 使用 Zod schema。
 - 特殊响应使用 `@ResponseHeader()` 声明固定响应头。
 - 普通 API 返回 `ctx.Success(data)` 等统一结构；媒体、SSE、文件流等协议响应按现有接口直接返回或操作 ctx。
+- **需要管理权限的接口用 `@AdminOnly()` 就地声明**（`server/decorators/admin-only.ts`，基于库的 `createMiddlewareDecorator`）。`localOnly()` 的规则表按路径匹配、只覆盖 `/data` 下的写操作；`GET` 类敏感接口（如 `/data/images/unused` 的扫描）写不进那张表，也不该把「为什么需要管理权」埋到另一个文件里。判定与文案复用 `requireLocalOrAdmin()`，与规则表同一份。
 - **响应码只有两处来源**：成功走 `ctx.<状态>` 辅助方法，失败 `throw new ApiError(Status.xxx, 原因)` 交给 `error()`。控制器/装饰器内不要自己拼 `new Response(...)`、不要直接写 `ctx.status = 4xx`，否则信封与 `content-type` 会和统一通道不一致（前端只认 `text/plain` 的业务原因）。
 - **新增 `Status` 成员必须三处同步**：`shared/http-status.ts` 的枚举值、`server/middlewares/response.ts` 的 `RESPONSE_HELPERS`、`server/koa-response.d.ts` 的 `DefaultContext` 声明。`test/server/response-helper.test.ts` 会比对枚举与两张清单，漏一处即失败；确实无 JSON 响应体的协议码（如 204、405）请写进该测试的 `PROTOCOL_ONLY` 并注明原因。
 
@@ -388,6 +389,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 - **配对码分两个槽，两码互不顶掉**：只读码与管理码各自独立、各自一次性消耗。曾经是单槽——终端里拿到管理码后，只要再打开一次设置页（只读码请求）就把它静默作废，表现成「刚生成的码，输入却提示不正确或已过期，刷新后才好」。消耗时两个槽都查，谁匹配消耗谁。
 - **客户端凭据只存在设备上，重装客户端必须重新配对**：安卓壳 `allowBackup="false"`，token 是 WebView 的 HttpOnly cookie（`CookieManager.flush()` 只保证落盘，不跨安装），卸载即清空；服务端 `pairing.json` 不受影响（桌面态在 `%LOCALAPPDATA%\Anime Video`，安装器只删 `{app}`），所以重装客户端后设置页里的「已配对设备」数量仍在，只是那台设备少了凭据。排查时先看这个数：数量没变就是客户端凭据丢了，不是服务端记录丢了。
 - **设置页能逐台认设备**：每台显示设备名（安卓壳上报 `Build.MODEL`，浏览器上报 `describeBrowser()` 的结果）、平台、配对时间、最近来源地址，可单台撤销。**不要把它做成「设备指纹免配对」**：Android 上卸载后仍存活的东西（`ANDROID_ID`）不是秘密，一旦当凭据就等于一个不可轮换的长期口令，而配对码是「人在这台电脑前」的唯一证明。
+- **例外要显式声明**：`GET /data/images/unused`（零引用图片扫描）虽然只是读，但它是「删除」的前一步、只服务于管理动作，用 `@AdminOnly()` 拦到本机/管理设备。判断标准是「这条读接口是否会暴露不该给只读设备的东西、或是否会引导出写操作」，不是「方法是不是 GET」。
 - **`/data` 下没有「客户端自己产生」的写数据**：播放进度、收藏、历史都存在设备本地（前端 `storage` 的 IndexedDB，安卓壳走原生 SQLite），服务端只存片库。所以把 `/data` 的写操作收归本机与管理设备不影响手机。新增写接口默认继承这条规则，不需要单独登记；新增只读接口也默认对局域网开放。
 - **升级前的 token 没有 `scope` 字段**，一律按只读处理——它们都是「局域网只能看」时期的产物。要升成管理设备，用管理码重新配对。
 

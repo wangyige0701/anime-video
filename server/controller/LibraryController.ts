@@ -6,6 +6,7 @@ import { Common } from '~server/data/common';
 import { ApiError } from '~server/src/error';
 import { NotFoundError } from '~server/src/error/notFound';
 import { readIdMap } from '~server/src/library/id-map';
+import { AdminOnly } from '~server/decorators/admin-only';
 import { Validate } from '~server/decorators/validate';
 import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/src/schema/library-create';
 import {
@@ -44,9 +45,9 @@ export class LibraryController {
 	 * 允许根目录列表（只读）。
 	 *
 	 * 新建抽屉必须先选「在哪个根下创建」，而目录白名单本来只由 CLI / 设置页写。
-	 * 这里只读、不含 `.data` 与任何库文件内容，且 `/data` 下继承 `localOnly`：
-	 * 只读配对设备能看见列表，但提交创建会被 `localOnly` 拦下。
+	 * 返回的是**绝对路径**，且新建抽屉只在电脑端可用，所以这条读接口只给本机与管理设备。
 	 */
+	@AdminOnly()
 	@HttpMethod.Get('/library/roots')
 	public async getRoots(@Context() ctx: Koa.Context) {
 		return ctx.Success(listLibraryRoots(await Common.getDirectories()));
@@ -56,9 +57,10 @@ export class LibraryController {
 	 * 某个根目录下已有的系列与目录名（只读）。
 	 *
 	 * 新建抽屉用它在**提交前**判重，并让「系列目录名」可以直接选一个已有系列
-	 * （往它里面加一季，而不是建一个撞名的空壳）。只返回目录名、标题与季目录名，
-	 * 不含视频文件与库文件内容。
+	 * （往它里面加一季，而不是建一个撞名的空壳）。返回的是片库目录结构，同样只给
+	 * 本机与管理设备——只读设备没有消费方，看见它只是多暴露一层磁盘布局。
 	 */
+	@AdminOnly()
 	@HttpMethod.Get('/library/entries')
 	public async getEntries(@Context() ctx: Koa.Context) {
 		const raw = ctx.query.rootIndex;

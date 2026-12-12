@@ -5,6 +5,7 @@ import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-deco
 import { ServerRoot } from '~shared/server-route-config';
 import type { Season } from '~server/data/season';
 import { Series } from '~server/data/series';
+import { AdminOnly } from '~server/decorators/admin-only';
 import { Validate } from '~server/decorators/validate';
 import {
 	seriesDateSchema,
@@ -157,6 +158,13 @@ export class SeriesController {
 	 *
 	 * 枚举目录而不是读 `Series.images`：图片选择器的「已有图片」需要看到未引用文件。
 	 */
+	/**
+	 * `.img` 文件清单与引用情况。
+	 *
+	 * 消费方只有图片选择器与新建抽屉（都在电脑端），所以只给本机与管理设备：
+	 * 只读设备看到它只是多知道了一层磁盘文件名。
+	 */
+	@AdminOnly()
 	@HttpMethod.Get('/series/:seriesId/images')
 	public async getSeriesImages(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
 		const series = await Series.getSeriesById(seriesId);

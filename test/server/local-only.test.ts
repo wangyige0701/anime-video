@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isLocalOnlyRequest, isLocalRequest, localOnly } from '~server/middlewares/local-only';
+import { isLocalOnlyRequest, isLocalRequest, localOnly, requireLocalOrAdmin } from '~server/middlewares/local-only';
 
 /** 反向代理矩阵用的配置开关；用例结束后必须还原，避免污染其它用例 */
 const serverConfig = __APP_CONFIG__.server as { trustProxy: boolean; allowedProxyHosts: string[] };
@@ -37,6 +37,13 @@ async function run(options: Parameters<typeof createContext>[0]) {
 	return next;
 }
 
+/** 与 `run()` 同一套 ctx 构造，只是直接走声明式装饰器的判定 */
+async function runDecorator(options: Parameters<typeof createContext>[0]) {
+	const next = vi.fn(async () => void 0);
+	await requireLocalOrAdmin(createContext(options) as never, next);
+	return next;
+}
+
 /** 取一个真实的网卡 IPv4，用来验证「本机用内网 IP 打开」的情况 */
 function lanAddress() {
 	for (const entries of Object.values(os.networkInterfaces())) {
@@ -52,8 +59,8 @@ function lanAddress() {
 describe('本机专属接口规则', () => {
 	it('写设置、读设置、连通性探测、Bangumi 三段式都在范围内', () => {
 		expect(isLocalOnlyRequest('PUT', '/data/settings')).toBe(true);
-		// 读也拦：回显的就是 AI 与 Bangumi 两组配置
-		expect(isLocalOnlyRequest('GET', '/data/settings')).toBe(true);
+		// 读取设置不在规则表里：它由控制器方法上的 `@AdminOnly()` 声明（见下方装饰器用例）
+		expect(isLocalOnlyRequest('GET', '/data/settings')).toBe(false);
 		expect(isLocalOnlyRequest('POST', '/data/settings/ai/probe')).toBe(true);
 		expect(isLocalOnlyRequest('POST', '/data/settings/bangumi/probe')).toBe(true);
 		expect(isLocalOnlyRequest('POST', '/data/series/123/bangumi/match')).toBe(true);
@@ -123,9 +130,10 @@ describe('拦截行为', () => {
 	});
 
 	it('手机读设置被拒：回显的就是那两组配置', async () => {
-		await expect(run({ method: 'GET', path: '/data/settings', address: '192.168.1.20' })).rejects.toMatchObject({
-			code: 403,
-		});
+		// 不是规则表拦的，是 `SettingsController.getSettings` 上的 `@AdminOnly()`
+		await expect(
+			runDecorator({ method: 'GET', path: '/data/settings', address: '192.168.1.20' }),
+		).rejects.toMatchObject({ code: 403 });
 	});
 
 	it('手机只能读片库，任何写操作都被拒', async () => {
@@ -199,5 +207,33 @@ describe('反向代理矩阵（trustProxy）', () => {
 	it('关闭时维持原行为：回环免鉴权', async () => {
 		serverConfig.trustProxy = false;
 		expect(await run({ method: 'PUT', path: '/data/settings' })).toHaveBeenCalledTimes(1);
+	});
+});
+
+/**
+ * 声明式授权（`@AdminOnly()`）复用同一道判定。
+ *
+ * 关键在于它**不看路径**：规则表按路径匹配，新加的接口漏写就没人管；装饰器挂在方法上，
+ * 请求路径长什么样都要先过这里。这组用例锁住「路径不认识也照样拦」。
+ */
+describe('requireLocalOrAdmin（@AdminOnly 的判定）', () => {
+	it('路径不在规则表里也不影响：只读设备照样被拒', async () => {
+		// 规则表只认识 `/data` 下的写操作；这条 GET 不在表里
+		expect(isLocalOnlyRequest('GET', '/data/images/unused')).toBe(false);
+		await expect(
+			runDecorator({ method: 'GET', path: '/data/images/unused', address: '192.168.1.20', scope: 'read' }),
+		).rejects.toMatchObject({ code: 403, message: expect.stringContaining('管理码') });
+	});
+
+	it('本机放行、管理码设备放行', async () => {
+		expect(await runDecorator({ method: 'GET', path: '/data/images/unused' })).toHaveBeenCalledTimes(1);
+		expect(
+			await runDecorator({
+				method: 'POST',
+				path: '/data/images/unused/prune',
+				address: '192.168.1.20',
+				scope: 'admin',
+			}),
+		).toHaveBeenCalledTimes(1);
 	});
 });

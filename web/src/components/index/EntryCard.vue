@@ -6,7 +6,7 @@
 		<router-link class="link" :to="props.target" :replace="props.replace">
 			<!-- `data-drag-visual`：拖拽浮层按海报区域取尺寸与落点，两种卡片都需要这个锚点 -->
 			<div class="img-wrap" data-drag-visual>
-				<el-image class="img" :src="props.cover" fit="cover"></el-image>
+				<AppImage class="img" :src="props.cover" fit="cover" />
 			</div>
 			<div class="name">
 				<el-tooltip
@@ -70,6 +70,7 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router';
 import { Delete, Star, StarFilled } from '@element-plus/icons-vue';
+import AppImage from '@/components/common/AppImage.vue';
 
 /**
  * 条目卡片的公共骨架。
@@ -90,7 +91,7 @@ const props = withDefaults(
 		target: RouteLocationRaw;
 		/** 搜索结果页需要替换历史记录 */
 		replace?: boolean;
-		/** 海报地址；空串时 el-image 显示占位底色 */
+		/** 海报地址；空串时图片组件显示占位底色 */
 		cover?: string;
 		/** 是否是最近一次浏览的那部作品 */
 		lastViewed?: boolean;
@@ -178,7 +179,7 @@ function onCardClickCapture(event: MouseEvent) {
 		transition:
 			box-shadow 0.3s ease,
 			transform 0.3s ease;
-		// el-image 最终渲染的是原生 <img>，不关掉原生拖拽会吞掉拖拽合并后续的 pointermove
+		// 图片组件内部是原生 <img>，不关掉原生拖拽会吞掉拖拽合并后续的 pointermove
 		:deep(img) {
 			-webkit-user-drag: none;
 			user-select: none;
@@ -189,7 +190,7 @@ function onCardClickCapture(event: MouseEvent) {
 		@include image.image;
 		transition: transform 0.3s ease;
 		// 容器的 user-select 会继承给内部 img；原生拖拽由上面的 :deep(img) 关掉，
-		// 在这里写 -webkit-user-drag 对 el-image 根节点无效
+		// 在这里写 -webkit-user-drag 对图片组件的根节点无效
 		user-select: none;
 	}
 

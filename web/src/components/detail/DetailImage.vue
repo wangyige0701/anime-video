@@ -12,26 +12,24 @@
 				:style="{ '--count': props.images.length > 1 ? props.images.length + 1 : 1 }"
 			>
 				<template v-for="(image, index) in props.images" :key="image">
-					<el-image
+					<AppImage
 						class="image-view"
 						:src="getImageUrl(getSeriesPath(image))"
 						fit="cover"
-						:preview-src-list="previewSrcList"
+						preview
+						:preview-list="previewSrcList"
 						:initial-index="index"
-						:preview-teleported="true"
-						:hide-on-click-modal="true"
-					></el-image>
+					/>
 				</template>
 				<template v-if="props.images.length > 1">
-					<el-image
+					<AppImage
 						class="image-view"
 						:src="getImageUrl(getSeriesPath(props.images[0]!))"
 						fit="cover"
-						:preview-src-list="previewSrcList"
+						preview
+						:preview-list="previewSrcList"
 						:initial-index="0"
-						:preview-teleported="true"
-						:hide-on-click-modal="true"
-					></el-image>
+					/>
 				</template>
 				<!-- 空图集也要有明确说明：否则这里只是一个看不出是什么的灰块 -->
 				<span v-if="!props.images.length" class="empty">暂无图片</span>
@@ -39,7 +37,7 @@
 			<!--
 				图片管理入口贴在海报右上角：只要可编辑就出现（不限于多图），
 				否则 0 张或 1 张图的系列根本没有地方上传第二张。
-				必须 stop 掉 click，否则会同时触发 el-image 的大图预览。
+				必须 stop 掉 click，否则会同时触发图片组件的大图预览。
 			-->
 			<button
 				v-if="editable"
@@ -68,6 +66,7 @@
 
 <script setup lang="ts">
 import { Picture } from '@element-plus/icons-vue';
+import AppImage from '@/components/common/AppImage.vue';
 import { useEditable } from '@/utils/permission';
 import { getSeriesPath } from '@/utils/series';
 import { getImageUrl } from '~shared/server-route-config';

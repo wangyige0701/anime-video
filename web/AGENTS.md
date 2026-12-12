@@ -572,6 +572,18 @@ tooltip 使用实现 `Measurable` 的 `virtualTrigger`，位置来源于鼠标�
 - 容器由 `App.vue` 挂载后经 `setScrollTarget()` 注入，直接写原生 `wrap.scrollTop`：同步生效并照常派发 `scroll` 事件；实例的 `setScrollTop` 是异步的，逐帧重试会读不到刚设进去的值。
 - **首页必须被缓存**：`<keep-alive :include="[WebRoute.INDEX]">` 按组件名严格比较，而 `<script setup>` 默认用文件名推断出 `index`，因此 `views/index.vue` 显式 `defineOptions({ name: WebRoute.INDEX })`。不匹配时后退会重建列表、分页回到第一页，翻到第 N 页的位置就再也恢复不了。
 
+## 图片渲染
+
+列表与详情页的图片统一用 `components/common/AppImage.vue`，**不要再直接写 `el-image`**：它在 `el-image` 外面多了一层「显示图优化」——把原图先缩到「容器实测宽度 × DPR」再交给浏览器。卡片 183px、详情页海报 220px，而片库原图常是 1300–4000px，浏览器直接缩到 1/7 时降采样质量有限，细线与文字边缘出锯齿（用户报的「预览失真」）。
+
+- **`src` 永远是原图**：压缩结果只写进内部的 `displaySrc`；`preview` / `previewList` / `initialIndex` 交给 `el-image` 的预览层，点开看的是原图。
+- `compress` 是「是否允许压缩」的开关（默认开）；图标、远程图等场景显式关掉或继续用 `el-image`。跨域图没有 CORS 头，`fetch` 必然失败并退回原图——`CreateEntryDrawer` 的 Bangumi 封面因此仍用 `el-image`，不要接过来。
+- **先缩尺寸、再看质量**：目标尺寸按显示尺寸算，所以结果通常几十 KB，`500KB` 只是上限；不要为了「大一点」把目标调成固定 1600px，那等于把失真放回来。预算常量都在 `utils/imageCompress.ts` 的 `IMAGE_BUDGET`。
+- 压缩在**进入视口后**才触发（一屏几十张同时解码会连成长任务），并发 3，结果按 `src|目标宽度` 缓存在内存（刷新后重算）；压缩失败不报错、不阻塞，界面保持原图。
+- 纯逻辑（要不要压、压到多大）在 `planImageCompression()`，用例在 `test/web/image-compress.test.ts`；改预算必须同步改用例。
+
+压缩预算、竞态处理、缓存与已知限制见 [docs/modules/web/image-render.md](../docs/modules/web/image-render.md)。
+
 ## Vue 组件规范
 
 ### 提取组合式逻辑

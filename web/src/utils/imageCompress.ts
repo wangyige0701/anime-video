@@ -7,14 +7,13 @@
  * 先把图缩到「显示尺寸 × DPR」再交给浏览器，只剩 1–2 倍缩放，观感反而更锐利，
  * 顺带把 400KB–2MB 的原图压成几十 KB。
  *
- * 预算取业界通用口径（web.dev / HTTP Archive）：内容图 ≤ 200KB、全宽大图 ≤ 500KB，
- * 尺寸按显示尺寸 × 2（更高 DPI 的额外像素肉眼分辨不出），JPEG/WebP 质量 75–85 是
- * 「视觉无损」区间。对应到本项目：
+ * 规则不是「按原图乘一个固定比例」，而是**按显示尺寸定目标**：目标宽度 = 容器宽度 ×
+ * 清晰度倍数（默认 2.5，设置页可调 1–4）。因此同一张 1366 宽的海报显示在 220px 的容器里
+ * 会被压到 560px（剩 41%），而 400 宽的封面本来就没超出目标，原样保留——大图压得狠、
+ * 小图压得少，来自这条规则本身，不需要额外的分级参数。
  *
- * - **超过体积阈值的图一律压缩**，阈值由设置页的滑块决定（默认 200KB，最小 50KB）；
- * - **不设结果体积上限**：占用体积的是像素，目标尺寸按显示尺寸算，结果自然收敛；
- *   为了凑某个 KB 数去降质量只会掉清晰度；
- * - 质量固定 0.85（与 JPEG 0.9 视觉相当），不分档试探。
+ * 质量固定 0.85（WebP，与 JPEG 0.9 视觉相当）：体积主要由像素决定，为凑 KB 降质量
+ * 只会掉清晰度，所以不设结果体积上限、也不做逐档试探。
  *
  * 体积判断在解码之前：阈值以下的图直接跳过，不做无谓的解码与重编码；
  * 代价是「体积很小但尺寸极大」的纯色图不会被缩尺寸，但这类图本来就没有细节可失真。
@@ -24,8 +23,11 @@
 export const IMAGE_BUDGET = {
 	/** 默认体积阈值（设置页滑块可改，范围见 `utils/imageSettings.ts`） */
 	defaultMinBytes: 200 * 1024,
-	/** 高 DPI 倍数上限：3x 屏多出来的像素看不出，只会白占体积 */
-	maxDpr: 2,
+	/** 默认清晰度倍数（与 `IMAGE_PIXEL_RATIO.default` 一致，设置页可改 1–4） */
+	defaultPixelRatio: 2.5,
+	/** 清晰度倍数下限 / 上限：与 `IMAGE_PIXEL_RATIO` 保持一致 */
+	minPixelRatio: 1,
+	maxPixelRatio: 4,
 	/** 单边像素上限，防止超宽横幅把画布撑爆 */
 	maxSide: 2048,
 	/** 目标宽度下限：图标级尺寸被压到 80px 以下会在高分屏上糊 */
@@ -33,10 +35,10 @@ export const IMAGE_BUDGET = {
 	/**
 	 * 目标宽度阶梯。
 	 *
-	 * 按显示尺寸 × DPR 算出精确宽度再压，会让「同一张封面」在列表（183px → 366）和
-	 * 详情页（220px → 440）落成两份不同的 blob、解码两份像素。往上取到最近一档，
-	 * 两张就共用同一个 blob（366 与 440 都落到 440），列表滚上滚下、点进详情都命中同一份。
-	 * 代价是容器没用满整档时多出一点像素（440 对 366 多 44%），远小于多压一份的开销。
+	 * 按显示尺寸算出精确宽度再压，会让「同一张封面」在列表（183px）和详情页（220px）
+	 * 落成两份不同的 blob、解码两份像素。往上取到最近一档，两块就共用同一个 blob
+	 * （2.5x 下 457 与 550 都落到 560），列表点进详情命中同一份。
+	 * 代价是容器没用满整档时多出一点像素，远小于多压一份的开销。
 	 */
 	widthSteps: [240, 320, 440, 560, 720, 960, 1280, 1600, 2048],
 	/**
@@ -62,7 +64,8 @@ export interface CompressionPlanInput {
 	naturalHeight: number;
 	/** 容器 CSS 宽度（页面实际显示宽度） */
 	displayWidth: number;
-	devicePixelRatio?: number;
+	/** 清晰度倍数：目标宽度 = 显示宽度 × 它；缺省 `IMAGE_BUDGET.defaultPixelRatio` */
+	pixelRatio?: number;
 	/** 体积阈值：低于它不压；缺省用 `IMAGE_BUDGET.defaultMinBytes`（设置页可改） */
 	minBytes?: number;
 }
@@ -95,7 +98,7 @@ export function planImageCompression({
 	naturalWidth,
 	naturalHeight,
 	displayWidth,
-	devicePixelRatio = 1,
+	pixelRatio = IMAGE_BUDGET.defaultPixelRatio,
 	minBytes = IMAGE_BUDGET.defaultMinBytes,
 }: CompressionPlanInput): CompressionPlan {
 	const natural = { width: naturalWidth, height: naturalHeight };
@@ -103,8 +106,8 @@ export function planImageCompression({
 	if (naturalWidth <= 0 || naturalHeight <= 0 || displayWidth <= 0) {
 		return { needed: false, ...natural };
 	}
-	const scale = Math.min(Math.max(devicePixelRatio, 1), IMAGE_BUDGET.maxDpr);
-	const targetWidth = bucketImageWidth(displayWidth * scale);
+	const ratio = Math.min(IMAGE_BUDGET.maxPixelRatio, Math.max(IMAGE_BUDGET.minPixelRatio, pixelRatio));
+	const targetWidth = bucketImageWidth(displayWidth * ratio);
 	// 原图只比目标宽一点点时重编码没有任何可感知收益
 	const oversized = naturalWidth > targetWidth * IMAGE_BUDGET.sizeTolerance;
 	const heavy = bytes > minBytes;
@@ -145,9 +148,10 @@ function cacheKey(src: string, targetWidth: number, minBytes: number) {
 	return `${src}|${targetWidth}|${minBytes}`;
 }
 
-/** 目标宽度：显示宽度 × DPR（封顶 2），再对齐到阶梯 */
-function targetWidthOf(displayWidth: number, devicePixelRatio: number) {
-	return bucketImageWidth(displayWidth * Math.min(Math.max(devicePixelRatio, 1), IMAGE_BUDGET.maxDpr));
+/** 目标宽度：显示宽度 × 清晰度倍数（1–4），再对齐到阶梯 */
+function targetWidthOf(displayWidth: number, pixelRatio: number) {
+	const ratio = Math.min(IMAGE_BUDGET.maxPixelRatio, Math.max(IMAGE_BUDGET.minPixelRatio, pixelRatio));
+	return bucketImageWidth(displayWidth * ratio);
 }
 
 let running = 0;
@@ -193,14 +197,14 @@ function remember(key: string, promise: Promise<CompressedImage | null>) {
 /** 目标尺寸与阈值的组合下，这份结果是不是已经压好了（同步、不触发压缩） */
 export function peekCompressedImage(
 	src: string,
-	options: { displayWidth: number; devicePixelRatio?: number; minBytes?: number },
+	options: { displayWidth: number; pixelRatio?: number; minBytes?: number },
 ): CompressedImage | null {
 	if (!src || options.displayWidth <= 0) {
 		return null;
 	}
 	const minBytes = options.minBytes ?? IMAGE_BUDGET.defaultMinBytes;
-	const devicePixelRatio = options.devicePixelRatio ?? (globalThis.devicePixelRatio || 1);
-	return cache.get(cacheKey(src, targetWidthOf(options.displayWidth, devicePixelRatio), minBytes))?.value ?? null;
+	const pixelRatio = options.pixelRatio ?? IMAGE_BUDGET.defaultPixelRatio;
+	return cache.get(cacheKey(src, targetWidthOf(options.displayWidth, pixelRatio), minBytes))?.value ?? null;
 }
 
 /** 检测浏览器支持哪种画布编码格式：WebP 同观感小 25–35%，不支持时才退回 JPEG */
@@ -223,7 +227,7 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
 	});
 }
 
-async function runCompression(src: string, displayWidth: number, devicePixelRatio: number, minBytes: number) {
+async function runCompression(src: string, displayWidth: number, pixelRatio: number, minBytes: number) {
 	const response = await fetch(src, { credentials: 'include', cache: 'force-cache' });
 	if (!response.ok) {
 		return null;
@@ -240,7 +244,7 @@ async function runCompression(src: string, displayWidth: number, devicePixelRati
 			naturalWidth: bitmap.width,
 			naturalHeight: bitmap.height,
 			displayWidth,
-			devicePixelRatio,
+			pixelRatio,
 			minBytes,
 		});
 		if (!plan.needed) {
@@ -295,15 +299,15 @@ async function runCompression(src: string, displayWidth: number, devicePixelRati
  */
 export function compressImageForDisplay(
 	src: string,
-	options: { displayWidth: number; devicePixelRatio?: number; minBytes?: number },
+	options: { displayWidth: number; pixelRatio?: number; minBytes?: number },
 ): Promise<CompressedImage | null> {
 	if (!src) {
 		return Promise.resolve(null);
 	}
 	const minBytes = options.minBytes ?? IMAGE_BUDGET.defaultMinBytes;
-	const devicePixelRatio = options.devicePixelRatio ?? (globalThis.devicePixelRatio || 1);
-	// 阈值进缓存键：设置页改了阈值后，原来「判定为不用压」的结果必须失效重判
-	const key = cacheKey(src, targetWidthOf(options.displayWidth, devicePixelRatio), minBytes);
+	const pixelRatio = options.pixelRatio ?? IMAGE_BUDGET.defaultPixelRatio;
+	// 阈值与倍数都进缓存键：设置页改过之后，原来的结果必须失效重判
+	const key = cacheKey(src, targetWidthOf(options.displayWidth, pixelRatio), minBytes);
 	const cached = cache.get(key);
 	if (cached) {
 		return cached.promise;
@@ -311,7 +315,7 @@ export function compressImageForDisplay(
 	const promise = (async () => {
 		await acquire();
 		try {
-			return await runCompression(src, options.displayWidth, devicePixelRatio, minBytes);
+			return await runCompression(src, options.displayWidth, pixelRatio, minBytes);
 		} catch {
 			// 跨域图（例如 Bangumi 远程封面）没有 CORS 头，fetch 会直接失败：
 			// 这类图退回原图，不弹错、不阻塞

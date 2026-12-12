@@ -1,6 +1,22 @@
 <template>
 	<SettingSection title="图片" hint="只影响这台设备上的图片显示，改动保存在本机、立即生效。" :meta="meta">
 		<SettingField
+			label="清晰度倍数"
+			hint="压缩目标 = 显示宽度 × 这个倍数，与屏幕像素密度无关。调高更接近原图、生成的图更大；1x 最省，4x 已超出肉眼收益。"
+		>
+			<div class="slider">
+				<el-slider
+					v-model="ratio"
+					class="el-slider--panel el-slider--with-marks"
+					:min="ratioRange.min"
+					:max="ratioRange.max"
+					:step="ratioRange.step"
+					:marks="ratioMarks"
+				/>
+			</div>
+			<span class="value">{{ describeImagePixelRatio(imageSettings.pixelRatio) }}</span>
+		</SettingField>
+		<SettingField
 			label="压缩阈值"
 			hint="原图体积超过这个值才会压缩；低于阈值的图直接显示原图。下限 50 KB，避免把本来就不大的封面也重编码一遍。"
 		>
@@ -35,21 +51,46 @@
 
 <script setup lang="ts">
 import { useImageSettingsStore } from '@/stores/imageSettings';
-import { IMAGE_MIN_BYTES, describeImageMinBytes } from '@/utils/imageSettings';
+import {
+	IMAGE_MIN_BYTES,
+	IMAGE_PIXEL_RATIO,
+	describeImageMinBytes,
+	describeImagePixelRatio,
+} from '@/utils/imageSettings';
 import SettingField from './SettingField.vue';
 import SettingSection from './SettingSection.vue';
 
 /**
- * 图片压缩阈值。
+ * 图片压缩的两项设置。
  *
- * 压缩发生在浏览器里：阈值只管「值不值得压」，压到多大由显示尺寸决定（见
- * `utils/imageCompress.ts`）。所以这里的文案不能写成「压缩到多少 KB」。
+ * 压缩发生在浏览器里，规则是「按显示尺寸定目标」而不是按原图乘固定比例：
+ * 目标宽度 = 显示宽度 × 清晰度倍数。所以大图会被压得很狠（1366 → 560），
+ * 小图几乎不动（400 宽的封面没超出 25% 容差，原样保留）。阈值只决定「值不值得压」。
  *
- * 滑块给四个刻度标出量程（两端贴边、中间两档常用值），点刻度也能直接跳过去；
- * 右侧的数字是输入框（`controls=false`，平时看起来就是一行数值，点进去就能改），
- * 拖滑块到 1480 这种非整值不必靠手感，直接敲数字更准。
+ * 两个滑块都给了刻度（两端贴边、中间常用档）；阈值右侧的数字是输入框
+ * （`controls=false`，平时就是一行数值，点进去全选后可精确输入）。
  */
 const imageSettings = useImageSettingsStore();
+
+/** 倍数滑块：单位倍，范围与步长都来自常量 */
+const ratioRange = {
+	min: IMAGE_PIXEL_RATIO.min,
+	max: IMAGE_PIXEL_RATIO.max,
+	step: IMAGE_PIXEL_RATIO.step,
+};
+
+const ratio = computed({
+	get: () => imageSettings.pixelRatio,
+	set: (value: number) => imageSettings.setPixelRatio(value),
+});
+
+/** 倍数刻度：1x / 2x / 3x / 4x，两端内收，理由同下方阈值刻度 */
+const ratioMarks = {
+	[ratioRange.min]: { label: '1x', style: { transform: 'translateX(0)' } },
+	2: '2x',
+	3: '3x',
+	[ratioRange.max]: { label: '4x', style: { transform: 'translateX(-100%)' } },
+};
 
 /** 滑块以 KB 为单位；换算集中在这里，模板不写算术 */
 const range = {
@@ -84,7 +125,10 @@ const marks = {
 	[range.max]: { label: '2000', style: { transform: 'translateX(-100%)' } },
 };
 
-const meta = computed(() => [{ label: '压缩阈值', value: describeImageMinBytes(imageSettings.minBytes) }]);
+const meta = computed(() => [
+	{ label: '清晰度', value: describeImagePixelRatio(imageSettings.pixelRatio) },
+	{ label: '压缩阈值', value: describeImageMinBytes(imageSettings.minBytes) },
+]);
 
 /**
  * 点进数值框就全选。
@@ -155,6 +199,21 @@ function selectAll(event: FocusEvent | MouseEvent) {
 		font-variant-numeric: tabular-nums;
 		text-align: right;
 	}
+}
+
+/**
+ * 只读数值（清晰度倍数）。
+ *
+ * 宽度要和阈值那行的「输入框 + KB」一样（48 + 4 + 约 20），两行的滑块才会在同一个 x
+ * 收尾、数值右对齐到同一条线；只按 40px 给会让第一行的滑轨比第二行长一截。
+ */
+.value {
+	flex: 0 0 72px;
+
+	@include text.text(0.8125rem, 1.5, map.get(token.$theme, 'l-9'));
+
+	font-variant-numeric: tabular-nums;
+	text-align: right;
 }
 
 .unit {

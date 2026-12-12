@@ -31,20 +31,26 @@ describe('planImageCompression', () => {
 	/** 列表卡片：183px 宽，2x 屏 */
 	const card = { bytes: 900 * 1024, naturalWidth: 1366, naturalHeight: 1948, displayWidth: 183 };
 
-	it('按显示尺寸 × DPR 对齐到宽度阶梯，高度按比例', () => {
-		const plan = planImageCompression({ ...card, devicePixelRatio: 2 });
+	it('按显示尺寸 × 清晰度倍数对齐到宽度阶梯，高度按比例', () => {
+		const plan = planImageCompression({ ...card, pixelRatio: 2.5 });
 		expect(plan.needed).toBe(true);
-		// 183 × 2 = 366 → 向上取到 440 这一档
-		expect(plan.width).toBe(440);
-		expect(plan.height).toBe(Math.round((440 * 1948) / 1366));
+		// 183 × 2.5 = 457.5 → 向上取到 560 这一档
+		expect(plan.width).toBe(560);
+		expect(plan.height).toBe(Math.round((560 * 1948) / 1366));
 	});
 
-	it('DPR 超过 2 不再放大目标：3x 屏多出来的像素看不出来', () => {
-		expect(planImageCompression({ ...card, devicePixelRatio: 3 }).width).toBe(
-			planImageCompression({ ...card, devicePixelRatio: 2 }).width,
-		);
+	it('倍数越低目标越小；低于下限时不再缩', () => {
 		// 1x 屏上 183px 的卡片按 240 的宽度下限取，不留一档更小的尺寸
-		expect(planImageCompression({ ...card, devicePixelRatio: 1 }).width).toBe(IMAGE_BUDGET.minWidth);
+		expect(planImageCompression({ ...card, pixelRatio: 1 }).width).toBe(IMAGE_BUDGET.minWidth);
+		expect(planImageCompression({ ...card, pixelRatio: 2 }).width).toBe(440);
+		expect(planImageCompression({ ...card, pixelRatio: 3 }).width).toBe(560);
+	});
+
+	it('倍数夹到 1–4：8x 与 4x 结果相同，0 按下限算', () => {
+		expect(planImageCompression({ ...card, pixelRatio: 8 }).width).toBe(
+			planImageCompression({ ...card, pixelRatio: 4 }).width,
+		);
+		expect(planImageCompression({ ...card, pixelRatio: 0 }).width).toBe(IMAGE_BUDGET.minWidth);
 	});
 
 	it('目标宽度有上下限', () => {
@@ -55,13 +61,11 @@ describe('planImageCompression', () => {
 				naturalWidth: 6000,
 				naturalHeight: 2000,
 				displayWidth: 1200,
-				devicePixelRatio: 2,
+				pixelRatio: 2.5,
 			}).width,
 		).toBe(IMAGE_BUDGET.maxSide);
 		// 极小容器：不低于 240，避免高分屏上被压糊
-		expect(planImageCompression({ ...card, displayWidth: 40, devicePixelRatio: 1 }).width).toBe(
-			IMAGE_BUDGET.minWidth,
-		);
+		expect(planImageCompression({ ...card, displayWidth: 40, pixelRatio: 1 }).width).toBe(IMAGE_BUDGET.minWidth);
 	});
 
 	it('小于体积预算的图不压', () => {
@@ -71,7 +75,7 @@ describe('planImageCompression', () => {
 			naturalWidth: 400,
 			naturalHeight: 560,
 			displayWidth: 183,
-			devicePixelRatio: 2,
+			pixelRatio: 2.5,
 		});
 		expect(plan).toEqual({ needed: false, width: 400, height: 560 });
 	});
@@ -82,7 +86,7 @@ describe('planImageCompression', () => {
 			naturalWidth: 400,
 			naturalHeight: 560,
 			displayWidth: 183,
-			devicePixelRatio: 2,
+			pixelRatio: 2.5,
 		});
 		expect(plan.needed).toBe(true);
 		// 原图比目标窄：不放大，只重编码
@@ -96,7 +100,7 @@ describe('planImageCompression', () => {
 			naturalWidth: 400,
 			naturalHeight: 560,
 			displayWidth: 183,
-			devicePixelRatio: 2,
+			pixelRatio: 2.5,
 		};
 		expect(planImageCompression(image).needed).toBe(true);
 		expect(planImageCompression({ ...image, minBytes: 1024 * 1024 }).needed).toBe(false);
@@ -108,10 +112,10 @@ describe('planImageCompression', () => {
 			naturalWidth: 3000,
 			naturalHeight: 4000,
 			displayWidth: 183,
-			devicePixelRatio: 2,
+			pixelRatio: 2.5,
 		});
 		expect(plan.needed).toBe(true);
-		expect(plan.width).toBe(440);
+		expect(plan.width).toBe(560);
 	});
 
 	it('尺寸没测出来（隐藏容器）时不动它', () => {

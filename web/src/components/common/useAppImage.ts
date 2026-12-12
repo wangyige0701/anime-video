@@ -126,9 +126,11 @@ export function useAppImage(options: AppImageOptions) {
 		loadingStartedAt = performance.now();
 		const host = element();
 		const width = host?.clientWidth ?? 0;
-		const minBytes = imageSettings.minBytes;
+		const { minBytes, pixelRatio } = imageSettings;
 		const warm =
-			options.compress() && width > 0 ? peekCompressedImage(src, { displayWidth: width, minBytes }) : null;
+			options.compress() && width > 0
+				? peekCompressedImage(src, { displayWidth: width, minBytes, pixelRatio })
+				: null;
 		// 这张图已经压好或在本组件显示过：直接挂回去，不回到占位态
 		if (warm || src === warmSrc) {
 			displaySrc.value = warm ? warm.url : src;
@@ -142,7 +144,7 @@ export function useAppImage(options: AppImageOptions) {
 		}
 		const result =
 			options.compress() && width > 0
-				? await compressImageForDisplay(src, { displayWidth: width, minBytes })
+				? await compressImageForDisplay(src, { displayWidth: width, minBytes, pixelRatio })
 				: null;
 		// 图片已经换了、组件已销毁：这次结果属于上一张图，不能往界面上写
 		if (disposed || src !== loadingSrc || src !== options.src()) {
@@ -169,6 +171,7 @@ export function useAppImage(options: AppImageOptions) {
 			void compressImageForDisplay(src, {
 				displayWidth: element()?.clientWidth ?? 0,
 				minBytes: imageSettings.minBytes,
+				pixelRatio: imageSettings.pixelRatio,
 			}).then((result) => {
 				if (!result || disposed || src !== options.src()) {
 					return;

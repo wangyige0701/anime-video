@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { IMAGE_MIN_BYTES, describeImageMinBytes, normalizeImageMinBytes } from '../../web/src/utils/imageSettings';
+import {
+	IMAGE_MIN_BYTES,
+	IMAGE_PIXEL_RATIO,
+	describeImageMinBytes,
+	describeImagePixelRatio,
+	normalizeImageMinBytes,
+	normalizeImagePixelRatio,
+} from '../../web/src/utils/imageSettings';
 
 /**
  * 设置页的压缩阈值。
@@ -35,5 +42,37 @@ describe('normalizeImageMinBytes', () => {
 	it('展示文案按 KB 取整', () => {
 		expect(describeImageMinBytes(200 * 1024)).toBe('200 KB');
 		expect(describeImageMinBytes(IMAGE_MIN_BYTES.min)).toBe('50 KB');
+	});
+});
+
+/**
+ * 清晰度倍数。
+ *
+ * 它决定「压到多少像素」：调低省流量、调高更接近原图。规则同样收在纯函数里，
+ * 保证滑块、存储与压缩逻辑拿到的是同一个值。
+ */
+describe('normalizeImagePixelRatio', () => {
+	it('缺省与非法值回落到默认倍数', () => {
+		expect(normalizeImagePixelRatio(void 0)).toBe(IMAGE_PIXEL_RATIO.default);
+		expect(normalizeImagePixelRatio(null)).toBe(IMAGE_PIXEL_RATIO.default);
+		expect(normalizeImagePixelRatio(Number.NaN)).toBe(IMAGE_PIXEL_RATIO.default);
+		expect(normalizeImagePixelRatio('3')).toBe(IMAGE_PIXEL_RATIO.default);
+		expect(IMAGE_PIXEL_RATIO.default).toBe(2.5);
+	});
+
+	it('夹到 1–4', () => {
+		expect(normalizeImagePixelRatio(0.2)).toBe(IMAGE_PIXEL_RATIO.min);
+		expect(normalizeImagePixelRatio(10)).toBe(IMAGE_PIXEL_RATIO.max);
+	});
+
+	it('对齐到 0.5 档', () => {
+		expect(normalizeImagePixelRatio(2.2)).toBe(2);
+		expect(normalizeImagePixelRatio(2.3)).toBe(2.5);
+		expect(normalizeImagePixelRatio(3.9)).toBe(4);
+	});
+
+	it('展示文案带 x', () => {
+		expect(describeImagePixelRatio(2.5)).toBe('2.5x');
+		expect(describeImagePixelRatio(3)).toBe('3x');
 	});
 });

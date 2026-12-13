@@ -12,8 +12,28 @@ import {
 	describeSyncFooter,
 	diffPreview,
 	orderSeasonsBySuggestion,
+	selectedMainSeasonId,
 	summarizeSelection,
 } from '../../web/src/utils/bangumiSync';
+
+describe('selectedMainSeasonId', () => {
+	it('未操作时保留候选中的第二季，不静默切到第一季', () => {
+		expect(selectedMainSeasonId(['s1', 's2'], '', 's2')).toBe('s2');
+	});
+
+	it('显式改选优先于当前主季', () => {
+		expect(selectedMainSeasonId(['s1', 's2'], 's1', 's2')).toBe('s1');
+	});
+
+	it('当前主季不在本次候选里仍保持原值', () => {
+		expect(selectedMainSeasonId(['s1'], '', 'historical')).toBe('historical');
+	});
+
+	it('从未设置主季时取第一季，空候选则保持空值', () => {
+		expect(selectedMainSeasonId(['s1', 's2'], '', '')).toBe('s1');
+		expect(selectedMainSeasonId([], '', '')).toBe('');
+	});
+});
 
 function season(seasonId: string, order?: number, subjectIds: number[] = []): BangumiMatchSeason {
 	return {

@@ -36,6 +36,7 @@ import {
 	describeSelectionSummary,
 	describeSyncFooter,
 	diffPreview,
+	selectedMainSeasonId,
 	summarizeSelection,
 } from '@/utils/bangumiSync';
 
@@ -291,22 +292,16 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	/**
 	 * 界面上真正生效的主季。
 	 *
-	 * 用户选的还在候选里就用它；否则看当前值——指针指着一个**不在本次候选里**的季时
-	 * （例如历史上指向合并成员系列的季，服务端允许这种投影），保持原值不动：
-	 * 落到第一季会把这个选择悄悄改掉，用户只是打开看了一眼同步面板。
+	 * 用户选的还在候选里就用它；否则保持当前值，包括指向本次候选之外的历史季。
+	 * 直接落到第一季会把已有选择悄悄改掉，用户只是打开看了一眼同步面板。
 	 * 两者都没有时（新系列）才落到第一季，唯一季因此等价于「同步完就用它」。
 	 */
 	function selectedMainSeasonOf(seriesId: string) {
-		const options = mainSeasonOptionsOf(seriesId);
-		const picked = mainSeasonPicks[seriesId] ?? '';
-		if (picked && options.some((option) => option.id === picked)) {
-			return picked;
-		}
-		const initial = mainSeasonInitialOf(seriesId);
-		if (initial && !options.some((option) => option.id === initial)) {
-			return initial;
-		}
-		return options[0]?.id ?? '';
+		return selectedMainSeasonId(
+			mainSeasonOptionsOf(seriesId).map((option) => option.id),
+			mainSeasonPicks[seriesId] ?? '',
+			mainSeasonInitialOf(seriesId),
+		);
 	}
 
 	/** 本次预览涉及的全部系列 id（主系列在前，其余按出现顺序） */

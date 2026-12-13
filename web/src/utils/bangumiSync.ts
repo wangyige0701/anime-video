@@ -14,6 +14,17 @@ import type {
  */
 export const MAX_SUBJECTS_PER_SEASON = 3;
 
+/** 未手动改选时保留当前主季；仅从未设置主季时默认选第一季。 */
+export function selectedMainSeasonId(options: readonly string[], picked: string, initial: string): string {
+	if (picked && options.includes(picked)) {
+		return picked;
+	}
+	if (initial) {
+		return initial;
+	}
+	return options[0] ?? '';
+}
+
 /** 季资料里除标题外的字段勾选 */
 export interface BangumiSeasonProfileSelection {
 	description: boolean;

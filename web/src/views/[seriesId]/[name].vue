@@ -27,14 +27,11 @@
 						@blur="updateSeriesTitle"
 					/>
 					<!--
-						三个操作包成一组：窄桌面（标题列只剩 400 出头）时整组换到标题下面，
-						而不是被逐个个挤进来把标题压成一列字。见样式里 `.title-row` 的注释。
+						顺序：主季切换 → 收藏 → 同步 Bangumi。
+						主季入口放在最左边，`.actions` 又靠右对齐，因此它出现与否都只会向左侧扩展，
+						收藏与同步的右端位置不会跟着跳。
 					-->
 					<div class="actions">
-						<!-- 收藏只存本机，手机与只读设备同样可用，因此不受 `editable` 限制 -->
-						<DetailCollect :series-id="series.value.id || ''" />
-						<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
-						<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 						<!--
 							主季切换：系列资料取自哪一季。候选不足两个时不给下拉，改留一句「怎么才能切」的说明。
 							传的是**页面上能看到的全部季**（本系列 + 合并成员）：合并进来的第二季往往
@@ -47,6 +44,10 @@
 							:loading="series.value.mainSeasonIdRef"
 							@change="updateMainSeason"
 						/>
+						<!-- 收藏只存本机，手机与只读设备同样可用，因此不受 `editable` 限制 -->
+						<DetailCollect :series-id="series.value.id || ''" />
+						<!-- 未配置 AI 或 Bangumi 时不展示入口：点击后必然失败，不如引导去设置页；手机与只读设备同样不开放 -->
+						<BangumiSync v-if="showBangumiSync" :series-id="seriesId" @applied="handleApplied" />
 					</div>
 				</div>
 				<DetailMetadata />

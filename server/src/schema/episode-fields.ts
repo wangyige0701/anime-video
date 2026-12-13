@@ -18,3 +18,13 @@ export const episodeSortSchema = z.object({
 export const episodeKindSchema = z.object({
 	kind: z.enum(['main', 'special']),
 });
+
+/**
+ * 「用季内已有文件换源」：只接受文件名，不接受路径。
+ *
+ * 路径由服务端按 `seasonId` 拼，客户端能传的只有「这一季目录里的哪个文件」；
+ * 分隔符校验在解析层再做一次（`replaceEpisodeFromSeasonFile`）。
+ */
+export const episodeReplaceLocalSchema = z.object({
+	name: z.string().trim().min(1, '请选择文件').max(255),
+});

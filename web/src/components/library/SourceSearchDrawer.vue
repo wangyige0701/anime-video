@@ -68,6 +68,11 @@
 			蜜柑 · {{ host }}<span v-if="scopeHint">，{{ scopeHint }}</span>
 		</p>
 		<p v-if="lastSourceText" class="hint last-source">上次来源：{{ lastSourceText }}</p>
+		<!--
+			迅雷这类外部客户端不归服务端管：下载完成不会出现在「本季下载」里，
+			文件只会以「多出一集」的形式出现。后续动作要写在这里，否则用户只能干看着。
+		-->
+		<p v-if="props.replaceEpisodeId" class="hint follow-up">{{ followUpText }}</p>
 
 		<p v-if="error" class="error">{{ error }}</p>
 
@@ -196,6 +201,15 @@ const props = defineProps<{
 	/** 入库成功后通知详情页刷新（换源还会带上 id 映射） */
 	onTaskPlaced?: (task: DownloadTaskView) => void;
 }>();
+
+/**
+ * 外部下载器（迅雷）换源后的后续动作。
+ *
+ * 模板里折行会在折行处折出一个空格（「更多 →」前面多一个），文案在常量里拼好。
+ */
+const followUpText =
+	'用迅雷等外部客户端下载不会进「本季下载」：下完后把文件放进这一季目录，刷新详情页，' +
+	'再在该集「更多 → 用本季已有文件换源」里选中它，即可把它换成这一集的片源。';
 
 const keyword = ref(props.seasonTitle);
 const status = useVueStatusRef('loading', 'searched', 'engineConfigured', 'refreshing');
@@ -414,6 +428,12 @@ async function openMagnet(item: SourceItem) {
 	if (resolved.source === 'hash') {
 		ElMessage.warning('未取到 tracker 列表，可能影响下载速度');
 	}
+	// 外部客户端不回报进度：直接告诉用户下一步，别让人以为应用会自己接管
+	ElMessage.info(
+		props.replaceEpisodeId
+			? '已交给系统客户端。下完把文件放进这一季，再用该集「更多 → 用本季已有文件换源」选中它'
+			: '已交给系统客户端。下完把文件放进这一季目录，刷新详情页即可看到',
+	);
 	// 交给系统协议处理器：服务端不 spawn 迅雷，前端也不假定装了哪个客户端
 	const anchor = document.createElement('a');
 	anchor.href = resolved.magnet;
@@ -695,6 +715,13 @@ function describeError(caught: unknown, fallback: string) {
 
 	&.last-source {
 		color: map.get(token.$theme, 'l-8');
+	}
+
+	// 后续动作说明：左侧一条主题色竖线，与「数据源」「上次来源」这类信息行区分开
+	&.follow-up {
+		padding-left: 8px;
+		border-left: 2px solid map.get(token.$theme, 'primary');
+		color: map.get(token.$theme, 'l-7');
 	}
 }
 

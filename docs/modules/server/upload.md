@@ -145,6 +145,18 @@
 
 **同一集同时只允许一个换源任务**：`replaceOwners`（集 id → uploadId）在内存里占位，第二个会话 **409**。没有这把锁，两个任务的 `.part` 与 rename 会互相踩。进程重启后会话表丢失，磁盘上的 `.replace-<id>.part` 就是垃圾：下次创建会话时若没有活会话占用，直接删掉——不清的话新会话第一片会因「偏移不等于文件大小」被判 409。
 
+### 用季目录里已有的文件换源（`POST /data/season/:seasonId/episodes/:episodeId/replace-local`）
+
+外部客户端（迅雷这类不归本服务管的下载器）下完的文件不会进任务表：用户把它放进季目录，扫描只会让详情页「多出一集」，新旧两份文件并存，没有任何手段把两者关联起来。这条入口把**已经在季目录里的文件**指定成目标集的新片源，走的是同一个 `replaceEpisodeWithFile()`（第 3–9 步完全复用），只是「新文件从哪来」不同。
+
+- **只收文件名，不收路径**：路径由 `seasonId` 拼，且必须是季目录**第一层**的普通文件（`basename` 校验 + `lstat` 是文件）；子目录、点开头、`../` 一律拒绝——下载器给多文件种子建的子目录不能当片源。
+- **文件名保持原样**，不套 `normalizeEntryName()`：真实下载名常带全角斜杠（`[简／繁]`），NFKC 后会被判非法，但这些文件已经在磁盘上、本来就合法；改名只会让用户在目录里找不到。只校验扩展名白名单与容器签名。
+- **选自己换自己 → 400**：那会把这一集的片源直接搬进回收目录。
+- 源即目标（文件本来就在季目录、名字不变）时**不搬也不判冲突**，`rename` 直接跳过；集 id 因此保持不变，`idMapPatch` 里 `old→new` 指向的正是这个文件。
+- 幂等边界：换完再点一次，旧文件已在 `.trash/episodes/`，季里只剩新片源，候选列表里也就不再有旧文件可选。
+
+**鉴权与上传换源同一档**：`localOnly()` 按「`POST /data/**`」整表拦截，只有本机（或管理码配对的管理权限）能调；前端入口同样挂在 `useEditable()` 的「更多」菜单里，手机与只读设备看不到。
+
 ## 日志
 
 创建与放弃各记一条：`upload.session.created`（含 `kind` / `size` / `chunkSize` / `replaceEpisodeId`）与 `upload.session.dropped`。落位成功后记 `upload.episode.created` 或 `upload.episode.replaced`（后者带 `oldEpisodeId` 与 `trashed`）。换源中的非致命失败记 `upload.replace.partial`。分片不逐片记日志——一次上传几十条日志没有价值，失败原因在响应体里。

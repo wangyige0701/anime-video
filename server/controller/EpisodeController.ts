@@ -4,7 +4,13 @@ import type { EpisodeKind } from '~shared/episode-kind';
 import { ServerRoot } from '~shared/server-route-config';
 import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
-import { episodeKindSchema, episodeSortSchema, episodeTitleSchema } from '~server/src/schema/episode-fields';
+import {
+	episodeKindSchema,
+	episodeReplaceLocalSchema,
+	episodeSortSchema,
+	episodeTitleSchema,
+} from '~server/src/schema/episode-fields';
+import { replaceEpisodeFromSeasonFile } from '~server/src/upload/replace';
 
 @Singleton()
 @Controller(ServerRoot.DATA)
@@ -44,6 +50,36 @@ export class EpisodeController {
 		ctx.log.info({ event: 'episode.title.updated', episodeId, title }, 'Episode title updated');
 		// 空标题会被数据层还原为默认标题，返回实际标题供前端同步。
 		return ctx.Success(await episode.title);
+	}
+
+	/**
+	 * 用季目录里已有的文件换源。
+	 *
+	 * 外部下载器（迅雷等）不进任务表，用户把下好的文件放进季目录后只会「多出一集」；
+	 * 这个入口把那文件指定成这一集的新片源：旧文件进回收站、id 迁移、标题/排序/类型保留。
+	 */
+	@HttpMethod.Post('/season/:seasonId/episodes/:episodeId/replace-local')
+	@Validate(() => episodeReplaceLocalSchema)
+	public async replaceEpisodeLocal(
+		@Context() ctx: Koa.Context,
+		@Inject('seasonId') seasonId: string,
+		@Inject('episodeId') episodeId: string,
+	) {
+		const { name } = ctx.request.body as { name: string };
+		const result = await replaceEpisodeFromSeasonFile({ seasonId, episodeId, fileName: name }, (message) =>
+			ctx.log.warn({ event: 'episode.replace.partial', message }, 'Season file replacement partially failed'),
+		);
+		ctx.log.info(
+			{
+				event: 'episode.replaced.local',
+				seasonId,
+				oldEpisodeId: result.replace?.oldEpisodeId,
+				episodeId: result.replace?.episode.id,
+				fileName: result.fileName,
+			},
+			'Episode source replaced from season file',
+		);
+		return ctx.Success(result);
 	}
 
 	@HttpMethod.Put('/episode/:episodeId/kind')

@@ -1,5 +1,6 @@
 import type { Episode } from '~types/videos';
 import type { EpisodeKind } from '~shared/episode-kind';
+import type { FinalizeVideoResult } from '@/@types/upload';
 import { AxiosRequest } from 'axios-useful';
 import { ServerRoot } from '~shared/server-route-config';
 import { API } from '@/api';
@@ -60,6 +61,25 @@ export function updateEpisodeKind(episodeId: string, kind: EpisodeKind) {
 	return API.put<any, EpisodeKind>(
 		`${ServerRoot.DATA}/episode/${episodeId}/kind`,
 		{ kind },
+		{
+			single: {
+				type: AxiosRequest.Single.PREV,
+			},
+		},
+	);
+}
+
+/**
+ * 用季目录里已有的文件换源。
+ *
+ * 外部下载器（迅雷这类不归本服务管）下完的文件只会在季目录里「多出一集」，
+ * 没有任务可查；这个接口把它指定成某一集的新片源：旧文件进回收目录、id 迁移、
+ * 标题/排序/类型保留。只传文件名，路径由服务端按季拼，客户端给不了任意路径。
+ */
+export function replaceEpisodeFromSeasonFile(seasonId: string, episodeId: string, name: string) {
+	return API.post<any, FinalizeVideoResult>(
+		`${ServerRoot.DATA}/season/${seasonId}/episodes/${episodeId}/replace-local`,
+		{ name },
 		{
 			single: {
 				type: AxiosRequest.Single.PREV,

@@ -206,7 +206,12 @@
 								</button>
 								<template #dropdown>
 									<el-dropdown-menu>
-										<el-dropdown-item command="replace">更换片源</el-dropdown-item>
+										<el-dropdown-item command="replace">更换片源（上传文件）</el-dropdown-item>
+										<!--
+											迅雷这类外部下载器下完的文件只会「多出一集」：
+											这个入口直接把它指定成这一集的片源，不必再上传一遍
+										-->
+										<el-dropdown-item command="replace-local">用本季已有文件换源</el-dropdown-item>
 										<el-dropdown-item command="replace-network">从蜜柑更换片源</el-dropdown-item>
 									</el-dropdown-menu>
 								</template>
@@ -241,15 +246,17 @@ import { MoreFilled, Plus, Rank, Upload } from '@element-plus/icons-vue';
 import type { FinalizeVideoResult, ReplaceVideoInfo } from '@/@types/upload';
 import type { DownloadTaskView } from '@/api/download';
 import UploadVideoDialog from '@/components/library/UploadVideoDialog.vue';
+import ReplaceSourceDialog from '@/components/library/ReplaceSourceDialog.vue';
 import SourceSearchDrawer from '@/components/library/SourceSearchDrawer.vue';
 import { openDialog } from '@/utils/dialog';
 import { confirmDialog } from '@/utils/dialog/confirm';
 import { openDrawer } from '@/utils/drawer';
 import { useCompactLayout } from '@/utils/device';
 import { useEditable } from '@/utils/permission';
-import { buildSeasonRows, seasonRowKey, slotTitleOf, type SeasonRow } from '@/utils/seasonTimeline';
+import { buildSeasonRows, fileNameOf, seasonRowKey, slotTitleOf, type SeasonRow } from '@/utils/seasonTimeline';
 import { isMainSeasonSelectable } from '@/utils/seasonProfile';
 import { deleteSeasonSlot, syncSeasonSlots } from '@/api/season';
+import { replaceEpisodeFromSeasonFile } from '@/api/episode';
 import { ElMessage } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
 import { useDraggable } from 'vue-draggable-plus';
@@ -452,8 +459,53 @@ async function runEpisodeCommand(command: string, episode: Episode) {
 		await replaceEpisode(episode);
 		return;
 	}
+	if (command === 'replace-local') {
+		await replaceFromSeasonFile(episode);
+		return;
+	}
 	if (command === 'replace-network') {
 		await searchFromNetwork(episode);
+	}
+}
+
+/**
+ * 用季目录里已有的文件换源。
+ *
+ * 外部下载器（迅雷）下完不会进任务表，文件只会以「多出一集」的形式出现；
+ * 选它当片源后：旧文件进回收目录、集 id 迁移、标题/排序/类型保留。
+ * 候选只列本季其它文件——把这一集自己换给自己等于把片源搬进回收站。
+ */
+async function replaceFromSeasonFile(episode: Episode) {
+	// 集 DTO 的 `path` 是绝对路径，接口只收文件名：目录部分不能带给服务端
+	const candidates = props.season.episodes
+		.filter((item) => item.id !== episode.id)
+		.map((item) => {
+			const name = fileNameOf(item.path);
+			// 集标题默认就是文件名去扩展名，与它相同的标题摆出来只是重复一遍文件名
+			const stem = name.replace(/\.[^.]+$/, '');
+			return { name, title: item.title && item.title !== stem ? item.title : '' };
+		});
+	if (!candidates.length) {
+		ElMessage.warning('这一季还没有其它文件：先把下载好的文件放进季目录，刷新后再试');
+		return;
+	}
+	const picked = await openDialog<{ name: string }>({
+		component: ReplaceSourceDialog,
+		title: '用本季已有文件换源',
+		dialogProps: { width: '520px' },
+		componentProps: { targetName: fileNameOf(episode.path), candidates },
+	}).catch(() => null);
+	if (!picked) {
+		return;
+	}
+	try {
+		const result = await replaceEpisodeFromSeasonFile(props.season.id, episode.id, picked.name);
+		if (result.replace) {
+			emit('replaced', result.replace);
+		}
+		ElMessage.success('已换成该文件作为片源，旧文件已移入回收目录');
+	} catch {
+		// 失败原因由 API 拦截器统一提示；保留当前列表，用户可以重选
 	}
 }
 

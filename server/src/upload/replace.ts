@@ -9,7 +9,7 @@ import { ApiError } from '~server/src/error';
 import { appendIdMap } from '~server/src/library/id-map';
 import { assertUserWritablePath, assertWritableDirectory, trashEpisodesDirOf } from '~server/src/library/paths';
 import { exists, validateVideoPart, type FinalizeVideoResult, type ReplacedVideoInfo } from './complete';
-import type { VideoContainer } from './container';
+import { CONTAINER_HINT, detectVideoContainer, type VideoContainer } from './container';
 import { dropUploadSession, type UploadSession } from './session';
 
 /**
@@ -171,6 +171,78 @@ export async function replaceEpisodeWithFile(
 			trashed,
 		} satisfies ReplacedVideoInfo,
 	};
+}
+
+/**
+ * 用季目录里**已有的文件**替换某一集。
+ *
+ * 外部客户端（迅雷这类不走本服务任务的下载器）下完之后，用户把文件放进季目录，
+ * 扫描只会让这一季「多出一集」——没有任何手段把它和目标集关联起来，详情页还会同时
+ * 看到新旧两份文件。这条路径把「已经在季目录里的文件」当成新片源，复用
+ * `replaceEpisodeWithFile()`：校验容器 → 旧文件进回收站 → id 迁移 → 资料跟着搬。
+ *
+ * 文件名**保持原样**，不套 `normalizeEntryName()`：真实下载名常带全角斜杠这类字符，
+ * NFKC 之后会被判非法，而这些文件已经在磁盘上、本来就是合法的；改名只会让用户
+ * 在自己的目录里找不到文件。这里只校验「是季目录第一层的普通文件、扩展名与容器可信」。
+ *
+ * @param fileName 季目录里的文件名（不含路径）；必须与目标集不是同一个文件
+ */
+export async function replaceEpisodeFromSeasonFile(
+	input: { seasonId: string; episodeId: string; fileName: string },
+	log: (message: string) => void,
+): Promise<FinalizeVideoResult> {
+	const season = await Series.getSeasonById(input.seasonId);
+	const directory = season.getDirectory();
+	const name = input.fileName.trim();
+	if (!name || name !== path.basename(name) || name.startsWith('.')) {
+		const message = '文件名不合法：只能选这一季目录里已有的文件';
+		throw new ApiError(Status.Failed, message, message);
+	}
+	const sourcePath = path.join(directory, name);
+	if (path.dirname(path.resolve(sourcePath)) !== path.resolve(directory)) {
+		const message = '文件名不合法：只能选这一季目录里已有的文件';
+		throw new ApiError(Status.Failed, message, message);
+	}
+
+	// 普通文件才算：符号链接、目录、刚被删掉的文件都不能当片源
+	const stats = await fs.lstat(sourcePath).catch(() => null);
+	if (!stats?.isFile()) {
+		const message = '这一季目录里找不到该文件，可能已被移动或删除';
+		throw new ApiError(Status.Failed, message, message);
+	}
+	const extension = path.extname(name).toLowerCase();
+	const allowed = __APP_CONFIG__.server.allowedVideoExtensions;
+	if (!allowed.includes(extension)) {
+		const message = `不支持的扩展名 ${extension || '(无)'}：只接受 ${allowed.join(' / ')}`;
+		throw new ApiError(Status.Failed, message, message);
+	}
+
+	const oldEpisode = await Series.getEpisodeById(input.episodeId);
+	// 选自己换自己：把旧文件移进回收站、id 再映射一遍，等于把这一集的片源弄没
+	if (path.resolve(oldEpisode.getDirectory()) === path.resolve(sourcePath)) {
+		const message = '这就是这一集自己的文件，不需要换源';
+		throw new ApiError(Status.Failed, message, message);
+	}
+	const container = await detectVideoContainer(sourcePath);
+	if (!container) {
+		const message = `文件内容不是可识别的视频容器（${CONTAINER_HINT}）`;
+		throw new ApiError(Status.Failed, message, message);
+	}
+
+	return await replaceEpisodeWithFile(
+		{
+			seriesId: season.getSeries().getSeriesId(),
+			seasonId: input.seasonId,
+			episodeId: input.episodeId,
+			targetDir: directory,
+			sourcePath,
+			fileName: name,
+			// 本机文件与上传同一档：两者都可以再换一次，只有网络片源按 infohash 去重
+			sourceId: 'upload',
+			container,
+		},
+		log,
+	);
 }
 
 /**

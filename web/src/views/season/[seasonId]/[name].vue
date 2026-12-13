@@ -82,6 +82,7 @@
 				:last-episode-id="lastEpisodeId"
 				:sortable="false"
 				@play="play"
+				@replaced="handleReplaced"
 			></DetailSeason>
 		</el-collapse>
 
@@ -111,6 +112,10 @@ import { useEditable } from '@/utils/permission';
 import { useDeviceStore } from '@/stores/device';
 import { usePlayerStore } from '@/stores/player';
 import { useSettingsStore } from '@/stores/settings';
+import type { ReplaceVideoInfo } from '@/@types/upload';
+import { applyIdMap } from '@/utils/idMigration';
+import { getStorageDatabase } from '@/storage';
+import { ElMessage } from 'element-plus';
 import { refreshEmitter } from '@/events/refresh';
 import { openDialog } from '@/utils/dialog';
 import { uploadSeriesImages, type ImageBatchProgress } from '@/utils/imageUpload';
@@ -314,6 +319,32 @@ async function handleApplied() {
 	const dto = await getSeasonById(season.value.id);
 	season.value.syncFromDto(dto);
 	refreshEmitter.emit('series', await Series.getAllSeries());
+}
+
+/**
+ * 换源成功。
+ *
+ * 与系列详情页同一套收尾：新文件名变了、集 id 就跟着变，本地播放进度还挂在旧 id 上，
+ * 必须**立刻**应用服务端带回的映射；随后重取这一季（换源只动本季，不必重取整个系列）。
+ * 正在播的正好是被替换的那一集时要先关掉播放器——旧文件已经不在原位。
+ */
+async function handleReplaced(info: ReplaceVideoInfo) {
+	try {
+		await applyIdMap(await getStorageDatabase(), info.idMapPatch);
+	} catch {
+		// 映射失败只影响旧记录能否点开，不能让已经成功的换源变成「操作失败」
+	}
+	if (activeEpisodeId.value === info.oldEpisodeId) {
+		void videoBoxRef.value?.close();
+		activeEpisodeId.value = '';
+	}
+	const dto = await getSeasonById(season.value.id);
+	season.value.syncFromDto(dto);
+	// 首页按季视图的卡片取自季资料：不广播就会停在换源前
+	refreshEmitter.emit('series', await Series.getAllSeries());
+	ElMessage.success(
+		info.trashed ? '片源已更换，旧文件已移入回收目录' : '片源已更换（旧文件移动失败，已保留在原目录）',
+	);
 }
 
 function play(episode: Episode) {

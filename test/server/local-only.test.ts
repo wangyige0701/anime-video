@@ -68,6 +68,14 @@ describe('本机专属接口规则', () => {
 		expect(isLocalOnlyRequest('POST', '/data/series/123/bangumi/apply')).toBe(true);
 	});
 
+	it('换源也纳管：上传换源走会话，用季内文件换源是另一种入口，同样只能本机操作', () => {
+		// 两者都会 rename 文件、把旧片源移进回收目录，属于同一档破坏性写操作
+		expect(isLocalOnlyRequest('POST', '/data/season/1/episodes/abc/replace-local')).toBe(true);
+		expect(isLocalOnlyRequest('POST', '/data/upload/sessions')).toBe(true);
+		// 读集列表不受影响：手机仍要能浏览片库
+		expect(isLocalOnlyRequest('GET', '/data/episodes/1')).toBe(false);
+	});
+
 	it('上传链路整体纳管：会话、分片、完成、放弃与图片入库都在写操作里', () => {
 		expect(isLocalOnlyRequest('POST', '/data/upload/sessions')).toBe(true);
 		expect(isLocalOnlyRequest('PUT', '/data/upload/sessions/abc/chunks/0')).toBe(true);

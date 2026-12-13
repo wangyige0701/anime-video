@@ -22,7 +22,7 @@
 						文案是「主系列」而不是系列名（标题就在右边）；窄屏整块不渲染，改走下面的 `host-link`。
 					-->
 					<router-link
-						v-if="seriesId"
+						v-if="mainSeriesId"
 						class="back"
 						:to="seriesPath"
 						:title="hostTitle ? `返回主系列「${hostTitle}」` : '返回主系列'"
@@ -39,10 +39,12 @@
 						@blur="updateSeasonTitle"
 					/>
 					<!-- 未配置 AI 或 Bangumi 时不展示入口：点开必然失败，不如引导去设置页 -->
+					<!-- 季级同步写的是这一季自己的资料与图集：系列 id 用归属系列，
+					     图片下载也要落在它的 `.img`，不能用展示入口的主系列 -->
 					<SeasonBangumiSync
 						v-if="showBangumiSync"
 						:season="season.value"
-						:series-id="seriesId"
+						:series-id="ownerSeriesId"
 						:series-path="hostSeries?.path ?? ''"
 						@applied="handleApplied"
 					/>
@@ -53,7 +55,7 @@
 					（390px 下会把标题压成一列字）。宽屏不渲染——那里标题行有 `← 主系列` 胶囊。
 				-->
 				<router-link
-					v-if="isMobile && seriesId && hostTitle"
+					v-if="isMobile && mainSeriesId && hostTitle"
 					class="host-link"
 					:to="seriesPath"
 					:title="`前往主系列「${hostTitle}」`"
@@ -122,6 +124,7 @@ import { uploadSeriesImages, type ImageBatchProgress } from '@/utils/imageUpload
 import { getSeriesImageName } from '@/utils/series';
 import { createSeasonProfile, emptyProfile, profileFallbackOf } from '@/utils/seasonProfile';
 import { createVideoPlayData } from '@/utils/videoPlay';
+import { mainSeriesIdOf } from '@/utils/seriesMain';
 
 definePage({
 	name: 'Season',
@@ -176,22 +179,37 @@ watch(
 );
 
 const hostSeries = shallowRef<Series | null>(null);
+/**
+ * 展示入口的主系列。
+ *
+ * 合并组的成员系列在首页列表里不可见，但它的季可能单独成卡并进到这一页。播放记录、
+ * 历史与「返回主系列」都必须落在主系列：用成员 id 记录时，系列详情页（按主系列记录）
+ * 读不到同一集，同一集在两页的进度、最近观看与历史条目会各存一份。
+ * 反查规则与首页 `buildEntries()` 共用 `utils/seriesMain.ts`，不在这里另推一遍。
+ */
+const mainSeries = shallowRef<Series | null>(null);
 const activeEpisodeId = ref<string>('');
 /** 集列表的 collapse 只有一项，进入页面即展开 */
 const activeNames = ref<string[]>([]);
 
-const seriesId = computed(() => (season.value.id ? season.value.seriesId : ''));
-const hostTitle = computed(() => hostSeries.value?.title ?? '');
+/** 季归属的系列（合并时是成员系列）：取数据、刷新与图片上传都按它走 */
+const ownerSeriesId = computed(() => (season.value.id ? season.value.seriesId : ''));
+/** 播放记录、历史与返回链接用的主系列 id；不是成员时与归属系列相同 */
+const mainSeriesId = computed(() => mainSeries.value?.id || ownerSeriesId.value);
+/** 主系列标题：返回入口、播放器标题与播放列表都显示它，不显示成员自己的名字 */
+const hostTitle = computed(() => mainSeries.value?.title || hostSeries.value?.title || '');
 
 /**
  * 回系列详情的地址。
  *
  * 用拼好的路径而不是 `{ name, params }`：typed-router 给 `router-link` 的 `to` 是字面量联合，
  * 从 `computed` 里出来的对象会被判成「不够具体」；路径形式在同一份类型里允许任意字符串。
+ * 合并成员的季指回**主系列**（成员系列在列表里没有入口）；主系列未取到时退回归属系列。
  */
 const seriesPath = computed(() => {
-	const name = hostSeries.value?.name;
-	return seriesId.value && name ? `/${seriesId.value}/${name}` : '/';
+	const id = mainSeriesId.value;
+	const name = mainSeries.value?.name ?? hostSeries.value?.name;
+	return id && name ? `/${id}/${name}` : '/';
 });
 
 /**
@@ -226,9 +244,12 @@ const profile = computed(() => {
 	return createSeasonProfile(season.value, profileFallbackOf(hostSeries.value ?? {}));
 });
 
-/** 播放器里「最后观看」的集：只在属于本季时标出来 */
+/** 进入页面时从 series_state 恢复的「上次看到」：没有实时记录时的兜底，与系列详情页一致 */
+const storedLastEpisodeId = ref<string>('');
+
+/** 播放器里「最后观看」的集：实时记录优先，其次是进入页面时恢复的值；只在属于本季时标出来 */
 const lastEpisodeId = computed(() => {
-	const id = playerStore.lastEpisodeId;
+	const id = playerStore.lastEpisodeId || storedLastEpisodeId.value;
 	return season.value.episodes?.some((episode) => episode.id === id) ? id : '';
 });
 
@@ -242,7 +263,7 @@ provide(
 provide(
 	PLAYER_PLAYLIST,
 	computed(() =>
-		createPlaylist({ id: seriesId.value, title: hostTitle.value }, season.value.id ? [season.value] : []),
+		createPlaylist({ id: mainSeriesId.value, title: hostTitle.value }, season.value.id ? [season.value] : []),
 	),
 );
 
@@ -267,7 +288,8 @@ async function updateSeasonTitle(value: string) {
  * 本页的面板上传后会立刻出现在顺序里，点「保存」才把引用写进本季图集。
  */
 async function uploadImages(files: File[], onProgress: (progress: ImageBatchProgress) => void) {
-	return await uploadSeriesImages(seriesId.value, hostSeries.value?.path ?? '', files, onProgress);
+	// 必须是归属系列而不是主系列：图片落在本季所在系列的 `.img`，季图集引用相对它
+	return await uploadSeriesImages(ownerSeriesId.value, hostSeries.value?.path ?? '', files, onProgress);
 }
 
 /**
@@ -339,10 +361,16 @@ async function handleReplaced(info: ReplaceVideoInfo) {
 		void videoBoxRef.value?.close();
 		activeEpisodeId.value = '';
 	}
+	// 映射刚落库，重新读一次「最后观看」：被换的正好是那一集时，标注要跟着新 id 走
+	const lastEpisodeIdValue = await playerStore.getLastEpisodeId();
+	if (lastEpisodeIdValue) {
+		storedLastEpisodeId.value = lastEpisodeIdValue;
+	}
 	// 换源改的是「本系列的数据」：集 id 与季资料都变了，缓存的系列对象还是旧的。
 	// 先清缓存重拉系列，再从新系列里取本季——只重取本季会让系列页头/季列表停在换源前。
+	// 刷新的是**归属系列**（季与集都在它下面），不是展示入口的主系列。
 	const next = await useVideoStore()
-		.refreshSeries(seriesId.value)
+		.refreshSeries(ownerSeriesId.value)
 		.catch(() => null);
 	if (!next) {
 		// 数据已经写进库，只是这一页没法立刻重取：说清楚，别让用户以为换源失败
@@ -370,8 +398,9 @@ function play(episode: Episode) {
 	activeEpisodeId.value = episode.id;
 	videoBoxRef.value.openAndPlay(
 		createVideoPlayData({
-			// 所属系列用季自己的 `seriesId`，与主系列实例是否加载成功无关
-			series: { id: seriesId.value, title: hostTitle.value },
+			// 记录按**主系列**落库：合并成员的季在系列详情页是按主系列写的，
+			// 这里用成员 id 会让同一集在两页各存一份进度与「最近观看」
+			series: { id: mainSeriesId.value, title: hostTitle.value },
 			season: { id: season.value.id, title: season.value.title },
 			episode,
 		}),
@@ -389,12 +418,25 @@ onMounted(async () => {
 		season.value = new Season(info);
 		activeNames.value = [season.value.id];
 		route.meta.setTitle!(season.value.title);
-		playerStore.setSeriesId(season.value.seriesId);
+		// 归属系列用来取资料回落与头图；主系列用来落播放记录、历史与返回链接。
+		// 两者并行：主系列反查要全量列表（首页通常已加载，直接打开季页时会补一次请求），
+		// 失败都不该让整页打不开，缺省时各自回落到对方。
+		const [members, host] = await Promise.all([
+			Series.getAllSeries().catch(() => []),
+			useVideoStore()
+				.getSeriesDetail(season.value.seriesId)
+				.catch(() => null),
+		]);
+		hostSeries.value = host;
+		const mainId = mainSeriesIdOf(members, season.value.seriesId);
+		mainSeries.value = members.find((item) => item.id === mainId) ?? null;
+		// 记录作用域先落到主系列：随后的 `getLastEpisodeId()` 才能读到系列详情页写的那一条
+		playerStore.setSeriesId(mainId);
 		playerStore.setSeasonId(season.value.id);
-		// 系列只用于资料回落与「回主系列」的地址：失败不该让整页打不开，缺省时回落为空即可
-		hostSeries.value = await useVideoStore()
-			.getSeriesDetail(season.value.seriesId)
-			.catch(() => null);
+		const lastEpisodeIdValue = await playerStore.getLastEpisodeId();
+		if (lastEpisodeIdValue) {
+			storedLastEpisodeId.value = lastEpisodeIdValue;
+		}
 		status.offWaiting();
 	} catch (error) {
 		// 季可能已被删除或改名：回首页，而不是落到系列详情页（那里没有这个季）

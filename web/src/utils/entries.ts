@@ -11,6 +11,7 @@ import type { SeasonIndexItem, SeriesIndexItem } from '~types/videos';
 import { isSeasonEntry } from '~shared/season-entry';
 import { WebRoute } from '~shared/web-route-config';
 import { applySeriesQuery, type SeriesDateRange, type SeriesQueryItem, type SeriesSortMode } from './seriesQuery';
+import { buildMemberToMain } from './seriesMain';
 
 /** 首页展示方式：按系列（现状）或按季（每季独立成卡） */
 export type IndexDisplayMode = 'series' | 'season';
@@ -52,24 +53,6 @@ export interface IndexEntry<T extends SeriesIndexItem = SeriesIndexItem> extends
 	series: T;
 	/** 季摘要：只有季条目有 */
 	season?: SeasonIndexItem;
-}
-
-/**
- * 成员系列 → 主系列。
- *
- * 由各主系列的 `mergedIds` 反推，不依赖服务端新增字段；悬空 id 自然被忽略
- * （那些成员不在列表里）。
- */
-function buildMemberToMain(list: SeriesIndexItem[]): Map<string, string> {
-	const result = new Map<string, string>();
-	for (const series of list) {
-		for (const memberId of series.mergedIds ?? []) {
-			if (memberId !== series.id) {
-				result.set(memberId, series.id);
-			}
-		}
-	}
-	return result;
 }
 
 /** 系列首图；空时回落第一个有图的季（季条目同规则） */

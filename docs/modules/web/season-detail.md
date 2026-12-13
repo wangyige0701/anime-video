@@ -22,6 +22,7 @@
 | 空集占位 | 见下节：一键补齐 Bangumi 的缺集，占位行可上传/下载绑定；**手机端不渲染入口**                                                                                    |
 | 同步     | `SeasonBangumiSync.vue`（`useEditable()` + `syncAvailable` 才显示，**只面向电脑端**），走季级三段接口                                                           |
 | 播放     | `VideoBox.openAndPlay()`；`PLAYER_PLAYLIST` **只含本季**，跨季连播属于系列详情页的语义                                                                          |
+| 记录键   | 播放记录、历史与返回链接按**主系列**（`mainSeriesIdOf()` 反查，与首页共用）；`season.seriesId` 只用于季资料、刷新与图片上传                                        |
 | 找不到季 | `router.replace` 回首页，不落到系列详情页（那里没有这个季）                                                                                                     |
 
 ## 空集占位（详情页这一侧）

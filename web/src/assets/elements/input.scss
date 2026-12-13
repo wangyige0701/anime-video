@@ -40,16 +40,31 @@ body {
 		.el-input__wrapper.is-focus {
 			background-color: rgba(0, 0, 0, 0.34);
 		}
+	}
 
-		/**
-		 * 多行变体（`type="textarea"`）不走 `.el-input__wrapper`，底色直接画在
-		 * `.el-textarea__inner` 上，因此上面的变量对它无效，需要单独给一份。
-		 */
+	/**
+	 * 多行输入（`type="textarea"`）单独一份。
+	 *
+	 * **必须挂在 `.el-textarea` 上，不能挂在 `.el-input` 里**：Element Plus 的 textarea 分支
+	 * 根节点 class 是 `el-textarea`（实测 `el-textarea el-input--panel`，**没有** `el-input`），
+	 * 写在 `.el-input` 下的规则一条都命中不了。放在那里的版本从没生效过，表现就是同步面板的
+	 * 「补充说明」一直是 Element 默认的浅紫底（`rgb(86, 68, 179)`），与旁边深色的输入框对不上。
+	 *
+	 * 底色与描边同样画在 `.el-textarea__inner` 上：`.el-input__wrapper` 不存在，
+	 * `--el-input-bg-color` 之类的变量对它无效。
+	 */
+	.el-textarea {
+		--el-disabled-bg-color: rgba(0, 0, 0, 0.18);
+		--el-disabled-text-color: rgba(255, 255, 255, 0.45);
+		--el-disabled-border-color: rgba(255, 255, 255, 0.1);
+
 		.el-textarea__inner {
 			background-color: rgba(0, 0, 0, 0.24);
 			border-radius: token.$radius-sm;
 			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
 			color: #fff;
+			// 与单行一致：Element 默认给 textarea 也写了 `resize: vertical`，深色底上那个手柄很显眼
+			resize: none;
 			transition:
 				box-shadow 0.18s ease,
 				background-color 0.18s ease;
@@ -68,7 +83,7 @@ body {
 			}
 		}
 
-		.el-textarea.is-disabled .el-textarea__inner {
+		&.is-disabled .el-textarea__inner {
 			background-color: rgba(0, 0, 0, 0.18);
 			box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
 			color: rgba(255, 255, 255, 0.45);

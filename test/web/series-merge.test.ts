@@ -190,6 +190,16 @@ describe('orderMergedImages', () => {
 	it('空输入返回空数组', () => {
 		expect(orderMergedImages([], [], ['E:/a/1.jpg'])).toEqual([]);
 	});
+
+	it('只按绝对路径去重：同系列同名合并，不同系列同名各自保留', () => {
+		// 同一系列里重复出现的同一张只留一次
+		expect(orderMergedImages(['E:/a/cover.jpg', 'E:/a/cover.jpg', 'E:/a/x.jpg'], [])).toEqual([
+			'E:/a/cover.jpg',
+			'E:/a/x.jpg',
+		]);
+		// 不同系列的同名文件是两份资产，不替用户判断它们是不是同一张
+		expect(orderMergedImages(['E:/a/cover.jpg'], ['E:/b/cover.jpg'])).toEqual(['E:/a/cover.jpg', 'E:/b/cover.jpg']);
+	});
 });
 
 describe('orderDisplayImages', () => {

@@ -142,20 +142,29 @@ async function fetchBangumiFeed(baseUrl: string, bangumiId: number, config: Mika
  * 映射键是**标题前缀**：番剧页里每个组的区块中出现过哪些前缀，就说明这个组在用它。
  * 空串是合法的键——「生肉/不明字幕」组发的条目本来就没有前缀。
  *
- * 同一个前缀出现在多个组时保留先出现的那个（页面顺序）；映射不到的条目不加字段，
- * 前端回退成标题前缀，宁可显示一个「边缘组名」也不要丢条目。
+ * **一个前缀只认声明它的唯一一个组**：同名前缀被多个组声明时无法判断归属
+ * （典型是空串——任何组的标题格式解析不出来时都会落到这个桶），此时宁可不猜：
+ * 条目不加组名字段，前端退回按标题前缀分组。之前是「先出现的组赢」，
+ * 结果一个组把别人的条目全吞了，另外几个组直接没有条目、tab 消失。
  */
 function applyGroups(items: MikanItem[], subgroups: MikanSubgroup[]): MikanItem[] {
 	if (!subgroups.length) {
 		return items;
 	}
-	const byPrefix = new Map<string, MikanGroupRef>();
+	const claims = new Map<string, MikanGroupRef[]>();
 	for (const group of subgroups) {
-		for (const prefix of group.prefixes) {
-			const key = prefixKey(prefix);
-			if (!byPrefix.has(key)) {
-				byPrefix.set(key, { id: group.id, name: group.name });
-			}
+		const ref: MikanGroupRef = { id: group.id, name: group.name };
+		// 一个组声明同一个前缀两次不该算两票
+		for (const prefix of new Set(group.prefixes.map(prefixKey))) {
+			const list = claims.get(prefix) ?? [];
+			list.push(ref);
+			claims.set(prefix, list);
+		}
+	}
+	const byPrefix = new Map<string, MikanGroupRef>();
+	for (const [key, list] of claims) {
+		if (list.length === 1) {
+			byPrefix.set(key, list[0]!);
 		}
 	}
 	if (!byPrefix.size) {

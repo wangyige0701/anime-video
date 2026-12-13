@@ -196,6 +196,69 @@ describe('蜜柑搜索：按番剧补全字幕组', () => {
 		expect(unknown?.subgroupName).toBeUndefined();
 	});
 
+	it('中文组名的【】前缀也能映射回站点组：只认 [] 会让这几个组整组消失', async () => {
+		const hash = 'c'.repeat(40);
+		const title = '【喵萌奶茶屋】★10月新番★ 乱世千金 - 09';
+		const bangumiFeed = `<rss version="2.0"><channel><item><title>${title}</title><link>https://mikanime.tv/Home/Episode/${hash}</link></item></channel></rss>`;
+		const page = `<a class="subgroup-name subgroup-900" data-anchor="#900">喵萌奶茶屋</a>
+			<div class="subgroup-text" id="900"><a class="magnet-link-wrap" href="/Home/Episode/${'a'.repeat(40)}">${title}</a></div>`;
+		requestTextWithRetry.mockImplementation(async (url: string) => {
+			if (url.includes('/RSS/Search')) {
+				return { status: 200, headers: {}, text: realXml };
+			}
+			if (url.includes('/Home/Episode/')) {
+				return { status: 200, headers: {}, text: realEpisode };
+			}
+			if (url.includes('/RSS/Bangumi')) {
+				return { status: 200, headers: {}, text: bangumiFeed };
+			}
+			if (url.includes('/Home/Bangumi/')) {
+				return { status: 200, headers: {}, text: page };
+			}
+			return { status: 404, headers: {}, text: '' };
+		});
+
+		const result = await searchMikan('乱世千金');
+		expect(result.items.find((item) => item.hash === hash)).toMatchObject({
+			groupName: '喵萌奶茶屋',
+			subgroupId: '900',
+			subgroupName: '喵萌奶茶屋',
+		});
+	});
+
+	it('同一个前缀被多个组声明时不猜归属：宁可不标注，也不让一个组吞掉别人的条目', async () => {
+		// 两个组都声明了「空前缀」：此前按页面顺序让第一个赢，另一组的条目就全被算走
+		const page = `<a class="subgroup-name subgroup-1" data-anchor="#1">甲组</a>
+			<a class="subgroup-name subgroup-2" data-anchor="#2">乙组</a>
+			<div class="subgroup-text" id="1"><a class="magnet-link-wrap" href="/Home/Episode/${'a'.repeat(40)}">没有前缀的标题 - 09</a></div>
+			<div class="subgroup-text" id="2"><a class="magnet-link-wrap" href="/Home/Episode/${'b'.repeat(40)}">另一个没有前缀的标题 - 08</a></div>`;
+		requestTextWithRetry.mockImplementation(async (url: string) => {
+			if (url.includes('/RSS/Search')) {
+				return { status: 200, headers: {}, text: realXml };
+			}
+			if (url.includes('/Home/Episode/')) {
+				return { status: 200, headers: {}, text: realEpisode };
+			}
+			if (url.includes('/RSS/Bangumi')) {
+				return { status: 200, headers: {}, text: realXml };
+			}
+			if (url.includes('/Home/Bangumi/')) {
+				return { status: 200, headers: {}, text: page };
+			}
+			return { status: 404, headers: {}, text: '' };
+		});
+
+		const result = await searchMikan('乱世千金');
+		const noGroup = result.items.find((item) => item.hash === realHash)!;
+		expect(noGroup.subgroupName).toBeUndefined();
+		expect(noGroup.groupName).toBeUndefined();
+		// 组列表仍然按站点给（前端用它的顺序排 tab），只是不强行把条目安进去
+		expect(result.groups).toEqual([
+			{ id: '1', name: '甲组' },
+			{ id: '2', name: '乙组' },
+		]);
+	});
+
 	it('条目页给不出番剧 id 时只返回关键词结果，并如实标注范围', async () => {
 		requestTextWithRetry.mockImplementation(async (url: string) => {
 			if (url.includes('/RSS/Search')) {

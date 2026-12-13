@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { decodeXmlEntities, parseMikanRss, plainText } from '~server/src/integrations/mikan/rss';
+import { decodeXmlEntities, groupPrefixOf, parseMikanRss, plainText } from '~server/src/integrations/mikan/rss';
 
 /**
  * 蜜柑 RSS 解析。
@@ -113,6 +113,17 @@ describe('蜜柑 RSS 解析', () => {
 		const noGroup = items.find((item) => item.title.startsWith('乱世千金倪亚．利斯顿「凶乱令嬢'));
 		expect(noGroup).toBeDefined();
 		expect(noGroup!.groupName).toBeUndefined();
+	});
+
+	it('中文组名的【】前缀与 [] 同等对待：不认它会全落进空前缀桶', () => {
+		// 实测：学生会也有洞 的 55 条【】条目全被算到第一个无前缀组，两个组直接空掉
+		expect(groupPrefixOf('【喵萌奶茶屋】★10月新番★ 学生会也有洞 - 09')).toBe('喵萌奶茶屋');
+		expect(groupPrefixOf('【TSDM字幕组】[学生会也有洞][09][1080P]')).toBe('TSDM字幕组');
+		expect(groupPrefixOf('【悠哈璃羽字幕社】[脑洞学生会][09]')).toBe('悠哈璃羽字幕社');
+		// ASCII 方括号不受影响
+		expect(groupPrefixOf('[ANi] 学生会也有洞 - 10')).toBe('ANi');
+		// 没有组名前缀时仍是空串（「生肉/不明字幕」那个桶）
+		expect(groupPrefixOf('学生会也有洞 - 10 [1080p]')).toBe('');
 	});
 
 	it('plainText 去掉控制字符与双向覆写、折叠空白并按需截断', () => {

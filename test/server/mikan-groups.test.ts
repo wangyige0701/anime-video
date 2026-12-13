@@ -37,6 +37,13 @@ describe('番剧页字幕组列表', () => {
 		expect(prefixes.get('1208')).toEqual(['三明治摆烂组']);
 	});
 
+	it('中文组名的【】前缀也算前缀：只认 [] 会让它们都落进空前缀桶', () => {
+		const page = `<a class="subgroup-name subgroup-9" data-anchor="#9">喵萌奶茶屋</a>
+			<div class="subgroup-text" id="9"><a class="magnet-link-wrap" href="/Home/Episode/${'a'.repeat(40)}">【喵萌奶茶屋】★10月新番★ 学生会也有洞 - 09</a></div>`;
+
+		expect(parseMikanBangumiPage(page)).toEqual([{ id: '9', name: '喵萌奶茶屋', prefixes: ['喵萌奶茶屋'] }]);
+	});
+
 	it('只有左侧字幕组列表算数，推荐位里的番剧链接不会变成组', () => {
 		const page = `<a href="/Home/Bangumi/4058">推荐</a>
 			<a class="subgroup-name subgroup-7" data-anchor="#7">唯一组</a>

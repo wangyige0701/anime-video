@@ -69,7 +69,7 @@
 				<ProfileStep
 					v-else-if="step === 1 && preview && diff"
 					:show-series="isSeries"
-					:rows="profileRows"
+					:tabs="profileTabs"
 					:summary-text="summaryText"
 					:series-title="seriesTitle"
 					:series-title-initial="props.title ?? ''"
@@ -188,6 +188,7 @@ const {
 	selectedMainSeasonId,
 	setMainSeason,
 	profileRows,
+	profileTabs,
 	summaryText,
 	seriesImageUrls,
 	imagePicks,

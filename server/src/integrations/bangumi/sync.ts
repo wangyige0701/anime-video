@@ -48,6 +48,8 @@ export interface LocalSeasonInput {
 	 * 不能统一放主系列——季图集引用是相对所属系列目录的。
 	 */
 	seriesId: string;
+	/** 这一季所属系列的当前标题：确认页按系列分 tab 时做标签 */
+	seriesTitle: string;
 	/** 这一季所属系列的绝对路径：图片选择器按它拼 `.img` 的展示地址 */
 	seriesPath: string;
 	/** 季目录名，UI 上显示为相对路径 */
@@ -130,6 +132,8 @@ export interface PreviewSeason {
 	 * 一律下到主系列会让成员季的引用在它自己的 `.img` 里找不到。
 	 */
 	seriesId: string;
+	/** 该季所属系列当前标题：确认页按系列分 tab 时做标签 */
+	seriesTitle: string;
 	/** 该季所属系列的绝对路径：图片选择器列「已有图片」时按它拼地址 */
 	seriesPath: string;
 	path: string;
@@ -294,6 +298,7 @@ export async function readSeasonInput(season: Season): Promise<LocalSeasonInput>
 	return {
 		seasonId: await season.id,
 		seriesId: season.getSeries().getSeriesId(),
+		seriesTitle: await season.getSeries().title,
 		seriesPath: season.getSeries().getDirectory(),
 		path: season.getSeasonName(),
 		title: await season.title,
@@ -395,7 +400,7 @@ export function buildSeasonPreview(
 	aiAlign?: Map<string, OfficialEpisode | null>,
 	aiMerged?: Map<string, OfficialEpisode[]>,
 	aiTitles?: Map<string, string>,
-): Omit<PreviewSeason, 'profile' | 'subjectIds' | 'seriesId' | 'seriesPath'> {
+): Omit<PreviewSeason, 'profile' | 'subjectIds' | 'seriesId' | 'seriesTitle' | 'seriesPath'> {
 	const byFileName = new Map(season.episodes.map((episode) => [episode.fileName, episode.id]));
 	const files = season.episodes.map((episode) => episode.fileName);
 	const ordered = orderLocalFiles(files);
@@ -984,6 +989,7 @@ export async function runPreview(
 		const withProfile: PreviewSeason = {
 			...preview,
 			seriesId: season.seriesId,
+			seriesTitle: season.seriesTitle,
 			seriesPath: season.seriesPath,
 			subjectIds: orderedIds,
 			profile: {

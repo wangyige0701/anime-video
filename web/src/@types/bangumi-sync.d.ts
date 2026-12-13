@@ -110,6 +110,8 @@ export interface BangumiPreviewSeason {
 	seasonId: string;
 	/** 该季所属的系列 id（合并组里通常是成员系列）：封面要下到他自己的 `.img` */
 	seriesId: string;
+	/** 该季所属系列的当前标题：确认页按系列分 tab 时做标签 */
+	seriesTitle: string;
 	/** 该季所属系列的绝对路径：图片面板列「已有图片」与拼展示地址都用它 */
 	seriesPath: string;
 	path: string;

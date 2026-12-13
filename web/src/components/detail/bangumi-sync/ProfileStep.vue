@@ -7,7 +7,28 @@
 			<li v-for="(failure, index) in props.imageFailures" :key="index">{{ failure }}</li>
 		</ul>
 
-		<div v-if="showSeriesGroup" class="group">
+		<!--
+			合并组按系列分 tab：每个系列写自己的库文件与 `.img`，平铺在一屏里分不清归属。
+			只有一个系列时不渲染 tab 条（没有可切换的东西，多一行只是噪音）。
+		-->
+		<div v-if="props.tabs.length > 1" class="series-tabs" role="tablist" aria-label="按系列查看">
+			<button
+				v-for="tab in props.tabs"
+				:key="tab.seriesId"
+				type="button"
+				role="tab"
+				class="series-tab"
+				:class="{ 'is-active': tab.seriesId === activeSeriesId }"
+				:aria-selected="tab.seriesId === activeSeriesId"
+				@click="activeSeriesId = tab.seriesId"
+			>
+				<span class="series-tab-title">{{ tab.title }}</span>
+				<span class="series-tab-count">{{ tab.rows.length }} 季</span>
+				<span v-if="tab.isMain" class="series-tab-main">主系列</span>
+			</button>
+		</div>
+
+		<div v-if="showSeriesGroup && activeTab?.isMain" class="group">
 			<header class="group-head">
 				<span class="group-title">系列资料</span>
 				<span class="group-stat">标题属于系列自己，其余四项取自主季</span>
@@ -102,7 +123,7 @@
 			</div>
 		</div>
 
-		<div v-for="(row, index) in props.rows" :key="row.seasonId" class="group">
+		<div v-for="row in activeTab?.rows ?? []" :key="row.seasonId" class="group">
 			<header class="group-head">
 				<span class="group-title">{{ row.path }}</span>
 				<span class="chip chip--muted">{{ row.alignment }}</span>
@@ -136,7 +157,7 @@
 				<el-checkbox
 					:model-value="row.entryChecked"
 					:disabled="row.entrySame"
-					@update:model-value="onEntryChange(index, $event)"
+					@update:model-value="onEntryChange(row.index, $event)"
 				/>
 				<span class="row-label">独立展示</span>
 				<div class="row-body">
@@ -153,7 +174,7 @@
 				<el-checkbox
 					:model-value="field.checked"
 					:disabled="field.same"
-					@update:model-value="onFieldChange(index, field.key, $event)"
+					@update:model-value="onFieldChange(row.index, field.key, $event)"
 				/>
 				<span class="row-label">{{ field.label }}</span>
 
@@ -196,7 +217,7 @@
 </template>
 
 <script setup lang="ts">
-import type { BangumiProfileFieldKey, BangumiSeasonProfileRow } from './useBangumiSync';
+import type { BangumiProfileFieldKey, BangumiProfileSeriesTab, BangumiSeasonProfileRow } from './useBangumiSync';
 import type { CheckboxValueType } from 'element-plus';
 import { Plus, Right } from '@element-plus/icons-vue';
 import { SERIES_IMAGE_NODE } from '@/utils/bangumiImagePick';
@@ -217,7 +238,8 @@ const props = defineProps<{
 	 * 季级同步只处理这一季，主节点图集不归它管，分组留着只会给出一个永远空着的封面行。
 	 */
 	showSeries?: boolean;
-	rows: BangumiSeasonProfileRow[];
+	/** 按系列分组的资料行；子 tab 在只有一个系列时自动隐藏 */
+	tabs: BangumiProfileSeriesTab[];
 	summaryText: string;
 	/** 系列标题输入框的值；空串表示不修改 */
 	seriesTitle?: string;
@@ -247,6 +269,22 @@ const emit = defineEmits<{
 
 /** 是否渲染系列信息分组；未显式传入时按「是系列级」处理，保持既有行为 */
 const showSeriesGroup = computed(() => props.showSeries !== false);
+
+/** 当前展开的系列 tab；首帧可能还没有数据，齐了以后默认落在主系列 */
+const activeSeriesId = ref('');
+
+watch(
+	() => props.tabs,
+	(tabs) => {
+		if (tabs.some((tab) => tab.seriesId === activeSeriesId.value)) {
+			return;
+		}
+		activeSeriesId.value = (tabs.find((tab) => tab.isMain) ?? tabs[0])?.seriesId ?? '';
+	},
+	{ immediate: true },
+);
+
+const activeTab = computed(() => props.tabs.find((tab) => tab.seriesId === activeSeriesId.value) ?? props.tabs[0]);
 
 /** 标题真的被改过才提交：初值就是当前标题，不动不该白写一遍 */
 const seriesTitleChanged = computed(() => {
@@ -313,6 +351,60 @@ function onEntryChange(index: number, value: CheckboxValueType) {
  * 样式与 `PreviewStep` 对齐：同步确认页三步共用一套行结构，
  * 差异只在这里多一行「独立展示」，不另起一套视觉。
  */
+.series-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 10px;
+	padding: 4px;
+	border-radius: 10px;
+	background-color: map.get(token.$theme, 'd-5');
+}
+
+/**
+ * 系列 tab：标题可能很长（合并成员常是另一部作品的完整名字），
+ * 允许换行、不截断；当前项铺主题色，未选中项用与卡片同档的弱底。
+ */
+.series-tab {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 6px;
+	max-width: 100%;
+	padding: 5px 10px;
+	border: 0;
+	border-radius: 7px;
+	background-color: transparent;
+	color: map.get(token.$theme, 'l-6');
+	font-size: 0.8125rem;
+	line-height: 1.5;
+	text-align: left;
+	cursor: pointer;
+	transition:
+		background-color 0.16s ease,
+		color 0.16s ease;
+
+	&:hover {
+		background-color: rgba(255, 255, 255, 0.06);
+		color: map.get(token.$theme, 'l-8');
+	}
+
+	&.is-active {
+		background-color: map.get(token.$theme, 'primary');
+		color: map.get(token.$theme, 'l-9');
+	}
+
+	.series-tab-title {
+		overflow-wrap: anywhere;
+	}
+
+	.series-tab-count,
+	.series-tab-main {
+		flex-shrink: 0;
+		font-size: 0.6875rem;
+		opacity: 0.8;
+	}
+}
+
 .summary {
 	margin: 0 0 10px;
 	padding: 8px 12px;

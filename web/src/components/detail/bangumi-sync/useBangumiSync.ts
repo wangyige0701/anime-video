@@ -106,8 +106,22 @@ export interface BangumiProfileField {
 }
 
 /** 资料步骤的一季：字段清单 + 归属开关 */
+export interface BangumiProfileSeriesTab {
+	seriesId: string;
+	title: string;
+	/** 是否是主系列：只有主系列那一栏有「系列资料」分组 */
+	isMain: boolean;
+	rows: BangumiSeasonProfileRow[];
+}
+
 export interface BangumiSeasonProfileRow {
 	seasonId: string;
+	/** 所属系列 id：确认页按系列分 tab、图片落各自 `.img` 都靠它 */
+	seriesId: string;
+	/** 所属系列当前标题（tab 与卡片来源标签） */
+	seriesTitle: string;
+	/** 在 `profileRows` 里的下标：tab 过滤后事件仍要回写到原始行 */
+	index: number;
 	path: string;
 	alignment: string;
 	fields: BangumiProfileField[];
@@ -387,10 +401,38 @@ export function useBangumiSync(props: BangumiSyncInput) {
 				fields,
 				entrySame: !!same?.entry,
 				entryChecked: !!picked?.entry,
+				seriesId: season.seriesId,
+				seriesTitle: season.seriesTitle,
+				index,
 				imageUrls: (imagePicks.value[season.seasonId] ?? []).map((pick) => pick.url),
 				warnings: season.warnings,
 			};
 		});
+	});
+
+	/**
+	 * 按系列分组的确认页数据。
+	 *
+	 * 合并组里「系列 A 的季」与「系列 B 的季」写的是两份独立的库文件与 `.img`，
+	 * 平铺在一屏里既分不清归属，也容易把 A 的季资料当成 B 的改。按 `seriesId` 分组后
+	 * 由界面用子 tab 隔离，主系列那一栏才带「系列资料」分组。
+	 */
+	const profileTabs = computed<BangumiProfileSeriesTab[]>(() => {
+		const tabs = new Map<string, BangumiProfileSeriesTab>();
+		for (const row of profileRows.value) {
+			let tab = tabs.get(row.seriesId);
+			if (!tab) {
+				tab = {
+					seriesId: row.seriesId,
+					title: row.seriesTitle || '未命名系列',
+					isMain: row.seriesId === props.scope.seriesId,
+					rows: [],
+				};
+				tabs.set(row.seriesId, tab);
+			}
+			tab.rows.push(row);
+		}
+		return [...tabs.values()];
 	});
 
 	function formatDate(value?: Array<number | undefined> | null) {
@@ -719,6 +761,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		setMainSeason,
 		seriesImageUrls,
 		profileRows,
+		profileTabs,
 		summary,
 		summaryText,
 		imagePicks,

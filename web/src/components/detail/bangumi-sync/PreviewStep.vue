@@ -12,6 +12,9 @@
 		<div v-for="(season, index) in props.preview.seasons" :key="season.seasonId" class="group">
 			<header class="group-head">
 				<span class="group-title">{{ season.path || `第 ${index + 1} 季` }}</span>
+				<span v-if="hasMultipleSeries" class="chip chip--muted">
+					系列：{{ season.seriesTitle || '未命名系列' }}
+				</span>
 				<span class="chip chip--muted">{{ describeAlignment(season.alignment) }}</span>
 				<span class="group-stat">{{ seasonStatText(index) }}</span>
 			</header>
@@ -113,6 +116,12 @@ import SyncHint from './SyncHint.vue';
  * 一致性判断全部来自 `diff`：`true` 表示与当前值一致，勾选框禁用。
  * 组件只回传勾选变化，不拼提交结构——那由 `buildApplyInput()` 统一负责。
  */
+/**
+ * 合并组里季来自不同系列：每张卡标上来源系列，避免把 A 的集当成 B 的改。
+ * 单系列时这条标签是噪音，不渲染。
+ */
+const hasMultipleSeries = computed(() => new Set(props.preview.seasons.map((season) => season.seriesId)).size > 1);
+
 const props = defineProps<{
 	preview: BangumiPreviewResult;
 	diff: BangumiPreviewDiff;

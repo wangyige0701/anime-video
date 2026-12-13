@@ -91,6 +91,7 @@ describe('季级同步的本地输入', () => {
 		expect(input).toEqual({
 			seasonId: 'season-2',
 			seriesId: 'series-1',
+			seriesTitle: '某动画',
 			seriesPath: 'E:////库////某动画',
 			path: '第 2 季',
 			title: '',

@@ -53,6 +53,7 @@ function preview(): BangumiPreviewResult {
 			{
 				seasonId: 's1',
 				seriesId: 'series-1',
+				seriesTitle: '某动画',
 				seriesPath: 'E:////库////某动画',
 				path: '第 1 季',
 				fromTitle: '',

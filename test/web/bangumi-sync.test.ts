@@ -301,6 +301,19 @@ describe('summarizeSelection', () => {
 		expect(describeSelectionSummary(summary)).toBe('将写入 1 项：主季');
 	});
 
+	it('成员系列各自的主季按系列计数：两个成员就是两项', () => {
+		const summary = summarizeSelection({
+			series: { mainSeasonId: 's1' },
+			memberSeries: [
+				{ seriesId: 'a', mainSeasonId: 'a1' },
+				{ seriesId: 'b', mainSeasonId: 'b1' },
+			],
+		});
+		expect(summary).toMatchObject({ mainSeason: 3, total: 3 });
+		// 页脚只说「主季」，不按系列拆：用户在确认页已经逐个看过 tab
+		expect(describeSelectionSummary(summary)).toBe('将写入 3 项：主季');
+	});
+
 	it('空提交的 total 为 0', () => {
 		expect(summarizeSelection({})).toEqual({
 			seasons: 0,

@@ -7,7 +7,7 @@ import type {
 } from '@/@types/bangumi-sync';
 import type { BangumiCurrentSnapshot, BangumiPreviewDiff, BangumiSelection } from '@/utils/bangumiSync';
 import type { ImagePick } from '@/utils/bangumiImagePick';
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { useVueStatusRef } from 'status-ref/vue';
 import { DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
 import { getSeriesStatusName } from '~shared/series-status';
@@ -111,6 +111,12 @@ export interface BangumiProfileSeriesTab {
 	title: string;
 	/** 是否是主系列：只有主系列那一栏有「系列资料」分组 */
 	isMain: boolean;
+	/** 这个系列自己的主季候选（只列它自己的季） */
+	mainSeasonOptions: Array<{ id: string; label: string }>;
+	/** 界面选中的主季：用户选的还在候选里就用它，否则落到第一季 */
+	mainSeasonId: string;
+	/** 这个系列当前的主季：用来判断「与当前一致 / 将切换 / 将设为主季」 */
+	mainSeasonInitial: string;
 	rows: BangumiSeasonProfileRow[];
 }
 
@@ -158,9 +164,11 @@ function compactHint(value: string) {
  * 对话框每次都重新挂载，所以这里不需要重置逻辑：状态随应用销毁一起释放。
  */
 export function useBangumiSync(props: BangumiSyncInput) {
-	const status = useVueStatusRef('matching', 'previewing', 'applying');
-	/** 是否已手动开始：打开面板只是说明，检索要用户再确认一次 */
-	const flowStatus = useVueStatusRef('started');
+	/**
+	 * `matching` / `previewing` / `applying` 是三步请求的在途标记；
+	 * `started` 是「已手动开始」：打开面板只是说明，检索要用户再确认一次。
+	 */
+	const status = useVueStatusRef('matching', 'previewing', 'applying', 'started');
 	/** 0 = 匹配季与条目，1 = 确认资料，2 = 确认剧集 */
 	const step = ref(0);
 	const match = ref<BangumiMatchResult | null>(null);
@@ -224,12 +232,13 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 */
 	const seriesTitle = ref(props.title ?? '');
 	/**
-	 * 用户选定的主季。
+	 * 每个系列自己选的主季：key = seriesId。
 	 *
-	 * 初值是打开时的主季；候选只有本次同步涉及的季，所以它可能不在候选里——
-	 * 那种情况下由 `selectedMainSeasonId` 兜底到第一季，界面与提交用同一个值。
+	 * 合并组里主系列与成员各有自己的一份页头资料（简介/日期/类型/状态由各自的主季投影），
+	 * 主季必须**分开选**：共用一个值只能让主系列显示正常，成员同步完单独打开时页头仍是空的。
+	 * 初值取该系列当前的主季（预览里带回来），没选过时由界面落到它的第一季。
 	 */
-	const mainSeasonId = ref(props.mainSeasonId ?? '');
+	const mainSeasonPicks = reactive<Record<string, string>>({});
 
 	/** 任何一步请求进行中都算忙碌：此时关闭对话框会让请求结果无处落地 */
 	const busy = computed(() => status.matching || status.previewing || status.applying);
@@ -237,27 +246,42 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	const mappedCount = computed(() => seasons.value.filter((season) => season.subjectIds.length).length);
 	/** 进度文案：字符串拼装在纯函数里，组件只负责渲染 */
 	const progressText = computed(() => describeSearchProgress(progress.value));
+	/** 某系列在本次预览里的季（顺序即展示顺序） */
+	function previewSeasonsOf(seriesId: string) {
+		return (preview.value?.seasons ?? []).filter((season) => season.seriesId === seriesId);
+	}
+
 	/**
-	 * 主季候选：本次同步涉及的季。
+	 * 某系列的主季候选：只列它自己的季。
 	 *
-	 * 只列预览里的季，不列整个合并组——用户在这一步看到的是「这次同步会写成什么样」，
-	 * 从中选一个当主季才说得通；委派给没同步的季会让页头资料与刚才确认的内容对不上。
+	 * 不列整个合并组——主季决定的是**这个系列**的页头资料，拿别的系列的季当主季，
+	 * 投影出来的是另一部作品的简介，主系列与成员都会错位。
 	 */
-	const mainSeasonOptions = computed(() =>
-		(preview.value?.seasons ?? []).map((season) => ({
+	function mainSeasonOptionsOf(seriesId: string) {
+		return previewSeasonsOf(seriesId).map((season) => ({
 			id: season.seasonId,
 			label: season.title.trim() || season.path,
-		})),
-	);
+		}));
+	}
 
-	/** 界面上真正生效的主季：用户选的在候选里就用它，否则落到第一季（唯一季时就是唯一那一季） */
-	const selectedMainSeasonId = computed(() => {
-		const options = mainSeasonOptions.value;
-		if (options.some((option) => option.id === mainSeasonId.value)) {
-			return mainSeasonId.value;
+	/** 该系列当前的主季：主系列落后备用打开对话框时传入的值，其余系列只认预览带回的值 */
+	function mainSeasonInitialOf(seriesId: string) {
+		const fromPreview = previewSeasonsOf(seriesId)[0]?.seriesMainSeasonId ?? '';
+		if (fromPreview) {
+			return fromPreview;
+		}
+		return seriesId === props.scope.seriesId ? (props.mainSeasonId ?? '') : '';
+	}
+
+	/** 界面上真正生效的主季：用户选的还在候选里就用它，否则落到第一季（唯一季时就是唯一那一季） */
+	function selectedMainSeasonOf(seriesId: string) {
+		const options = mainSeasonOptionsOf(seriesId);
+		const picked = mainSeasonPicks[seriesId] ?? '';
+		if (options.some((option) => option.id === picked)) {
+			return picked;
 		}
 		return options[0]?.id ?? '';
-	});
+	}
 
 	const applyInput = computed(() => {
 		if (!preview.value) {
@@ -266,20 +290,39 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		const input = buildApplyInput(preview.value, selection.value);
 		// 系列自身的两项：标题与主季。都只在系列级、且真的改过时才提交
 		const seriesInput: { title?: string; mainSeasonId?: string } = {};
+		const memberSeries: Array<{ seriesId: string; mainSeasonId: string }> = [];
 		if (props.scope.kind === 'series') {
 			const title = seriesTitle.value.trim();
 			if (title && title !== (props.title ?? '').trim()) {
 				seriesInput.title = title;
 			}
 			// 唯一季会被默认选中，所以「打开时没有主季」的系列提交后就有了
-			if (selectedMainSeasonId.value && selectedMainSeasonId.value !== (props.mainSeasonId ?? '')) {
-				seriesInput.mainSeasonId = selectedMainSeasonId.value;
+			const mainId = props.scope.seriesId;
+			const picked = selectedMainSeasonOf(mainId);
+			if (picked && picked !== mainSeasonInitialOf(mainId)) {
+				seriesInput.mainSeasonId = picked;
+			}
+			// 成员系列各自的主季：只提交真改过的，避免每次同步都把别人的指针重写一遍
+			const seen = new Set<string>([mainId]);
+			for (const season of preview.value?.seasons ?? []) {
+				if (seen.has(season.seriesId)) {
+					continue;
+				}
+				seen.add(season.seriesId);
+				const value = selectedMainSeasonOf(season.seriesId);
+				if (value && value !== mainSeasonInitialOf(season.seriesId)) {
+					memberSeries.push({ seriesId: season.seriesId, mainSeasonId: value });
+				}
 			}
 		}
-		if (!seriesInput.title && !seriesInput.mainSeasonId) {
+		if (!seriesInput.title && !seriesInput.mainSeasonId && !memberSeries.length) {
 			return input;
 		}
-		return { ...input, series: { ...input.series, ...seriesInput } };
+		return {
+			...input,
+			series: { ...input.series, ...seriesInput },
+			...(memberSeries.length ? { memberSeries } : {}),
+		};
 	});
 
 	/**
@@ -308,7 +351,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	const summaryText = computed(() => describeSelectionSummary(summary.value));
 	const footer = computed(() =>
 		describeSyncFooter({
-			started: flowStatus.started,
+			started: status.started,
 			step: step.value,
 			matching: status.matching,
 			previewing: status.previewing,
@@ -426,6 +469,9 @@ export function useBangumiSync(props: BangumiSyncInput) {
 					seriesId: row.seriesId,
 					title: row.seriesTitle || '未命名系列',
 					isMain: row.seriesId === props.scope.seriesId,
+					mainSeasonOptions: mainSeasonOptionsOf(row.seriesId),
+					mainSeasonId: selectedMainSeasonOf(row.seriesId),
+					mainSeasonInitial: mainSeasonInitialOf(row.seriesId),
 					rows: [],
 				};
 				tabs.set(row.seriesId, tab);
@@ -460,10 +506,10 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 让用户先看清「要检索哪些季」再决定，比点开就发请求更可控。
 	 */
 	async function start() {
-		if (flowStatus.started) {
+		if (status.started) {
 			return;
 		}
-		flowStatus.onStarted();
+		status.onStarted();
 		await loadMatch();
 	}
 
@@ -731,13 +777,12 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		seriesTitle.value = value;
 	}
 
-	function setMainSeason(value: string) {
-		mainSeasonId.value = value;
+	function setMainSeason(seriesId: string, value: string) {
+		mainSeasonPicks[seriesId] = value;
 	}
 
 	return {
 		status,
-		flowStatus,
 		step,
 		busy,
 		seasons,
@@ -756,8 +801,6 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		seriesTitle,
 		seriesTitleSuggestions,
 		setSeriesTitle,
-		mainSeasonOptions,
-		selectedMainSeasonId,
 		setMainSeason,
 		seriesImageUrls,
 		profileRows,

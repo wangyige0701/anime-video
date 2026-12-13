@@ -114,6 +114,8 @@ export interface BangumiPreviewSeason {
 	seriesTitle: string;
 	/** 该季所属系列的绝对路径：图片面板列「已有图片」与拼展示地址都用它 */
 	seriesPath: string;
+	/** 该季所属系列当前的主季（可能为空）：每个系列各选各的主季，不是共用主系列那一个 */
+	seriesMainSeasonId: string;
 	path: string;
 	fromTitle: string;
 	title: string;
@@ -156,6 +158,12 @@ export interface BangumiApplyInput {
 		 */
 		mainSeasonId?: string;
 	};
+	/**
+	 * 成员系列各自的主季：合并组里每个系列都有自己的一份页头资料。
+	 *
+	 * 主系列走 `series.mainSeasonId`，这里只放被合并的成员系列。
+	 */
+	memberSeries?: Array<{ seriesId: string; mainSeasonId: string }>;
 	seasons?: Array<{
 		seasonId: string;
 		title?: string;

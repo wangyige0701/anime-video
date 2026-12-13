@@ -93,6 +93,8 @@ describe('季级同步的本地输入', () => {
 			seriesId: 'series-1',
 			seriesTitle: '某动画',
 			seriesPath: 'E:////库////某动画',
+			// 该系列当前的主季：确认页每个系列各选各的，季级同步也要能读到
+			seriesMainSeasonId: '',
 			path: '第 2 季',
 			title: '',
 			episodes: [

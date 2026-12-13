@@ -259,3 +259,72 @@ describe('applyChangeSet 的合并范围', () => {
 		expect(season.updateEntry).toHaveBeenCalledWith(false, 'main-2');
 	});
 });
+
+/**
+ * 合并组里每个系列各有自己的一份页头资料（简介/日期/类型/状态由它自己的主季投影）。
+ *
+ * 只给主系列设主季时，成员同步完单独打开页头仍是空的——看起来就像「同步没生效」。
+ * 所以主季按系列分开选、分开写；归属校验也必须落在**那个系列**自己的季上。
+ */
+describe('成员系列各自的主季', () => {
+	it('主系列与成员各写各自的主季', async () => {
+		const mainSeason = fakeSeason('main-1', '正片', ['m1']);
+		const memberSeason = fakeSeason('member-1', '正片', ['x1']);
+		const main = fakeSeries('主系列', [mainSeason], 'series-1');
+		const member = fakeSeries('成员系列', [memberSeason], 'series-2');
+
+		const result = await applyChangeSet(asGroup([main, member]), {
+			series: { mainSeasonId: 'main-1' },
+			memberSeries: [{ seriesId: 'series-2', mainSeasonId: 'member-1' }],
+		});
+
+		expect(main.setMainSeason).toHaveBeenCalledWith('main-1');
+		expect(member.setMainSeason).toHaveBeenCalledWith('member-1');
+		expect(result.series).toEqual(['mainSeasonId', 'memberMainSeasonId']);
+	});
+
+	it('成员主季必须是它自己的季：拿主系列的季顶替会被拒', async () => {
+		const main = fakeSeries('主系列', [fakeSeason('main-1', '正片', ['m1'])], 'series-1');
+		const member = fakeSeries('成员系列', [fakeSeason('member-1', '正片', ['x1'])], 'series-2');
+
+		await expect(
+			applyChangeSet(asGroup([main, member]), {
+				memberSeries: [{ seriesId: 'series-2', mainSeasonId: 'main-1' }],
+			}),
+		).rejects.toMatchObject({ body: expect.stringContaining('必须是它自己的季') });
+		expect(member.setMainSeason).not.toHaveBeenCalled();
+	});
+
+	it('不属于合并组的系列 id 与主系列 id 都拒绝', async () => {
+		const main = fakeSeries('主系列', [fakeSeason('main-1', '正片', ['m1'])], 'series-1');
+		const member = fakeSeries('成员系列', [fakeSeason('member-1', '正片', ['x1'])], 'series-2');
+
+		await expect(
+			applyChangeSet(asGroup([main, member]), {
+				memberSeries: [{ seriesId: 'series-9', mainSeasonId: 'member-1' }],
+			}),
+		).rejects.toMatchObject({ body: expect.stringContaining('不属于该合并组') });
+
+		await expect(
+			applyChangeSet(asGroup([main, member]), {
+				memberSeries: [{ seriesId: 'series-1', mainSeasonId: 'main-1' }],
+			}),
+		).rejects.toMatchObject({ body: expect.stringContaining('不要') });
+		expect(main.setMainSeason).not.toHaveBeenCalled();
+	});
+
+	it('指针没变时不重复写：只有真改过的系列才进结果', async () => {
+		const memberSeason = fakeSeason('member-1', '正片', ['x1']);
+		const member = fakeSeries('成员系列', [memberSeason], 'series-2');
+		// 成员已经指向这一季：再提交同一个值只是白写一次库文件
+		member.mainSeasonId = Promise.resolve('member-1');
+		const main = fakeSeries('主系列', [fakeSeason('main-1', '正片', ['m1'])], 'series-1');
+
+		const result = await applyChangeSet(asGroup([main, member]), {
+			memberSeries: [{ seriesId: 'series-2', mainSeasonId: 'member-1' }],
+		});
+
+		expect(member.setMainSeason).not.toHaveBeenCalled();
+		expect(result.series).toEqual([]);
+	});
+});

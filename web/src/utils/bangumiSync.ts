@@ -415,7 +415,8 @@ export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSu
 		seasons.reduce((total, season) => total + (season.images?.length ?? 0), 0);
 	const seasonTitles = seasons.filter((season) => season.title).length;
 	const seriesTitle = input.series?.title ? 1 : 0;
-	const mainSeason = input.series?.mainSeasonId ? 1 : 0;
+	// 主季按系列算：主系列一个，合并组里每个成员各一个（各自投影自己的页头资料）
+	const mainSeason = (input.series?.mainSeasonId ? 1 : 0) + (input.memberSeries?.length ?? 0);
 	const orders = seasons.filter((season) => season.order).length;
 	const episodes = seasons.reduce((total, season) => total + (season.episodes?.length ?? 0), 0);
 	const profiles = seasons.reduce((total, season) => {

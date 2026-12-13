@@ -52,6 +52,13 @@ export interface LocalSeasonInput {
 	seriesTitle: string;
 	/** 这一季所属系列的绝对路径：图片选择器按它拼 `.img` 的展示地址 */
 	seriesPath: string;
+	/**
+	 * 这一季所属系列当前的主季（可能为空）。
+	 *
+	 * 合并组里每个系列各有自己的主季：确认页按系列分 tab 时要标出「与当前一致 / 将切换」，
+	 * 不能拿主系列的主季当成所有成员的值。
+	 */
+	seriesMainSeasonId: string;
 	/** 季目录名，UI 上显示为相对路径 */
 	path: string;
 	/** 当前季标题，预览里作为「修改前」展示 */
@@ -136,6 +143,8 @@ export interface PreviewSeason {
 	seriesTitle: string;
 	/** 该季所属系列的绝对路径：图片选择器列「已有图片」时按它拼地址 */
 	seriesPath: string;
+	/** 该季所属系列当前的主季（可能为空）：确认页每个系列各选各的 */
+	seriesMainSeasonId: string;
 	path: string;
 	fromTitle: string;
 	title: string;
@@ -198,6 +207,13 @@ export interface ApplyInput {
 		 */
 		mainSeasonId?: string;
 	};
+	/**
+	 * 成员系列各自的主季。
+	 *
+	 * 合并组里每个系列都有自己的一份页头资料，同步完单独打开成员系列时也要能看到内容：
+	 * 只给主系列设主季，成员的页头仍是空的。主系列走上面的 `series.mainSeasonId`。
+	 */
+	memberSeries?: Array<{ seriesId: string; mainSeasonId: string }>;
 	seasons?: Array<{
 		seasonId: string;
 		title?: string;
@@ -220,7 +236,10 @@ export interface ApplyInput {
 }
 
 export interface ApplyResult {
-	/** 本次写入的系列字段：`title`（用户填的系列名）、`images`（主节点图集）、`mainSeasonId`（主季） */
+	/**
+	 * 本次写入的系列字段：`title`（用户填的系列名）、`images`（主节点图集）、
+	 * `mainSeasonId`（主系列的主季）、`memberMainSeasonId`（成员系列各自的主季）。
+	 */
 	series: string[];
 	seasons: Array<{
 		seasonId: string;
@@ -300,6 +319,7 @@ export async function readSeasonInput(season: Season): Promise<LocalSeasonInput>
 		seriesId: season.getSeries().getSeriesId(),
 		seriesTitle: await season.getSeries().title,
 		seriesPath: season.getSeries().getDirectory(),
+		seriesMainSeasonId: (await season.getSeries().mainSeasonId) ?? '',
 		path: season.getSeasonName(),
 		title: await season.title,
 		episodes: await Promise.all(
@@ -400,7 +420,7 @@ export function buildSeasonPreview(
 	aiAlign?: Map<string, OfficialEpisode | null>,
 	aiMerged?: Map<string, OfficialEpisode[]>,
 	aiTitles?: Map<string, string>,
-): Omit<PreviewSeason, 'profile' | 'subjectIds' | 'seriesId' | 'seriesTitle' | 'seriesPath'> {
+): Omit<PreviewSeason, 'profile' | 'subjectIds' | 'seriesId' | 'seriesTitle' | 'seriesPath' | 'seriesMainSeasonId'> {
 	const byFileName = new Map(season.episodes.map((episode) => [episode.fileName, episode.id]));
 	const files = season.episodes.map((episode) => episode.fileName);
 	const ordered = orderLocalFiles(files);
@@ -991,6 +1011,7 @@ export async function runPreview(
 			seriesId: season.seriesId,
 			seriesTitle: season.seriesTitle,
 			seriesPath: season.seriesPath,
+			seriesMainSeasonId: season.seriesMainSeasonId,
 			subjectIds: orderedIds,
 			profile: {
 				title: preview.title,
@@ -1111,6 +1132,26 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 	// 写入放到季资料之后——指针指向的那一季可能正是本次才写好资料的。
 	if (input.series?.mainSeasonId && !seasonById.has(input.series.mainSeasonId)) {
 		throw new ApiError(Status.Failed, '主季必须是本系列或合并组内的季');
+	}
+
+	// 成员系列的主季：每个系列各选各的，归属必须落在**那个系列**自己的季上。
+	// 不校验系列归属会让「成员 A 选了一个属于 B 的季」写进 A 的库文件，
+	// 读取层投影时才发现季不在这个系列，页头直接空掉。
+	const memberMainSeasons = input.memberSeries ?? [];
+	const mainSeriesId = main.getSeriesId();
+	const seriesById = new Map<string, Series>(group.map((series) => [series.getSeriesId(), series]));
+	for (const item of memberMainSeasons) {
+		if (item.seriesId === mainSeriesId) {
+			throw new ApiError(Status.Failed, '主系列的主季走 series.mainSeasonId，不要在 memberSeries 里重复提交');
+		}
+		const owner = seriesById.get(item.seriesId);
+		if (!owner) {
+			throw new ApiError(Status.Failed, `系列 ${item.seriesId} 不属于该合并组`);
+		}
+		const season = seasonById.get(item.mainSeasonId);
+		if (!season || season.getSeries().getSeriesId() !== item.seriesId) {
+			throw new ApiError(Status.Failed, `系列 ${item.seriesId} 的主季必须是它自己的季`);
+		}
 	}
 
 	// 先做结构性校验，避免写到一半才发现 id 不属于这个合并组
@@ -1283,6 +1324,16 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 	if (input.series?.mainSeasonId && (await main.mainSeasonId) !== input.series.mainSeasonId) {
 		await main.setMainSeason(input.series.mainSeasonId);
 		result.series.push('mainSeasonId');
+	}
+
+	// 成员系列的主季同理：各自写各自的库文件，成员单独打开时页头才有内容
+	for (const item of memberMainSeasons) {
+		const owner = seriesById.get(item.seriesId)!;
+		if ((await owner.mainSeasonId) === item.mainSeasonId) {
+			continue;
+		}
+		await owner.setMainSeason(item.mainSeasonId);
+		result.series.push('memberMainSeasonId');
 	}
 
 	// 季可能来自成员系列，保存要等整组落盘

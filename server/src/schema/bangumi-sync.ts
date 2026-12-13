@@ -172,6 +172,24 @@ export const bangumiApplySchema = z.object({
 			mainSeasonId: z.string().trim().min(1).optional(),
 		})
 		.optional(),
+	/**
+	 * 成员系列各自的主季。
+	 *
+	 * 合并组里每个系列都有自己的页头资料（简介/日期/类型/状态由它自己的主季投影）。
+	 * 只给主系列设主季，成员同步完单独打开时页头还是空的，看起来像「同步没生效」。
+	 *
+	 * 主系列走上面的 `series.mainSeasonId`，这里出现主系列 id 视为参数错误——
+	 * 两处都能写会让「哪一个生效」取决于执行顺序。
+	 */
+	memberSeries: z
+		.array(
+			z.object({
+				seriesId: z.string().trim().min(1),
+				mainSeasonId: z.string().trim().min(1),
+			}),
+		)
+		.max(50)
+		.optional(),
 	seasons: z.array(z.object(seasonApplyShape)).optional(),
 });
 

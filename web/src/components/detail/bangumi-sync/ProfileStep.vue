@@ -28,10 +28,41 @@
 			</button>
 		</div>
 
+		<!--
+			主季：每个系列各选各的。
+			合并组里主系列与成员各有自己的一份页头资料，共用一个主季只会让主系列正常、
+			成员单独打开时页头空着；候选只列这个系列自己的季。
+		-->
+		<div v-if="showSeriesGroup && activeTab && activeTab.mainSeasonOptions.length" class="group">
+			<header class="group-head">
+				<span class="group-title">系列主季</span>
+				<span class="group-stat">{{ activeTab.title }}：页头的简介、日期、类型、状态取自这一季</span>
+			</header>
+
+			<div class="row" :class="{ changed: mainSeasonChanged }">
+				<span class="row-check"></span>
+				<span class="row-label">主季</span>
+				<div class="row-body main-season-body">
+					<el-radio-group
+						:model-value="activeTab.mainSeasonId"
+						:disabled="activeTab.mainSeasonOptions.length <= 1"
+						@update:model-value="onMainSeasonChange"
+					>
+						<el-radio v-for="option in activeTab.mainSeasonOptions" :key="option.id" :value="option.id">
+							{{ option.label }}
+						</el-radio>
+					</el-radio-group>
+				</div>
+				<span class="state" :class="mainSeasonChanged ? 'state--diff' : 'state--same'">
+					{{ mainSeasonState }}
+				</span>
+			</div>
+		</div>
+
 		<div v-if="showSeriesGroup && activeTab?.isMain" class="group">
 			<header class="group-head">
 				<span class="group-title">系列资料</span>
-				<span class="group-stat">标题属于系列自己，其余四项取自主季</span>
+				<span class="group-stat">标题与封面属于系列自己，其余四项取自主季</span>
 			</header>
 
 			<!--
@@ -50,52 +81,31 @@
 					/>
 					<div v-if="seriesTitleChanged || props.seriesTitleSuggestions?.length" class="suggest">
 						<span v-if="props.seriesTitleSuggestions?.length" class="suggest-label">用条目名</span>
-						<!-- 长标题不截断、也不挂 title：按钮自己换行显示全名 -->
-						<button
-							v-for="suggestion in props.seriesTitleSuggestions"
-							:key="suggestion"
-							type="button"
-							class="suggest-item"
-							@click="onSeriesTitleChange(suggestion)"
-						>
-							{{ suggestion }}
-						</button>
-						<!-- 候选只列条目标题，切不回去时（原标题是自定义值）还需要一条明确的退路 -->
-						<button
-							v-if="seriesTitleChanged"
-							type="button"
-							class="suggest-item reset"
-							@click="restoreTitle"
-						>
-							恢复原标题
-						</button>
+						<!-- 按钮单独一列：label 居左、按钮容器居右，长标题只在按钮内部换行 -->
+						<div class="suggest-items">
+							<button
+								v-for="suggestion in props.seriesTitleSuggestions"
+								:key="suggestion"
+								type="button"
+								class="suggest-item"
+								@click="onSeriesTitleChange(suggestion)"
+							>
+								{{ suggestion }}
+							</button>
+							<!-- 候选只列条目标题，切不回去时（原标题是自定义值）还需要一条明确的退路 -->
+							<button
+								v-if="seriesTitleChanged"
+								type="button"
+								class="suggest-item reset"
+								@click="restoreTitle"
+							>
+								恢复原标题
+							</button>
+						</div>
 					</div>
 				</div>
 				<span class="state" :class="seriesTitleChanged ? 'state--diff' : 'state--same'">
 					{{ seriesTitleChanged ? '将替换' : '保持当前值' }}
-				</span>
-			</div>
-
-			<!--
-				主季：系列资料（简介/日期/类型/状态）从哪一季投影。
-				候选只有本次同步涉及的季，唯一季时默认选中并禁用——用户没得选，但要知道同步完就是它。
-			-->
-			<div v-if="mainSeasonOptions?.length" class="row" :class="{ changed: mainSeasonChanged }">
-				<span class="row-check"></span>
-				<span class="row-label">主季</span>
-				<div class="row-body main-season-body">
-					<el-radio-group
-						:model-value="props.mainSeasonId ?? ''"
-						:disabled="mainSeasonOptions.length <= 1"
-						@update:model-value="onMainSeasonChange"
-					>
-						<el-radio v-for="option in mainSeasonOptions" :key="option.id" :value="option.id">
-							{{ option.label }}
-						</el-radio>
-					</el-radio-group>
-				</div>
-				<span class="state" :class="mainSeasonChanged ? 'state--diff' : 'state--same'">
-					{{ mainSeasonState }}
 				</span>
 			</div>
 
@@ -247,12 +257,6 @@ const props = defineProps<{
 	seriesTitleInitial?: string;
 	/** 「用条目名」候选：本次预览里各季条目的标题 */
 	seriesTitleSuggestions?: string[];
-	/** 主季候选：本次同步涉及的季，顺序即展示顺序 */
-	mainSeasonOptions?: Array<{ id: string; label: string }>;
-	/** 当前选中的主季 id（唯一季时就是它） */
-	mainSeasonId?: string;
-	/** 打开对话框时的主季：用来判断「与当前一致 / 将切换 / 将设为主季」 */
-	mainSeasonInitial?: string;
 	/** 主节点已选图片的缩略图地址（顺序即最终顺序） */
 	seriesImageUrls?: string[];
 	/** 上次提交时下载失败的图片；非空说明提交被拦下 */
@@ -263,7 +267,7 @@ const emit = defineEmits<{
 	(e: 'update-field', index: number, key: BangumiProfileFieldKey, value: boolean): void;
 	(e: 'update-entry', index: number, value: boolean): void;
 	(e: 'update-series-title', value: string): void;
-	(e: 'update-main-season', value: string): void;
+	(e: 'update-main-season', seriesId: string, value: string): void;
 	(e: 'pick-images', nodeKey: string): void;
 }>();
 
@@ -301,20 +305,34 @@ function restoreTitle() {
 	onSeriesTitleChange(props.seriesTitleInitial ?? '');
 }
 
-/** 主季是否真的换了：唯一季时默认就选中，没主季的系列因此会显示「将设为主季」 */
-const mainSeasonChanged = computed(
-	() => Boolean(props.mainSeasonId) && props.mainSeasonId !== (props.mainSeasonInitial ?? ''),
-);
+/**
+ * 当前 tab 这一系列的主季是否真的换了。
+ *
+ * 读的是 `activeTab` 自己的三个值，不是全局一份：主系列与成员各选各的，
+ * 在成员的 tab 上看到的状态必须只反映这个成员。
+ * 唯一季时默认就选中，没主季的系列因此会显示「将设为主季」。
+ */
+const mainSeasonChanged = computed(() => {
+	const tab = activeTab.value;
+	if (!tab || !tab.mainSeasonId) {
+		return false;
+	}
+	return tab.mainSeasonId !== tab.mainSeasonInitial;
+});
 
 const mainSeasonState = computed(() => {
 	if (!mainSeasonChanged.value) {
 		return '保持当前值';
 	}
-	return props.mainSeasonInitial ? '将切换' : '将设为主季';
+	return activeTab.value?.mainSeasonInitial ? '将切换' : '将设为主季';
 });
 
 function onMainSeasonChange(value: string | number | boolean | undefined) {
-	emit('update-main-season', String(value ?? ''));
+	const seriesId = activeTab.value?.seriesId;
+	if (!seriesId) {
+		return;
+	}
+	emit('update-main-season', seriesId, String(value ?? ''));
 }
 
 /** 这一季有多少处会变化：资料字段 + 归属 */
@@ -594,9 +612,12 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 /**
  * 系列标题行：输入框 + 「用条目名」候选。
  *
- * 输入框占满 body 列：标题常常很长，这里不做截断。候选按钮**最多占满容器宽度**
- * （`max-width: 100%`），超出才在按钮内部换行、按钮之间再换行；不用省略号 + title：
- * 悬停提示在这种确认页里只是多一步，读全名才是重点。
+ * 输入框占满 body 列：标题常常很长，这里不做截断。
+ *
+ * 候选分成「label 列 + 按钮容器」两列，不放在同一个会换行的 flex 里：同一个 flex 换行时
+ * 按钮会掉到 label 正下方，看起来像 label 底下又长出一块按钮区。按钮容器自己
+ * `flex-wrap`，长标题只在按钮内部换行（`max-width: 100%`）、按钮之间再换行，
+ * 不用省略号 + title——悬停提示在确认页里只是多一步，读全名才是重点。
  */
 .title-body {
 	flex-direction: column;
@@ -612,14 +633,23 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 
 .suggest {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
+	align-items: flex-start;
+	gap: 8px;
 }
 
 .suggest-label {
 	flex-shrink: 0;
+	// 与首行按钮文字对齐：按钮有 3px 上内边距
+	padding-top: 3px;
 	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-6'));
+}
+
+.suggest-items {
+	display: flex;
+	flex: 1;
+	flex-wrap: wrap;
+	gap: 6px;
+	min-width: 0;
 }
 
 .suggest-item {

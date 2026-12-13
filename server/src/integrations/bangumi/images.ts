@@ -9,10 +9,10 @@
  * 一组扩展名。哈希命名让同一张图在任意系列、任意次同步下落到同一个名字，
  * 写入前存在同名文件即可直接复用（不再产生多份内容相同的副本）。
  */
-import { createHash } from 'node:crypto';
 import { imageSize } from 'image-size';
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
+import { hashImageBuffer } from '~server/src/library/image-hash';
 import { readSettings } from '~server/src/settings/store';
 import { requestBinary } from '../http';
 import { getSubject } from './client';
@@ -159,11 +159,6 @@ async function isReusable(series: Series, reference: string) {
 	}
 }
 
-/** 内容哈希命名：sha256 前 16 位十六进制，冲突概率可忽略，又比 64 位短一半 */
-function contentHash(buffer: Buffer) {
-	return createHash('sha256').update(buffer).digest('hex').slice(0, 16);
-}
-
 export interface ImageDownloadFailure {
 	subjectId: number;
 	size: BangumiImageSize;
@@ -220,13 +215,15 @@ export async function downloadSubjectImages(
 				});
 				const { extension } = inspectImage(buffer, contentType);
 				// 同名 = 同内容：已经入库就不再写第二份，直接复用现有文件
-				const reference = `.img/${contentHash(buffer)}${extension}`;
+				// 哈希在图片 worker 里算，几十张连续下载不会阻塞主线程的请求处理
+				const hash = await hashImageBuffer(buffer);
+				const reference = `.img/${hash}${extension}`;
 				if (await isReusable(series, reference)) {
 					result.skipped.push(reference);
 					result.refs.push({ subjectId, size, reference });
 					continue;
 				}
-				const written = await series.writeImageFile(`${contentHash(buffer)}${extension}`, buffer);
+				const written = await series.writeImageFile(`${hash}${extension}`, buffer);
 				result.created.push(written);
 				result.refs.push({ subjectId, size, reference: written });
 			} catch (error) {

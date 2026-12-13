@@ -46,6 +46,9 @@ export default defineConfig({
 				worker: resolve(distRootDir, 'server/cli/worker.js'),
 				...controllers,
 				'log-transport': resolve(distRootDir, 'server/src/log-transport.js'),
+				// 图片哈希 worker：源文件是纯 ESM（不经 tsc），这里作为独立入口打包，
+				// 运行时由 `server/src/library/image-hash.ts` 在 dist 里按 `image-worker.js` 查找
+				'image-worker': resolve(serverDir, 'src/image-worker.mjs'),
 				'thread-stream-worker': require.resolve('thread-stream/lib/worker.js'),
 			},
 			output: {

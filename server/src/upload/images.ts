@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Series } from '~server/data/series';
 import { inspectImage } from '~server/src/integrations/bangumi/images';
+import { hashImageFile } from '~server/src/library/image-hash';
 import { assertWritableDirectory } from '~server/src/library/paths';
 import { dropUploadSession, findUploadSession } from './session';
 
@@ -48,25 +48,6 @@ async function readHeader(target: string, size: number) {
 	} finally {
 		await handle.close();
 	}
-}
-
-/** 内容哈希命名：同一张图重复上传、或与 Bangumi 下载的图内容相同时落到同一个文件名 */
-async function contentHash(target: string) {
-	const hash = createHash('sha256');
-	const handle = await fs.open(target, 'r');
-	try {
-		const buffer = Buffer.alloc(1024 * 1024);
-		while (true) {
-			const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-			if (bytesRead === 0) {
-				break;
-			}
-			hash.update(buffer.subarray(0, bytesRead));
-		}
-	} finally {
-		await handle.close();
-	}
-	return hash.digest('hex').slice(0, 16);
 }
 
 async function exists(target: string) {
@@ -143,7 +124,8 @@ export async function finalizeImageUploads(seriesId: string, uploadIds: string[]
 			continue;
 		}
 
-		const reference = `.img/${await contentHash(session.partPath)}${extension}`;
+		// 哈希在图片 worker 里算（分块读 `.part`）：批量上传不会阻塞主线程
+		const reference = `.img/${await hashImageFile(session.partPath)}${extension}`;
 		const target = path.join(session.targetDir, path.basename(reference));
 		// 落位前复核目标目录：会话可能存活 30 分钟，期间 `.img` 被换成指向根外的链接只能在这里拦住
 		if (path.dirname(path.resolve(target)) !== path.resolve(session.targetDir)) {

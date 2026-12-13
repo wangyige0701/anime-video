@@ -208,12 +208,21 @@ export interface ApplyInput {
 		mainSeasonId?: string;
 	};
 	/**
-	 * 成员系列各自的主季。
+	 * 成员系列自己的字段：标题、主节点图集与主季。
 	 *
-	 * 合并组里每个系列都有自己的一份页头资料，同步完单独打开成员系列时也要能看到内容：
-	 * 只给主系列设主季，成员的页头仍是空的。主系列走上面的 `series.mainSeasonId`。
+	 * 合并组里每个系列都有独立的一份库文件与 `.img`。只写主系列时，成员在**取消合并后**
+	 * 就没有自己的标题/封面可展示——它的系列资料从来没被同步过。所以成员的标题与封面
+	 * 也由确认页各自提交，主系列走上面的 `series`，这里只放被合并的成员系列。
 	 */
-	memberSeries?: Array<{ seriesId: string; mainSeasonId: string }>;
+	memberSeries?: Array<{
+		seriesId: string;
+		/** 该系列自己的标题；缺省表示不修改 */
+		title?: string;
+		/** 该系列主节点图集（有序，`.img/x.jpg`）；提供即覆盖，空数组表示清空 */
+		images?: string[];
+		/** 该系列自己选的主季；缺省表示不修改 */
+		mainSeasonId?: string;
+	}>;
 	seasons?: Array<{
 		seasonId: string;
 		title?: string;
@@ -237,8 +246,9 @@ export interface ApplyInput {
 
 export interface ApplyResult {
 	/**
-	 * 本次写入的系列字段：`title`（用户填的系列名）、`images`（主节点图集）、
-	 * `mainSeasonId`（主系列的主季）、`memberMainSeasonId`（成员系列各自的主季）。
+	 * 本次写入的系列字段：`title`（主系列标题）、`images`（主节点图集）、
+	 * `mainSeasonId`（主系列的主季）、`memberTitle` / `memberImages`（成员系列自己的
+	 * 标题与图集）、`memberMainSeasonId`（成员系列各自的主季）。
 	 */
 	series: string[];
 	seasons: Array<{
@@ -1208,23 +1218,33 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		throw new ApiError(Status.Failed, '主季必须是本系列或合并组内的季');
 	}
 
-	// 成员系列的主季：每个系列各选各的，归属必须落在**那个系列**自己的季上。
-	// 不校验系列归属会让「成员 A 选了一个属于 B 的季」写进 A 的库文件，
+	// 成员系列自己的字段：标题、主节点图集、主季。归属必须落在**那个系列**自己身上。
+	// 不校验系列归属会让「成员 A 选了属于 B 的季」或「B 的图集写进 A 的库文件」，
 	// 读取层投影时才发现季不在这个系列，页头直接空掉。
-	const memberMainSeasons = input.memberSeries ?? [];
+	const memberSeries = input.memberSeries ?? [];
 	const mainSeriesId = main.getSeriesId();
 	const seriesById = new Map<string, Series>(group.map((series) => [series.getSeriesId(), series]));
-	for (const item of memberMainSeasons) {
+	for (const item of memberSeries) {
 		if (item.seriesId === mainSeriesId) {
-			throw new ApiError(Status.Failed, '主系列的主季走 series.mainSeasonId，不要在 memberSeries 里重复提交');
+			throw new ApiError(Status.Failed, '主系列的字段走 series，不要在 memberSeries 里重复提交');
 		}
 		const owner = seriesById.get(item.seriesId);
 		if (!owner) {
 			throw new ApiError(Status.Failed, `系列 ${item.seriesId} 不属于该合并组`);
 		}
-		const season = seasonById.get(item.mainSeasonId);
-		if (!season || season.getSeries().getSeriesId() !== item.seriesId) {
-			throw new ApiError(Status.Failed, `系列 ${item.seriesId} 的主季必须是它自己的季`);
+		if (item.mainSeasonId) {
+			const season = seasonById.get(item.mainSeasonId);
+			if (!season || season.getSeries().getSeriesId() !== item.seriesId) {
+				throw new ApiError(Status.Failed, `系列 ${item.seriesId} 的主季必须是它自己的季`);
+			}
+		}
+		if (item.images) {
+			// 成员图集只认它自己的 `.img`：引用虽然同名，文件在哪个系列目录里是确定的
+			const unique = [...new Set(item.images)];
+			const valid = await owner.filterImageRefs(unique);
+			if (valid.length !== unique.length) {
+				throw new ApiError(Status.Failed, `系列 ${item.seriesId} 的图集存在该系列 .img 里不存在的引用`);
+			}
 		}
 	}
 
@@ -1320,6 +1340,20 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		result.series.push('images');
 	}
 
+	// 成员系列自己的标题与封面：合并时它们只影响成员自己的页头，
+	// 取消合并后也是它唯一的一份系列资料，所以同样要写进成员自己的库文件。
+	for (const item of memberSeries) {
+		const owner = seriesById.get(item.seriesId)!;
+		if (item.title) {
+			await owner.updateTitle(item.title);
+			result.series.push('memberTitle');
+		}
+		if (item.images) {
+			await owner.replaceImages(item.images);
+			result.series.push('memberImages');
+		}
+	}
+
 	for (const item of input.seasons ?? []) {
 		const season = seasonById.get(item.seasonId)!;
 		const profile: string[] = [];
@@ -1401,7 +1435,10 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 	}
 
 	// 成员系列的主季同理：各自写各自的库文件，成员单独打开时页头才有内容
-	for (const item of memberMainSeasons) {
+	for (const item of memberSeries) {
+		if (!item.mainSeasonId) {
+			continue;
+		}
 		const owner = seriesById.get(item.seriesId)!;
 		if ((await owner.mainSeasonId) === item.mainSeasonId) {
 			continue;

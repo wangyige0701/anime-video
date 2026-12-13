@@ -75,9 +75,11 @@ BangumiSyncScope { kind: 'series' | 'season', key, snapshot, match, preview, app
 
 `match` 与 `preview` 都可能跑十几秒（上游 Bangumi 串行请求 + 模型对齐）。第 2、3 步的勾选只存在于前端，`apply` 一次提交全部选中项。
 
-**第 2 步按系列分子 tab**：合并组的季来自不同系列，各自写自己的库文件与 `.img`。`profileRows` 按 `seriesId` 分成 `profileTabs`（`seriesTitle` 做标签，主系列标「主系列」），`ProfileStep` 用子 tab 隔离——「系列资料」分组只在主系列那一栏出现，成员系列那一栏只列它自己的季。单系列时 tab 条不渲染。第 3 步的季卡片在合并组里额外标一条「系列：xxx」，避免把 A 的集当成 B 的改。
+**第 2 步按系列分子 tab**：合并组的季来自不同系列，各自写自己的库文件与 `.img`。`profileRows` 按 `seriesId` 分成 `profileTabs`（`seriesTitle` 做标签，主系列标「主系列」），`ProfileStep` 用子 tab 隔离——每个 tab 的季行只属于它自己，单系列时 tab 条不渲染。第 3 步的季卡片在合并组里额外标一条「系列：xxx」，避免把 A 的集当成 B 的改。
 
-**主季每个系列各选各的**：每个 tab 顶部都有「系列主季」分组，候选只列这个系列自己的季（`tab.mainSeasonOptions / mainSeasonId / mainSeasonInitial`，由 `useBangumiSync` 的 `mainSeasonPicks` 按 `seriesId` 记）。只有主系列那一份会进 `series.mainSeasonId`，其余成员进 `memberSeries`——合并组里每个系列都有自己的页头资料，共用主系列的主季会让成员单独打开时页头空着。「用条目名」候选与它的 label 也是两列：label 固定左侧，按钮在右侧容器里换行，按钮永远不会掉到 label 正下方。
+**「系列资料」每个 tab 各一份**：`系列标题` 与 `封面图片` 属于系列自身，每个 tab 都显示、都可改（`tab.seriesTitle / seriesTitleInitial / seriesTitleSuggestions / seriesImageUrls`）。成员在合并前就是完整的一个系列，只在主系列那栏给「系列资料」时，取消合并后它连自己的名字与封面都没有——因为这份资料从来没被同步过。封面节点键按系列分：主系列沿用 `series`，成员是 `series:<系列 id>`（`seriesImageNode()`），预填读快照 `members[]`、下载与 apply 都落到那个系列自己的 `.img`。
+
+**主季每个系列各选各的**：每个 tab 顶部都有「系列主季」分组，候选只列这个系列自己的季（`tab.mainSeasonOptions / mainSeasonId / mainSeasonInitial`，由 `useBangumiSync` 的 `mainSeasonPicks` 按 `seriesId` 记）。主系列那一份进 `series.mainSeasonId`，成员各进自己的 `memberSeries` 项——合并组里每个系列都有自己的页头资料，共用主系列的主季会让成员单独打开时页头空着。「用条目名」候选与它的 label 也是两列：label 固定左侧，按钮在右侧容器里换行，按钮永远不会掉到 label 正下方。
 
 **第 2 步只收录绑定到条目的季**：`preview` 不返回没有 `subjectIds` 的季（服务端在 `runPreview()` 里就过滤了），因此这一屏出现的每一季都可以独立成卡；未绑定的季留在第 1 步的「并入」选择器处理。设计 `02` 5.1 的这条约束必须在服务端裁，不能靠前端隐藏——否则前端会拿到一份「资料全空」的季行，误以为要清空数据。
 

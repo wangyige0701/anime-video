@@ -59,10 +59,16 @@
 			</div>
 		</div>
 
-		<div v-if="showSeriesGroup && activeTab?.isMain" class="group">
+		<!--
+			系列资料：每个 tab 都是它自己那一份。
+			合并组里主系列与成员各有独立的库文件，标题与封面都属于系列自身；只在主系列那栏给，
+			成员在取消合并后就没有自己的名字与封面可展示，看起来像「这个系列从来没人同步过」。
+			四项展示字段仍是主季的投影，由下面各季的资料行负责。
+		-->
+		<div v-if="showSeriesGroup && activeTab" class="group">
 			<header class="group-head">
 				<span class="group-title">系列资料</span>
-				<span class="group-stat">标题与封面属于系列自己，其余四项取自主季</span>
+				<span class="group-stat">{{ activeTab.title }}：标题与封面属它自己，其余四项取自它的主季</span>
 			</header>
 
 			<!--
@@ -75,16 +81,16 @@
 				<div class="row-body title-body">
 					<el-input
 						class="title-input"
-						:model-value="props.seriesTitle ?? ''"
+						:model-value="activeTab.seriesTitle"
 						placeholder="留空则不修改"
 						@update:model-value="onSeriesTitleChange"
 					/>
-					<div v-if="seriesTitleChanged || props.seriesTitleSuggestions?.length" class="suggest">
-						<span v-if="props.seriesTitleSuggestions?.length" class="suggest-label">用条目名</span>
+					<div v-if="seriesTitleChanged || activeTab.seriesTitleSuggestions.length" class="suggest">
+						<span v-if="activeTab.seriesTitleSuggestions.length" class="suggest-label">用条目名</span>
 						<!-- 按钮单独一列：label 居左、按钮容器居右，长标题只在按钮内部换行 -->
 						<div class="suggest-items">
 							<button
-								v-for="suggestion in props.seriesTitleSuggestions"
+								v-for="suggestion in activeTab.seriesTitleSuggestions"
 								:key="suggestion"
 								type="button"
 								class="suggest-item"
@@ -115,21 +121,21 @@
 				<span class="row-label">封面图片</span>
 				<div class="row-body thumbs">
 					<button
-						v-for="(url, index) in props.seriesImageUrls ?? []"
+						v-for="(url, index) in activeTab.seriesImageUrls"
 						:key="`${url}-${index}`"
 						class="thumb"
 						:title="index === 0 ? '首图（封面）' : '点击修改'"
-						@click="emit('pick-images', SERIES_IMAGE_NODE)"
+						@click="emit('pick-images', activeTab.imageNode)"
 					>
 						<img :src="url" alt="" />
 						<span v-if="index === 0" class="thumb-tag">封面</span>
 					</button>
-					<button class="thumb thumb-add" @click="emit('pick-images', SERIES_IMAGE_NODE)">
+					<button class="thumb thumb-add" @click="emit('pick-images', activeTab.imageNode)">
 						<el-icon><Plus /></el-icon>
-						<span>{{ props.seriesImageUrls?.length ? '修改' : '添加' }}</span>
+						<span>{{ activeTab.seriesImageUrls.length ? '修改' : '添加' }}</span>
 					</button>
 				</div>
-				<span class="image-state">{{ imageStat(props.seriesImageUrls?.length ?? 0) }}</span>
+				<span class="image-state">{{ imageStat(activeTab.seriesImageUrls.length) }}</span>
 			</div>
 		</div>
 
@@ -230,7 +236,6 @@
 import type { BangumiProfileFieldKey, BangumiProfileSeriesTab, BangumiSeasonProfileRow } from './useBangumiSync';
 import type { CheckboxValueType } from 'element-plus';
 import { Plus, Right } from '@element-plus/icons-vue';
-import { SERIES_IMAGE_NODE } from '@/utils/bangumiImagePick';
 
 /**
  * 同步的第二步：确认系列封面、逐季资料与「是否独立成卡」。
@@ -251,14 +256,6 @@ const props = defineProps<{
 	/** 按系列分组的资料行；子 tab 在只有一个系列时自动隐藏 */
 	tabs: BangumiProfileSeriesTab[];
 	summaryText: string;
-	/** 系列标题输入框的值；空串表示不修改 */
-	seriesTitle?: string;
-	/** 打开对话框时的系列标题：用来判断「将替换 / 保持当前值」 */
-	seriesTitleInitial?: string;
-	/** 「用条目名」候选：本次预览里各季条目的标题 */
-	seriesTitleSuggestions?: string[];
-	/** 主节点已选图片的缩略图地址（顺序即最终顺序） */
-	seriesImageUrls?: string[];
 	/** 上次提交时下载失败的图片；非空说明提交被拦下 */
 	imageFailures?: string[];
 }>();
@@ -266,7 +263,7 @@ const props = defineProps<{
 const emit = defineEmits<{
 	(e: 'update-field', index: number, key: BangumiProfileFieldKey, value: boolean): void;
 	(e: 'update-entry', index: number, value: boolean): void;
-	(e: 'update-series-title', value: string): void;
+	(e: 'update-series-title', seriesId: string, value: string): void;
 	(e: 'update-main-season', seriesId: string, value: string): void;
 	(e: 'pick-images', nodeKey: string): void;
 }>();
@@ -290,19 +287,35 @@ watch(
 
 const activeTab = computed(() => props.tabs.find((tab) => tab.seriesId === activeSeriesId.value) ?? props.tabs[0]);
 
-/** 标题真的被改过才提交：初值就是当前标题，不动不该白写一遍 */
+/**
+ * 当前 tab 的系列标题是否真的被改过。
+ *
+ * 初值就是该系列当前标题，不动不写；空串表示「不修改」（清空要回默认值，走详情页标题框），
+ * 所以判「非空且与初值不同」。每个 tab 各判各的，切过去不会把上一个系列的改动带过来。
+ */
 const seriesTitleChanged = computed(() => {
-	const value = (props.seriesTitle ?? '').trim();
-	return Boolean(value) && value !== (props.seriesTitleInitial ?? '').trim();
+	const tab = activeTab.value;
+	if (!tab) {
+		return false;
+	}
+	const value = tab.seriesTitle.trim();
+	return Boolean(value) && value !== tab.seriesTitleInitial.trim();
 });
 
 function onSeriesTitleChange(value: string) {
-	emit('update-series-title', value);
+	const seriesId = activeTab.value?.seriesId;
+	if (!seriesId) {
+		return;
+	}
+	emit('update-series-title', seriesId, value);
 }
 
 /** 恢复成打开对话框时的标题：改了才显示这个按钮，没改时它只会是噪音 */
 function restoreTitle() {
-	onSeriesTitleChange(props.seriesTitleInitial ?? '');
+	const tab = activeTab.value;
+	if (tab) {
+		onSeriesTitleChange(tab.seriesTitleInitial);
+	}
 }
 
 /**

@@ -159,11 +159,20 @@ export interface BangumiApplyInput {
 		mainSeasonId?: string;
 	};
 	/**
-	 * 成员系列各自的主季：合并组里每个系列都有自己的一份页头资料。
+	 * 成员系列自己的字段：合并组里每个系列都有一份独立的库文件与 `.img`。
 	 *
-	 * 主系列走 `series.mainSeasonId`，这里只放被合并的成员系列。
+	 * 主系列走 `series`，这里只放被合并的成员系列；字段缺省表示不修改。
+	 * 成员单独的标题与封面必须也能在确认页改——否则取消合并后它没有自己的系列资料。
 	 */
-	memberSeries?: Array<{ seriesId: string; mainSeasonId: string }>;
+	memberSeries?: Array<{
+		seriesId: string;
+		/** 该系列自己的标题 */
+		title?: string;
+		/** 该系列主节点图集（有序，`.img/x.jpg`）；提供即覆盖，空数组表示清空 */
+		images?: string[];
+		/** 该系列自己选的主季 */
+		mainSeasonId?: string;
+	}>;
 	seasons?: Array<{
 		seasonId: string;
 		title?: string;

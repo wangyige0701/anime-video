@@ -14,14 +14,18 @@ import { getSeriesStatusName } from '~shared/series-status';
 import { getSeriesTypeName } from '~shared/series-types';
 import { EVENT_NAMES } from '~shared/events';
 import type { BangumiApplyInput, BangumiImageDownloadResult, BangumiImageSize } from '@/@types/bangumi-sync';
+import { isUndefined } from '@wang-yige/utils';
 import { subscribe } from '@/event/bus';
 import {
 	applyImagePicks,
 	collectDownloadGroups,
 	countChangedImagePicks,
+	isSeriesImageNode,
 	mapDownloadResults,
 	prefillImagePicks,
 	SERIES_IMAGE_NODE,
+	seriesIdOfImageNode,
+	seriesImageNode,
 } from '@/utils/bangumiImagePick';
 import {
 	buildApplyInput,
@@ -109,7 +113,7 @@ export interface BangumiProfileField {
 export interface BangumiProfileSeriesTab {
 	seriesId: string;
 	title: string;
-	/** 是否是主系列：只有主系列那一栏有「系列资料」分组 */
+	/** 是否是主系列：提交时它的字段走 `series`，其余成员走 `memberSeries` */
 	isMain: boolean;
 	/** 这个系列自己的主季候选（只列它自己的季） */
 	mainSeasonOptions: Array<{ id: string; label: string }>;
@@ -120,6 +124,16 @@ export interface BangumiProfileSeriesTab {
 	mainSeasonId: string;
 	/** 这个系列当前的主季：用来判断「与当前一致 / 将切换 / 将设为主季」 */
 	mainSeasonInitial: string;
+	/** 系列标题输入框的值（未 trim）；空串表示不修改 */
+	seriesTitle: string;
+	/** 打开对话框时这个系列的标题：判断「将替换 / 保持当前值」 */
+	seriesTitleInitial: string;
+	/** 「用条目名」候选：本次预览里属于**这个系列**的季条目标题 */
+	seriesTitleSuggestions: string[];
+	/** 该系列主节点在图片选择里的节点键：主系列是 `series`，成员是 `series:<id>` */
+	imageNode: string;
+	/** 这个系列主节点已选图片的缩略图（顺序即最终顺序） */
+	seriesImageUrls: string[];
 	rows: BangumiSeasonProfileRow[];
 }
 
@@ -225,15 +239,13 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	/** 上次提交里没能下载下来的图片说明；非空时留在对话框提示重试 */
 	const imageFailures = ref<string[]>([]);
 	/**
-	 * 系列标题：用户在确认页自己填写或修改。
+	 * 每个系列的标题输入值：key = seriesId，没写过时用该系列当前标题。
 	 *
-	 * 初值是打开对话框时的系列标题——用户不动就不提交，避免每次同步都白写一遍；
-	 * 改了才写系列自身。留空表示**不修改**，不是「清空标题」：清空要回默认值
-	 * （系列目录名），走详情页标题框。
-	 *
-	 * 标题与季标题互相独立，也不参与主季投影：这里改的只是系列自己的名字。
+	 * 合并组里每个系列都有一份独立的库文件与标题，只留一个输入框只能改主系列；
+	 * 成员系列在取消合并后就没有自己的名字可展示。留空表示**不修改**（清空要回默认值，
+	 * 走详情页标题框），所以提交前要判「非空且与初值不同」。
 	 */
-	const seriesTitle = ref(props.title ?? '');
+	const seriesTitles = reactive<Record<string, string>>({});
 	/**
 	 * 每个系列自己选的主季：key = seriesId。
 	 *
@@ -297,35 +309,71 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		return options[0]?.id ?? '';
 	}
 
+	/** 本次预览涉及的全部系列 id（主系列在前，其余按出现顺序） */
+	const previewSeriesIds = computed(() => [
+		...new Set((preview.value?.seasons ?? []).map((season) => season.seriesId)),
+	]);
+
+	/** 该系列当前的标题：主系列用打开对话框时的值，成员用快照里带回来的 */
+	function seriesTitleInitialOf(seriesId: string) {
+		if (seriesId === props.scope.seriesId) {
+			return (props.title ?? '').trim();
+		}
+		const member = props.scope.snapshot.members?.find((item) => item.seriesId === seriesId);
+		return (member?.title ?? '').trim();
+	}
+
+	/** 输入框里的原始值：没动过就是该系列的当前标题 */
+	function seriesTitleOf(seriesId: string) {
+		const edited = seriesTitles[seriesId];
+		return isUndefined(edited) ? seriesTitleInitialOf(seriesId) : edited;
+	}
+
+	/** 「用条目名」候选：只用**这个系列**自己的季条目标题，别的系列的条目名填进来没有意义 */
+	function seriesTitleSuggestionsOf(seriesId: string) {
+		const current = seriesTitleOf(seriesId).trim();
+		const titles = previewSeasonsOf(seriesId)
+			.map((season) => season.profile.title.trim())
+			.filter((title) => title && title !== current);
+		return [...new Set(titles)];
+	}
+
 	const applyInput = computed(() => {
 		if (!preview.value) {
 			return {};
 		}
 		const input = buildApplyInput(preview.value, selection.value);
-		// 系列自身的两项：标题与主季。都只在系列级、且真的改过时才提交
+		// 系列自身的字段：标题与主季写主系列，成员系列的写 memberSeries。
+		// 都只在系列级、且真的改过时才提交
 		const seriesInput: { title?: string; mainSeasonId?: string } = {};
-		const memberSeries: Array<{ seriesId: string; mainSeasonId: string }> = [];
+		const memberSeries: Array<{ seriesId: string; title?: string; mainSeasonId?: string }> = [];
 		if (props.scope.kind === 'series') {
-			const title = seriesTitle.value.trim();
-			if (title && title !== (props.title ?? '').trim()) {
+			const mainId = props.scope.seriesId;
+			const title = seriesTitleOf(mainId).trim();
+			if (title && title !== seriesTitleInitialOf(mainId)) {
 				seriesInput.title = title;
 			}
 			// 唯一季会被默认选中，所以「打开时没有主季」的系列提交后就有了
-			const mainId = props.scope.seriesId;
 			const picked = selectedMainSeasonOf(mainId);
 			if (picked && picked !== mainSeasonInitialOf(mainId)) {
 				seriesInput.mainSeasonId = picked;
 			}
-			// 成员系列各自的主季：只提交真改过的，避免每次同步都把别人的指针重写一遍
-			const seen = new Set<string>([mainId]);
-			for (const season of preview.value?.seasons ?? []) {
-				if (seen.has(season.seriesId)) {
+			// 成员系列各自的主季与标题：只提交真改过的，避免每次同步都把别人的库文件重写一遍
+			for (const seriesId of previewSeriesIds.value) {
+				if (seriesId === mainId) {
 					continue;
 				}
-				seen.add(season.seriesId);
-				const value = selectedMainSeasonOf(season.seriesId);
-				if (value && value !== mainSeasonInitialOf(season.seriesId)) {
-					memberSeries.push({ seriesId: season.seriesId, mainSeasonId: value });
+				const item: { seriesId: string; title?: string; mainSeasonId?: string } = { seriesId };
+				const memberTitle = seriesTitleOf(seriesId).trim();
+				if (memberTitle && memberTitle !== seriesTitleInitialOf(seriesId)) {
+					item.title = memberTitle;
+				}
+				const memberMain = selectedMainSeasonOf(seriesId);
+				if (memberMain && memberMain !== mainSeasonInitialOf(seriesId)) {
+					item.mainSeasonId = memberMain;
+				}
+				if (item.title || item.mainSeasonId) {
+					memberSeries.push(item);
 				}
 			}
 		}
@@ -340,21 +388,9 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	});
 
 	/**
-	 * 「用条目名」的候选：本次预览里各季条目的标题。
-	 *
-	 * 只做快捷填入，不自动应用：条目标题常常是「XX 第二季」，而系列名该由用户决定。
-	 *
-	 * 不去掉「打开时的标题」：用户改成别的季之后，想换回来最自然的动作就是点回那一条，
-	 * 这里恰好是它的条目名。真正的退路另有「恢复原标题」按钮（见 `ProfileStep`），
-	 * 应对原标题是自定义值、不等于任何条目标题的情况。
+	 * 「用条目名」的候选在 tab 里按系列给（见 `profileTabs`）：条目标题归各自的系列，
+	 * 主系列的候选里塞进成员系列的条目名只会让人误点。
 	 */
-	const seriesTitleSuggestions = computed(() => {
-		const current = seriesTitle.value.trim();
-		const titles = (preview.value?.seasons ?? [])
-			.map((season) => season.profile.title.trim())
-			.filter((title) => title && title !== current);
-		return [...new Set(titles)];
-	});
 	const summary = computed(() => {
 		const base = summarizeSelection(applyInput.value);
 		// 图片选区和当前图集一样时不算写入：预填之后每个节点都有选择，
@@ -389,9 +425,6 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		}
 		return notes;
 	});
-
-	/** 主节点已选图片的缩略图地址（顺序即最终顺序） */
-	const seriesImageUrls = computed(() => (imagePicks.value[SERIES_IMAGE_NODE] ?? []).map((pick) => pick.url));
 
 	/**
 	 * 资料步骤的逐季行。
@@ -472,13 +505,15 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 *
 	 * 合并组里「系列 A 的季」与「系列 B 的季」写的是两份独立的库文件与 `.img`，
 	 * 平铺在一屏里既分不清归属，也容易把 A 的季资料当成 B 的改。按 `seriesId` 分组后
-	 * 由界面用子 tab 隔离，主系列那一栏才带「系列资料」分组。
+	 * 由界面用子 tab 隔离。每个 tab 的「系列资料」都是它**自己**的：标题、封面与主季
+	 * 各自独立，取消合并后成员也是完整的一个系列。
 	 */
 	const profileTabs = computed<BangumiProfileSeriesTab[]>(() => {
 		const tabs = new Map<string, BangumiProfileSeriesTab>();
 		for (const row of profileRows.value) {
 			let tab = tabs.get(row.seriesId);
 			if (!tab) {
+				const imageNode = seriesImageNode(row.seriesId, props.scope.seriesId);
 				tab = {
 					seriesId: row.seriesId,
 					title: row.seriesTitle || '未命名系列',
@@ -486,6 +521,11 @@ export function useBangumiSync(props: BangumiSyncInput) {
 					mainSeasonOptions: mainSeasonOptionsOf(row.seriesId),
 					mainSeasonId: selectedMainSeasonOf(row.seriesId),
 					mainSeasonInitial: mainSeasonInitialOf(row.seriesId),
+					seriesTitle: seriesTitleOf(row.seriesId),
+					seriesTitleInitial: seriesTitleInitialOf(row.seriesId),
+					seriesTitleSuggestions: seriesTitleSuggestionsOf(row.seriesId),
+					imageNode,
+					seriesImageUrls: (imagePicks.value[imageNode] ?? []).map((pick) => pick.url),
 					rows: [],
 				};
 				tabs.set(row.seriesId, tab);
@@ -606,11 +646,15 @@ export function useBangumiSync(props: BangumiSyncInput) {
 			selection.value = createSelection(result, next);
 			// 图片用「当前图集」预填：留空 + 覆盖语义 = 用户只想补一张封面时，
 			// 提交会把原有图集整个替换掉。已有选择不动，那是用户改过的。
+			// 系列级还要给**每个**系列补一个主节点（主系列 + 各成员），成员封面写自己的 `.img`
+			const seriesNodes =
+				props.scope.kind === 'series'
+					? [...new Set(result.seasons.map((season) => season.seriesId))].map((seriesId) =>
+							seriesImageNode(seriesId, props.scope.seriesId),
+						)
+					: [];
 			imagePicks.value = prefillImagePicks(
-				[
-					props.scope.kind === 'series' ? SERIES_IMAGE_NODE : null,
-					...result.seasons.map((season) => season.seasonId),
-				].filter((node): node is string => Boolean(node)),
+				[...seriesNodes, ...result.seasons.map((season) => season.seasonId)],
 				props.scope.snapshot,
 				imagePicks.value,
 			);
@@ -625,15 +669,20 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	/**
 	 * 节点 → 图片的落盘目标（系列 id + 目录）。
 	 *
-	 * 主节点用主系列；季节点用它**自己**的系列——合并组的成员季有自己的目录与 `.img`，
-	 * 季图集引用相对自己那个目录。统一下到主系列时，成员季的引用在它自己的 `.img`
-	 * 里不存在，服务端 apply 会整次拒绝（「有图片引用不存在或不在该系列的 .img 内」）。
-	 * 预览里带 `seriesId` / `seriesPath` 就是为此；旧数据缺字段时回落主系列，行为与从前一致。
+	 * 每个系列的主节点用它**自己**的系列与目录；季节点用它自己的系列——合并组的成员季
+	 * 有自己的目录与 `.img`，季图集引用相对自己那个目录。统一下到主系列时，成员的引用在
+	 * 它自己的 `.img` 里不存在，服务端 apply 会整次拒绝（「有图片引用不存在或不在该系列的
+	 * .img 内」）。预览里带 `seriesId` / `seriesPath` 就是为此；旧数据缺字段时回落主系列。
 	 */
 	function nodeTargetOf(nodeKey: string): { seriesId: string; seriesPath: string } {
 		const fallback = { seriesId: props.scope.seriesId, seriesPath: props.scope.seriesPath };
 		if (nodeKey === SERIES_IMAGE_NODE) {
 			return fallback;
+		}
+		// 成员系列的主节点：目录问它自己的季（预览里每个季都带所属系列的绝对路径）
+		const memberId = seriesIdOfImageNode(nodeKey);
+		if (memberId) {
+			return { seriesId: memberId, seriesPath: previewSeasonsOf(memberId)[0]?.seriesPath || fallback.seriesPath };
 		}
 		const season = preview.value?.seasons.find((item) => item.seasonId === nodeKey);
 		if (!season) {
@@ -721,12 +770,12 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	/**
 	 * 某个节点可选的 Bangumi 图。
 	 *
-	 * 系列主节点看全部条目；季节点只看这一季绑定的条目——同系列其它季的封面
-	 * 放进这一季的选择器里，只会让人误选。
+	 * 系列主节点看全部条目（每个系列都能从本次任何条目里挑一张当封面）；
+	 * 季节点只看这一季绑定的条目——同系列其它季的封面放进这一季的选择器里，只会让人误选。
 	 */
 	function imageSubjectsOf(nodeKey: string) {
 		const subjects = preview.value?.subjects ?? [];
-		if (nodeKey === SERIES_IMAGE_NODE) {
+		if (isSeriesImageNode(nodeKey)) {
 			return subjects;
 		}
 		const season = preview.value?.seasons.find((item) => item.seasonId === nodeKey);
@@ -787,8 +836,9 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		}
 	}
 
-	function setSeriesTitle(value: string) {
-		seriesTitle.value = value;
+	/** 某个系列的标题输入变化：按系列记，切 tab 后各自的草稿还在 */
+	function setSeriesTitle(seriesId: string, value: string) {
+		seriesTitles[seriesId] = value;
 	}
 
 	function setMainSeason(seriesId: string, value: string) {
@@ -812,11 +862,8 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		preview,
 		diff,
 		selection,
-		seriesTitle,
-		seriesTitleSuggestions,
 		setSeriesTitle,
 		setMainSeason,
-		seriesImageUrls,
 		profileRows,
 		profileTabs,
 		summary,

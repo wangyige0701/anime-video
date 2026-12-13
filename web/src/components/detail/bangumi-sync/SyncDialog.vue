@@ -71,10 +71,6 @@
 					:show-series="isSeries"
 					:tabs="profileTabs"
 					:summary-text="summaryText"
-					:series-title="seriesTitle"
-					:series-title-initial="props.title ?? ''"
-					:series-title-suggestions="seriesTitleSuggestions"
-					:series-image-urls="seriesImageUrls"
 					:image-failures="imageFailures"
 					@update-series-title="setSeriesTitle"
 					@update-main-season="setMainSeason"
@@ -106,7 +102,7 @@ import type { BangumiFooterKey } from '@/utils/bangumiSync';
 import type { BangumiSyncScope } from './useBangumiSync';
 import type { ImagePick } from '@/utils/bangumiImagePick';
 import { openDialog } from '@/utils/dialog';
-import { SERIES_IMAGE_NODE } from '@/utils/bangumiImagePick';
+import { isSeriesImageNode } from '@/utils/bangumiImagePick';
 import ImagePicker from './ImagePicker.vue';
 import StepBar from '@/components/common/StepBar.vue';
 import { Check, Right } from '@element-plus/icons-vue';
@@ -177,14 +173,11 @@ const {
 	preview,
 	diff,
 	selection,
-	seriesTitle,
-	seriesTitleSuggestions,
 	setSeriesTitle,
 	setMainSeason,
 	profileRows,
 	profileTabs,
 	summaryText,
-	seriesImageUrls,
 	imagePicks,
 	imageFailures,
 	imageSubjectsOf,
@@ -223,15 +216,14 @@ const actions: Record<BangumiFooterKey, () => void> = {
  * 打开某个节点的图片选择面板。
  *
  * 面板是独立的应用（与对话框同一套 `openDialog`），只能拿到纯数据：
- * 可选条目、已选序列、目录。**目录按节点取**：合并组里成员季有自己的系列与
- * `.img`，用主系列会让「已有图片」列表列出别人家的图，选出的引用在成员季
+ * 可选条目、已选序列、目录。**目录按节点取**：合并组里成员季与成员系列都有自己的
+ * 系列与 `.img`，用主系列会让「已有图片」列表列出别人家的图，选出的引用在成员
  * 自己的目录里也不存在。取消时返回 null，不改动现有选择。
  */
 async function pickImages(nodeKey: string) {
-	const nodeTitle =
-		nodeKey === SERIES_IMAGE_NODE
-			? props.title || '系列主节点'
-			: (preview.value?.seasons.find((season) => season.seasonId === nodeKey)?.path ?? '这一季');
+	const nodeTitle = isSeriesImageNode(nodeKey)
+		? `${profileTabs.value.find((tab) => tab.imageNode === nodeKey)?.title ?? props.title ?? ''} 封面`.trim()
+		: (preview.value?.seasons.find((season) => season.seasonId === nodeKey)?.path ?? '这一季');
 	const target = nodeTargetOf(nodeKey);
 	const picked = await openDialog<ImagePick[]>({
 		component: ImagePicker,

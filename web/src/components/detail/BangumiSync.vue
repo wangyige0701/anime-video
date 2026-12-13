@@ -67,6 +67,8 @@ async function loadMembers(series: Series) {
 		// 值又显示成「待更新」，还会被再写一遍。这里曾经只挑了 id / images / episodes，
 		// 表现就是「上次明明保存过，这次又要保存」。
 		seasons: list.flatMap((member) => [...member.seasons]),
+		// 成员系列自己：确认页每个 tab 都要拿它的标题与图集做对比，也要能改
+		series: list.map((member) => ({ id: member.id, title: member.title, images: [...member.images] })),
 	};
 }
 
@@ -85,7 +87,7 @@ async function open() {
 				scope: createSeriesScope(
 					props.seriesId,
 					series.value.path,
-					buildCurrentSnapshot(series.value, members.seasons),
+					buildCurrentSnapshot(series.value, members.seasons, members.series),
 				),
 				title: series.value.title,
 				// 确认页的主季单选据此默认选中；没有主季时界面落到第一季

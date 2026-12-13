@@ -52,6 +52,7 @@ function fakeSeries(
 		// 只有列在 knownRefs 里的引用才「存在于本系列的 .img」
 		filterImageRefs: vi.fn(async (refs: string[]) => refs.filter((ref) => knownRefs.includes(ref))),
 		updateTitle: vi.fn(async () => {}),
+		replaceImages: vi.fn(async () => {}),
 		updateDescription: vi.fn(async () => {}),
 		updateDate: vi.fn(async () => {}),
 		updateStatus: vi.fn(async () => {}),
@@ -326,5 +327,55 @@ describe('成员系列各自的主季', () => {
 
 		expect(member.setMainSeason).not.toHaveBeenCalled();
 		expect(result.series).toEqual([]);
+	});
+});
+
+/**
+ * 成员系列自己的标题与封面。
+ *
+ * 合并组里每个系列是一份独立的库文件与 `.img`；只在主系列那栏给「系列资料」时，
+ * 成员在取消合并后连自己的名字与封面都没有——它的系列资料从来没被同步过。
+ */
+describe('成员系列自己的标题与封面', () => {
+	it('标题与封面写进成员自己的库文件，并各自记一项结果', async () => {
+		const main = fakeSeries('主系列', [fakeSeason('main-1', '正片', ['m1'])], 'series-1', ['.img/a.jpg']);
+		const member = fakeSeries('成员系列', [fakeSeason('member-1', '正片', ['x1'])], 'series-2', ['.img/b.jpg']);
+
+		const result = await applyChangeSet(asGroup([main, member]), {
+			series: { title: '主系列名', images: ['.img/a.jpg'] },
+			memberSeries: [{ seriesId: 'series-2', title: '成员系列名', images: ['.img/b.jpg'] }],
+		});
+
+		expect(member.updateTitle).toHaveBeenCalledWith('成员系列名');
+		expect(member.replaceImages).toHaveBeenCalledWith(['.img/b.jpg']);
+		expect(main.updateTitle).toHaveBeenCalledWith('主系列名');
+		expect(main.replaceImages).toHaveBeenCalledWith(['.img/a.jpg']);
+		expect(result.series).toEqual(['title', 'images', 'memberTitle', 'memberImages']);
+	});
+
+	it('成员封面必须是成员自己 .img 里的引用：拿主系列的图顶替会被拒', async () => {
+		const main = fakeSeries('主系列', [fakeSeason('main-1', '正片', ['m1'])], 'series-1', ['.img/a.jpg']);
+		const member = fakeSeries('成员系列', [fakeSeason('member-1', '正片', ['x1'])], 'series-2', ['.img/b.jpg']);
+
+		await expect(
+			applyChangeSet(asGroup([main, member]), {
+				memberSeries: [{ seriesId: 'series-2', images: ['.img/a.jpg'] }],
+			}),
+		).rejects.toMatchObject({ body: expect.stringContaining('不存在的引用') });
+		expect(member.replaceImages).not.toHaveBeenCalled();
+	});
+
+	it('只有标题时也照样能写：三个字段互相独立', async () => {
+		const main = fakeSeries('主系列', [fakeSeason('main-1', '正片', ['m1'])], 'series-1');
+		const member = fakeSeries('成员系列', [fakeSeason('member-1', '正片', ['x1'])], 'series-2', ['.img/b.jpg']);
+
+		const result = await applyChangeSet(asGroup([main, member]), {
+			memberSeries: [{ seriesId: 'series-2', title: '只有标题' }],
+		});
+
+		expect(member.updateTitle).toHaveBeenCalledWith('只有标题');
+		expect(member.replaceImages).not.toHaveBeenCalled();
+		expect(member.setMainSeason).not.toHaveBeenCalled();
+		expect(result.series).toEqual(['memberTitle']);
 	});
 });

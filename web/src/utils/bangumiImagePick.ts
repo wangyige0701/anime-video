@@ -20,8 +20,32 @@ import type { BangumiCurrentSnapshot } from '@/utils/bangumiSync';
 import { getImageUrl } from '~shared/server-route-config';
 import { IMAGE_REFERENCE_PREFIX } from '~shared/library-dirs';
 
-/** 节点键：系列主节点固定为 `series`，季节点用季 id */
+/**
+ * 节点键：系列主节点用 `series`（主系列）或 `series:<系列 id>`（成员系列），季节点用季 id。
+ *
+ * 合并组里有多个系列主节点：每个系列有自己的 `.img`、自己的主节点图集。只用一个
+ * `series` 键会让成员系列的封面无处安放，也让「修改成员封面」变成「改主系列封面」。
+ */
 export const SERIES_IMAGE_NODE = 'series';
+const MEMBER_SERIES_NODE_PREFIX = 'series:';
+
+/** 某个系列主节点的键：主系列沿用固定值（兼容既有入参），成员带自己的 id */
+export function seriesImageNode(seriesId: string, mainSeriesId: string) {
+	return seriesId === mainSeriesId ? SERIES_IMAGE_NODE : `${MEMBER_SERIES_NODE_PREFIX}${seriesId}`;
+}
+
+/** 是否是系列主节点（主系列或成员系列），区别于季节点 */
+export function isSeriesImageNode(nodeKey: string) {
+	return nodeKey === SERIES_IMAGE_NODE || nodeKey.startsWith(MEMBER_SERIES_NODE_PREFIX);
+}
+
+/** 系列主节点的系列 id；主系列节点返回空串（它的 id 由调用方给） */
+export function seriesIdOfImageNode(nodeKey: string) {
+	if (!nodeKey.startsWith(MEMBER_SERIES_NODE_PREFIX)) {
+		return '';
+	}
+	return nodeKey.slice(MEMBER_SERIES_NODE_PREFIX.length);
+}
 
 export interface ImagePick {
 	/** 唯一键：远程项 `bgm:<subjectId>:<size>`，本地项 `local:<引用名>` */
@@ -128,7 +152,7 @@ export function picksFromAlbum(album: string[]): ImagePick[] {
 /**
  * 补出还没初始化过的节点（已有选择的不动：那是用户改过的）。
  *
- * @param nodes 本次预览涉及的节点键（`series` 与各季 id）
+ * @param nodes 本次预览涉及的节点键（各系列主节点与各季 id）
  */
 export function prefillImagePicks(
 	nodes: string[],
@@ -140,19 +164,19 @@ export function prefillImagePicks(
 		if (next[node]) {
 			continue;
 		}
-		const album =
-			node === SERIES_IMAGE_NODE
-				? current.series.images
-				: (current.seasons.find((season) => season.seasonId === node)?.images ?? []);
-		next[node] = picksFromAlbum(album);
+		next[node] = picksFromAlbum(currentAlbumOf(node, current));
 	}
 	return next;
 }
 
-/** 某个节点的当前图集（快照里查） */
+/** 某个节点的当前图集（快照里查）；系列主节点按各自的系列取，季节点按季取 */
 function currentAlbumOf(nodeKey: string, current: BangumiCurrentSnapshot) {
 	if (nodeKey === SERIES_IMAGE_NODE) {
 		return current.series.images;
+	}
+	const seriesId = seriesIdOfImageNode(nodeKey);
+	if (seriesId) {
+		return current.members?.find((member) => member.seriesId === seriesId)?.images ?? [];
 	}
 	return current.seasons.find((season) => season.seasonId === nodeKey)?.images ?? [];
 }
@@ -319,10 +343,13 @@ export function applyImagePicks(params: {
 	seriesIdOf: (nodeKey: string) => string;
 }): { input: BangumiApplyInput; unresolved: ImagePick[] } {
 	const { preview, picks, current, downloaded, seriesIdOf } = params;
-	// 浅拷贝两层：`series` 与每个季项都要独立，避免写回源对象
+	// 浅拷贝两层：`series`、每个成员与每个季项都要独立，避免写回源对象
 	const input: BangumiApplyInput = {
 		...params.input,
 		...(params.input.series ? { series: { ...params.input.series } } : {}),
+		...(params.input.memberSeries
+			? { memberSeries: params.input.memberSeries.map((member) => ({ ...member })) }
+			: {}),
 		...(params.input.seasons ? { seasons: params.input.seasons.map((item) => ({ ...item })) } : {}),
 	};
 	// 同一远程项可能被多个节点选中：失败时只提示一次，不然第 2 步会列出重复的行
@@ -330,15 +357,41 @@ export function applyImagePicks(params: {
 	/** 查某个节点这一轮的下载结果：没下过就是空表，远程项全部记为未解析 */
 	const downloadsOf = (nodeKey: string) => downloaded.get(seriesIdOf(nodeKey)) ?? new Map<string, string>();
 
-	const seriesPicks = picks[SERIES_IMAGE_NODE] ?? [];
-	if (seriesPicks.length) {
-		const resolved = resolvePicks(seriesPicks, downloadsOf(SERIES_IMAGE_NODE));
+	/** 成员系列节点没有现成条目时补一条：图集要写进成员自己的库文件 */
+	const memberInputOf = (seriesId: string) => {
+		const list = (input.memberSeries ??= []);
+		let item = list.find((entry) => entry.seriesId === seriesId);
+		if (!item) {
+			item = { seriesId };
+			list.push(item);
+		}
+		return item;
+	};
+
+	// 各系列主节点：主系列写 `series.images`，成员系列写 `memberSeries[].images`
+	for (const [nodeKey, nodePicks] of Object.entries(picks)) {
+		if (!isSeriesImageNode(nodeKey) || !nodePicks.length) {
+			continue;
+		}
+		const resolved = resolvePicks(nodePicks, downloadsOf(nodeKey));
 		for (const pick of resolved.unresolved) {
 			unresolved.set(pick.key, pick);
 		}
-		if (resolved.refs.length && !sameRefs(resolved.refs, current.series.images)) {
-			input.series = { ...(input.series ?? {}), images: resolved.refs };
+		if (!resolved.refs.length) {
+			continue;
 		}
+		const seriesId = seriesIdOfImageNode(nodeKey);
+		if (!seriesId) {
+			if (!sameRefs(resolved.refs, current.series.images)) {
+				input.series = { ...(input.series ?? {}), images: resolved.refs };
+			}
+			continue;
+		}
+		const existing = current.members?.find((member) => member.seriesId === seriesId)?.images ?? [];
+		if (sameRefs(resolved.refs, existing)) {
+			continue;
+		}
+		memberInputOf(seriesId).images = resolved.refs;
 	}
 
 	for (const season of preview.seasons) {

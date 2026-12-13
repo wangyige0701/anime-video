@@ -62,6 +62,19 @@ export interface BangumiCurrentSnapshot {
 		/** 当前主节点图集（有序引用），图片面板据此判断「顺序是否真的变了」 */
 		images: string[];
 	};
+	/**
+	 * 被合并成员系列自己的资料。
+	 *
+	 * 确认页每个系列 tab 都要显示、并允许修改它自己的标题与封面——合并组里每个系列
+	 * 是一份独立的库文件与 `.img`，只认主系列的话，成员在取消合并后连自己的封面都没有。
+	 * 没有成员时该字段缺省（保持快照形状与从前一致）。
+	 */
+	members?: Array<{
+		seriesId: string;
+		title: string;
+		/** 当前主节点图集（有序引用） */
+		images: string[];
+	}>;
 	seasons: Array<{
 		seasonId: string;
 		/** 当前季标题 */
@@ -131,6 +144,18 @@ export interface BangumiSnapshotSource {
 }
 
 /**
+ * 被合并成员系列里可以进快照的字段。
+ *
+ * 只有两项：标题与主节点图集是**系列自己**的字段；简介/日期/类型/状态由它自己的主季
+ * 投影，已经随季进快照，不需要在这里再来一份。
+ */
+export interface BangumiMergedSeriesSource {
+	id: string;
+	title?: string;
+	images?: string[];
+}
+
+/**
  * 把详情页的系列对象压成对比用的快照。
  *
  * 只保留会被同步覆盖的字段：字段越多，快照与真实数据不一致的机会越大，
@@ -138,14 +163,25 @@ export interface BangumiSnapshotSource {
  *
  * `extraSeasons` 传被合并系列的季：详情页把它们与主系列拼在一起展示，
  * 同步也覆盖同一范围，快照漏掉它们会让成员的季永远判成「有变化」。
+ * `members` 传成员系列自己：确认页每个 tab 都要拿它们的当前标题与图集做对比。
  */
 export function buildCurrentSnapshot(
 	series: BangumiSnapshotSource,
 	extraSeasons: BangumiSnapshotSource['seasons'] = [],
+	members: BangumiMergedSeriesSource[] = [],
 ): BangumiCurrentSnapshot {
 	const seasons = [...series.seasons, ...extraSeasons];
 	return {
 		series: { images: [...(series.images ?? [])] },
+		...(members.length
+			? {
+					members: members.map((member) => ({
+						seriesId: member.id,
+						title: member.title ?? '',
+						images: [...(member.images ?? [])],
+					})),
+				}
+			: {}),
 		seasons: seasons.map((season) => ({
 			seasonId: season.id,
 			title: season.title ?? '',
@@ -408,15 +444,19 @@ export function buildApplyInput(preview: BangumiPreviewResult, selection: Bangum
 /** 统计本次提交的写入数量，`total` 为 0 时不应发起请求 */
 export function summarizeSelection(input: BangumiApplyInput): BangumiSelectionSummary {
 	const seasons = input.seasons ?? [];
+	const members = input.memberSeries ?? [];
 	// 图集单独统计张数：`Object.keys()` 会把 `images` 也算成一个字段，
-	// 那样「换 3 张封面」只会被记成 1 项，页脚的写入数与实际不符
+	// 那样「换 3 张封面」只会被记成 1 项，页脚的写入数与实际不符。
+	// 成员系列的主节点图集同样按张数计，它写的是成员自己的 `.img`
 	const images =
 		(input.series?.images?.length ?? 0) +
+		members.reduce((total, member) => total + (member.images?.length ?? 0), 0) +
 		seasons.reduce((total, season) => total + (season.images?.length ?? 0), 0);
 	const seasonTitles = seasons.filter((season) => season.title).length;
-	const seriesTitle = input.series?.title ? 1 : 0;
-	// 主季按系列算：主系列一个，合并组里每个成员各一个（各自投影自己的页头资料）
-	const mainSeason = (input.series?.mainSeasonId ? 1 : 0) + (input.memberSeries?.length ?? 0);
+	// 系列标题按系列算：主系列一个，合并组里每个成员各一个（各自写自己的库文件）
+	const seriesTitle = (input.series?.title ? 1 : 0) + members.filter((member) => member.title).length;
+	// 主季同理：主系列一个，合并组里每个成员各一个（各自投影自己的页头资料）
+	const mainSeason = (input.series?.mainSeasonId ? 1 : 0) + members.filter((member) => member.mainSeasonId).length;
 	const orders = seasons.filter((season) => season.order).length;
 	const episodes = seasons.reduce((total, season) => total + (season.episodes?.length ?? 0), 0);
 	const profiles = seasons.reduce((total, season) => {

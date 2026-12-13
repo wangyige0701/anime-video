@@ -173,19 +173,26 @@ export const bangumiApplySchema = z.object({
 		})
 		.optional(),
 	/**
-	 * 成员系列各自的主季。
+	 * 成员系列自己的字段：标题、主节点图集与主季。
 	 *
-	 * 合并组里每个系列都有自己的页头资料（简介/日期/类型/状态由它自己的主季投影）。
-	 * 只给主系列设主季，成员同步完单独打开时页头还是空的，看起来像「同步没生效」。
-	 *
-	 * 主系列走上面的 `series.mainSeasonId`，这里出现主系列 id 视为参数错误——
+	 * 合并组里每个系列都有自己的页头资料与 `.img`；只写主系列时，成员在取消合并后
+	 * 连自己的标题/封面都没有。主系列走上面的 `series`，这里出现主系列 id 视为参数错误——
 	 * 两处都能写会让「哪一个生效」取决于执行顺序。
 	 */
 	memberSeries: z
 		.array(
 			z.object({
 				seriesId: z.string().trim().min(1),
-				mainSeasonId: z.string().trim().min(1),
+				/** 该系列自己的标题；缺省表示不修改 */
+				title: z.string().trim().min(1).max(200).optional(),
+				/**
+				 * 该系列主节点图集：提供即覆盖，空数组表示清空。
+				 *
+				 * 与 `series.images` 同一套规则：引用是否落在**这个系列**的 `.img` 里
+				 * 由编排层校验，schema 只挡形状。
+				 */
+				images: z.array(z.string().trim().min(1)).max(30).optional(),
+				mainSeasonId: z.string().trim().min(1).optional(),
 			}),
 		)
 		.max(50)

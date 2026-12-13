@@ -314,6 +314,14 @@ describe('summarizeSelection', () => {
 		expect(describeSelectionSummary(summary)).toBe('将写入 3 项：主季');
 	});
 
+	it('成员系列自己的标题与封面也各计一项：只在成员 tab 改过时不会被当成空提交', () => {
+		const summary = summarizeSelection({
+			memberSeries: [{ seriesId: 'a', title: '成员名', images: ['.img/x.jpg', '.img/y.jpg'] }],
+		});
+		expect(summary).toMatchObject({ seriesTitle: 1, images: 2, total: 3 });
+		expect(describeSelectionSummary(summary)).toBe('将写入 3 项：系列标题 · 图片 2 张');
+	});
+
 	it('空提交的 total 为 0', () => {
 		expect(summarizeSelection({})).toEqual({
 			seasons: 0,
@@ -550,6 +558,17 @@ describe('buildCurrentSnapshot', () => {
 		expect(result.seasons.map((season) => season.seasonId)).toEqual(['main-1', 'member-1']);
 		expect(result.seasons[1]!.episodeTitles).toEqual({ x1: '第一话' });
 		expect(result.seasons[1]!.episodeKinds).toEqual({ x1: 'special' });
+	});
+
+	it('成员系列自己的标题与图集进快照，确认页各 tab 才有对比基准', () => {
+		const images = ['.img/m.jpg'];
+		const result = buildCurrentSnapshot({ seasons: [] }, [], [{ id: 'series-2', title: '成员系列', images }]);
+		expect(result.members).toEqual([{ seriesId: 'series-2', title: '成员系列', images }]);
+		// 拷贝：之后改领域对象不会污染已打开的快照
+		images.push('.img/n.jpg');
+		expect(result.members?.[0]?.images).toEqual(['.img/m.jpg']);
+		// 没有成员时字段缺省，快照形状与从前一致（老断言按 toEqual 全量比较）
+		expect(buildCurrentSnapshot({ seasons: [] }).members).toBeUndefined();
 	});
 
 	it('没有任何季时给出空数组，不报错', () => {

@@ -15,6 +15,9 @@ import {
 	resolvePicks,
 	SERIES_IMAGE_NODE,
 	sameRefs,
+	isSeriesImageNode,
+	seriesIdOfImageNode,
+	seriesImageNode,
 } from '@/utils/bangumiImagePick';
 
 /**
@@ -282,5 +285,99 @@ describe('提交不污染来源对象', () => {
 		});
 		// 传入的对象保持原样，图片只写进返回的那份
 		expect(source.seasons).toEqual([{ seasonId: 's1' }]);
+	});
+});
+
+/**
+ * 成员系列自己的主节点。
+ *
+ * 合并组里每个系列是一份独立的 `.img`；只用一个 `series` 键时，成员的封面只能写进
+ * 主系列，取消合并后它自己没有封面。节点键按系列区分后，预填、下载分组、提交都落到
+ * 各自的系列上。
+ */
+describe('成员系列自己的主节点', () => {
+	function mergedSnapshot(): BangumiCurrentSnapshot {
+		return {
+			...snapshot(),
+			members: [{ seriesId: 'series-2', title: '成员系列', images: [String.raw`E:///库///成员///.img///m.jpg`] }],
+		};
+	}
+	/** 节点键 → 系列：主系列节点没有 id，用调用方的主系列 id */
+	const seriesIdOf = (nodeKey: string) => seriesIdOfImageNode(nodeKey) || 'series-1';
+	const downloaded = new Map([['series-2', mapDownloadResults({ created: ['.img/bgm-9-large.jpg'], skipped: [] })]]);
+
+	it('键按系列区分：主系列沿用固定值，成员带自己的 id', () => {
+		expect(seriesImageNode('series-1', 'series-1')).toBe(SERIES_IMAGE_NODE);
+		expect(seriesImageNode('series-2', 'series-1')).toBe('series:series-2');
+		expect(seriesIdOfImageNode('series:series-2')).toBe('series-2');
+		expect(seriesIdOfImageNode(SERIES_IMAGE_NODE)).toBe('');
+		expect(isSeriesImageNode('series:series-2')).toBe(true);
+		// 季节点不能被当成系列节点：两者的图集写入位置完全不同
+		expect(isSeriesImageNode('s1')).toBe(false);
+	});
+
+	it('预填用成员自己的当前图集，不是主系列的', () => {
+		const next = prefillImagePicks(['series:series-2'], mergedSnapshot(), {});
+		expect(next['series:series-2']!.map((pick) => pick.ref)).toEqual(['.img/m.jpg']);
+	});
+
+	it('成员的封面变化写进 memberSeries，不动主系列', () => {
+		const { input } = applyImagePicks({
+			input: { series: { title: '主系列名' } },
+			preview: preview(),
+			picks: { 'series:series-2': [createLocalPick('.img/n.jpg', 'n')] },
+			current: mergedSnapshot(),
+			downloaded,
+			seriesIdOf,
+		});
+		expect(input.series).toEqual({ title: '主系列名' });
+		expect(input.memberSeries).toEqual([{ seriesId: 'series-2', images: ['.img/n.jpg'] }]);
+	});
+
+	it('与成员当前图集一致时不上报；已有成员条目只补 images', () => {
+		const same = applyImagePicks({
+			input: {},
+			preview: preview(),
+			picks: { 'series:series-2': picksFromAlbum([String.raw`E:///库///成员///.img///m.jpg`]) },
+			current: mergedSnapshot(),
+			downloaded,
+			seriesIdOf,
+		});
+		expect(same.input.memberSeries).toBeUndefined();
+
+		const merged = applyImagePicks({
+			input: { memberSeries: [{ seriesId: 'series-2', mainSeasonId: 'member-1' }] },
+			preview: preview(),
+			picks: { 'series:series-2': [createLocalPick('.img/n.jpg', 'n')] },
+			current: mergedSnapshot(),
+			downloaded,
+			seriesIdOf,
+		});
+		// 主季那一项不能被图集覆盖掉：同一条目合并字段，不是各写一条
+		expect(merged.input.memberSeries).toEqual([
+			{ seriesId: 'series-2', mainSeasonId: 'member-1', images: ['.img/n.jpg'] },
+		]);
+	});
+
+	it('远程图按成员系列分组下载，引用也按成员系列查', () => {
+		const groups = collectDownloadGroups({ 'series:series-2': [createRemotePick(9, 'large', 'l')] }, seriesIdOf);
+		expect(groups).toEqual([{ seriesId: 'series-2', size: 'large', subjectIds: [9] }]);
+
+		const { input } = applyImagePicks({
+			input: {},
+			preview: preview(),
+			picks: { 'series:series-2': [createRemotePick(9, 'large', 'l')] },
+			current: mergedSnapshot(),
+			downloaded,
+			seriesIdOf,
+		});
+		expect(input.memberSeries).toEqual([{ seriesId: 'series-2', images: ['.img/bgm-9-large.jpg'] }]);
+	});
+
+	it('成员封面的变化计入写入张数', () => {
+		expect(countChangedImagePicks({ 'series:series-2': picksFromAlbum(['.img/m.jpg']) }, mergedSnapshot())).toBe(0);
+		expect(
+			countChangedImagePicks({ 'series:series-2': [createLocalPick('.img/n.jpg', 'n')] }, mergedSnapshot()),
+		).toBe(1);
 	});
 });

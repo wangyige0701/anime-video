@@ -20,4 +20,4 @@
 - 独立验证 worker 与主线程摘要一致：同一段字节 `f50097b957f54912`（`hashImageBuffer` 与 `hashBufferInline` 相同）。
 - `test/server/bangumi-image-fetch.test.ts` 7 例通过（走的就是 `hashImageBuffer`，worker 在测试环境可用）。
 - 服务端 `tsc --noEmit` 通过。
-- 未验证：生产打包产物里的路径（`dist/server/image-worker.js`）尚未跑完整 `pnpm build`；回落分支只做了代码走读。
+- 未验证：生产打包产物里的路径（`dist/server/image-worker.js`）尚未跑完整 `pnpm build`；回落分支只做了代码走读。发布态的入口定位随后发现问题并单独修正，见 [2026-12-13-image-worker-entry-path](2026-12-13-image-worker-entry-path.md)。

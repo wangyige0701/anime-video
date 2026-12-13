@@ -22,19 +22,43 @@ const CHUNK = 1024 * 1024;
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 
+/** 开发态源码入口与发布态打包入口的名字 */
+const WORKER_ENTRY_NAMES = ['image-worker.mjs', 'image-worker.js'];
+
 /**
- * worker 入口的两条路径。
+ * 从给定目录逐级向上找 worker 入口。
  *
- * 开发态直接跑源码（tsx），入口与依赖在同目录；发布态由 `server/vite.config.ts` 把
- * `server/src/image-worker.mjs` 打包成 `dist/server/image-worker.js`，相对编译后的
- * `dist/server/src/library/` 往上两级。
+ * **不能按固定相对层级算**：开发态入口就在源码同目录（`.mjs`），发布态由
+ * `server/vite.config.ts` 打成 `dist/server/image-worker.js`，而调用这段代码的模块会被
+ * 拆进 `dist/server/chunks/**`——chunk 名里带控制器名，中间会多出用 `/` 隔开的目录层，
+ * 实测有 `chunks/*.js`、`chunks/<组>/*.js`、`chunks/<组>/<组>/<组>/*.js` 三种层级。
+ * 写死 `../..` 只对其中一种成立，其余会静默退回主线程哈希。
+ *
+ * 一路找到盘根为止：名字足够特殊，命中只会是这一个文件；找不到时也就多几次 `existsSync`，
+ * 且每进程只做一次（见 `ensureWorker()` 的 `workerInitialized`）。
+ *
+ * @param fromDir 起始目录，测试可注入临时目录
+ * @returns 命中的入口绝对路径，找不到返回 `null`
  */
+export function findImageWorkerEntry(fromDir: string): string | null {
+	let current = fromDir;
+	while (true) {
+		for (const name of WORKER_ENTRY_NAMES) {
+			const candidate = path.resolve(current, name);
+			if (existsSync(candidate)) {
+				return candidate;
+			}
+		}
+		const parent = path.dirname(current);
+		if (parent === current) {
+			return null;
+		}
+		current = parent;
+	}
+}
+
 function resolveWorkerEntry(): string | null {
-	const candidates = [
-		path.resolve(moduleDir, '../image-worker.mjs'),
-		path.resolve(moduleDir, '../../image-worker.js'),
-	];
-	return candidates.find((file) => existsSync(file)) ?? null;
+	return findImageWorkerEntry(moduleDir);
 }
 
 interface PendingRequest {

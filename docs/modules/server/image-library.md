@@ -21,6 +21,7 @@
 
 - **Windows 下 `.img` 带隐藏属性**：与 `.data` 一样只防误触（不是安全边界）。`ensureImageDir()`（新建系列）与 `ensureHidden()`（写入、列图片、创建上传目录）都会补，进程内缓存后每个目录只跑一次 `attrib`；`.data` 由启动流程逐个根目录 `markHidden()` + `ensureDataDir()` 复核。两边的目录名都来自 `shared/library-dirs.ts`，不再各处写死。老数据由一次性脚本 `attrib +h` 批量补齐，脚本用完即删。点目录在 Linux 上本身就是隐藏的，不需要额外处理。
 - **哈希在独立 worker 里算**：`src/library/image-hash.ts` 的 `hashImageBuffer()` / `hashImageFile()` 优先发给 `src/image-worker.mjs`（只做分块读盘 + sha256，开发态直接加载源码，发布态由 vite 打包成 `dist/server/image-worker.js`），worker 不可用（入口缺失、启动/运行失败）时当场回落到主线程同实现。图片命名是内容哈希，批量下载或迁移几十上百张时主线程不能被摘要计算拖住。
+- **worker 入口按目录向上找，不写死相对层级**：`findImageWorkerEntry()` 从当前模块目录逐级向上匹配 `image-worker.mjs` / `.js`。发布态调用方被拆进 `dist/server/chunks/**`，chunk 名里的 `~`、控制器名会变成用 `/` 隔开的目录层（实测 `chunks/*.js`、`chunks/<组>/*.js`、`chunks/<组>/<组>/<组>/*.js` 三种），写死 `../..` 只有一种成立，其余会静默退回主线程。每进程只解析一次（`workerInitialized`），找不到就永久回落。
 - 图片文件改名等于「旧引用失效」：与改造前「改名即新图」一致。
 
 ## 扫描只清失效、不新增

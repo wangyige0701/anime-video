@@ -171,6 +171,12 @@ const showBangumiSync = computed(() => editable.value && settingsStore.syncAvail
  */
 const { isMobile } = storeToRefs(useDeviceStore());
 const seriesId = useRoute(WebRoute.DETAIL).params.seriesId;
+/**
+ * `waiting` / `sorting` 是详情页自身的在途标记；
+ * `membersReady` 是「合并成员已就位」：主系列与成员是两次请求，中间那一帧只有主系列的图片，
+ * 直接按已加载数据算顺序会让首图先显示主系列的第一张、成员到达后再跳成真正的一张。
+ * 没有成员时视为已就位。
+ */
 const status = useVueStatusRef('waiting', 'sorting', 'membersReady').onWaiting();
 const videoBoxRef = useTemplateRef('videoBoxRef');
 const series = shallowReactive<{ value: Series }>({ value: {} as Series });
@@ -277,13 +283,6 @@ watch(lastWatchedSeasonId, (seasonId) => {
  * 合并只是展示层聚合：季仍然归属各自的系列，编辑标题、播放路径、集排序都按原系列走。
  */
 const memberGroups = shallowRef<MemberGroup[]>([]);
-
-/**
- * 合并成员是否已就位。
- *
- * 主系列与成员是两次请求：中间那一帧只有主系列的图片，直接按已加载数据算顺序，
- * 首图会先显示主系列的第一张、成员到达后再跳成真正的一张。没有成员时视为已就位。
- */
 
 /** 一个被合并系列在详情页上的可见内容 */
 interface MemberGroup {

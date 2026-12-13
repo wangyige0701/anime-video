@@ -904,17 +904,15 @@ export async function runMatch(
 			};
 		}),
 		candidates,
-		notes: promptCandidates.dropped
-			? [
-					parsed.notes,
-					`候选 ${candidates.length} 条，已按标题相关度取 ${promptCandidates.candidates.length} 条送入模型（下拉里仍是全部，可手动选）`,
-				]
-					.filter(Boolean)
-					.join('\n')
-			: parsed.notes,
+		notes: parsed.notes,
 		warnings: [
 			...(hint ? ['已按补充说明重新匹配'] : []),
 			...(searchWarning ? [searchWarning] : []),
+			...(promptCandidates.dropped
+				? [
+						`候选 ${candidates.length} 条，已按标题相关度取 ${promptCandidates.candidates.length} 条送入模型（下拉里仍是全部，可手动选）`,
+					]
+				: []),
 			...parsed.warnings,
 			`季映射消耗 ${usage?.total_tokens ?? '?'} tokens`,
 		],

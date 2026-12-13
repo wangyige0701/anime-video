@@ -113,7 +113,10 @@ export interface BangumiProfileSeriesTab {
 	isMain: boolean;
 	/** 这个系列自己的主季候选（只列它自己的季） */
 	mainSeasonOptions: Array<{ id: string; label: string }>;
-	/** 界面选中的主季：用户选的还在候选里就用它，否则落到第一季 */
+	/**
+	 * 界面选中的主季：用户选的还在候选里就用它；否则保持该系列当前值，
+	 * 只有「新系列、还没有主季」时才落到第一季
+	 */
 	mainSeasonId: string;
 	/** 这个系列当前的主季：用来判断「与当前一致 / 将切换 / 将设为主季」 */
 	mainSeasonInitial: string;

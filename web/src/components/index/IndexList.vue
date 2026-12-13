@@ -212,7 +212,7 @@ const hasCover = computed(() => !!dragState.imageUrl);
 const dragCoverStyle = computed(() => (hasCover.value ? { backgroundImage: `url("${dragState.imageUrl}")` } : {}));
 
 /**
- * 浮层是否已翻面。
+ * 翻转动画的时机。
  *
  * 挂载时如果直接是终态，浏览器没有起始值可插值，翻转动画不会执行；
  * 因此等浮层渲染完、下一帧再切换，才有「拿起时翻过来」的效果。

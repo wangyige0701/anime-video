@@ -76,11 +76,17 @@ export function getLibraryTrash() {
 /**
  * 删除回收目录里的文件。
  *
+ * 参数走查询串而不是请求体：`DELETE` 的 body 默认不被服务端解析（`koa-body` 只处理
+ * POST / PUT / PATCH），走 query 就不必为一个接口改全局解析器。文件名可能含空格、
+ * 中文与 `#`/`&`，统一交给 `URLSearchParams` 编码；批量时调用方要分批（URL 有长度上限）。
+ *
  * `names` 缺省表示清空该根（目录保留）。服务端只删 `.trash/episodes` 第一层的普通文件，
  * 文件名必须是纯 basename；删除不可恢复，调用方必须先做二次确认。
  */
 export function deleteLibraryTrash(root: string, names?: string[]) {
-	return API.delete<any, TrashDeleteResult>(`${ServerRoot.DATA}/library/trash`, {
-		data: { root, names },
-	});
+	const params = new URLSearchParams({ root });
+	for (const name of names ?? []) {
+		params.append('names', name);
+	}
+	return API.delete<any, TrashDeleteResult>(`${ServerRoot.DATA}/library/trash?${params.toString()}`);
 }

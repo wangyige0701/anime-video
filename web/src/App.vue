@@ -16,7 +16,7 @@
 				</div>
 			</el-header>
 			<el-main class="main">
-				<el-scrollbar ref="scrollbar" view-class="main-container" @scroll="onScroll">
+				<el-scrollbar ref="scrollbar" class="main-scroll" view-class="main-container" @scroll="onScroll">
 					<div class="scroll-container">
 						<router-view v-slot="{ Component }">
 							<keep-alive :include="[WebRoute.INDEX]">
@@ -282,8 +282,10 @@ onBeforeUnmount(() => {
 	padding-left: calc(token.$menu-width + token.$main-padding);
 	padding-right: 0;
 	padding-bottom: 0;
-	// 滚动条配色由 assets/elements/scrollbar.scss 统一提供，这里只补主容器的层级与内边距
-	:deep(.el-scrollbar__wrap) {
+	// 滚动条配色由 assets/elements/scrollbar.scss 统一提供，这里只补主容器的层级与内边距。
+	// **只认直接子级**：`:deep(.el-scrollbar__wrap)` 会命中页面里所有嵌套的 el-scrollbar
+	// （设置页的回收站列表、图片清理列表…），让它们在左侧凭空多出 30px。
+	:deep(.main-scroll > .el-scrollbar__wrap) {
 		padding-left: token.$main-padding;
 	}
 	:deep(.el-scrollbar__bar) {
@@ -334,7 +336,7 @@ onBeforeUnmount(() => {
 	.main {
 		padding-left: 0;
 
-		:deep(.el-scrollbar__wrap) {
+		:deep(.main-scroll > .el-scrollbar__wrap) {
 			padding-left: token.$mobile-padding;
 		}
 

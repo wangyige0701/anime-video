@@ -284,7 +284,8 @@
 
 - 分组菜单由 `setting.vue` 的 `groups` 定义：**「通用」放本机偏好（外观、播放器），「外部服务」放需要凭据的第三方接口**；新增分组往 `groups` 加一项即可，模板不变。窄屏（≤760px）菜单变横向标签行。
 - 分组内容拆到 `components/setting/`：`SettingSection`（面板外壳 + 说明 + 生效值摘要 + 操作条）、`SettingField`（字段行）、`SettingAdvanced`（进阶参数折叠）、`AppearanceCard`、`PlayerSettingsCard`、`AiSettingsCard`、`BangumiSettingsCard`、`DownloadSettingsCard`、`DownloadEngineCard`、`TrashSettingsCard`，探测文案规则在 `useProbe.ts`。页面只负责布局与路由，不要把表单写回页面模板。
-- **回收站只删不恢复**（`TrashSettingsCard`）：列出各库根 `.trash/episodes` 的文件，删除走 `DELETE /data/library/trash`。不做「恢复」——把旧片源搬回季目录会让集 id 再变一次、播放进度又要重映射一次；换源提示里的「旧文件已移入回收目录」指向这个页面，别让用户去资源管理器翻隐藏目录。
+- **回收站只删不恢复**（`TrashSettingsCard`）：列出各库根 `.trash/episodes` 的文件，支持逐行勾选（组头 indeterminate 全选）后批量删、行内单个删、按根清空、全部清空；删除走 `DELETE /data/library/trash?root=&names=`（**参数走查询串**，`DELETE` 的 body 服务端默认不解析）。不做「恢复」——把旧片源搬回季目录会让集 id 再变一次、播放进度又要重映射一次；换源提示里的「旧文件已移入回收目录」指向这个页面，别让用户去资源管理器翻隐藏目录。
+- **设置页的文字按钮必须加 `el-button--panel`**：全局 `button.scss` 只给这个变体做了深色 hover，不套就走 Element 默认的 `--el-fill-color-light`（悬停变白砖）与 danger 实心块（橙红在紫色主题里很跳）。行内删除这类常驻按钮用 `opacity` 弱化，不要用 `display: none` / `opacity: 0` 藏起来——用户会以为没有单删入口。
 - **换源后必须清缓存再取系列**：`Series.getSeriesDetail()` 命中缓存时直接返回**换源前**的对象（季/集 id 全是旧的），`handleReplaced` 里必须用 `useVideoStore().refreshSeries(seriesId)`；季详情页除了重取本季，也要先 `refreshSeries` 再从中取季，否则系列页头与季列表停在换源前。
 - **左基线统一**：标题、说明、摘要、字段标签都从面板内边距起排。面板头部不放图标块——图标会把标题整体右移，与下面的字段列形成两条竖线。`SettingField` 的标签列固定 116px，说明文字落在控件下方而不是标签列里。
 - **文字样式必须显式声明 `line-height`**：`line-height: normal` 的行盒高度由实际命中的字体决定，纯拉丁文案（`User-Agent`）比中文文案的行盒矮约 3px，多列并排时同一行的文字就会错开基线。设置模块统一走 `scss/mixin/text.scss` 的 `text($size, $line-height, $color)`，字号与行高成对给出，不要手写 `font-size` 后漏掉行高；颜色仍由调用方传表达式（固定色如成功绿不能少）。

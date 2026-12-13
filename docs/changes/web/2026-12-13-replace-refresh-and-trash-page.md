@@ -25,9 +25,11 @@ return series;
 - 新路由 `/setting/trash`（`views/setting/trash.vue`，`SettingTrash`），菜单位于「通用」组，图标 `Delete`；加入 `PC_ONLY_ROUTES`——删除是写操作，手机与只读设备连入口一起收掉（服务端 `DELETE /data/**` 另有本机/管理码校验）。
 - `components/setting/TrashSettingsCard.vue`：
     - 摘要与 meta 给出「N 个库根 / M 个文件 / 占用」；
-    - 按库根分组，组头是根路径 + 数量/体积 + 「清空」，行是文件名（去掉 14 位时间戳前缀显示，全名走 `el-tooltip`）+ 大小 + 时间 + 「删除」；
+    - 按库根分组，组头是根路径 + 数量/体积 + 「清空」，行是文件名（去掉 14 位时间戳前缀显示，全名走 `el-tooltip`）+ 大小 + 时间 + 常驻的删除图标；
+- **逐个勾选**：行与组头都有勾选框（组头是 indeterminate 全选），选中后工具栏出现「删除选中 N 个」，按根分组、每批 20 个提交；
     - 「全部清空」逐根发请求（服务端的删除单位是「一个根 + 文件名」，一个根失败不拖住其它根）；
     - 三处删除都先 `confirmDialog`，文案写清数量、体积与不可恢复；
+- 按钮全部套 `.el-button--panel`：全局 `button.scss` 只给这个变体的文字按钮做了深色 hover，不套就会走 Element 默认的 `--el-fill-color-light`（悬停变白砖）与 danger 实心块（橙红在紫色主题里很跳）；
     - 删除后重新拉一次列表，不靠本地推算（多设备同时清理时本地删法会漂）。
 - API：`getLibraryTrash()` / `deleteLibraryTrash(root, names?)`，类型在 `@types/library-trash.d.ts`。
 

@@ -75,6 +75,32 @@ body {
 			--el-button-active-text-color: #fff;
 		}
 
+		/**
+		 * 危险色文字按钮（删除、清空）。
+		 *
+		 * Element 给 danger 文字按钮的 hover 底色是 `--el-color-danger-light-9`
+		 * （往白里混到近乎粉白），深色面板上一悬停就是一块亮砖；默认文字又是正红，
+		 * 一列删除按钮会把视线全抢走。这里默认压到与普通文字同档的弱灰，
+		 * 悬停才变红 + 14% 红底。
+		 */
+		&.el-button--danger {
+			--el-button-text-color: #{map.get(token.$theme, 'l-6')};
+			--el-button-disabled-text-color: #{map.get(token.$theme, 'l-4')};
+			// 同时写 `color`：Element 的 `.el-button--danger.is-text:hover` 是直接赋值而不是
+			// 读 `--el-button-hover-text-color`，只设变量在悬停时会被它压回主色（浅紫）
+			color: map.get(token.$theme, 'l-6');
+
+			&:not(.is-disabled):hover {
+				color: var(--el-color-danger);
+				background-color: rgba(245, 108, 108, 0.14);
+			}
+
+			&:not(.is-disabled):active {
+				color: var(--el-color-danger);
+				background-color: rgba(245, 108, 108, 0.2);
+			}
+		}
+
 		&:not(.is-disabled):hover {
 			background-color: rgba(255, 255, 255, 0.1);
 		}

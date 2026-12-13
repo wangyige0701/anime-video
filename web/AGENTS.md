@@ -642,10 +642,10 @@ const path = useTemplateRef<SVGPathElement>('path');
 
 ### 布尔状态
 
-组件、composable 里「开 / 关」性质的布尔状态统一用 `useVueStatusRef()`（`status-ref/vue`，已自动导入），不要写 `const xxx = ref(false)` 再到处 `xxx.value = true/false`：
+**模板里要读**、或者一个组件 / composable 里**有好几个**「开 / 关」开关时，用 `useVueStatusRef()`（`status-ref/vue`，`.vue` 里已自动导入），不要写 `const xxx = ref(false)` 再到处 `xxx.value = true/false`。只有一两个布尔、又只在纯 TS 内部用的，直接 `ref()` 更省事——不要为了「统一」把单个开关套进去：
 
 ```ts
-// 正确：声明即得到只读布尔属性 + on/off/toggle
+// 值得：模板里按状态分支，且不止一个开关
 const status = useVueStatusRef('loading', 'dragging');
 status.onLoading();
 status.offDragging();
@@ -654,16 +654,15 @@ status.toggleLoading();
 // 初始值为 true 时用 as const 交给类型推断
 const status = useVueStatusRef(['expanded', true] as const);
 
-// 禁止
+// 模板里到处 status.loading 更好读；单个局部标记则不必
 const loading = ref(false);
-loading.value = true;
 ```
 
 模板里读 `status.loading`，写入只走 `onXxx()` / `offXxx()` / `toggleXxx()`。**`v-model` / `v-model:visible` / `@visible-change` 这类只回传布尔值的入口**，用一个小的 `setXxx(value: boolean)` 把真假翻译成 on/off，不要让组件模板直接给状态赋值。
 
 纯 TS 模块（`hooks/`、`composables`、`stores`）里必须**显式** `import { useVueStatusRef } from 'status-ref/vue'`：Vite 的自动导入只处理 `.vue`，直接跑单测或其它入口时没有这层注入。
 
-边界：播放器状态切片（`player/state/*`）、Pinia 的数据就绪标记、`routeLoading`、`utils/permission` 的配对状态属于**领域状态**，仍用 `ref` 并由各自的具名 setter 收口；这条约定针对组件与 UI composable 的交互开关。
+边界：播放器状态切片（`player/state/*`）、Pinia 的数据就绪标记、`routeLoading`、`utils/permission` 的配对状态属于**领域状态**，仍用 `ref` 并由各自的具名 setter 收口；`utils/dialog`、`utils/drawer` 这类命令式挂载的宿主开关也只有一个，同样用 `ref`。这条约定针对组件与 UI composable 里成组的交互开关。
 
 ### 标签闭合
 

@@ -15,7 +15,7 @@
 
 ### 布尔状态
 
-`useVueStatusRef` 统一承接组件与 UI composable 的开关状态，写入只走 `onXxx()` / `offXxx()` / `toggleXxx()`：
+`useVueStatusRef` 承接组件与 UI composable 里**成组**的开关状态（模板要读、或一个单元里不止一个开关），写入只走 `onXxx()` / `offXxx()` / `toggleXxx()`：
 
 - 详情页：收藏入口之外的日期/状态/类型弹层显隐、简介编辑与折叠、图片管理上传、季面板菜单与吸顶、主季弹层、搜索范围弹层、同步提示展开、同步流程 `started`。
 - 首页：过滤栏收起与左右滚动提示、过滤选项悬停与可展开、拖拽翻面、成员面板、时间轴悬停与拖动（`useTimeAxisSelection` 返回 `status`）。
@@ -26,7 +26,7 @@
 
 **只回传布尔值的入口**（`v-model` / `v-model:visible` / `@visible-change` / `@update:editing`）不直接赋值，统一加一个 `setXxx(value: boolean)` 翻译成 on/off。
 
-**边界**：`player/state/*`、Pinia 数据就绪标记、`routeLoading`、`utils/permission` 的配对状态属于领域状态，保留 `ref` 与各自具名 setter，不改成 status ref。
+**边界**：`player/state/*`、Pinia 数据就绪标记、`routeLoading`、`utils/permission` 的配对状态属于领域状态，保留 `ref` 与各自具名 setter，不改成 status ref。**只有一个布尔、又只在纯 TS 内部用的**（如 `utils/dialog`、`utils/drawer` 的宿主 `visible`）同样保留 `ref`——套状态引用是给模板语义化和成组开关用的，不是所有 `ref(false)` 都要换。
 
 ## 验证
 

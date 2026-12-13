@@ -105,6 +105,15 @@ describe('清理回收目录', () => {
 		expect(await deleteTrash(root, ['a.mp4'])).toEqual({ deleted: 0, freed: 0 });
 	});
 
+	it('显式空数组是一个都不删，不等于清空该根', async () => {
+		const directory = await putTrashFile('a.mp4', 16);
+		await putTrashFile('b.mp4', 32);
+
+		// 调用方的勾选集合被过滤空时会传 `[]`：按缺省处理会把整个根删光
+		expect(await deleteTrash(root, [])).toEqual({ deleted: 0, freed: 0 });
+		expect((await fs.readdir(directory)).sort()).toEqual(['a.mp4', 'b.mp4']);
+	});
+
 	it('不是配置过的库根一律拒绝', async () => {
 		const other = await fs.mkdtemp(path.join(os.tmpdir(), 'anime-trash-other-'));
 		await expect(deleteTrash(other)).rejects.toMatchObject({

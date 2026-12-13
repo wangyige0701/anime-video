@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { isUndefined } from '@wang-yige/utils';
 import { Status } from '~shared/http-status';
 import { TRASH_DIR_NAME } from '~shared/library-dirs';
 import { Common } from '~server/data/common';
@@ -68,7 +69,10 @@ export async function listTrash(): Promise<TrashView> {
 /**
  * 删除回收目录里的文件。
  *
- * `names` 缺省表示清空该根的回收目录（但保留目录本身与隐藏属性）。
+ * `names` **缺省**（`undefined`）表示清空该根（但保留目录本身与隐藏属性）。
+ * 显式传空数组则表示「一个都不删」——两者不能混：调用方的勾选集合被过滤空时会传 `[]`，
+ * 按清空处理等于把整个根的旧片源删光，而参数看起来只是「没有选中项」。
+ *
  * 只删**第一层的普通文件**：链接与子目录一律跳过——回收目录里出现链接时，
  * `unlink` 链接本身不危险，但「一个链接被当成垃圾删掉」会让用户以为文件还在；
  * 子目录多半是用户自己放进去的东西，不该被「清空回收站」连坐。
@@ -79,7 +83,7 @@ export async function deleteTrash(root: string, names?: string[]): Promise<Trash
 	const configured = await Common.getDirectories();
 	const resolved = resolveConfiguredRoot(configured, root);
 	const directory = trashEpisodesDirOf(resolved);
-	const targets = names?.length ? names.map(assertTrashName) : await readTrashNames(directory);
+	const targets = isUndefined(names) ? await readTrashNames(directory) : names.map(assertTrashName);
 	let deleted = 0;
 	let freed = 0;
 	for (const name of targets) {

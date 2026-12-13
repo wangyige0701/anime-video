@@ -96,7 +96,8 @@ export class LibraryController {
 	 * 会让全局请求体解析行为跟着变。文件名由前端 `encodeURIComponent`，批量时按 20 个
 	 * 一批发送（URL 有长度上限）。
 	 *
-	 * `names` 缺省 = 清空该根（目录本身保留）。删除只发生在 `.trash/episodes` 第一层的
+	 * `names` 缺省 = 清空该根（目录本身保留）；显式传空数组 = 一个都不删。
+	 * 删除只发生在 `.trash/episodes` 第一层的
 	 * 普通文件上：路径由服务端拼、文件名必须是纯 basename，链接与子目录一律跳过。
 	 * `localOnly()` 已覆盖 `DELETE /data/**`，手机与只读设备会先被拦下。
 	 */

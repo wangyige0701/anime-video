@@ -1,3 +1,4 @@
+import { useVueStatusRef } from 'status-ref/vue';
 import type { Series as ISeries, SeriesIndexItem, SeriesSummary, SeasonIndexItem } from '~types/videos';
 import { ref, unref } from 'vue';
 import { createPromise, isUndefined, type Fn } from '@wang-yige/utils';

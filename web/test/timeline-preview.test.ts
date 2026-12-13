@@ -52,7 +52,7 @@ describe('useTimelinePreview', () => {
 		const { hook, stop } = setup(getPreviewImage);
 		try {
 			hook.handleHoverTime(10);
-			expect(hook.previewLoading.value).toBe(true);
+			expect(hook.status.previewLoading).toBe(true);
 			// 计时器到点：发出第一张请求
 			vi.advanceTimersByTime(2);
 			await flush();
@@ -60,14 +60,14 @@ describe('useTimelinePreview', () => {
 
 			// 请求还没回来，时间滑到别处：握手时旧实现就在这一步把加载态留在 true
 			hook.handleHoverTime(40);
-			expect(hook.previewLoading.value).toBe(true);
+			expect(hook.status.previewLoading).toBe(true);
 
 			resolveFirst({ src: 'blob:one', previewStartTime: 8, previewEndTime: 12 });
 			await flush();
 			await flush();
 
 			expect(hook.previewSrc.value).toBe('blob:one');
-			expect(hook.previewLoading.value).toBe(false);
+			expect(hook.status.previewLoading).toBe(false);
 		} finally {
 			vi.useRealTimers();
 			stop();
@@ -89,7 +89,7 @@ describe('useTimelinePreview', () => {
 			vi.advanceTimersByTime(2);
 			await flush();
 			expect(getPreviewImage).toHaveBeenCalledTimes(1);
-			expect(hook.previewLoading.value).toBe(false);
+			expect(hook.status.previewLoading).toBe(false);
 		} finally {
 			vi.useRealTimers();
 			stop();
@@ -105,7 +105,7 @@ describe('useTimelinePreview', () => {
 			vi.advanceTimersByTime(2);
 			await flush();
 			await flush();
-			expect(hook.previewLoading.value).toBe(false);
+			expect(hook.status.previewLoading).toBe(false);
 			expect(hook.previewSrc.value).toBeUndefined();
 		} finally {
 			vi.useRealTimers();

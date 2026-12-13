@@ -1,3 +1,4 @@
+import { useVueStatusRef } from 'status-ref/vue';
 import { isUndefined } from '@wang-yige/utils';
 import { onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import type { PlayerPreviewGetter } from '@/player/commands';

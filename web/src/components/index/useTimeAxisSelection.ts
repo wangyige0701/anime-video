@@ -1,3 +1,4 @@
+import { useVueStatusRef } from 'status-ref/vue';
 import type { SeriesDateRange } from '@/utils/seriesQuery';
 import type { AxisMonth } from '@/utils/timeAxis';
 import { rangeFromIndexes, resolveAxisIndex } from '@/utils/timeAxis';

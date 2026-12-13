@@ -8,6 +8,7 @@
  * 4 秒内再点一次才真正执行，超时自动复原。不用弹窗——本地数据的批量清理
  * 打断浏览的代价大于收益。
  */
+import { useVueStatusRef } from 'status-ref/vue';
 import { isUndefined } from '@wang-yige/utils';
 
 /** 确认态自动复原的时间 */

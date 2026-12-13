@@ -721,7 +721,7 @@ describe('图片上传入库', () => {
 		return session;
 	}
 
-	it('落位成 .img/upload-<hash>.png 并写进系列图集', async () => {
+	it('落位成 .img/<hash>.png 并写进系列图集', async () => {
 		const series = await makeSeriesForImage();
 		const session = await uploadImage(await series.id, '封面.png', PNG);
 
@@ -729,7 +729,7 @@ describe('图片上传入库', () => {
 		expect(result.failed).toEqual([]);
 		expect(result.created).toHaveLength(1);
 		const reference = result.created[0]!;
-		expect(reference).toMatch(/^\.img\/upload-[0-9a-f]{16}\.png$/);
+		expect(reference).toMatch(/^\.img\/[0-9a-f]{16}\.png$/);
 
 		const refreshed = await Series.getSeriesById(await series.id);
 		// DTO 的 images 是**绝对路径**（store 里存 `.img/x.png` 引用，读取时拼上系列目录）
@@ -750,7 +750,7 @@ describe('图片上传入库', () => {
 		expect(a.created[0]).toBe(b.created[0]);
 
 		const files = await fs.readdir(path.join(series.getDirectory(), '.img'));
-		expect(files.filter((name) => name.startsWith('upload-'))).toHaveLength(1);
+		expect(files.filter((name) => /^[0-9a-f]{16}\.png$/.test(name))).toHaveLength(1);
 	});
 
 	it('内容不是图片时记 failed 并清掉临时文件', async () => {

@@ -76,7 +76,7 @@ function previewSeason(
 			episodeId,
 			fileName: `${index + 1}.mp4`,
 			position: index + 1,
-			officialSort: index + 1,
+			officialSort: kind === 'unmatched' ? null : index + 1,
 			kind: kind ?? ('main' as const),
 			title,
 			officialTitle: title,
@@ -125,6 +125,7 @@ function snapshotSeason(overrides?: Partial<BangumiCurrentSnapshot['seasons'][nu
 		episodeIds: ['e1', 'e2'],
 		episodeTitles: { e1: '第一话', e2: '第二话' },
 		episodeKinds: { e1: 'main' as const, e2: 'main' as const },
+		episodeNumbers: { e1: 1, e2: 2 },
 		...overrides,
 	};
 }
@@ -241,7 +242,7 @@ describe('buildApplyInput', () => {
 				// 预览里的季默认独立：没有 diff 说明它尚未独立
 				asEntry: true,
 				order: ['e1', 'e2', 'e3'],
-				episodes: [{ episodeId: 'e2', title: '第二话', kind: 'main' }],
+				episodes: [{ episodeId: 'e2', title: '第二话', kind: 'main', episodeNumber: 2 }],
 			},
 		]);
 	});
@@ -255,11 +256,12 @@ describe('buildApplyInput', () => {
 		]);
 		data.seasons[0]!.episodes[0]!.kind = 'special';
 		data.seasons[0]!.episodes[1]!.kind = 'unmatched';
+		data.seasons[0]!.episodes[1]!.officialSort = null;
 		const selection = createSelection(data);
 		selection.seasons[0]!.episodes = { e1: true, e2: true };
 		const input = buildApplyInput(data, selection);
 		expect(input.seasons?.[0]?.episodes).toEqual([
-			{ episodeId: 'e1', title: '第0话', kind: 'special' },
+			{ episodeId: 'e1', title: '第0话', kind: 'special', episodeNumber: 1 },
 			{ episodeId: 'e2', title: '拾遗' },
 		]);
 	});
@@ -436,6 +438,20 @@ describe('diffPreview', () => {
 		expect(diff.seasons[0]!.episodes).toEqual({ e1: true, e2: false });
 	});
 
+	it('标题一致但旧数据没有集数数字时仍同步，已有 18.5 时判为一致', () => {
+		const data = preview([
+			previewSeason('a', [
+				['e1', '第一话'],
+				['e2', '第二话'],
+			]),
+		]);
+		data.seasons[0]!.episodes[1]!.officialSort = 18.5;
+		const old = snapshot({ seasons: [snapshotSeason({ episodeNumbers: {} })] });
+		expect(diffPreview(data, old).seasons[0]!.episodes).toEqual({ e1: false, e2: false });
+		const synced = snapshot({ seasons: [snapshotSeason({ episodeNumbers: { e1: 1, e2: 18.5 } })] });
+		expect(diffPreview(data, synced).seasons[0]!.episodes).toEqual({ e1: true, e2: true });
+	});
+
 	it('未匹配的集不写类型，本地原值不变所以视为一致', () => {
 		const data = preview([
 			previewSeason('a', [
@@ -542,6 +558,7 @@ describe('buildCurrentSnapshot', () => {
 					episodeTitles: { e2: '第二话', e1: '第一话' },
 					images: [],
 					episodeKinds: { e2: 'main', e1: 'special' },
+					episodeNumbers: {},
 				},
 			],
 		});
@@ -632,12 +649,12 @@ describe('describeSelectionSummary', () => {
 
 	it('按季标题、集标题、重排三类拆开计数', () => {
 		expect(describeSelectionSummary({ ...empty, seasons: 3, titles: 3, orders: 1, episodes: 5, total: 9 })).toBe(
-			'将写入 9 项：季标题 3 · 集标题 5 · 重排 1 季',
+			'将写入 9 项：季标题 3 · 集资料 5 · 重排 1 季',
 		);
 	});
 
 	it('只有集标题时不出现空类别', () => {
-		expect(describeSelectionSummary({ ...empty, seasons: 1, episodes: 3, total: 3 })).toBe('将写入 3 项：集标题 3');
+		expect(describeSelectionSummary({ ...empty, seasons: 1, episodes: 3, total: 3 })).toBe('将写入 3 项：集资料 3');
 	});
 
 	it('只勾重排时也能看出重排了几季', () => {

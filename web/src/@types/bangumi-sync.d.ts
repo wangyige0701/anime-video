@@ -67,7 +67,7 @@ export interface BangumiSearchProgressEvent {
 	progress: BangumiSearchProgress | null;
 }
 
-/** 预览里的一集：`position` 是落库位置，`officialSort` 仅用于核对 */
+/** 预览里的一集：`position` 是落库位置，`officialSort` 可同步为独立集数数字 */
 export interface BangumiPreviewEpisode {
 	episodeId: string;
 	fileName: string;
@@ -196,6 +196,8 @@ export interface BangumiApplyInput {
 			title: string;
 			/** 缺省表示不改集类型；未匹配到官方剧集的集不带该字段 */
 			kind?: 'main' | 'special';
+			/** Bangumi 的 sort，可为 0 或小数；缺省表示不改 */
+			episodeNumber?: number;
 		}>;
 	}>;
 }

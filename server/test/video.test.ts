@@ -442,6 +442,7 @@ describe('Video Data Config', () => {
 			expect(Object.keys(episodeDetail)).toEqual([
 				'id',
 				'sort',
+				'episodeNumber',
 				'path',
 				'extension',
 				'title',
@@ -470,6 +471,7 @@ describe('Video Data Config', () => {
 			expect(Object.keys(seasonDetail.episodes[0]!)).toEqual([
 				'id',
 				'sort',
+				'episodeNumber',
 				'path',
 				'extension',
 				'title',
@@ -566,6 +568,26 @@ describe('Video Data Config', () => {
 			expect(await episode1.sort).toBe(1);
 			expect(await episode2.sort).toBe(2);
 			expect(await episode3.sort).toBe(3);
+			// 新集数插入旧顺序；旧数据先固化原来的展示数字，避免插入后显示成新位置。
+			await season.updateEpisodeNumbers(new Map([[await episode3.id, 1.5]]));
+			expect(await Promise.all((await season.episodes).map((item) => item.id))).toEqual([
+				await episode1.id,
+				await episode3.id,
+				await episode2.id,
+			]);
+			expect(await episode1.episodeNumber).toBe(1);
+			expect(await episode2.episodeNumber).toBe(2);
+			expect(await episode3.episodeNumber).toBe(1.5);
+			await series.waitDataSave();
+			const numberedData = await getJsonFIle();
+			const numberedSeason = numberedData[0].seasons.find((item: any) => item.id === expectSeasonId);
+			const thirdEpisodeId = await episode3.id;
+			expect(numberedSeason?.episodes.find((item: any) => item.id === thirdEpisodeId)?.episodeNumber).toBe(1.5);
+			await expect(season.updateEpisodeNumbers(new Map([[await episode3.id, -0.5]]))).rejects.toThrow(/无效/);
+			await expect(season.updateEpisodeNumbers(new Map([['unknown', 5]]))).rejects.toThrow(/不属于/);
+			await season.updateEpisodeNumbers(new Map([[await episode3.id, null]]));
+			expect(await episode3.episodeNumber).toBeUndefined();
+			await season.rewriteEpisodeOrder([await episode1.id, await episode2.id, await episode3.id]);
 			// 测试文件内容更新
 			await episode.updateTitle('测试1');
 			await series.waitDataSave();

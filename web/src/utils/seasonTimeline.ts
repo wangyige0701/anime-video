@@ -55,7 +55,7 @@ export function buildSeasonRows(episodes: readonly Episode[], slots: readonly Se
 	const numbered: Array<{ row: SeasonRow; number: number; order: number }> = [];
 	const rest: SeasonRow[] = [];
 	episodes.forEach((episode, index) => {
-		const number = parseEpisodeNumber(fileNameOf(episode.path));
+		const number = episode.episodeNumber ?? parseEpisodeNumber(fileNameOf(episode.path));
 		if (isUndefined(number)) {
 			rest.push({ kind: 'episode', episode });
 			return;

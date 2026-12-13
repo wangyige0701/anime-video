@@ -162,6 +162,33 @@ describe('单季预览', () => {
 		]);
 	});
 
+	it('官方 sort 为 18.5 时预览插在旧排序 18 与 19 之间', () => {
+		const input = localSeason(['18.mp4', '19.mp4', 'EXTRA.mp4']);
+		const decimalOfficial = collectOfficialEpisodes([
+			{
+				subjectId: 222,
+				partIndex: 0,
+				episodes: [
+					episode({ id: 18, sort: 18, name_cn: '第18话' }),
+					episode({ id: 19, sort: 19, name_cn: '第19话' }),
+					episode({ id: 20, sort: 18.5, name_cn: '第18.5话' }),
+				],
+			},
+		]);
+		const bySort = new Map(decimalOfficial.map((item) => [item.sort, item]));
+		const aiMap = new Map([
+			['18.mp4', bySort.get(18)!],
+			['19.mp4', bySort.get(19)!],
+			['EXTRA.mp4', bySort.get(18.5)!],
+		]);
+		const preview = buildSeasonPreview(input, decimalOfficial, aiMap);
+		expect(preview.episodes.map((item) => [item.fileName, item.officialSort])).toEqual([
+			['18.mp4', 18],
+			['EXTRA.mp4', 18.5],
+			['19.mp4', 19],
+		]);
+	});
+
 	it('规则失败且没有 AI 结果时标记为待人工确认', () => {
 		const preview = buildSeasonPreview(localSeason(['01.mp4', 'EXTRA.mp4']), official);
 		expect(preview.alignment).toBe('partial');

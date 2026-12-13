@@ -43,6 +43,11 @@ export function updateEpisodeSort(episodeId: string, sort: number) {
 	);
 }
 
+/** 设置集数数字；null 清空并回退到当前排序，返回更新后的季内剧集。 */
+export function updateEpisodeNumber(episodeId: string, episodeNumber: number | null) {
+	return API.put<any, Episode[]>(`${ServerRoot.DATA}/episode/${episodeId}/number`, { episodeNumber });
+}
+
 /** 更新集标题；空字符串表示恢复默认标题（文件名去扩展名），返回值为实际标题 */
 export function updateEpisodeTitle(episodeId: string, title: string) {
 	return API.put<any, string>(

@@ -108,6 +108,8 @@ export interface BangumiCurrentSnapshot {
 		episodeTitles: Record<string, string>;
 		/** episodeId → 当前集类型；同步会把类型一起写入，比对时必须带上 */
 		episodeKinds: Record<string, EpisodeKind>;
+		/** episodeId → 已保存的独立集数数字；缺省表示旧数据仍使用 sort */
+		episodeNumbers?: Record<string, number | undefined>;
 		/** 当前季图集（有序引用） */
 		images: string[];
 	}>;
@@ -155,7 +157,7 @@ export interface BangumiSnapshotSource {
 		subjectIds?: number[];
 		/** 季图集（`.img/x.jpg` 引用）；旧调用方不传按空处理 */
 		images?: string[];
-		episodes: Array<{ id: string; title: string; kind: EpisodeKind }>;
+		episodes: Array<{ id: string; title: string; kind: EpisodeKind; episodeNumber?: number }>;
 	}>;
 }
 
@@ -210,6 +212,11 @@ export function buildCurrentSnapshot(
 			episodeIds: season.episodes.map((episode) => episode.id),
 			episodeTitles: Object.fromEntries(season.episodes.map((episode) => [episode.id, episode.title])),
 			episodeKinds: Object.fromEntries(season.episodes.map((episode) => [episode.id, episode.kind])),
+			episodeNumbers: Object.fromEntries(
+				season.episodes
+					.filter((episode) => !isUndefined(episode.episodeNumber))
+					.map((episode) => [episode.id, episode.episodeNumber]),
+			),
 			images: [...(season.images ?? [])],
 		})),
 	};
@@ -338,7 +345,9 @@ export function diffPreview(preview: BangumiPreviewResult, current: BangumiCurre
 						episode.episodeId,
 						!!episode.title.trim() &&
 							sameText(episode.title, local?.episodeTitles[episode.episodeId] ?? '') &&
-							sameEpisodeKind(episode.kind, local?.episodeKinds[episode.episodeId]),
+							sameEpisodeKind(episode.kind, local?.episodeKinds[episode.episodeId]) &&
+							(episode.officialSort === null ||
+								episode.officialSort === local?.episodeNumbers?.[episode.episodeId]),
 					]),
 				),
 			};
@@ -441,6 +450,7 @@ export function buildApplyInput(preview: BangumiPreviewResult, selection: Bangum
 				...(episode.kind === 'unmatched'
 					? {}
 					: { kind: episode.kind === 'special' ? ('special' as const) : ('main' as const) }),
+				...(episode.officialSort === null ? {} : { episodeNumber: episode.officialSort }),
 			}));
 		if (episodes.length) {
 			item.episodes = episodes;
@@ -512,7 +522,7 @@ export function describeSelectionSummary(summary: BangumiSelectionSummary) {
 		summary.titles ? `季标题 ${summary.titles}` : '',
 		summary.profiles ? `季资料 ${summary.profiles}` : '',
 		summary.entries ? `独立展示 ${summary.entries} 季` : '',
-		summary.episodes ? `集标题 ${summary.episodes}` : '',
+		summary.episodes ? `集资料 ${summary.episodes}` : '',
 		summary.orders ? `重排 ${summary.orders} 季` : '',
 		summary.images ? `图片 ${summary.images} 张` : '',
 	].filter(Boolean);

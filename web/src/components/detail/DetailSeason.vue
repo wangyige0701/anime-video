@@ -100,7 +100,36 @@
 						>
 							<Rank />
 						</el-icon>
-						第 {{ index + 1 }} 集
+						<template v-if="row.kind === 'episode' && editingNumberId === row.episode.id">
+							<el-input
+								v-model="numberDraft"
+								class="number-input"
+								size="small"
+								@click.stop
+								@keydown.enter.prevent="saveEpisodeNumber(row.episode)"
+								@keydown.esc.prevent="cancelNumberEdit"
+							/>
+							<el-button size="small" text @click.stop="saveEpisodeNumber(row.episode)">保存</el-button>
+							<el-button size="small" text @click.stop="cancelNumberEdit">取消</el-button>
+						</template>
+						<el-tooltip
+							v-else-if="row.kind === 'episode' && editable"
+							content="编辑集数数字，清空则按排序显示"
+							:show-after="300"
+							:hide-after="0"
+							:enterable="false"
+						>
+							<button class="number-button" type="button" @click.stop="beginNumberEdit(row.episode)">
+								第 {{ row.episode.episodeNumber ?? row.episode.sort }} 集
+							</button>
+						</el-tooltip>
+						<span v-else
+							>第
+							{{
+								row.kind === 'slot' ? row.slot.number : (row.episode.episodeNumber ?? row.episode.sort)
+							}}
+							集</span
+						>
 						<!--
 							空集占位：Bangumi 里存在、本地还没有文件的集。
 							「待补」是状态而不是按钮：可点的只有右侧添加与删除。
@@ -239,6 +268,7 @@
 
 <script setup lang="ts">
 import { isUndefined } from '@wang-yige/utils';
+import { updateEpisodeNumber as saveEpisodeNumberRequest } from '@/api/episode';
 import type { SeasonSlot } from '~types/videos';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
@@ -617,6 +647,8 @@ const episodesRef = useTemplateRef('episodesRef');
  * shallowRef 只跟踪数组引用，元素保持原始实例。
  */
 const episodes = shallowRef<Episode[]>([]);
+const editingNumberId = ref('');
+const numberDraft = ref('');
 /** 拖拽前的顺序快照，仅在提交失败时用于恢复 */
 let orderSnapshot: Episode[] = [];
 
@@ -668,6 +700,47 @@ async function updateEpisodeTitle(episode: Episode, value: string) {
 		return;
 	}
 	await episode.updateTitle(title);
+}
+
+function beginNumberEdit(episode: Episode) {
+	editingNumberId.value = episode.id;
+	numberDraft.value = String(episode.episodeNumber ?? episode.sort);
+}
+
+function cancelNumberEdit() {
+	editingNumberId.value = '';
+}
+
+async function saveEpisodeNumber(episode: Episode) {
+	if (status.sorting) {
+		return;
+	}
+	const value = numberDraft.value.trim();
+	const number = value ? Number(value) : null;
+	if (number !== null && (!/^\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(number))) {
+		ElMessage.warning('集数数字需为 0 或正数，可填写小数；清空则使用排序位置');
+		return;
+	}
+	if (number === (episode.episodeNumber ?? null)) {
+		cancelNumberEdit();
+		return;
+	}
+	status.onSorting();
+	try {
+		const result = await saveEpisodeNumberRequest(episode.id, number);
+		const current = new Map(episodes.value.map((item) => [item.id, item]));
+		const ordered = result.map((item) => {
+			const local = current.get(item.id)!;
+			local.syncNumberAndSort(item);
+			return local;
+		});
+		props.season.setEpisodes(ordered);
+		cancelNumberEdit();
+	} catch (error) {
+		ElMessage.warning(error instanceof Error ? error.message : '集数数字保存失败');
+	} finally {
+		status.offSorting();
+	}
 }
 
 /**
@@ -933,6 +1006,23 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		align-items: center;
 		gap: 5px;
 		width: 100%;
+	}
+
+	.number-button {
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+
+	.number-button:hover {
+		text-decoration: underline;
+	}
+
+	.number-input {
+		width: 75px;
 	}
 
 	/**

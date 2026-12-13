@@ -6,6 +6,7 @@ import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
 import {
 	episodeKindSchema,
+	episodeNumberSchema,
 	episodeReplaceLocalSchema,
 	episodeSortSchema,
 	episodeTitleSchema,
@@ -38,6 +39,18 @@ export class EpisodeController {
 		await episode.waitDataSave();
 		ctx.log.info({ event: 'episode.sort.updated', episodeId, sort }, 'Episode sort updated');
 		return ctx.Success();
+	}
+
+	@HttpMethod.Put('/episode/:episodeId/number')
+	@Validate(() => episodeNumberSchema)
+	public async updateEpisodeNumber(@Context() ctx: Koa.Context, @Inject('episodeId') episodeId: string) {
+		const { episodeNumber } = ctx.request.body as { episodeNumber: number | null };
+		const episode = await Series.getEpisodeById(episodeId);
+		const season = episode.getSeason();
+		const ordered = await season.updateEpisodeNumbers(new Map([[episodeId, episodeNumber]]));
+		await episode.waitDataSave();
+		ctx.log.info({ event: 'episode.number.updated', episodeId, episodeNumber }, 'Episode number updated');
+		return ctx.Success(await Promise.all(ordered.map((item) => item.getValue())));
 	}
 
 	@HttpMethod.Put('/episode/:episodeId/title')

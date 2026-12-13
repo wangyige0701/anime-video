@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { episodeSortSchema, episodeTitleSchema } from '~server/src/schema/episode-fields';
+import { episodeNumberSchema, episodeSortSchema, episodeTitleSchema } from '~server/src/schema/episode-fields';
 
 describe('集字段写入参数', () => {
 	it('标题去首尾空白后原样保留', () => {
@@ -23,5 +23,14 @@ describe('集字段写入参数', () => {
 		expect(episodeSortSchema.safeParse({ sort: 0 }).success).toBe(false);
 		expect(episodeSortSchema.safeParse({ sort: 2.5 }).success).toBe(false);
 		expect(episodeSortSchema.safeParse({ sort: '2' }).success).toBe(false);
+	});
+
+	it('集数数字接受 0、小数和清空，拒绝负数、无穷大与缺失字段', () => {
+		expect(episodeNumberSchema.safeParse({ episodeNumber: 0 }).success).toBe(true);
+		expect(episodeNumberSchema.safeParse({ episodeNumber: 18.5 }).success).toBe(true);
+		expect(episodeNumberSchema.safeParse({ episodeNumber: null }).success).toBe(true);
+		expect(episodeNumberSchema.safeParse({ episodeNumber: -0.5 }).success).toBe(false);
+		expect(episodeNumberSchema.safeParse({ episodeNumber: Infinity }).success).toBe(false);
+		expect(episodeNumberSchema.safeParse({}).success).toBe(false);
 	});
 });

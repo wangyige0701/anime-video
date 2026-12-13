@@ -15,7 +15,16 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 	protected static cache: Map<string, Episode> = new Map();
 
 	/** 对外 DTO 字段，顺序与 `getValue()` 的键顺序一致 */
-	private static readonly VALUE_FIELDS = ['id', 'sort', 'path', 'extension', 'title', 'kind', 'sourceId'] as const;
+	private static readonly VALUE_FIELDS = [
+		'id',
+		'sort',
+		'episodeNumber',
+		'path',
+		'extension',
+		'title',
+		'kind',
+		'sourceId',
+	] as const;
 
 	public static async clearCache() {
 		this.cache.clear();
@@ -170,6 +179,10 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		return this.field('sort');
 	}
 
+	public get episodeNumber() {
+		return this.field('episodeNumber');
+	}
+
 	public get path() {
 		return this.field('path');
 	}
@@ -204,6 +217,11 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 	 */
 	public async rewriteSort(sort: number) {
 		await this.write('sort', sort);
+	}
+
+	/** 集数数字与位置排序分开保存；清空后回退到 sort。 */
+	public async rewriteEpisodeNumber(number: number | undefined) {
+		await this.write('episodeNumber', number);
 	}
 
 	/** 更新集标题；空标题（含纯空白）恢复默认标题，即文件名去掉扩展名 */
@@ -264,6 +282,12 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		const config = configs.find((config) => config.id === id)!;
 		config.id = id;
 		config.sort = config.sort || sort;
+		config.episodeNumber =
+			typeof config.episodeNumber === 'number' &&
+			Number.isFinite(config.episodeNumber) &&
+			config.episodeNumber >= 0
+				? config.episodeNumber
+				: void 0;
 		config.path = baseName;
 		config.extension = extension;
 		config.title = config.title || fileName;

@@ -4,8 +4,8 @@ import type { Episode } from '@/data/episode';
 import { buildSeasonRows, fileNameOf, slotTitleOf } from '@/utils/seasonTimeline';
 
 /** 只用到 id 与 path 两个字段，其余交给类型断言 */
-function episode(id: string, fileName: string) {
-	return { id, path: `C:/library/系列/第 1 季/${fileName}`, title: fileName } as unknown as Episode;
+function episode(id: string, fileName: string, episodeNumber?: number) {
+	return { id, path: `C:/library/系列/第 1 季/${fileName}`, title: fileName, episodeNumber } as unknown as Episode;
 }
 
 function slot(number: number, title = '') {
@@ -27,6 +27,14 @@ describe('季内行合并', () => {
 			[slot(3, '第三集'), slot(4, '第四集')],
 		);
 		expect(summarize(rows)).toEqual(['e1', 'e2', 'slot:3', 'slot:4', 'e5']);
+	});
+
+	it('已保存的小数集号优先于文件名，插在占位与整数集之间', () => {
+		const rows = buildSeasonRows(
+			[episode('e1', '第 01 集.mp4'), episode('e19', '特别篇.mp4', 18.5), episode('e20', '第 20 集.mp4')],
+			[slot(18), slot(19)],
+		);
+		expect(summarize(rows)).toEqual(['e1', 'slot:18', 'e19', 'slot:19', 'e20']);
 	});
 
 	it('同一集号既有文件又有占位时文件在前（文件是事实，占位只是预期）', () => {

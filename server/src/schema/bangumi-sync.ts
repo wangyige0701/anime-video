@@ -83,6 +83,8 @@ const seasonApplyShape = {
 				title: z.string().trim().min(1).max(300),
 				// 缺省表示不改集类型；只有正片与特别篇两种
 				kind: z.enum(['main', 'special']).optional(),
+				/** Bangumi 的 sort，可为 0 或小数；缺省表示不改集数数字 */
+				episodeNumber: z.number().finite().min(0).optional(),
 			}),
 		)
 		.optional(),

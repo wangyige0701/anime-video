@@ -251,7 +251,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 
 内存数组必须与 `sort` 保持同序，`getAllSeasons()` / `getAllEpisodes()` 只在初始化时排序一次；排序后不重排数组会导致 `GET` 返回旧顺序，并使后续拖拽算出的目标位置与当前顺序错位。不要绕过父级队列单独改一个 `sort`，否则会产生重复或空缺位置。
 
-内部 `sort` 是 **1..N 的连续顺序号**，不承载「第几集」的语义。外部数据源（Bangumi 同步、导入清单）给出的集号不能直接写进 `sort`：`Season.rewriteEpisodeOrder(ids)` 接收按最终顺序排列的集 id，内部按 `1..n` 重编号并原地重排数组，未列出的集追加在末尾；传入不属于本季或重复的 id 会在写入前整次抛错。需要「整体覆盖顺序」时用它，不要循环调用 `updateSort`——位置语义会互相覆盖并产生中间态。
+内部 `sort` 是 **1..N 的连续顺序号**，不承载「第几集」的语义。独立的 `episodeNumber?` 保存可为小数的集号；未设置时以当前 `sort` 显示，设置新数字由 `Season.updateEpisodeNumbers()` 在排序队列里插入现有顺序，必要时先固化旧集原有展示数字。`PUT /episode/:episodeId/number` 接受非负有限数字或 `null`（清空），返回整季剧集 DTO。整体覆盖顺序使用 `Season.rewriteEpisodeOrder(ids)`，它按 `1..n` 重编号并原地重排数组，未列出的集追加在末尾；传入不属于本季或重复的 id 会在写入前整次抛错。不要循环调用 `updateSort`。
 
 ### 合并关系（mergedIds）
 

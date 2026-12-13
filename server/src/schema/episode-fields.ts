@@ -14,6 +14,11 @@ export const episodeSortSchema = z.object({
 	sort: z.number().int().min(1, '排序必须从 1 开始'),
 });
 
+/** null 清空独立集数数字，回退到当前排序；0 与小数都是合法集号。 */
+export const episodeNumberSchema = z.object({
+	episodeNumber: z.number().finite().min(0).nullable(),
+});
+
 /** 集类型只有正片与特别篇两种；缺省值由数据层补 `main`，接口不接受空值 */
 export const episodeKindSchema = z.object({
 	kind: z.enum(['main', 'special']),

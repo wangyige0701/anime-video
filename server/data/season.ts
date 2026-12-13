@@ -11,6 +11,7 @@ import type { Series } from './series';
 import { notifyMainSeasonHolders } from './main-season-hold';
 import { isDirectory, isFileExist } from '~server/src/utils/fs';
 import { Episode } from './episode';
+import { insertEpisodeNumbers } from './episode-number-order';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
 
 type SeasonValue = Omit<ISeason, 'episodes'>;
@@ -527,6 +528,59 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 			() => {},
 		);
 		return await task;
+	}
+
+	/** 写入集数数字，并把新设置数字的集插进当前顺序；与拖拽共用排序队列。 */
+	public async updateEpisodeNumbers(updates: Map<string, number | null>) {
+		const task = this.episodeSortQueue.then(() => this.doUpdateEpisodeNumbers(updates));
+		this.episodeSortQueue = task.then(
+			() => {},
+			() => {},
+		);
+		return await task;
+	}
+
+	private async doUpdateEpisodeNumbers(updates: Map<string, number | null>): Promise<Episode[]> {
+		const episodes = await this.episodes;
+		const entries = await Promise.all(
+			episodes.map(async (episode) => ({
+				episode,
+				id: await episode.id,
+				sort: await episode.sort,
+				episodeNumber: await episode.episodeNumber,
+			})),
+		);
+		const byId = new Map(entries.map((entry) => [entry.id, entry]));
+		for (const [id, number] of updates) {
+			if (!byId.has(id)) {
+				throw new Error(`集 ${id} 不属于季 ${this.seasonName}`);
+			}
+			if (number !== null && (!Number.isFinite(number) || number < 0)) {
+				throw new Error(`集 ${id} 的集数数字无效`);
+			}
+		}
+		const numbers = new Map([...updates].filter((entry): entry is [string, number] => entry[1] !== null));
+		const ids = insertEpisodeNumbers(entries, numbers);
+		const current = [...entries].sort((a, b) => a.sort - b.sort).map((entry) => entry.id);
+		const moved = ids.some((id, index) => id !== current[index]);
+		// 旧集没有独立集数时，先记住修改前的位置。否则插入 2.5 后原第 3 集会显示成第 4 集。
+		if (moved) {
+			for (const entry of entries) {
+				if (isUndefined(entry.episodeNumber) && !updates.has(entry.id)) {
+					await entry.episode.rewriteEpisodeNumber(entry.sort);
+				}
+			}
+		}
+		for (const [id, number] of updates) {
+			await byId.get(id)!.episode.rewriteEpisodeNumber(number === null ? void 0 : number);
+		}
+		if (moved) {
+			for (let index = 0; index < ids.length; index++) {
+				await byId.get(ids[index]!)!.episode.rewriteSort(index + 1);
+			}
+			episodes.splice(0, episodes.length, ...ids.map((id) => byId.get(id)!.episode));
+		}
+		return episodes;
 	}
 
 	/**

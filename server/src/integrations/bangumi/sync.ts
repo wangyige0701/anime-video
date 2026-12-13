@@ -21,6 +21,7 @@ import {
 import type { Series } from '~server/data/series';
 import type { Season, SeasonProfilePatch, SeasonSlotInput } from '~server/data/season';
 import type { Episode } from '~server/data/episode';
+import { insertEpisodeNumbers } from '~server/data/episode-number-order';
 import { seriesTypes } from '~shared/series-types';
 import { isWritableSeriesStatus } from '~shared/series-status';
 import { ApiError } from '~server/src/error';
@@ -63,7 +64,7 @@ export interface LocalSeasonInput {
 	path: string;
 	/** 当前季标题，预览里作为「修改前」展示 */
 	title: string;
-	episodes: Array<{ id: string; fileName: string }>;
+	episodes: Array<{ id: string; fileName: string; sort?: number; episodeNumber?: number }>;
 }
 
 /** 季与条目的确认结果 */
@@ -100,7 +101,7 @@ export interface PreviewEpisode {
 	fileName: string;
 	/** 落库位置，从 1 开始 */
 	position: number;
-	/** 官方播出序号，仅用于核对 */
+	/** 官方播出序号；勾选该集后写为独立集数数字 */
 	officialSort: number | null;
 	kind: 'main' | 'special' | 'unmatched';
 	/** 写入的标题；未匹配时为文件名去扩展名；合并集为 AI 合并后的标题 */
@@ -240,7 +241,7 @@ export interface ApplyInput {
 		/** 该季图集（有序）；提供即覆盖，空数组表示解绑 */
 		images?: string[];
 		order?: string[];
-		episodes?: Array<{ episodeId: string; title: string; kind?: EpisodeKind }>;
+		episodes?: Array<{ episodeId: string; title: string; kind?: EpisodeKind; episodeNumber?: number }>;
 	}>;
 }
 
@@ -336,6 +337,8 @@ export async function readSeasonInput(season: Season): Promise<LocalSeasonInput>
 			(await season.episodes).map(async (episode) => ({
 				id: await episode.id,
 				fileName: episode.getEpisodeName(),
+				sort: await episode.sort,
+				episodeNumber: await episode.episodeNumber,
 			})),
 		),
 	};
@@ -499,10 +502,29 @@ export function buildSeasonPreview(
 			coveredTitles: merged ? coveredTitles : [],
 		};
 	});
+	const numberUpdates = new Map(
+		episodes
+			.filter((episode) => episode.officialSort !== null)
+			.map((episode) => [episode.episodeId, episode.officialSort!] as const),
+	);
+	const positionById = new Map(
+		insertEpisodeNumbers(
+			season.episodes.map((episode, index) => ({
+				id: episode.id,
+				sort: episode.sort ?? index + 1,
+				episodeNumber: episode.episodeNumber,
+			})),
+			numberUpdates,
+		).map((id, index) => [id, index] as const),
+	);
+	episodes.sort((a, b) => positionById.get(a.episodeId)! - positionById.get(b.episodeId)!);
+	episodes.forEach((episode, index) => {
+		episode.position = index + 1;
+	});
 
 	if (episodes.some((episode) => episode.kind === 'unmatched')) {
 		alignment = 'partial';
-		warnings.push('存在未对应到官方剧集的文件，已排在末尾并保留原文件名，请手动确认');
+		warnings.push('存在未对应到官方剧集的文件，已保留原排序和文件名，请手动确认');
 	}
 
 	// missing 按最终采用的对应关系重算：AI 生效时规则结论已作废，不能沿用它的 missing
@@ -1401,6 +1423,7 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		}
 		if (item.episodes?.length) {
 			const episodeById = new Map<string, Episode>();
+			const numberUpdates = new Map<string, number>();
 			for (const episode of await season.episodes) {
 				episodeById.set(await episode.id, episode);
 			}
@@ -1411,6 +1434,12 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 				if (entry.kind) {
 					await episode.updateKind(entry.kind);
 				}
+				if (!isUndefined(entry.episodeNumber)) {
+					numberUpdates.set(entry.episodeId, entry.episodeNumber);
+				}
+			}
+			if (numberUpdates.size) {
+				await season.updateEpisodeNumbers(numberUpdates);
 			}
 		}
 		if (item.order?.length) {

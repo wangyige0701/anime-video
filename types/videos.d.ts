@@ -354,6 +354,8 @@ export interface Episode {
 	 * 集排序, 从 1 开始
 	 */
 	sort: number;
+	/** 官方或手动设置的集数数字，可为 0 或小数；缺省时显示排序位置 */
+	episodeNumber?: number;
 	/**
 	 * 集文件路径，存储时只存储文件名（包含扩展名），解析时会手动拼接完整路径
 	 */

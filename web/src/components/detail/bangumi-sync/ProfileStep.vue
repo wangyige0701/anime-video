@@ -29,12 +29,12 @@
 					/>
 					<div v-if="seriesTitleChanged || props.seriesTitleSuggestions?.length" class="suggest">
 						<span v-if="props.seriesTitleSuggestions?.length" class="suggest-label">用条目名</span>
+						<!-- 长标题不截断、也不挂 title：按钮自己换行显示全名 -->
 						<button
 							v-for="suggestion in props.seriesTitleSuggestions"
 							:key="suggestion"
 							type="button"
 							class="suggest-item"
-							:title="suggestion"
 							@click="onSeriesTitleChange(suggestion)"
 						>
 							{{ suggestion }}
@@ -44,7 +44,6 @@
 							v-if="seriesTitleChanged"
 							type="button"
 							class="suggest-item reset"
-							:title="`恢复为「${props.seriesTitleInitial || '默认标题'}」`"
 							@click="restoreTitle"
 						>
 							恢复原标题
@@ -409,7 +408,7 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 	transition: background-color 0.15s ease;
 
 	& + .row {
-		margin-top: 2px;
+		margin-top: 6px;
 	}
 
 	&:hover {
@@ -503,8 +502,8 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 /**
  * 系列标题行：输入框 + 「用条目名」候选。
  *
- * 输入框占满 body 列：标题常常很长，这里不做截断；候选做成小胶囊，长标题用省略号，
- * 悬停看全名——它们只是快捷填入，不承担展示完整标题的职责。
+ * 输入框占满 body 列：标题常常很长，这里不做截断。候选是长标题时**自己换行**显示全名，
+ * 不再用省略号 + title：悬停提示在这种确认页里只是多一步，读全名才是重点。
  */
 .title-body {
 	flex-direction: column;
@@ -532,17 +531,18 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 
 .suggest-item {
 	max-width: 22em;
-	padding: 0 8px;
+	padding: 3px 8px;
 	border: 0;
 	border-radius: 4px;
 	// 弱底胶囊：与「共 N 张」同档，不抢输入框的注意力
 	background-color: rgba(255, 255, 255, 0.06);
 	color: map.get(token.$theme, 'l-8');
 	font-size: 0.75rem;
-	line-height: 22px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	line-height: 1.5;
+	text-align: left;
+	// 超过最大宽度就换行，不截断、不加 title
+	white-space: normal;
+	overflow-wrap: anywhere;
 	cursor: pointer;
 	transition: background-color 0.15s ease;
 
@@ -566,8 +566,9 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 /**
  * 主季单选：候选通常 1–3 个，标签是季标题（可能很长）。
  *
- * 允许换行，长标题不挤成一行；`el-radio` 默认 32px 高，这里收到 22px，
- * 与标题行的输入框、资料行的小字保持同一档视觉密度。
+ * 长标题**换行显示全名**，不截断、不加 title：这是确认「资料取哪一季」的地方，
+ * 两季标题只差一个「第二季」时，截断后根本分不出谁是谁。
+ * `el-radio` 默认 `white-space: nowrap` + 32px 高，这里放开换行并把勾选圈对齐首行。
  */
 .main-season-body {
 	flex-wrap: wrap;
@@ -581,8 +582,17 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 	}
 
 	.el-radio {
-		height: 22px;
+		height: auto;
+		min-height: 22px;
 		margin-right: 0;
+		align-items: flex-start;
+		white-space: normal;
+		line-height: 1.5;
+	}
+
+	// 勾选圈按首行文字定位：多行标题时居中会飘到两行中间
+	:deep(.el-radio__input) {
+		margin-top: 2px;
 	}
 
 	/**
@@ -596,6 +606,9 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 	 * 等级高的色阶（l-8 / l-9）紫调会被稀释到接近白，正是要避开的。
 	 */
 	:deep(.el-radio__label) {
+		// 长标题换行显示全名，不截断
+		white-space: normal;
+		overflow-wrap: anywhere;
 		color: map.get(token.$theme, 'l-5');
 	}
 
@@ -613,19 +626,15 @@ function onEntryChange(index: number, value: CheckboxValueType) {
  */
 .image-row {
 	align-items: center;
-	// 与下面第一行资料留一点缝：图片行的内容更高，贴太紧会让人觉得「标题」是它的附属
-	margin-bottom: 4px;
 }
 
 /**
- * 大行与小行之间要留出比 2px 更明显的间距。
+ * 行间距统一为 6px（见 `.row + .row`）。
  *
- * `.row + .row` 的 2px 是给小资料行用的；标题行（含输入框）与封面行（缩略图）都更高，
- * 2px 在深色底上几乎看不见，两行 hover 高亮会连成一块，看着像同一行被切了一刀。
+ * 标题行（含输入框）与封面行（缩略图）比普通资料行更高，早先用过「资料行 2px、
+ * 图片行 6px」的两档；但三块 hover 高亮面板上下相接时，2px 的缝几乎看不见，
+ * 两行会连成一块，而且与图片行那道缝一窄一宽显得不齐。现在一律 6px。
  */
-.row + .image-row {
-	margin-top: 6px;
-}
 
 .row-check {
 	width: 16px;

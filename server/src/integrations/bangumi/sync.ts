@@ -534,6 +534,70 @@ export function normalizeCandidates(rows: BangumiSubjectSummary[]): MatchCandida
 	return result.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.id - b.id);
 }
 
+/** 文本归一化：只用于相关度打分，不参与任何落库判断 */
+function normalizeForMatch(value: string) {
+	return value
+		.toLowerCase()
+		.replace(/[\s\p{P}\p{S}]/gu, '')
+		.trim();
+}
+
+/**
+ * 送给模型的候选上限。
+ *
+ * 单关键词时永远够用：一个关键词最多取回「页大小 × 页数」条，去重后只会更少，
+ * 因此正常路径一条都不裁，提示词与加多关键词之前逐字一致。
+ *
+ * 多关键词时上限不跟着翻倍：候选是**并集**，三个词就是三倍体积，而模型要挑的仍是
+ * 同一批季。超出上限的部分按「标题与关键词的相关度」排序后截断，同分保持原有日期顺序；
+ * 被截掉的候选仍然留在界面下拉里，用户可手动选——不裁界面，只裁提示词。
+ *
+ * @param keywords 本次实际搜过的关键词（主系列标题在前，成员标题与自义词在后）
+ * @param pages 每个关键词翻了几页，用来算「单关键词预算」
+ */
+export function limitPromptCandidates(
+	candidates: MatchCandidate[],
+	keywords: string[],
+	pages: number,
+): { candidates: MatchCandidate[]; dropped: number } {
+	// 先按 id 去重：多关键词命中同一条目是常态，重复项进提示词只是白付 token
+	const seen = new Set<number>();
+	const unique = candidates.filter((candidate) => {
+		if (seen.has(candidate.id)) {
+			return false;
+		}
+		seen.add(candidate.id);
+		return true;
+	});
+	const limit = BANGUMI_SEARCH_PAGE_SIZE * normalizeBangumiSearchPages(pages);
+	if (unique.length <= limit) {
+		return { candidates: unique, dropped: 0 };
+	}
+	const needles = [...new Set(keywords.map(normalizeForMatch).filter(Boolean))];
+	const scored = unique.map((candidate, index) => {
+		const names = [normalizeForMatch(candidate.name), normalizeForMatch(candidate.nameCn)];
+		let score = 0;
+		for (const needle of needles) {
+			for (const name of names) {
+				if (!name || !needle) {
+					continue;
+				}
+				if (name === needle) {
+					score += 3;
+				} else if (name.includes(needle) || needle.includes(name)) {
+					score += 2;
+				}
+			}
+		}
+		return { candidate, index, score };
+	});
+	scored.sort((left, right) => right.score - left.score || left.index - right.index);
+	return {
+		candidates: scored.slice(0, limit).map((item) => item.candidate),
+		dropped: unique.length - limit,
+	};
+}
+
 /** 按首播日期给条目排序，保证 split cour 的 partIndex 与播出顺序一致 */
 export function orderSubjects(subjectIds: number[], details: Map<number, BangumiSubjectSummary>) {
 	return [...subjectIds].sort((a, b) => {
@@ -808,7 +872,12 @@ export async function runMatch(
 	// 搜索结束、模型还没回来的这段常常是最久的：进度切到「正在挑选」
 	onProgress?.({ type: 'model' });
 	const summaries = seasons.map((season, index) => summarizeSeason(season, `s${index + 1}`));
-	const { content, usage } = await chatJson(buildMatchMessages(seriesTitle, summaries, candidates, hint));
+	// 多关键词会把候选膨胀成并集：进模型前按 id 去重、并压回单关键词的预算，
+	// 界面下拉仍用完整列表（用户可手动选被裁掉的长尾）
+	const promptCandidates = limitPromptCandidates(candidates, keywords, pages);
+	const { content, usage } = await chatJson(
+		buildMatchMessages(seriesTitle, summaries, promptCandidates.candidates, hint),
+	);
 	const parsed = parseMatchResult(
 		extractJsonObject(content),
 		summaries,
@@ -835,7 +904,14 @@ export async function runMatch(
 			};
 		}),
 		candidates,
-		notes: parsed.notes,
+		notes: promptCandidates.dropped
+			? [
+					parsed.notes,
+					`候选 ${candidates.length} 条，已按标题相关度取 ${promptCandidates.candidates.length} 条送入模型（下拉里仍是全部，可手动选）`,
+				]
+					.filter(Boolean)
+					.join('\n')
+			: parsed.notes,
 		warnings: [
 			...(hint ? ['已按补充说明重新匹配'] : []),
 			...(searchWarning ? [searchWarning] : []),

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { IMAGE_REFERENCE_PREFIX } from '~shared/library-dirs';
 
 /**
  * 清理零引用图片的入参。
@@ -19,7 +20,12 @@ export const imagePruneSchema = z.object({
 					.string()
 					.trim()
 					.max(256)
-					.refine((value) => /^\.img\/[^/\\]+$/.test(value), '.img/ 下的文件名不合法'),
+					.refine(
+						(value) =>
+							value.startsWith(IMAGE_REFERENCE_PREFIX) &&
+							!/[/\\]/.test(value.slice(IMAGE_REFERENCE_PREFIX.length)),
+						`${IMAGE_REFERENCE_PREFIX} 下的文件名不合法`,
+					),
 			}),
 		)
 		.min(1)

@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { Status } from '~shared/http-status';
+import { DATA_DIR_NAME, IMAGE_DIR_NAME, TRASH_DIR_NAME } from '~shared/library-dirs';
 import { ApiError } from '~server/src/error';
 import { ImageNotFoundError } from '~server/src/error/notFound';
 import { normalizeEntryName } from './names';
@@ -14,21 +15,13 @@ const SERVER = __APP_CONFIG__.server;
  * 每个允许根目录下的应用数据（库文件、备份、id 映射、迁移报告、锁）都放在这里，
  * 不做成用户配置：一旦可配，就等于给「写哪里」开了一个口子，迁移脚本也会对新版本失配。
  */
-export const DATA_DIR_NAME = '.data';
+export { DATA_DIR_NAME, TRASH_DIR_NAME };
 export const LIBRARY_FILE_NAME = 'library.json';
 export const BACKUP_DIR_NAME = 'backup';
 export const ID_MAP_FILE_NAME = 'idmap.json';
 export const MIGRATION_REPORT_NAME = 'migration-report.json';
 export const INIT_MARKER_NAME = '.initialized';
 export const LOCK_FILE_NAME = 'library.lock';
-
-/**
- * 被替换下来的旧视频文件暂存目录（库根下）。
- *
- * 点开头，扫描不会把它当成系列；不提供 HTTP 删除入口，也不自动清理——删文件是用户的决定，
- * 服务只保证「换源不会顺手毁掉旧片源」。
- */
-export const TRASH_DIR_NAME = '.trash';
 
 /**
  * 旧格式库文件名（v1，根目录下的数组）。
@@ -196,7 +189,7 @@ export async function ensureDataDir(root: string): Promise<string> {
  * 调用方仍需自行做 `assertWritableDirectory()` 的边界复核，这里只管建目录与属性。
  */
 export async function ensureImageDir(seriesDirectory: string): Promise<string> {
-	const directory = path.join(seriesDirectory, '.img');
+	const directory = path.join(seriesDirectory, IMAGE_DIR_NAME);
 	await fs.mkdir(directory, { recursive: true });
 	await ensureHidden(directory);
 	return directory;

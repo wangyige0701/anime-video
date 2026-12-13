@@ -4,6 +4,7 @@ import type Koa from 'koa';
 import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
 import { Status } from '~shared/http-status';
+import { IMAGE_DIR_NAME } from '~shared/library-dirs';
 import { UPLOAD_CHUNK_SIZE_IMAGE, UPLOAD_CHUNK_SIZE_VIDEO } from '~shared/upload-limits';
 import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
@@ -259,7 +260,7 @@ async function resolveSeasonTarget(seasonId: string): Promise<UploadTarget> {
  */
 async function resolveImageTarget(seriesId: string): Promise<UploadTarget> {
 	const series = await Series.getSeriesById(seriesId);
-	const directory = path.join(series.getDirectory(), '.img');
+	const directory = path.join(series.getDirectory(), IMAGE_DIR_NAME);
 	try {
 		await fs.mkdir(directory, { recursive: true });
 	} catch (error) {

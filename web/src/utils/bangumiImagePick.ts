@@ -18,6 +18,7 @@ import type {
 } from '@/@types/bangumi-sync';
 import type { BangumiCurrentSnapshot } from '@/utils/bangumiSync';
 import { getImageUrl } from '~shared/server-route-config';
+import { IMAGE_REFERENCE_PREFIX } from '~shared/library-dirs';
 
 /** 节点键：系列主节点固定为 `series`，季节点用季 id */
 export const SERIES_IMAGE_NODE = 'series';
@@ -102,7 +103,7 @@ export function sameRefs(a: string[], b: string[]) {
  */
 export function albumRefOf(pathName: string): string | null {
 	const name = imageRefName(pathName);
-	return name ? `.img/${name}` : null;
+	return name ? `${IMAGE_REFERENCE_PREFIX}${name}` : null;
 }
 
 /**

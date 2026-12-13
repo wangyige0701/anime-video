@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { type Command } from 'commander';
+import { DATA_DIR_NAME } from '~shared/library-dirs';
 
 type PathsModule = typeof import('~server/src/library/paths');
 type LibraryModule = typeof import('~server/data/library');
@@ -76,7 +77,7 @@ export function addLibraryCommands(program: Command) {
 				);
 				for (const entry of entries) {
 					process.stdout.write(
-						`${entry.root}\t${entry.exists ? '是' : '否'}\t${entry.fileLocation === 'none' ? '无' : '.data'}\t${
+						`${entry.root}\t${entry.exists ? '是' : '否'}\t${entry.fileLocation === 'none' ? '无' : DATA_DIR_NAME}\t${
 							entry.fileLocation
 						}\t${entry.version ? `v${entry.version}` : '-'}\t${entry.idPrefix ?? '-'}\t${
 							entry.seriesCount ?? '-'

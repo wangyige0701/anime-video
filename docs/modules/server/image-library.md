@@ -17,7 +17,7 @@
 - 配置只存引用名 `".img/<文件名>"` 与 `sort`；对外 DTO 是拼好的绝对路径。
 - 引用必须是 `.img/` 的**直接子文件**：绝对路径、`../`、子目录、系列根目录旧引用一律无效。
 - `.img` 是点目录，`Season.getAllSeasons()` 会跳过，不会变成季。
-- **Windows 下 `.img` 带隐藏属性**：与 `.data` 一样只防误触（不是安全边界）。创建/写入/列图片时都会调 `ensureHidden()` 兜底（进程内缓存，`attrib` 每个目录只跑一次）；老数据由一次性脚本 `attrib +h` 批量补齐，脚本用完即删。点目录在 Linux 上本身就是隐藏的，不需要额外处理。
+- **Windows 下 `.img` 带隐藏属性**：与 `.data` 一样只防误触（不是安全边界）。`ensureImageDir()`（新建系列）与 `ensureHidden()`（写入、列图片、创建上传目录）都会补，进程内缓存后每个目录只跑一次 `attrib`；`.data` 由启动流程逐个根目录 `markHidden()` + `ensureDataDir()` 复核。两边的目录名都来自 `shared/library-dirs.ts`，不再各处写死。老数据由一次性脚本 `attrib +h` 批量补齐，脚本用完即删。点目录在 Linux 上本身就是隐藏的，不需要额外处理。
 - **哈希在独立 worker 里算**：`src/library/image-hash.ts` 的 `hashImageBuffer()` / `hashImageFile()` 优先发给 `src/image-worker.mjs`（只做分块读盘 + sha256，开发态直接加载源码，发布态由 vite 打包成 `dist/server/image-worker.js`），worker 不可用（入口缺失、启动/运行失败）时当场回落到主线程同实现。图片命名是内容哈希，批量下载或迁移几十上百张时主线程不能被摘要计算拖住。
 - 图片文件改名等于「旧引用失效」：与改造前「改名即新图」一致。
 

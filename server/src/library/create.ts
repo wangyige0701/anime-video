@@ -12,6 +12,7 @@ import { isUndefined } from '@wang-yige/utils';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Status } from '~shared/http-status';
+import { IMAGE_DIR_NAME } from '~shared/library-dirs';
 import { ApiError } from '~server/src/error';
 import { Common } from '~server/data/common';
 import { LibraryRoot } from '~server/data/library';
@@ -401,7 +402,7 @@ export async function createSeries(input: SeriesCreateInput, log: (message: stri
 			throw describeExistingTarget(error, '季目录', '该系列下已有同名目录，换一个季目录名');
 		}
 		created.season = seasonTarget;
-		const imgTarget = path.join(seriesTarget, '.img');
+		const imgTarget = path.join(seriesTarget, IMAGE_DIR_NAME);
 		assertUserWritablePath(imgTarget);
 		await ensureImageDir(seriesTarget);
 

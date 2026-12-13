@@ -14,6 +14,12 @@ import {
 	libraryFileOf,
 	trashEpisodesDirOf,
 } from '~server/src/library/paths';
+import {
+	DATA_DIR_NAME as SHARED_DATA_DIR,
+	IMAGE_DIR_NAME,
+	IMAGE_REFERENCE_PREFIX,
+	TRASH_DIR_NAME as SHARED_TRASH_DIR,
+} from '~shared/library-dirs';
 
 describe('库内数据目录路径判定', () => {
 	it('按路径段识别 .data，不做字符串 includes', () => {
@@ -100,5 +106,17 @@ describe('库文件位置', () => {
 		// 库文件不会被 `isDataDirPath` 之外的白名单判断误认为系列目录
 		expect(await fs.readFile(libraryFile, 'utf-8')).toBe('{}');
 		expect(isDataDirPath(libraryFile)).toBe(true);
+	});
+});
+
+describe('库内目录名字的唯一来源', () => {
+	it('paths.ts 的再导出与 shared 常量一致', () => {
+		expect(DATA_DIR_NAME).toBe(SHARED_DATA_DIR);
+		expect(TRASH_DIR_NAME).toBe(SHARED_TRASH_DIR);
+	});
+
+	it('图片引用前缀始终是目录名加斜杠', () => {
+		expect(IMAGE_DIR_NAME.startsWith('.')).toBe(true);
+		expect(IMAGE_REFERENCE_PREFIX).toBe(`${IMAGE_DIR_NAME}/`);
 	});
 });

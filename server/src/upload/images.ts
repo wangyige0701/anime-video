@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { IMAGE_REFERENCE_PREFIX } from '~shared/library-dirs';
 import { Series } from '~server/data/series';
 import { inspectImage } from '~server/src/integrations/bangumi/images';
 import { hashImageFile } from '~server/src/library/image-hash';
@@ -125,7 +126,7 @@ export async function finalizeImageUploads(seriesId: string, uploadIds: string[]
 		}
 
 		// 哈希在图片 worker 里算（分块读 `.part`）：批量上传不会阻塞主线程
-		const reference = `.img/${await hashImageFile(session.partPath)}${extension}`;
+		const reference = `${IMAGE_REFERENCE_PREFIX}${await hashImageFile(session.partPath)}${extension}`;
 		const target = path.join(session.targetDir, path.basename(reference));
 		// 落位前复核目标目录：会话可能存活 30 分钟，期间 `.img` 被换成指向根外的链接只能在这里拦住
 		if (path.dirname(path.resolve(target)) !== path.resolve(session.targetDir)) {

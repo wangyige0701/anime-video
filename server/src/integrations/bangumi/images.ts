@@ -11,6 +11,7 @@
  */
 import { imageSize } from 'image-size';
 import { Status } from '~shared/http-status';
+import { IMAGE_REFERENCE_PREFIX } from '~shared/library-dirs';
 import { ApiError } from '~server/src/error';
 import { hashImageBuffer } from '~server/src/library/image-hash';
 import { readSettings } from '~server/src/settings/store';
@@ -217,7 +218,7 @@ export async function downloadSubjectImages(
 				// 同名 = 同内容：已经入库就不再写第二份，直接复用现有文件
 				// 哈希在图片 worker 里算，几十张连续下载不会阻塞主线程的请求处理
 				const hash = await hashImageBuffer(buffer);
-				const reference = `.img/${hash}${extension}`;
+				const reference = `${IMAGE_REFERENCE_PREFIX}${hash}${extension}`;
 				if (await isReusable(series, reference)) {
 					result.skipped.push(reference);
 					result.refs.push({ subjectId, size, reference });

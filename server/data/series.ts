@@ -9,6 +9,7 @@ import type {
 	SeriesStoreStruct,
 } from '~types/videos';
 import { Status } from '~shared/http-status';
+import { IMAGE_DIR_NAME, IMAGE_REFERENCE_PREFIX } from '~shared/library-dirs';
 import { ApiError } from '~server/src/error';
 import { NotFoundError } from '~server/src/error/notFound';
 import { isDirectory, isFileExist } from '~server/src/utils/fs';
@@ -1225,7 +1226,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 * 而扫描并不自动登记它们。只返回允许扩展名的普通文件，跳过点开头的临时文件。
 	 */
 	public async getImageLibrary(): Promise<SeriesImageFile[]> {
-		const directory = path.join(this.directory, '.img');
+		const directory = path.join(this.directory, IMAGE_DIR_NAME);
 		// `.img` 不存在视为无图，不报错
 		const entries = await fs.readdir(directory, { withFileTypes: true }).catch(() => null);
 		if (!entries) {
@@ -1253,7 +1254,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			if (!SERVER.allowedImageExtensions.includes(path.extname(entry.name).toLowerCase())) {
 				continue;
 			}
-			const reference = `.img/${entry.name}`;
+			const reference = `${IMAGE_REFERENCE_PREFIX}${entry.name}`;
 			let size: number;
 			try {
 				size = (await fs.stat(path.join(directory, entry.name))).size;
@@ -1298,7 +1299,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 * 文件名由调用方给定且必须是 `.img/<名字>`，不接受远端文件名。
 	 */
 	public async writeImageFile(name: string, data: Buffer): Promise<string> {
-		const reference = isImageReference(name) ? name : `.img/${path.basename(name)}`;
+		const reference = isImageReference(name) ? name : `${IMAGE_REFERENCE_PREFIX}${path.basename(name)}`;
 		if (!isImageReference(reference)) {
 			const message = '图片文件名无效';
 			throw new ApiError(Status.Failed, message, message);
@@ -1309,7 +1310,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			const message = '图片扩展名不被允许';
 			throw new ApiError(Status.Failed, message, message);
 		}
-		const directory = path.join(this.directory, '.img');
+		const directory = path.join(this.directory, IMAGE_DIR_NAME);
 		// `.img` 可能是指向库外的 Junction（用户手工换过、同步工具误建）：
 		// 写之前按 realpath 复核，图片不能落到配置目录以外
 		await assertWritableDirectory(directory);
@@ -1485,9 +1486,9 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 
 /** 配置里的图片引用：必须是 `.img/` 的直接子文件，形如 `.img/cover.jpg` */
 export function isImageReference(reference: unknown): reference is string {
-	if (typeof reference !== 'string' || !reference.startsWith('.img/')) {
+	if (typeof reference !== 'string' || !reference.startsWith(IMAGE_REFERENCE_PREFIX)) {
 		return false;
 	}
-	const name = reference.slice('.img/'.length);
+	const name = reference.slice(IMAGE_REFERENCE_PREFIX.length);
 	return Boolean(name) && !name.includes('/') && !name.includes('\\') && name !== '.' && name !== '..';
 }

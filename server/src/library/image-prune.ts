@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { IMAGE_DIR_NAME } from '~shared/library-dirs';
 import type { ImagePruneItem, ImagePruneJob, ImagePruneScan } from '~types/videos';
 import { Series, isImageReference } from '~server/data/series';
 
@@ -42,7 +43,7 @@ const JOB_TTL_MS = 30 * 60 * 1000;
  */
 export async function hasRealImageDirectory(directory: string): Promise<boolean> {
 	try {
-		const stats = await fs.lstat(path.join(directory, '.img'));
+		const stats = await fs.lstat(path.join(directory, IMAGE_DIR_NAME));
 		return stats.isDirectory() && !stats.isSymbolicLink();
 	} catch {
 		return false;
@@ -241,7 +242,7 @@ async function runPrune(job: JobStore, items: Array<{ seriesId: string; name: st
 			}
 			const absolute = path.resolve(path.join(directory, item.name));
 			// 双保险：拼出来的路径必须真的落在本系列的 `.img` 下
-			if (!absolute.startsWith(path.join(path.resolve(directory), '.img') + path.sep)) {
+			if (!absolute.startsWith(path.join(path.resolve(directory), IMAGE_DIR_NAME) + path.sep)) {
 				job.failed.push({ seriesId, name: item.name, message: '路径越界' });
 				continue;
 			}

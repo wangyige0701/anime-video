@@ -721,7 +721,10 @@ async function handleReplaced(info: ReplaceVideoInfo) {
 	if (lastEpisodeIdValue) {
 		storedLastEpisodeId.value = lastEpisodeIdValue;
 	}
-	const next = await useVideoStore().getSeriesDetail(seriesId);
+	// 必须走 refresh：`getSeriesDetail()` 命中缓存时直接返回**换源前**的 Series 对象，
+	// 季/集的 id 还是旧的，页面上看不出任何变化（表现为「换完没刷新」）。
+	// refreshSeries 会清掉系列/季/集的缓存再重新拉，成员随后单独取。
+	const next = await useVideoStore().refreshSeries(seriesId);
 	series.value = next;
 	await loadMembers(next);
 	ElMessage.success(

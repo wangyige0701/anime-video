@@ -28,7 +28,16 @@
 
 <script setup lang="ts">
 import type { Component } from 'vue';
-import { Brush, Cellphone, Connection, Download, MagicStick, Picture, VideoPlay } from '@element-plus/icons-vue';
+import {
+	Brush,
+	Cellphone,
+	Connection,
+	Delete,
+	Download,
+	MagicStick,
+	Picture,
+	VideoPlay,
+} from '@element-plus/icons-vue';
 import { useEditable } from '@/utils/permission';
 
 definePage({
@@ -53,6 +62,7 @@ type SettingRouteName =
 	| 'SettingPlayer'
 	| 'SettingImage'
 	| 'SettingClient'
+	| 'SettingTrash'
 	| 'SettingAi'
 	| 'SettingBangumi'
 	| 'SettingDownload';
@@ -70,6 +80,7 @@ const groups: SettingGroup[] = [
 			{ label: '播放器', name: 'SettingPlayer', icon: VideoPlay },
 			{ label: '图片', name: 'SettingImage', icon: Picture },
 			{ label: '客户端', name: 'SettingClient', icon: Cellphone },
+			{ label: '回收站', name: 'SettingTrash', icon: Delete },
 		],
 	},
 	{
@@ -90,7 +101,13 @@ const groups: SettingGroup[] = [
  * 看到「不可用」或一步一个 403，比看不到更让人困惑；服务端另有本机校验兜底
  * （`server/middlewares/local-only.ts`）。
  */
-const PC_ONLY_ROUTES: SettingRouteName[] = ['SettingClient', 'SettingAi', 'SettingBangumi', 'SettingDownload'];
+const PC_ONLY_ROUTES: SettingRouteName[] = [
+	'SettingClient',
+	'SettingTrash',
+	'SettingAi',
+	'SettingBangumi',
+	'SettingDownload',
+];
 
 const editable = useEditable();
 const router = useRouter();

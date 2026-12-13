@@ -1,4 +1,5 @@
 import type { LibraryIdMap } from '~types/videos';
+import type { TrashDeleteResult, TrashView } from '@/@types/library-trash';
 import type {
 	CreateEntryResult,
 	LibraryRootEntries,
@@ -59,5 +60,27 @@ export function createLibrarySeason(input: SeasonCreateRequest) {
 		single: {
 			type: AxiosRequest.Single.PREV,
 		},
+	});
+}
+
+/**
+ * 回收目录总览（只读）。
+ *
+ * 换源下来的旧片源都在各库根的 `.trash/episodes`，服务端只返回文件名/大小/时间，
+ * 不含系列或集的身份——文件被移走后就与集无关了，给它们挂上旧 id 反而会误导。
+ */
+export function getLibraryTrash() {
+	return API.get<any, TrashView>(`${ServerRoot.DATA}/library/trash`);
+}
+
+/**
+ * 删除回收目录里的文件。
+ *
+ * `names` 缺省表示清空该根（目录保留）。服务端只删 `.trash/episodes` 第一层的普通文件，
+ * 文件名必须是纯 basename；删除不可恢复，调用方必须先做二次确认。
+ */
+export function deleteLibraryTrash(root: string, names?: string[]) {
+	return API.delete<any, TrashDeleteResult>(`${ServerRoot.DATA}/library/trash`, {
+		data: { root, names },
 	});
 }

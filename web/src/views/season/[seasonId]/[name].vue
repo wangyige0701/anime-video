@@ -338,8 +338,16 @@ async function handleReplaced(info: ReplaceVideoInfo) {
 		void videoBoxRef.value?.close();
 		activeEpisodeId.value = '';
 	}
-	const dto = await getSeasonById(season.value.id);
-	season.value.syncFromDto(dto);
+	// 换源改的是「本系列的数据」：集 id 与季资料都变了，缓存的系列对象还是旧的。
+	// 先清缓存重拉系列，再从新系列里取本季——只重取本季会让系列页头/季列表停在换源前。
+	const next = await useVideoStore().refreshSeries(seriesId.value);
+	const refreshed = next.seasons.find((item) => item.id === season.value.id);
+	if (refreshed) {
+		season.value = refreshed;
+	} else {
+		// 极端情况：扫描后季 id 变了（目录被整体改名），退回按接口重取一次
+		season.value = new Season(await getSeasonById(season.value.id));
+	}
 	// 首页按季视图的卡片取自季资料：不广播就会停在换源前
 	refreshEmitter.emit('series', await Series.getAllSeries());
 	ElMessage.success(

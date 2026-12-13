@@ -276,13 +276,16 @@
 | `/setting`（`Setting`）                      | `views/setting.vue`            | 布局：标题、左侧分组菜单、`<router-view>`；重定向到 `/setting/appearance` |
 | `/setting/appearance`（`SettingAppearance`） | `views/setting/appearance.vue` | 外观：主题色板                                                            |
 | `/setting/client`（`SettingClient`）         | `views/setting/client.vue`     | 安卓客户端：配对码、已配对设备、下载页                                    |
+| `/setting/trash`（`SettingTrash`）           | `views/setting/trash.vue`      | 回收站：各库根 `.trash/episodes` 的占用、单个删除、按根/全部清空          |
 | `/setting/player`（`SettingPlayer`）         | `views/setting/player.vue`     | 播放器：默认音量、自动连播、字幕开关                                      |
 | `/setting/ai`（`SettingAi`）                 | `views/setting/ai.vue`         | AI 接口                                                                   |
 | `/setting/bangumi`（`SettingBangumi`）       | `views/setting/bangumi.vue`    | Bangumi                                                                   |
 | `/setting/download`（`SettingDownload`）     | `views/setting/download.vue`   | 下载源：蜜柑域名、独立代理、超时与并发                                    |
 
 - 分组菜单由 `setting.vue` 的 `groups` 定义：**「通用」放本机偏好（外观、播放器），「外部服务」放需要凭据的第三方接口**；新增分组往 `groups` 加一项即可，模板不变。窄屏（≤760px）菜单变横向标签行。
-- 分组内容拆到 `components/setting/`：`SettingSection`（面板外壳 + 说明 + 生效值摘要 + 操作条）、`SettingField`（字段行）、`SettingAdvanced`（进阶参数折叠）、`AppearanceCard`、`PlayerSettingsCard`、`AiSettingsCard`、`BangumiSettingsCard`、`DownloadSettingsCard`、`DownloadEngineCard`，探测文案规则在 `useProbe.ts`。页面只负责布局与路由，不要把表单写回页面模板。
+- 分组内容拆到 `components/setting/`：`SettingSection`（面板外壳 + 说明 + 生效值摘要 + 操作条）、`SettingField`（字段行）、`SettingAdvanced`（进阶参数折叠）、`AppearanceCard`、`PlayerSettingsCard`、`AiSettingsCard`、`BangumiSettingsCard`、`DownloadSettingsCard`、`DownloadEngineCard`、`TrashSettingsCard`，探测文案规则在 `useProbe.ts`。页面只负责布局与路由，不要把表单写回页面模板。
+- **回收站只删不恢复**（`TrashSettingsCard`）：列出各库根 `.trash/episodes` 的文件，删除走 `DELETE /data/library/trash`。不做「恢复」——把旧片源搬回季目录会让集 id 再变一次、播放进度又要重映射一次；换源提示里的「旧文件已移入回收目录」指向这个页面，别让用户去资源管理器翻隐藏目录。
+- **换源后必须清缓存再取系列**：`Series.getSeriesDetail()` 命中缓存时直接返回**换源前**的对象（季/集 id 全是旧的），`handleReplaced` 里必须用 `useVideoStore().refreshSeries(seriesId)`；季详情页除了重取本季，也要先 `refreshSeries` 再从中取季，否则系列页头与季列表停在换源前。
 - **左基线统一**：标题、说明、摘要、字段标签都从面板内边距起排。面板头部不放图标块——图标会把标题整体右移，与下面的字段列形成两条竖线。`SettingField` 的标签列固定 116px，说明文字落在控件下方而不是标签列里。
 - **文字样式必须显式声明 `line-height`**：`line-height: normal` 的行盒高度由实际命中的字体决定，纯拉丁文案（`User-Agent`）比中文文案的行盒矮约 3px，多列并排时同一行的文字就会错开基线。设置模块统一走 `scss/mixin/text.scss` 的 `text($size, $line-height, $color)`，字号与行高成对给出，不要手写 `font-size` 后漏掉行高；颜色仍由调用方传表达式（固定色如成功绿不能少）。
 - `SettingSection` 的可用状态用 `stateLabel` / `stateOk` 两个 prop，不用布尔 props 控制显隐：Vue 会把未传的 `Boolean` 转成 `false`，外观、播放器这类没有可用性概念的分组会平白多出一个「未配置」标签。

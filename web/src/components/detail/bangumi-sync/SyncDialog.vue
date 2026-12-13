@@ -234,9 +234,9 @@ async function pickImages(nodeKey: string) {
 		component: ImagePicker,
 		title: `选择图片 · ${nodeTitle}`,
 		dialogProps: {
+			class: 'bangumi-image-picker-dialog',
 			width: '760px',
 			top: '2vh',
-			style: { maxHeight: '96dvh', overflowY: 'auto' },
 			closeOnClickModal: false,
 		},
 		componentProps: {

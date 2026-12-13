@@ -214,6 +214,11 @@ onMounted(async () => {
 @use '@/scss/token.scss' as token;
 @use '@/scss/mixin/text.scss' as text;
 
+:global(.bangumi-image-picker-dialog) {
+	max-height: 96dvh;
+	overflow-y: auto;
+}
+
 .image-picker {
 	display: flex;
 	flex-direction: column;

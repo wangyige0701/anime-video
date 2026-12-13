@@ -28,13 +28,33 @@
 					{{ page }}
 				</button>
 			</div>
-			<div v-if="props.memberTitles.length" class="scope-keywords">
+			<div v-if="props.keywordOptions.length" class="scope-keywords">
 				<p class="scope-subtitle">额外搜索的关键词</p>
-				<label v-for="title in props.memberTitles" :key="title" class="scope-check">
+				<label v-for="title in props.keywordOptions" :key="title" class="scope-check">
 					<input v-model="memberKeywords" type="checkbox" :value="title" />
 					<span>{{ title }}</span>
 				</label>
-				<p class="scope-hint">默认只用主系列的名字；成员是另一部作品（续作换名、OVA 独立条目）时才勾</p>
+				<p class="scope-hint">默认只用主系列的名字；续作换名、OVA 独立条目时勾上对应标题</p>
+			</div>
+			<div class="scope-custom">
+				<p class="scope-subtitle">自定义关键词</p>
+				<div class="custom-input">
+					<input
+						v-model="keywordDraft"
+						type="text"
+						:maxlength="BANGUMI_KEYWORD_MAX_LENGTH"
+						placeholder="输入后回车添加"
+						@keydown.enter.prevent="addKeyword"
+					/>
+					<button type="button" :disabled="!keywordDraft.trim()" @click="addKeyword">添加</button>
+				</div>
+				<ul v-if="customKeywords.length" class="custom-list">
+					<li v-for="(keyword, index) in customKeywords" :key="keyword">
+						<span>{{ keyword }}</span>
+						<button type="button" :aria-label="`移除 ${keyword}`" @click="removeKeyword(index)">×</button>
+					</li>
+				</ul>
+				<p class="scope-hint">每个关键词都会单独检索一轮（正片与剧场版标题不同时，各搜各的）</p>
 			</div>
 			<p class="scope-summary">{{ summary }}</p>
 		</div>
@@ -45,6 +65,7 @@
 import { CaretBottom } from '@element-plus/icons-vue';
 import { computed, ref } from 'vue';
 import {
+	BANGUMI_KEYWORD_MAX_LENGTH,
 	BANGUMI_SEARCH_PAGE_SIZE,
 	BANGUMI_SEARCH_PAGES_MAX,
 	BANGUMI_SEARCH_PAGES_MIN,
@@ -64,13 +85,13 @@ const props = withDefaults(
 		candidateCount?: number;
 		/** 正在检索：说明此时改的是下一次请求 */
 		matching?: boolean;
-		/** 被合并成员系列的标题：用户逐个决定要不要纳入搜索，空数组时整块不显示 */
-		memberTitles?: string[];
+		/** 可勾选的候选标题（合并成员 / 本地季标题）：用户逐个决定要不要纳入搜索 */
+		keywordOptions?: string[];
 	}>(),
 	{
 		candidateCount: 0,
 		matching: false,
-		memberTitles: () => [],
+		keywordOptions: () => [],
 	},
 );
 
@@ -82,6 +103,15 @@ const pages = defineModel<number>({ default: DEFAULT_BANGUMI_SEARCH_PAGES });
  * 有的确实是另一部作品（不勾就搜不到），只能逐个判断。
  */
 const memberKeywords = defineModel<string[]>('memberKeywords', { default: () => [] });
+/**
+ * 用户手输的关键词（可多个）。
+ *
+ * 与勾选候选标题互补：正片和剧场版标题完全不一致时，勾哪个季标题都没用，
+ * 只能把另一个名字输进来；服务端对每个关键词各检索一轮再合并候选池。
+ */
+const customKeywords = defineModel<string[]>('customKeywords', { default: () => [] });
+/** 输入框草稿；只是一个字符串，不是开关状态 */
+const keywordDraft = ref('');
 /** 浮层开合：选中后立即收起，避免它悬在结果上挡住视线 */
 const status = useVueStatusRef('open');
 
@@ -117,6 +147,21 @@ const summary = computed(() => {
 	// 页数是「每个关键词」的：候选池 = 关键词数（系列标题/目录名/成员标题）× 这里说的条数
 	return `${size}，每个关键词最多 ${BANGUMI_SEARCH_PAGE_SIZE * BANGUMI_SEARCH_PAGES_MAX} 条`;
 });
+
+function addKeyword() {
+	const keyword = keywordDraft.value.trim();
+	if (!keyword) {
+		return;
+	}
+	if (!customKeywords.value.includes(keyword)) {
+		customKeywords.value = [...customKeywords.value, keyword];
+	}
+	keywordDraft.value = '';
+}
+
+function removeKeyword(index: number) {
+	customKeywords.value = customKeywords.value.filter((_, itemIndex) => itemIndex !== index);
+}
 
 function pick(page: number) {
 	pages.value = page;
@@ -248,6 +293,106 @@ function pick(page: number) {
 .scope-hint {
 	margin: 6px 0 0;
 	@include text.text(0.6875rem, 1.4, map.get(token.$theme, 'l-5'));
+}
+
+/**
+ * 自定义关键词：输入框与「添加」同排，已添加的词做成可移除的胶囊。
+ *
+ * 不加「确定」按钮：回车或点添加就入列，检索时一起发出去；重复词直接忽略，
+ * 空串时按钮禁用，避免加进一个搜不到任何东西的空关键词。
+ */
+.scope-custom {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid map.get(token.$theme, 'l-3');
+}
+
+.custom-input {
+	display: flex;
+	gap: 6px;
+
+	input {
+		flex: 1;
+		min-width: 0;
+		height: 28px;
+		padding: 0 8px;
+		border: 1px solid map.get(token.$theme, 'l-3');
+		border-radius: 6px;
+		background-color: rgba(255, 255, 255, 0.06);
+		color: map.get(token.$theme, 'l-9');
+		font-size: 0.75rem;
+		outline: none;
+
+		&:focus {
+			border-color: map.get(token.$theme, 'primary');
+		}
+
+		&::placeholder {
+			color: map.get(token.$theme, 'l-5');
+		}
+	}
+
+	button {
+		flex-shrink: 0;
+		height: 28px;
+		padding: 0 10px;
+		border: 0;
+		border-radius: 6px;
+		background-color: rgba(255, 255, 255, 0.1);
+		color: map.get(token.$theme, 'l-8');
+		font-size: 0.75rem;
+		cursor: pointer;
+
+		&:disabled {
+			opacity: 0.5;
+			cursor: default;
+		}
+	}
+}
+
+.custom-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 8px 0 0;
+	padding: 0;
+	list-style: none;
+
+	li {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		max-width: 100%;
+		padding: 2px 4px 2px 8px;
+		border-radius: 4px;
+		background-color: rgba(255, 255, 255, 0.08);
+		color: map.get(token.$theme, 'l-8');
+		font-size: 0.75rem;
+		line-height: 1.5;
+
+		span {
+			overflow-wrap: anywhere;
+		}
+
+		button {
+			flex-shrink: 0;
+			width: 18px;
+			height: 18px;
+			padding: 0;
+			border: 0;
+			border-radius: 4px;
+			background: none;
+			color: map.get(token.$theme, 'l-6');
+			font-size: 0.875rem;
+			line-height: 1;
+			cursor: pointer;
+
+			&:hover {
+				background-color: rgba(255, 255, 255, 0.12);
+				color: map.get(token.$theme, 'l-9');
+			}
+		}
+	}
 }
 </style>
 

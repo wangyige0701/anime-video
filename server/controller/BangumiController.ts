@@ -47,10 +47,11 @@ export class BangumiController {
 	@HttpMethod.Post('/series/:seriesId/bangumi/match')
 	@Validate(() => bangumiMatchSchema)
 	public async match(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
-		const { hint, searchPages, memberKeywords } = (ctx.request.body ?? {}) as {
+		const { hint, searchPages, memberKeywords, customKeywords } = (ctx.request.body ?? {}) as {
 			hint?: string;
 			searchPages?: number;
 			memberKeywords?: string[];
+			customKeywords?: string[];
 		};
 		const instruction = normalizeHint(hint);
 		const pages = normalizeBangumiSearchPages(searchPages);
@@ -68,11 +69,21 @@ export class BangumiController {
 			readLocalSeasons(group),
 			Promise.all(group.slice(1).map((member) => member.title)),
 		]);
+		// 可勾选的「额外关键词」= 合并成员系列的标题 + 本地季标题：
+		// 「第一季」「第二季」单独搜没有意义，但和系列名一起能命中独立条目的续作/OVA。
+		const keywordOptions = [
+			...new Set(
+				[...memberTitles, ...seasons.map((season) => season.title)]
+					.map((value) => value.trim())
+					.filter(Boolean),
+			),
+		];
 		const result = await this.runWithProgress(seriesId, () =>
-			runMatch(seriesName, seriesTitle, seasons, memberTitles, {
+			runMatch(seriesName, seriesTitle, seasons, keywordOptions, {
 				hint: instruction,
 				pages,
 				memberKeywords: selectedMembers,
+				customKeywords,
 				onProgress: (event) => recordSearchProgress(seriesId, event),
 			}),
 		);
@@ -152,7 +163,11 @@ export class BangumiController {
 	@HttpMethod.Post('/season/:seasonId/bangumi/match')
 	@Validate(() => seasonBangumiMatchSchema)
 	public async seasonMatch(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
-		const { hint, searchPages } = (ctx.request.body ?? {}) as { hint?: string; searchPages?: number };
+		const { hint, searchPages, customKeywords } = (ctx.request.body ?? {}) as {
+			hint?: string;
+			searchPages?: number;
+			customKeywords?: string[];
+		};
 		const instruction = normalizeHint(hint);
 		const pages = normalizeBangumiSearchPages(searchPages);
 		// 额度按季计：季级与系列级是两条独立入口，串行计数会互相抢额度
@@ -171,6 +186,7 @@ export class BangumiController {
 				hint: instruction,
 				pages,
 				memberKeywords: [local.title, local.path],
+				customKeywords,
 				onProgress: (event) => recordSearchProgress(seasonId, event),
 			}),
 		);

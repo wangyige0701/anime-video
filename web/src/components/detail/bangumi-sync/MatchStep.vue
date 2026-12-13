@@ -10,7 +10,8 @@
 				<SearchScope
 					v-model="pages"
 					v-model:member-keywords="memberKeywords"
-					:member-titles="props.memberTitles"
+					v-model:custom-keywords="customKeywords"
+					:keyword-options="props.keywordOptions"
 					:candidate-count="props.candidates.length"
 					:matching="props.matching"
 				/>
@@ -19,7 +20,7 @@
 		<p v-if="props.matching && props.progressText" class="progress">{{ props.progressText }}</p>
 		<div v-for="(season, index) in props.seasons" :key="season.seasonId" class="season">
 			<div class="season-head">
-				<span class="path">{{ season.path }}</span>
+				<span class="path">{{ season.title || season.path }}</span>
 				<span class="meta">{{ describeFiles(season) }}</span>
 			</div>
 			<div class="samples">{{ season.sampleFiles.join(' / ') }}</div>
@@ -75,8 +76,8 @@ const props = defineProps<{
 	matching: boolean;
 	/** 检索进度文案（由 `describeSearchProgress()` 生成）；空串表示不显示 */
 	progressText?: string;
-	/** 这个系列被合并的成员标题：交给浮层让用户逐个勾选要不要参与搜索 */
-	memberTitles?: string[];
+	/** 可勾选的候选标题（合并成员 / 本地季标题）：交给浮层让用户逐个决定要不要参与搜索 */
+	keywordOptions?: string[];
 }>();
 
 /** 补充说明：由外层持有，重新匹配时随请求一起发出，组件只负责编辑 */
@@ -87,6 +88,9 @@ const pages = defineModel<number>('pages', { default: DEFAULT_BANGUMI_SEARCH_PAG
 
 /** 额外纳入搜索的成员标题：逐个勾选，不在列表里的不生效 */
 const memberKeywords = defineModel<string[]>('memberKeywords', { default: () => [] });
+
+/** 用户手输的关键词：每个都会独立检索一轮，作为勾选标题之外的补充 */
+const customKeywords = defineModel<string[]>('customKeywords', { default: () => [] });
 
 const emit = defineEmits<{
 	(e: 'update-subjects', index: number, subjectIds: number[]): void;

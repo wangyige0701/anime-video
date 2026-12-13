@@ -28,6 +28,44 @@ export const BANGUMI_SEARCH_PAGES_MIN = 1;
 export const DEFAULT_BANGUMI_SEARCH_PAGES = 1;
 
 /**
+ * 用户自定义关键词的条数上限。
+ *
+ * 每个关键词都要单独检索一轮（页数 × 请求），正片与剧场版名字差异很大时需要两三个，
+ * 8 个足够覆盖「正片 + 剧场版 + 别名」的组合，再多只是把同义反复喂给上游。
+ */
+export const BANGUMI_CUSTOM_KEYWORDS_MAX = 8;
+
+/** 单条关键词的长度上限：上游按标题搜索，超长串只会是误粘贴 */
+export const BANGUMI_KEYWORD_MAX_LENGTH = 40;
+
+/**
+ * 归一化用户自定义关键词。
+ *
+ * 去掉首尾空白与空串、按条数截断、超长条丢弃；重复项在 `buildKeywords()` 里统一去重。
+ * schema 已经把关，这里服务「直接调用编排层」的场景，非法值退回空数组而不是抛错。
+ */
+export function normalizeCustomKeywords(value: unknown): string[] {
+	if (!Array.isArray(value)) {
+		return [];
+	}
+	const keywords: string[] = [];
+	for (const item of value) {
+		if (typeof item !== 'string') {
+			continue;
+		}
+		const keyword = item.trim();
+		if (!keyword || keyword.length > BANGUMI_KEYWORD_MAX_LENGTH) {
+			continue;
+		}
+		keywords.push(keyword);
+		if (keywords.length >= BANGUMI_CUSTOM_KEYWORDS_MAX) {
+			break;
+		}
+	}
+	return keywords;
+}
+
+/**
  * 归一化页数。
  *
  * 接口入参由 zod 把关，这里只服务「直接调用编排层」的场景（测试、脚本、将来别的入口），

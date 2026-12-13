@@ -15,6 +15,7 @@ import type { EpisodeKind } from '~shared/episode-kind';
 import {
 	BANGUMI_SEARCH_PAGE_SIZE,
 	normalizeBangumiSearchPages,
+	normalizeCustomKeywords,
 	DEFAULT_BANGUMI_SEARCH_PAGES,
 } from '~shared/bangumi-search';
 import type { Series } from '~server/data/series';
@@ -64,6 +65,8 @@ export interface SeasonMappingInput {
 
 export interface MatchSeasonResult {
 	seasonId: string;
+	/** 当前季标题；为空时前端退回目录名 */
+	title: string;
 	path: string;
 	fileCount: number;
 	specialCount: number;
@@ -626,10 +629,13 @@ export function resolveSearchKeywords(
 	seriesTitle: string,
 	memberTitles: string[],
 	selectedMembers: string[] = [],
+	customKeywords: string[] = [],
 ) {
 	const allowed = new Set(memberTitles.map((value) => value.trim()).filter(Boolean));
 	const picked = selectedMembers.map((value) => value.trim()).filter((value) => allowed.has(value));
-	return buildKeywords(seriesName, seriesTitle, picked);
+	// 自定义关键词不参与白名单：它们就是用户为了让正片/剧场版各自命中而手输的词，
+	// 只做长度与条数归一化。与标题重复的词由 `buildKeywords()` 去重。
+	return buildKeywords(seriesName, seriesTitle, [...picked, ...customKeywords]);
 }
 
 /**
@@ -730,8 +736,10 @@ export interface MatchOptions {
 	hint?: string | null;
 	/** 每个关键词翻几页，默认 1 */
 	pages?: number;
-	/** 额外纳入搜索的合并成员标题：按成员逐个勾选，未选则只搜主系列 */
+	/** 额外纳入搜索的候选标题（合并成员 / 本地季标题）：逐个勾选，未选则只搜主系列 */
 	memberKeywords?: string[];
+	/** 用户自己输入的关键词：每个都会独立检索一轮，用于正片与剧场版标题不一致的情况 */
+	customKeywords?: string[];
 	/** 检索进度回调，由控制器接到进度表与广播上 */
 	onProgress?: (event: SearchProgressEvent) => void;
 }
@@ -746,7 +754,13 @@ export async function runMatch(
 ): Promise<MatchResult> {
 	const hint = normalizeHint(options.hint);
 	const pages = normalizeBangumiSearchPages(options.pages);
-	const keywords = resolveSearchKeywords(seriesName, seriesTitle, extraTitles, options.memberKeywords);
+	const keywords = resolveSearchKeywords(
+		seriesName,
+		seriesTitle,
+		extraTitles,
+		options.memberKeywords,
+		normalizeCustomKeywords(options.customKeywords),
+	);
 	const onProgress = options.onProgress;
 	onProgress?.({ type: 'begin', pages, keywords });
 	const failures: Array<{ keyword: string; message: string }> = [];
@@ -786,6 +800,7 @@ export async function runMatch(
 			const matched = byAlias.get(alias);
 			return {
 				seasonId: season.seasonId,
+				title: season.title,
 				path: season.path,
 				fileCount: summary.fileCount,
 				specialCount: summary.specialCount,

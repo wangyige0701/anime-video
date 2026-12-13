@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+	BANGUMI_CUSTOM_KEYWORDS_MAX,
+	BANGUMI_KEYWORD_MAX_LENGTH,
 	BANGUMI_SEARCH_PAGE_SIZE,
 	DEFAULT_BANGUMI_SEARCH_PAGES,
 	normalizeBangumiSearchPages,
+	normalizeCustomKeywords,
 	BANGUMI_SEARCH_PAGES_MAX,
 } from '~shared/bangumi-search';
 import { Status } from '~shared/http-status';
@@ -321,6 +324,24 @@ describe('bangumiMatchSchema', () => {
 		expect(bangumiMatchSchema.safeParse({ memberKeywords: [1] }).success).toBe(false);
 		expect(bangumiMatchSchema.safeParse({ memberKeywords: ['  '] }).success).toBe(false);
 	});
+
+	it('自定义关键词接受多个，空白、超长与超量拒绝', () => {
+		expect(bangumiMatchSchema.parse({ customKeywords: ['正片', '剧场版'] })).toEqual({
+			customKeywords: ['正片', '剧场版'],
+		});
+		expect(bangumiMatchSchema.safeParse({ customKeywords: ['  '] }).success).toBe(false);
+		expect(
+			bangumiMatchSchema.safeParse({ customKeywords: ['x'.repeat(BANGUMI_KEYWORD_MAX_LENGTH + 1)] }).success,
+		).toBe(false);
+		expect(
+			bangumiMatchSchema.safeParse({
+				customKeywords: Array.from(
+					{ length: BANGUMI_CUSTOM_KEYWORDS_MAX + 1 },
+					(_, index) => `关键词 ${index}`,
+				),
+			}).success,
+		).toBe(false);
+	});
 });
 
 /**
@@ -351,5 +372,28 @@ describe('resolveSearchKeywords', () => {
 		expect(
 			resolveSearchKeywords('无职转生', '无职转生', MEMBERS, ['无职转生 OVA', '无职转生 OVA', '不存在', '  ']),
 		).toEqual(['无职转生', '无职转生 OVA']);
+	});
+
+	it('自定义关键词不受白名单限制，排在勾选标题之后并去重', () => {
+		expect(resolveSearchKeywords('无职转生', '无职转生', MEMBERS, [], ['无职转生 剧场版', '无职转生'])).toEqual([
+			'无职转生',
+			'无职转生 剧场版',
+		]);
+	});
+});
+
+describe('normalizeCustomKeywords', () => {
+	it('去空白、丢弃空串与超长项、按上限截断', () => {
+		expect(normalizeCustomKeywords(['  剧场版  ', '', '   ', 'x'.repeat(BANGUMI_KEYWORD_MAX_LENGTH + 1)])).toEqual([
+			'剧场版',
+		]);
+		const many = Array.from({ length: BANGUMI_CUSTOM_KEYWORDS_MAX + 3 }, (_, index) => `关键词 ${index}`);
+		expect(normalizeCustomKeywords(many)).toHaveLength(BANGUMI_CUSTOM_KEYWORDS_MAX);
+	});
+
+	it('非数组与非法元素返回空数组', () => {
+		expect(normalizeCustomKeywords(null)).toEqual([]);
+		expect(normalizeCustomKeywords('剧场版')).toEqual([]);
+		expect(normalizeCustomKeywords([1, '剧场版'])).toEqual(['剧场版']);
 	});
 });

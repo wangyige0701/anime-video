@@ -15,7 +15,8 @@
 			<SearchScope
 				v-model="searchPages"
 				v-model:member-keywords="memberKeywords"
-				:member-titles="props.mergedTitles"
+				v-model:custom-keywords="customKeywords"
+				:keyword-options="keywordOptions"
 			/>
 		</div>
 
@@ -56,7 +57,8 @@
 					v-model:hint="matchHint"
 					v-model:pages="searchPages"
 					v-model:member-keywords="memberKeywords"
-					:member-titles="isSeries ? props.mergedTitles : []"
+					v-model:custom-keywords="customKeywords"
+					:keyword-options="keywordOptions"
 					:seasons="seasons"
 					:candidates="candidates"
 					:notes="matchNotes"
@@ -148,6 +150,20 @@ const props = withDefaults(
 /** 季级与系列级共用流程，只有说明文案与「系列信息」分组需要区分 */
 const isSeries = computed(() => props.scope.kind === 'series');
 
+/**
+ * 可勾选的候选关键词：合并成员标题 + 本地季标题。
+ *
+ * 季标题（「第一季」「第二季」）单独搜没意义，但和系列名一起能命中独立条目的续作/OVA；
+ * 合并成员的标题则覆盖「续作换了名字」的情况。去重、去空后交给浮层逐个勾选。
+ */
+const keywordOptions = computed(() => [
+	...new Set(
+		[...props.mergedTitles, ...props.scope.snapshot.seasons.map((season) => season.title)]
+			.map((value) => value.trim())
+			.filter(Boolean),
+	),
+]);
+
 const {
 	status,
 	flowStatus,
@@ -160,6 +176,7 @@ const {
 	matchNotes,
 	searchPages,
 	memberKeywords,
+	customKeywords,
 	progressText,
 	preview,
 	diff,

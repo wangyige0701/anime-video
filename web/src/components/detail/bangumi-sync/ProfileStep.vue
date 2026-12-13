@@ -502,8 +502,9 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 /**
  * 系列标题行：输入框 + 「用条目名」候选。
  *
- * 输入框占满 body 列：标题常常很长，这里不做截断。候选是长标题时**自己换行**显示全名，
- * 不再用省略号 + title：悬停提示在这种确认页里只是多一步，读全名才是重点。
+ * 输入框占满 body 列：标题常常很长，这里不做截断。候选按钮**最多占满容器宽度**
+ * （`max-width: 100%`），超出才在按钮内部换行、按钮之间再换行；不用省略号 + title：
+ * 悬停提示在这种确认页里只是多一步，读全名才是重点。
  */
 .title-body {
 	flex-direction: column;
@@ -530,7 +531,7 @@ function onEntryChange(index: number, value: CheckboxValueType) {
 }
 
 .suggest-item {
-	max-width: 22em;
+	max-width: 100%;
 	padding: 3px 8px;
 	border: 0;
 	border-radius: 4px;

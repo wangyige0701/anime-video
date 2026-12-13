@@ -60,7 +60,12 @@ export function createSeasonScope(
 		seriesId,
 		seriesPath,
 		snapshot,
-		match: (options) => matchSeasonBangumi(seasonId, { hint: options.hint, searchPages: options.searchPages }),
+		match: (options) =>
+			matchSeasonBangumi(seasonId, {
+				hint: options.hint,
+				searchPages: options.searchPages,
+				customKeywords: options.customKeywords,
+			}),
 		preview: async (mapping, hint) => {
 			const subjectIds = mapping.find((item) => item.seasonId === seasonId)?.subjectIds ?? [];
 			const result = await previewSeasonBangumi(seasonId, subjectIds, hint);

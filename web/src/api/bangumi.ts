@@ -36,8 +36,10 @@ import { API } from '@/api';
 export interface BangumiMatchOptions {
 	hint?: string;
 	searchPages?: number;
-	/** 额外纳入搜索的合并成员标题：逐个勾选，空数组表示只搜主系列 */
+	/** 额外纳入搜索的候选标题（合并成员 / 本地季标题）：逐个勾选，空数组表示只搜主系列 */
 	memberKeywords?: string[];
+	/** 用户自己输入的关键词：每个都会独立检索一轮，用于正片与剧场版标题不一致的情况 */
+	customKeywords?: string[];
 }
 
 export function matchBangumi(seriesId: string, options: BangumiMatchOptions = {}) {
@@ -46,6 +48,7 @@ export function matchBangumi(seriesId: string, options: BangumiMatchOptions = {}
 		...(options.searchPages ? { searchPages: options.searchPages } : {}),
 		// 只在真的选了成员时才带：默认值由服务端决定，前端不重复表达「空」
 		...(options.memberKeywords?.length ? { memberKeywords: options.memberKeywords } : {}),
+		...(options.customKeywords?.length ? { customKeywords: options.customKeywords } : {}),
 	};
 	return API.post<any, BangumiMatchResult>(
 		`${ServerRoot.DATA}/series/${seriesId}/bangumi/match`,
@@ -81,10 +84,14 @@ export function applyBangumi(seriesId: string, input: BangumiApplyInput) {
  * 与系列级共用同一个编排层（服务端 `pickSeasonPreview()` 只返回这一季），
  * 因此请求体的差别只有形状：`preview` 传「这一季的条目数组」，`apply` 传平铺的一个季。
  */
-export function matchSeasonBangumi(seasonId: string, options: Pick<BangumiMatchOptions, 'hint' | 'searchPages'> = {}) {
+export function matchSeasonBangumi(
+	seasonId: string,
+	options: Pick<BangumiMatchOptions, 'hint' | 'searchPages' | 'customKeywords'> = {},
+) {
 	const body = {
 		...(options.hint ? { hint: options.hint } : {}),
 		...(options.searchPages ? { searchPages: options.searchPages } : {}),
+		...(options.customKeywords?.length ? { customKeywords: options.customKeywords } : {}),
 	};
 	return API.post<any, BangumiMatchResult>(
 		`${ServerRoot.DATA}/season/${seasonId}/bangumi/match`,

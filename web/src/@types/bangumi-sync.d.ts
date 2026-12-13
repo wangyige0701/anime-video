@@ -17,7 +17,9 @@ export interface BangumiCandidate {
 /** 单个本地季的匹配建议 */
 export interface BangumiMatchSeason {
 	seasonId: string;
-	/** 相对系列目录的路径，用于在 UI 上区分多个季 */
+	/** 当前季标题：面板用它做标题，不再显示目录名 */
+	title: string;
+	/** 相对系列目录的路径，仅在标题为空时兜底展示 */
 	path: string;
 	fileCount: number;
 	specialCount: number;

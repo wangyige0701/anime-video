@@ -68,7 +68,12 @@ export interface BangumiSyncScope {
 	 * `seriesPath`），主节点才用这一个。
 	 */
 	seriesPath: string;
-	match(options: { hint?: string; searchPages?: number; memberKeywords?: string[] }): Promise<BangumiMatchResult>;
+	match(options: {
+		hint?: string;
+		searchPages?: number;
+		memberKeywords?: string[];
+		customKeywords?: string[];
+	}): Promise<BangumiMatchResult>;
 	preview(mapping: Array<{ seasonId: string; subjectIds: number[] }>, hint?: string): Promise<BangumiPreviewResult>;
 	apply(input: BangumiApplyInput): Promise<unknown>;
 	/** 批量下载封面：只落文件，引用由随后的 `apply` 一起写入。`seriesId` 是目标目录所属系列（成员季传自己的） */
@@ -167,12 +172,19 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 */
 	const searchPages = ref(DEFAULT_BANGUMI_SEARCH_PAGES);
 	/**
-	 * 额外纳入搜索的合并成员标题（多选）。
+	 * 额外纳入搜索的候选标题（合并成员 / 本地季标题，多选）。
 	 *
-	 * 默认空：成员名字多数时候与主系列重复，多搜一个就是多一份请求与候选 token。
-	 * 但成员不总是同义——续作换名、OVA 是独立条目时不搜就搜不到，所以只能逐个勾选。
+	 * 默认空：名字多数时候与主系列重复，多搜一个就是多一份请求与候选 token。
+	 * 但续作换名、OVA 是独立条目时不搜就搜不到，所以只能逐个勾选。
 	 */
 	const memberKeywords = ref<string[]>([]);
+	/**
+	 * 用户自己输入的关键词（可多个）。
+	 *
+	 * 与勾选候选标题互补：正片与剧场版标题完全不一致时，勾哪个季标题都没用，
+	 * 只能手输剧场版的名字；每个关键词都会独立检索一轮后再合并候选池。
+	 */
+	const customKeywords = ref<string[]>([]);
 	/** 匹配中的检索进度；由 `bangumi.match.progress` 事件推来，请求结束清空 */
 	const progress = ref<BangumiSearchProgress | null>(null);
 	/** 进度订阅；每次匹配开始时重新订阅，结束退订，不跨请求存活 */
@@ -451,6 +463,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 				hint: compactHint(matchHint.value),
 				searchPages: searchPages.value,
 				memberKeywords: memberKeywords.value,
+				customKeywords: customKeywords.value,
 			});
 			match.value = result;
 			// 复制一份可编辑的镜像：候选条目要能被用户改写，不能直接改接口返回值
@@ -690,6 +703,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		alignHint,
 		searchPages,
 		memberKeywords,
+		customKeywords,
 		candidates,
 		matchNotes,
 		match,

@@ -149,6 +149,34 @@ export async function markHidden(target: string): Promise<boolean> {
 }
 
 /**
+ * 已确认过隐藏属性的目录（进程内缓存）。
+ *
+ * `attrib` 每次都要起一个子进程，图片列表与写入是高频路径；同一目录一个进程内设置一次就够。
+ * 进程重启后 `.data` 由启动流程重设、`.img` 在下一次访问时重设。
+ */
+const hiddenChecked = new Set<string>();
+
+/**
+ * 幂等地给目录补上 Windows 隐藏属性（其它平台目录名自带点前缀，直接视为完成）。
+ *
+ * 只防误触，不是安全边界；失败不抛错，下次访问还会再试。
+ */
+export async function ensureHidden(target: string): Promise<boolean> {
+	if (process.platform !== 'win32') {
+		return true;
+	}
+	const key = path.resolve(target).toLowerCase();
+	if (hiddenChecked.has(key)) {
+		return true;
+	}
+	const ok = await markHidden(target);
+	if (ok) {
+		hiddenChecked.add(key);
+	}
+	return ok;
+}
+
+/**
  * 创建 `.data` 并设置隐藏属性。
  *
  * 顺序固定：先建目录、再隐藏；两者都幂等，启动与新建库都可以无条件调用。
@@ -156,7 +184,21 @@ export async function markHidden(target: string): Promise<boolean> {
 export async function ensureDataDir(root: string): Promise<string> {
 	const directory = dataDirOf(root);
 	await fs.mkdir(directory, { recursive: true });
-	await markHidden(directory);
+	await ensureHidden(directory);
+	return directory;
+}
+
+/**
+ * 创建系列的 `.img` 并补隐藏属性。
+ *
+ * `.img` 是用户图片库（内容要能在资源管理器里手动整理），但目录本身和 `.data` 一样
+ * 属于实现细节：在 Windows 上隐藏可以避免用户误把它当普通子目录拖走或删掉。
+ * 调用方仍需自行做 `assertWritableDirectory()` 的边界复核，这里只管建目录与属性。
+ */
+export async function ensureImageDir(seriesDirectory: string): Promise<string> {
+	const directory = path.join(seriesDirectory, '.img');
+	await fs.mkdir(directory, { recursive: true });
+	await ensureHidden(directory);
 	return directory;
 }
 

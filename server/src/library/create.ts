@@ -17,7 +17,7 @@ import { Common } from '~server/data/common';
 import { LibraryRoot } from '~server/data/library';
 import { isImageReference, Series } from '~server/data/series';
 import { Season } from '~server/data/season';
-import { assertUserWritablePath, resolveCreateTarget } from './paths';
+import { assertUserWritablePath, ensureImageDir, resolveCreateTarget } from './paths';
 import { assertDiskSpace } from '~server/src/utils/disk';
 import { getSubject } from '~server/src/integrations/bangumi/client';
 import { downloadSubjectImages, type BangumiImageSize } from '~server/src/integrations/bangumi/images';
@@ -403,7 +403,7 @@ export async function createSeries(input: SeriesCreateInput, log: (message: stri
 		created.season = seasonTarget;
 		const imgTarget = path.join(seriesTarget, '.img');
 		assertUserWritablePath(imgTarget);
-		await fs.mkdir(imgTarget);
+		await ensureImageDir(seriesTarget);
 
 		// 扫描是唯一把目录变成实体的路径；`true` 表示强制重扫（新目录不在缓存里）
 		const series = findSeries(await Series.getAllSeries(true), root, seriesName);

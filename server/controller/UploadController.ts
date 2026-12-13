@@ -9,7 +9,7 @@ import { Series } from '~server/data/series';
 import { Validate } from '~server/decorators/validate';
 import { ApiError } from '~server/src/error';
 import { normalizeEntryName } from '~server/src/library/names';
-import { assertWritableDirectory } from '~server/src/library/paths';
+import { assertWritableDirectory, ensureHidden } from '~server/src/library/paths';
 import { rateLimiter } from '~server/src/security/rate-limit';
 import {
 	imageUploadCompleteSchema,
@@ -267,6 +267,8 @@ async function resolveImageTarget(seriesId: string): Promise<UploadTarget> {
 		throw new ApiError(Status.InternalServerError, message, message);
 	}
 	await assertWritableDirectory(directory);
+	// Windows 下 `.img` 与 `.data` 一样补隐藏属性（跨盘/同步工具会丢，每次建目录都补）
+	await ensureHidden(directory);
 	return { dir: directory, seriesId: await series.getSeriesId() };
 }
 

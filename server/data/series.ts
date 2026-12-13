@@ -13,7 +13,7 @@ import { ApiError } from '~server/src/error';
 import { NotFoundError } from '~server/src/error/notFound';
 import { isDirectory, isFileExist } from '~server/src/utils/fs';
 import { normalizeMergeGroups } from '~server/src/utils/merge-groups';
-import { assertWritableDirectory } from '~server/src/library/paths';
+import { assertWritableDirectory, ensureHidden } from '~server/src/library/paths';
 import { applyExplicitOrder } from '~shared/series-order';
 import { Season } from './season';
 import {
@@ -1231,6 +1231,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		if (!entries) {
 			return [];
 		}
+		// 列图片是图片选择器与清理的必经路径：旧库里 `.img` 没隐藏时在这里补一次
+		await ensureHidden(directory);
 
 		const seriesImages = (await this.imagesRaw()).slice().sort((a, b) => a.sort - b.sort);
 		const seasonUsage = new Map<string, Array<{ seasonId: string; sort: number }>>();
@@ -1312,6 +1314,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		// 写之前按 realpath 复核，图片不能落到配置目录以外
 		await assertWritableDirectory(directory);
 		await fs.mkdir(directory, { recursive: true });
+		// 写图片是最高频的图片入口：顺手把「不是隐藏目录」的旧数据补上属性
+		await ensureHidden(directory);
 		const target = path.join(this.directory, reference);
 		const temporary = path.join(
 			directory,

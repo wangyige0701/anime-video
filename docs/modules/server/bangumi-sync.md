@@ -177,17 +177,23 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 - 状态由官方剧集的 `airdate` 推导：首播在未来 → 4，仍有未播 → 2，全部已播 → 3，没有日期 → 0（不猜）。
 - `apply` 把入参当作不可信输入：排序数组必须是该季全部集的一个排列（`validateOrder` 校验长度/重复/归属）、季与集必须属于该 series、类型必须落在 `seriesTypes` 范围、状态必须是可写状态。任一失败整次抛错，不做部分写入；写完后统一 `waitDataSave()`。
 - **系列段只有标题、主季与图集**：`apply` 的 `series` 接受 `title`（用户确认的系列名，写系列自身）、
-  `mainSeasonId`（用户在确认页选定的主季）与 `images`（主节点图集）。标题**不从条目标题推断**——
+  `mainSeasonId`（用户为主系列选定的主季）与 `images`（主节点图集）。标题**不从条目标题推断**——
   那是季的名字（「XX 第二季」），推断错了会把首页卡片与导航标题一起改掉；缺省或空串表示不修改。
   主季同理：缺省表示不修改，归属（本系列或合并成员）在写入前校验，真正写入放在季资料之后，
   保证指针指向的季已经是这次同步的最终值。简介/日期/状态/类型仍是主季投影，
   同步只写季，也不在 `preview` 里返回 `series`，避免「勾了系列字段却写不进去」的假差异。
-- **主季**：`series.mainSeasonId` 是用户在确认页的显式选择，优先于自动规则；没传时才按老规则，
-  `applyChangeSet()` 写完某季的 `subjectIds` 后，若该季所属系列还没有主季就把它设为主季
-  （`Series.setMainSeason()`）；提交空 `subjectIds` 且该季正是主季时 400，撤销只能删季目录。
+- **主季按系列各写各的**：`series.mainSeasonId` 只管主系列；合并组里每个成员系列另有自己的页头资料，
+  走 `memberSeries: [{ seriesId, mainSeasonId }]`。校验两条：`seriesId` 必须在合并组里且不能是主系列
+  （重复提交等于让结果取决于执行顺序），`mainSeasonId` 必须是**那个系列自己的季**——只校验「在组内」
+  会让成员拿到别人的季，投影读不到季、页头直接空掉。写入同样放在季资料之后。
+- **自动主季只兜底**：用户没显式选时，`applyChangeSet()` 写完某季的 `subjectIds` 后，若该季所属系列还没有主季
+  就把它设为主季（`Series.setMainSeason()`）；显式选择在最后覆盖它。提交空 `subjectIds` 且该季正是主季时 400，
+  撤销只能删季目录。
+- **`preview.seasons[].seriesMainSeasonId`**：该季所属系列**当前**的主季，供确认页按系列判断
+  「与当前一致 / 将切换 / 将设为主季」，不能拿主系列的值当所有成员的值。
 - **季资料与归属**：`seasons[]` 支持 `title / description / date / status / types / subjectIds / asEntry / hostSeasonId`。写入顺序固定：先 `updateProfile()`（简介/日期/状态/类型/绑定）→ 再 `updateEntry()`（独立/并入）。归属校验必须在任何写入之前完成：`updateEntry()` 自己也会校验，但那时资料已经落盘，抛错会留下「资料改了、归属没改」的半套状态。
 - **`asEntry` 的语义**：只写 `true`（独立）或 `false`（并入指定季）；缺省不动归属。`true` 时清空 `hostSeasonId`；`false` 且 `hostSeasonId` 非空时目标必须存在、同系列、非自身且本身已独立，否则 400。
-- **季的来源系列随预览返回**：`preview.seasons[]` 带 `seriesId` 与 `seriesPath`（该季所属系列的 id 与目录绝对路径）。合并组里成员季有自己的目录，封面必须落到它自己的 `.img`；前端据此分组下载，不能一律用主系列。
+- **季的来源系列随预览返回**：`preview.seasons[]` 带 `seriesId`、`seriesTitle`、`seriesPath` 与 `seriesMainSeasonId`（该季所属系列的 id、标题、目录绝对路径与当前主季）。合并组里成员季有自己的目录，封面必须落到它自己的 `.img`；前端据此分组下载，不能一律用主系列。
 - **季资料解析**：`preview` 每季返回 `profile`（标题/简介/日期/状态/类型），都取自该季**首个条目**；类型标签按条目缓存，解析失败只把该季类型留空并附告警，不阻断整次预览。没有绑定条目的季不会出现在预览里（前端只给它「并入」选择器）。
 - 集标题与集类型（`kind`）在同一个循环里写：`episodes[].kind` 有值时才调用 `updateKind()`，缺省表示保持用户当前设置，不会被批量同步覆盖。详见 `docs/modules/web/detail-episode-kind.md`。
 

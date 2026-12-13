@@ -295,9 +295,9 @@ async function applyImages(
 			for (const failure of result.failed) {
 				warnings.push(`封面 ${failure.size} 未下载：${failure.message}`);
 			}
-			const available = [...result.created, ...result.skipped];
+			// 按尺寸取引用：文件名是内容哈希，不能再靠 `bgm-<条目>-<尺寸>` 前缀反查
 			for (const size of sizes) {
-				const matched = available.find((reference) => reference.startsWith(`.img/bgm-${subjectId}-${size}.`));
+				const matched = result.refs.find((item) => item.size === size)?.reference;
 				if (matched && !refs.includes(matched)) {
 					refs.push(matched);
 				}

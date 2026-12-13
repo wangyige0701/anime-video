@@ -33,7 +33,7 @@
 
 图片上传挂在**图片管理面板**（`detail/DetailImageManage.vue`，入口在海报右上角，`editable` 时显示）。理由：图集本身就是「有哪些图 + 什么顺序」，分成「上传」和「排序」两个入口会让人上传完再去找排序。
 
-- 面板里的图片是**绝对路径**（与 `series.images` 一致），上传接口返回的是 `.img/upload-<hash>.<ext>` 引用，`utils/imageUpload.ts` 负责转成绝对路径再挂进顺序。**引用一律用 `/`**：服务端 `isImageReference()` 只认 `.img/` 前缀且不接受反斜杠，Windows 上 `path.join` 出来的 `.img\a.jpg` 会被整条丢弃。
+- 面板里的图片是**绝对路径**（与 `series.images` 一致），上传接口返回的是 `.img/<hash>.<ext>` 引用（内容哈希命名），`utils/imageUpload.ts` 负责转成绝对路径再挂进顺序。**引用一律用 `/`**：服务端 `isImageReference()` 只认 `.img/` 前缀且不接受反斜杠，Windows 上 `path.join` 出来的 `.img\a.jpg` 会被整条丢弃。
 - 一次最多 20 张（与服务端 `imageUploadCompleteSchema` 一致），按服务端下发的 1MiB 切片、单片重试 3 次。
 - 单张失败只提示、不回滚整批：成功的那几张已经在 `.img` 里了。
 - 上传后图片立即进入系列 `.img` 并追加到图集；面板里的顺序要**点「保存」**才覆盖落库，保存走系列或季的图集接口（由调用方决定）。

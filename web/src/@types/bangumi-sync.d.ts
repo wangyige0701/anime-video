@@ -214,9 +214,16 @@ export interface BangumiSeasonApplyResult {
 	entry: boolean;
 }
 
-/** 批量下载封面的结果；文件名由服务端决定，前端按前缀回填引用 */
+/**
+ * 批量下载封面的结果。
+ *
+ * 文件名是内容哈希，前端无法从名字反推「哪一档是哪张」；`refs` 是服务端给出的
+ * 条目 + 尺寸 → 引用映射，选择面板按它回填。`created` / `skipped` 仍是文件清单
+ * （预览与提示用），旧响应不返回 `refs` 时前端保留前缀正则回落。
+ */
 export interface BangumiImageDownloadResult {
 	created: string[];
 	skipped: string[];
 	failed: Array<{ subjectId: number; size: BangumiImageSize; message: string }>;
+	refs?: Array<{ subjectId: number; size: BangumiImageSize; reference: string }>;
 }

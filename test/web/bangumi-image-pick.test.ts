@@ -145,6 +145,15 @@ describe('下载结果回填', () => {
 		expect(mapping.get('bgm:456:common')).toBe('.img/bgm-456-common.png');
 	});
 
+	it('优先用服务端 refs 映射：哈希文件名无法靠前缀反推', () => {
+		const mapping = mapDownloadResults({
+			created: ['.img/c414cd0e204de974.png'],
+			skipped: [],
+			refs: [{ subjectId: 123, size: 'large', reference: '.img/c414cd0e204de974.png' }],
+		});
+		expect(mapping.get('bgm:123:large')).toBe('.img/c414cd0e204de974.png');
+	});
+
 	it('解析不到引用的项记为未解析，提交时跳过', () => {
 		const picks = [createRemotePick(123, 'large', 'l'), createRemotePick(123, 'common', 'c')];
 		const resolved = resolvePicks(picks, mapDownloadResults({ created: ['.img/bgm-123-large.jpg'], skipped: [] }));

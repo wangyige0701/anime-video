@@ -50,7 +50,7 @@ async function readHeader(target: string, size: number) {
 	}
 }
 
-/** 内容哈希：同一张图重复上传会落到同一个文件名，天然去重 */
+/** 内容哈希命名：同一张图重复上传、或与 Bangumi 下载的图内容相同时落到同一个文件名 */
 async function contentHash(target: string) {
 	const hash = createHash('sha256');
 	const handle = await fs.open(target, 'r');
@@ -143,7 +143,7 @@ export async function finalizeImageUploads(seriesId: string, uploadIds: string[]
 			continue;
 		}
 
-		const reference = `.img/upload-${await contentHash(session.partPath)}${extension}`;
+		const reference = `.img/${await contentHash(session.partPath)}${extension}`;
 		const target = path.join(session.targetDir, path.basename(reference));
 		// 落位前复核目标目录：会话可能存活 30 分钟，期间 `.img` 被换成指向根外的链接只能在这里拦住
 		if (path.dirname(path.resolve(target)) !== path.resolve(session.targetDir)) {

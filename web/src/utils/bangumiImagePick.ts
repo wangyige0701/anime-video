@@ -229,14 +229,24 @@ export function collectDownloadGroups(
 }
 
 /**
- * 把批量下载的结果整理成「远程项键 → 引用名」。
+ * 把下载结果还原成 `远程项键 → 引用`。
  *
- * 服务端文件名固定为 `bgm-<subjectId>-<size>.<ext>`，扩展名由嗅探决定，
- * 因此只能按前缀匹配，不能凭提交时的尺寸猜扩展名。
- * `created` 与 `skipped` 都算成功：已入库的图不再下载，但同样可以直接引用。
+ * 优先用服务端返回的 `refs`（条目 + 尺寸 → 引用）：文件名已改成内容哈希，
+ * 不能再从 `.img/bgm-<条目>-<尺寸>.jpg` 这种旧命名里反推。
+ * 旧的 `created` / `skipped` 只是文件清单，保留正则回落以兼容不返回 `refs` 的响应。
  */
-export function mapDownloadResults(result: { created: string[]; skipped: string[] }) {
+export function mapDownloadResults(result: {
+	created: string[];
+	skipped: string[];
+	refs?: Array<{ subjectId: number; size: BangumiImageSize; reference: string }>;
+}) {
 	const mapping = new Map<string, string>();
+	for (const item of result.refs ?? []) {
+		mapping.set(remotePickKey(item.subjectId, item.size), item.reference);
+	}
+	if (mapping.size) {
+		return mapping;
+	}
 	for (const reference of [...result.created, ...result.skipped]) {
 		const matched = /(?:^|\/)bgm-(\d+)-(large|common|medium|small)\.[a-z]+$/.exec(reference);
 		if (!matched) {

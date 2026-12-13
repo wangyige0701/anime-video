@@ -4,9 +4,12 @@
  * 只在用户确认同步时调用（同步确认页的「图片」面板），因此这里的每条限制都是
  * 「先拒绝、再下载」：域名白名单、每跳复检、体积与像素上限、类型嗅探。
  *
- * 文件名由服务端决定（`bgm-<subjectId>-<size>.<ext>`），不使用远端文件名与扩展名：
- * 远端可以返回任意 `Content-Disposition` 与 `Content-Type`，而本地 `.img/` 只允许固定的一组扩展名。
+ * 文件名由**内容哈希**决定（`<sha256 前 16 位>.<ext>`），不使用远端文件名与扩展名：
+ * 远端可以返回任意 `Content-Disposition` / `Content-Type`，而本地 `.img/` 只允许固定的
+ * 一组扩展名。哈希命名让同一张图在任意系列、任意次同步下落到同一个名字，
+ * 写入前存在同名文件即可直接复用（不再产生多份内容相同的副本）。
  */
+import { createHash } from 'node:crypto';
 import { imageSize } from 'image-size';
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
@@ -156,11 +159,9 @@ async function isReusable(series: Series, reference: string) {
 	}
 }
 
-/** 在 `.img/` 里找同一「条目 + 尺寸」的已有文件（扩展名可能不同，逐个比对前缀） */
-async function findExisting(series: Series, subjectId: number, size: BangumiImageSize) {
-	const files = await series.getImageLibrary();
-	const prefix = `.img/bgm-${subjectId}-${size}.`;
-	return files.find((file) => file.name.startsWith(prefix))?.name ?? null;
+/** 内容哈希命名：sha256 前 16 位十六进制，冲突概率可忽略，又比 64 位短一半 */
+function contentHash(buffer: Buffer) {
+	return createHash('sha256').update(buffer).digest('hex').slice(0, 16);
 }
 
 export interface ImageDownloadFailure {
@@ -173,6 +174,8 @@ export interface ImageDownloadResult {
 	created: string[];
 	skipped: string[];
 	failed: ImageDownloadFailure[];
+	/** 条目 + 尺寸 → 最终引用（`created` 与 `skipped` 合起来）；文件名是内容哈希后唯一的映射来源 */
+	refs: Array<{ subjectId: number; size: BangumiImageSize; reference: string }>;
 }
 
 /**
@@ -188,7 +191,7 @@ export async function downloadSubjectImages(
 ): Promise<ImageDownloadResult> {
 	const settings = await readSettings();
 	const config = resolveBangumiConfig(settings.bangumi);
-	const result: ImageDownloadResult = { created: [], skipped: [], failed: [] };
+	const result: ImageDownloadResult = { created: [], skipped: [], failed: [], refs: [] };
 	const subjects = new Map<number, Awaited<ReturnType<typeof getSubject>>>();
 
 	for (const subjectId of subjectIds) {
@@ -210,19 +213,22 @@ export async function downloadSubjectImages(
 				continue;
 			}
 			try {
-				// 文件名固定：已经入库的同名文件没必要再下一次
-				const existing = await findExisting(series, subjectId, size);
-				if (existing && (await isReusable(series, existing))) {
-					result.skipped.push(existing);
-					continue;
-				}
 				const { buffer, contentType } = await fetchImage(url, {
 					userAgent: config.userAgent,
 					proxy: config.proxy,
 					timeout: config.timeout,
 				});
 				const { extension } = inspectImage(buffer, contentType);
-				result.created.push(await series.writeImageFile(`bgm-${subjectId}-${size}${extension}`, buffer));
+				// 同名 = 同内容：已经入库就不再写第二份，直接复用现有文件
+				const reference = `.img/${contentHash(buffer)}${extension}`;
+				if (await isReusable(series, reference)) {
+					result.skipped.push(reference);
+					result.refs.push({ subjectId, size, reference });
+					continue;
+				}
+				const written = await series.writeImageFile(`${contentHash(buffer)}${extension}`, buffer);
+				result.created.push(written);
+				result.refs.push({ subjectId, size, reference: written });
 			} catch (error) {
 				result.failed.push({
 					subjectId,

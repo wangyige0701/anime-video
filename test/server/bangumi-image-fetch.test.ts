@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Series } from '~server/data/series';
 
@@ -26,11 +27,14 @@ const PNG_1X1 = Buffer.from(
 	'base64',
 );
 
+/** 与实现同一套命名：sha256 前 16 位 + 嗅探出的扩展名 */
+const PNG_HASH = createHash('sha256').update(PNG_1X1).digest('hex').slice(0, 16);
+const PNG_REF = `.img/${PNG_HASH}.png`;
+
 function fakeSeries(existing: Record<string, Buffer> = {}) {
 	const files = new Map(Object.entries(existing));
 	const written: string[] = [];
 	const series = {
-		getImageLibrary: async () => [...files.keys()].map((name) => ({ name, size: 1, usedBySeries: false })),
 		readImageFile: async (reference: string) => files.get(reference) ?? null,
 		writeImageFile: async (name: string, data: Buffer) => {
 			const reference = `.img/${name}`;
@@ -52,7 +56,7 @@ describe('批量下载 Bangumi 封面', () => {
 		getSubject.mockReset();
 	});
 
-	it('下载成功后按固定文件名入库', async () => {
+	it('下载成功后按内容哈希命名入库', async () => {
 		getSubject.mockResolvedValue(subject({ large: 'https://lain.bgm.tv/pic/cover/l/ab/123.jpg' }));
 		requestBinary.mockResolvedValue({
 			status: 200,
@@ -63,36 +67,37 @@ describe('批量下载 Bangumi 封面', () => {
 
 		const result = await downloadSubjectImages(series, [1], ['large']);
 
-		expect(result.created).toEqual(['.img/bgm-1-large.png']);
+		expect(result.created).toEqual([PNG_REF]);
 		expect(result.failed).toEqual([]);
-		expect(written).toEqual(['.img/bgm-1-large.png']);
-		// 文件名与扩展名由服务端决定，请求只带 UA 与体积上限
+		expect(written).toEqual([PNG_REF]);
+		// 文件名与扩展名由服务端决定（内容哈希 + 嗅探结果），请求只带 UA 与体积上限
 		expect(requestBinary).toHaveBeenCalledWith(
 			'https://lain.bgm.tv/pic/cover/l/ab/123.jpg',
 			expect.objectContaining({ headers: { 'User-Agent': 'test-agent' } }),
 		);
 	});
 
-	it('已入库且校验通过时跳过，不再请求', async () => {
+	it('内容相同的文件已存在时跳过写入并复用', async () => {
 		getSubject.mockResolvedValue(subject({ large: 'https://lain.bgm.tv/pic/cover/l/ab/123.jpg' }));
-		const { series } = fakeSeries({ '.img/bgm-1-large.png': PNG_1X1 });
+		requestBinary.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, body: PNG_1X1 });
+		const { series, written } = fakeSeries({ [PNG_REF]: PNG_1X1 });
 
 		const result = await downloadSubjectImages(series, [1], ['large']);
 
-		expect(result.skipped).toEqual(['.img/bgm-1-large.png']);
+		expect(result.skipped).toEqual([PNG_REF]);
 		expect(result.created).toEqual([]);
-		expect(requestBinary).not.toHaveBeenCalled();
+		expect(written).toEqual([]);
 	});
 
 	it('旧文件损坏时重新下载', async () => {
 		getSubject.mockResolvedValue(subject({ large: 'https://lain.bgm.tv/pic/cover/l/ab/123.jpg' }));
 		requestBinary.mockResolvedValue({ status: 200, headers: { 'content-type': 'image/png' }, body: PNG_1X1 });
-		const { series, written } = fakeSeries({ '.img/bgm-1-large.png': Buffer.from('broken') });
+		const { series, written } = fakeSeries({ [PNG_REF]: Buffer.from('broken') });
 
 		const result = await downloadSubjectImages(series, [1], ['large']);
 
-		expect(written).toEqual(['.img/bgm-1-large.png']);
-		expect(result.created).toEqual(['.img/bgm-1-large.png']);
+		expect(written).toEqual([PNG_REF]);
+		expect(result.created).toEqual([PNG_REF]);
 	});
 
 	it('重定向到非白名单域名时失败，不落盘', async () => {
@@ -137,7 +142,7 @@ describe('批量下载 Bangumi 封面', () => {
 
 		expect(result.failed).toHaveLength(1);
 		expect(result.failed[0]!.size).toBe('large');
-		expect(result.created).toEqual(['.img/bgm-1-common.png']);
+		expect(result.created).toEqual([PNG_REF]);
 	});
 
 	it('条目不存在时该条目的每个尺寸都记为失败', async () => {

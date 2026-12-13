@@ -198,17 +198,22 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 // 请求
 { "subjectIds": [12345, 67890], "sizes": ["large", "common"] }
 // 响应
-{ "created": [".img/bgm-12345-large.jpg"],
-  "skipped": [".img/bgm-67890-common.png"],
-  "failed": [{ "subjectId": 12345, "size": "common", "message": "下载失败（HTTP 502）" }] }
+{ "created": [".img/c414cd0e204de974.jpg"],
+  "skipped": [".img/8f2a51d0b7c34e19.png"],
+  "failed": [{ "subjectId": 12345, "size": "common", "message": "下载失败（HTTP 502）" }],
+  "refs": [
+    { "subjectId": 12345, "size": "large", "reference": ".img/c414cd0e204de974.jpg" },
+    { "subjectId": 67890, "size": "common", "reference": ".img/8f2a51d0b7c34e19.png" }
+  ] }
 ```
 
 - **地址由服务端解析**：前端只给条目 id 与尺寸，图片 URL 取自 `/v0/subjects/:id`。接受前端传 URL 等于把域名白名单交给调用方。
 - **白名单**：https 且主机名是 `bgm.tv` 或其子域；重定向最多 3 跳，**每一跳都复检**（首跳合法不代表终点合法）。代理与 UA 复用 Bangumi 设置。
 - **校验**：`Content-Type` 必须与 magic bytes 一致（jpg/png/webp/gif），`image-size` 读头部得到宽高并比对 `server.imageMaxPixels`；下载体积上限 `server.imageMaxDownloadBytes`，在收流过程中超限即中止。
-- **文件名**：`bgm-<subjectId>-<size>.<ext>`，扩展名只由嗅探结果决定。已存在且能通过校验 → `skipped`（不再发请求）；存在但损坏 → 重新下载覆盖。写入先落 `.img/.download-*.part` 再 `rename`。
+- **文件名**：**内容哈希** `<sha256 前 16 位>.<ext>`，扩展名只由嗅探结果决定。同一张图在任意系列、任意次同步下都落到同一个名字：下载后先算哈希，`readImageFile()` 到同名文件且能通过校验 → `skipped`（不再写第二份）；同名文件损坏 → 重新下载覆盖。写入先落 `.img/.download-*.part` 再 `rename`。**不再按 `bgm-<条目>-<尺寸>` 前缀找旧文件**——那个命名无法在不下载的情况下得知内容，也没有跨系列去重能力。
+- **`refs` 映射**：响应附带「条目 + 尺寸 → 引用」，文件名不再是可反推的格式，前端选择面板必须按它回填。
 - **串行**：一次同步最多几十张，并发只会打满带宽且让失败顺序不可复现；单张失败不阻断其余。
-- **一次只落一个系列**：文件写到路径上 `:seriesId` 的 `.img`。合并组同步时前端按「节点所属系列」多次调用（成员季传它自己的系列 id），同一条目的同一档在不同系列会各存一份同名文件——各自的 `.img` 相互看不到。
+- **一次只落一个系列**：文件写到路径上 `:seriesId` 的 `.img`。合并组同步时前端按「节点所属系列」多次调用（成员季传它自己的系列 id），同一条目的同一档在不同系列会各存一份**同名（同哈希）**文件——各自的 `.img` 相互看不到；内容相同的文件在同一个 `.img` 里只存一份。
 - **只落文件、不改引用**：引用由随后的一次 `apply` 写入（见下条），用户取消同步只会留下未被引用的文件。
 
 `apply` 的图集字段：

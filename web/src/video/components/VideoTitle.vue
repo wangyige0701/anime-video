@@ -11,15 +11,18 @@
 			</div>
 		</div>
 		<span v-if="playerStore.seriesTitle" class="title">{{ playerStore.seriesTitle }}</span>
-		<span>
-			<span v-if="playerStore.seasonTitle" class="subtitle">{{ playerStore.seasonTitle }}</span>
-			<span v-if="playerStore.seasonTitle && playerStore.episodeTitle" class="slash"> / </span>
-			<span v-if="playerStore.episodeTitle" class="subtitle">
-				{{ playerStore.episodeTitle }}
-			</span>
+		<!--
+			季与集标题都用斜杠分段（「XX / 第二季」「第 3 话 / 某事件」），原来两边同样的字号
+			加一个 `/` 分隔，整行读起来像一串同级文本，分不清哪段是季、哪段是集。
+			现在靠**样式**区分：季是描边胶囊、集是加粗正文，中间用一条竖线而不是斜杠。
+		-->
+		<div v-if="playerStore.seasonTitle || playerStore.episodeTitle" class="episode-line">
+			<span v-if="playerStore.seasonTitle" class="season">{{ playerStore.seasonTitle }}</span>
+			<span v-if="playerStore.seasonTitle && playerStore.episodeTitle" class="divider" aria-hidden="true"></span>
+			<span v-if="playerStore.episodeTitle" class="episode">{{ playerStore.episodeTitle }}</span>
 			<!-- 特别篇必须标在标题区：正片与特别篇的编号常常重号，只看集号分不清在放哪一个 -->
 			<span v-if="playerStore.episodeKind === 'special'" class="kind-tag">特别篇</span>
-		</span>
+		</div>
 	</div>
 </template>
 
@@ -55,12 +58,62 @@ const { systemInfo } = storeToRefs(useSystemStore());
 	.title {
 		font-size: 1rem;
 	}
-	.subtitle {
+
+	/**
+	 * 季 + 集这一行。
+	 *
+	 * 两个标题都可能很长，允许换行而不是横向溢出；竖线分隔符不参与换行判断，
+	 * 由 flex 布局保证它永远夹在两段文字中间。
+	 */
+	.episode-line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 8px;
+		min-width: 0;
+		line-height: 1.5;
+	}
+
+	/**
+	 * 季标题：描边胶囊 + 偏暗的文字。
+	 *
+	 * 胶囊形状本身就是「这是分类，不是正文」的信号；底色只加一点点，避免在亮画面上
+	 * 变成一块实心白斑。长季名在胶囊内换行，不截断。
+	 */
+	.season {
+		flex: 0 1 auto;
+		min-width: 0;
+		padding: 1px 8px;
+		border: 1px solid rgba(255, 255, 255, 0.28);
+		border-radius: 999px;
+		background-color: rgba(255, 255, 255, 0.12);
+		color: rgba(255, 255, 255, 0.86);
+		font-size: 0.75rem;
+		line-height: 1.6;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+
+	/** 分隔线：1px 竖线，长度跟当前行高走，明确不是标题里的斜杠 */
+	.divider {
+		flex: 0 0 auto;
+		align-self: stretch;
+		width: 1px;
+		min-height: 12px;
+		margin: 2px 0;
+		background-color: rgba(255, 255, 255, 0.42);
+	}
+
+	/** 集标题：加粗正文，与季的胶囊拉开层级 */
+	.episode {
+		flex: 1 1 auto;
+		min-width: 0;
 		font-size: 0.875rem;
+		font-weight: 600;
+		color: #fff;
+		overflow-wrap: anywhere;
 	}
-	.slash {
-		vertical-align: middle;
-	}
+
 	/**
 	 * 集类型标记。
 	 *

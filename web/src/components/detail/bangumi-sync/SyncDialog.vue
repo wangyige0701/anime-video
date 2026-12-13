@@ -99,6 +99,7 @@
 <script setup lang="ts">
 import type { DialogManager } from '@/utils/dialog';
 import type { BangumiFooterKey } from '@/utils/bangumiSync';
+import { previewSeasonHeading } from '@/utils/bangumiSync';
 import type { BangumiSyncScope } from './useBangumiSync';
 import type { ImagePick } from '@/utils/bangumiImagePick';
 import { openDialog } from '@/utils/dialog';
@@ -221,9 +222,13 @@ const actions: Record<BangumiFooterKey, () => void> = {
  * 自己的目录里也不存在。取消时返回 null，不改动现有选择。
  */
 async function pickImages(nodeKey: string) {
+	const seasonIndex = preview.value?.seasons.findIndex((season) => season.seasonId === nodeKey) ?? -1;
+	const season = seasonIndex >= 0 ? preview.value?.seasons[seasonIndex] : null;
 	const nodeTitle = isSeriesImageNode(nodeKey)
 		? `${profileTabs.value.find((tab) => tab.imageNode === nodeKey)?.title ?? props.title ?? ''} 封面`.trim()
-		: (preview.value?.seasons.find((season) => season.seasonId === nodeKey)?.path ?? '这一季');
+		: season
+			? previewSeasonHeading(season, seasonIndex)
+			: '这一季';
 	const target = nodeTargetOf(nodeKey);
 	const picked = await openDialog<ImagePick[]>({
 		component: ImagePicker,

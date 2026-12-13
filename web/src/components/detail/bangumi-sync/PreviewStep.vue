@@ -11,7 +11,7 @@
 
 		<div v-for="(season, index) in props.preview.seasons" :key="season.seasonId" class="group">
 			<header class="group-head">
-				<span class="group-title">{{ season.path || `第 ${index + 1} 季` }}</span>
+				<span class="group-title">{{ previewSeasonHeading(season, index) }}</span>
 				<span v-if="hasMultipleSeries" class="chip chip--muted">
 					系列：{{ season.seriesTitle || '未命名系列' }}
 				</span>
@@ -105,7 +105,7 @@ import type { BangumiPreviewDiff, BangumiCurrentSnapshot, BangumiSelection } fro
 import type { BangumiPreviewEpisode, BangumiPreviewResult } from '@/@types/bangumi-sync';
 import type { CheckboxValueType } from 'element-plus';
 import type { EpisodeKind } from '~shared/episode-kind';
-import { describeAlignment } from '@/utils/bangumiSync';
+import { describeAlignment, previewSeasonHeading } from '@/utils/bangumiSync';
 import SyncHint from './SyncHint.vue';
 
 /**

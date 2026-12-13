@@ -36,6 +36,7 @@ import {
 	describeSelectionSummary,
 	describeSyncFooter,
 	diffPreview,
+	previewSeasonHeading,
 	selectedMainSeasonId,
 	summarizeSelection,
 } from '@/utils/bangumiSync';
@@ -146,7 +147,8 @@ export interface BangumiSeasonProfileRow {
 	seriesTitle: string;
 	/** 在 `profileRows` 里的下标：tab 过滤后事件仍要回写到原始行 */
 	index: number;
-	path: string;
+	/** 当前季标题；空时回退到目录名或序号 */
+	title: string;
 	alignment: string;
 	fields: BangumiProfileField[];
 	/** 已经独立展示：开关禁用，不需要再写 */
@@ -481,7 +483,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 			];
 			return {
 				seasonId: season.seasonId,
-				path: season.path || `第 ${index + 1} 季`,
+				title: previewSeasonHeading(season, index),
 				alignment: describeAlignment(season.alignment),
 				fields,
 				entrySame: !!same?.entry,

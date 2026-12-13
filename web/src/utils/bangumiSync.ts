@@ -14,6 +14,11 @@ import type {
  */
 export const MAX_SUBJECTS_PER_SEASON = 3;
 
+/** 确认页用当前季标题辨认本地季；拟写入的 Bangumi 标题另在字段差异中展示。 */
+export function previewSeasonHeading(season: Pick<BangumiPreviewSeason, 'fromTitle' | 'path'>, index: number): string {
+	return season.fromTitle.trim() || season.path.trim() || `第 ${index + 1} 季`;
+}
+
 /** 未手动改选时保留当前主季；仅从未设置主季时默认选第一季。 */
 export function selectedMainSeasonId(options: readonly string[], picked: string, initial: string): string {
 	if (picked && options.includes(picked)) {

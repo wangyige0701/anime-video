@@ -12,9 +12,23 @@ import {
 	describeSyncFooter,
 	diffPreview,
 	orderSeasonsBySuggestion,
+	previewSeasonHeading,
 	selectedMainSeasonId,
 	summarizeSelection,
 } from '../../web/src/utils/bangumiSync';
+
+describe('previewSeasonHeading', () => {
+	it('确认页用当前季标题辨认本地季，不用目录名或待写入标题', () => {
+		expect(previewSeasonHeading({ fromTitle: '平凡职业造就世界最强', path: '第1季' }, 0)).toBe(
+			'平凡职业造就世界最强',
+		);
+	});
+
+	it('当前季标题为空时回退目录名，两者都为空时回退序号', () => {
+		expect(previewSeasonHeading({ fromTitle: ' ', path: '第1季' }, 0)).toBe('第1季');
+		expect(previewSeasonHeading({ fromTitle: '', path: '' }, 1)).toBe('第 2 季');
+	});
+});
 
 describe('selectedMainSeasonId', () => {
 	it('未操作时保留候选中的第二季，不静默切到第一季', () => {

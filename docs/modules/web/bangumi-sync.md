@@ -73,6 +73,8 @@ BangumiSyncScope { kind: 'series' | 'season', key, snapshot, match, preview, app
 
 **第 1 步每块季面板的标题用现有季标题**（`MatchSeasonResult.title`），不再显示目录名：目录名是磁盘结构，用户在这里要认的是「这一季叫什么」；标题为空时才退回 `path`。合并组里不同系列可能有同名季标题，用文件数与会话里的样例文件名区分。
 
+第 2 步的季资料分组头、第 3 步的剧集分组头，以及季封面图片选择弹窗，都用预览里的 `fromTitle`（当前季标题）辨认同一个本地季。`title` 是拟写入的 Bangumi 标题，只在「季标题」差异行展示；当前标题为空时回退 `path`，两者都为空时按顺序显示「第 N 季」。合并组的系列 tab 或来源标签仍标明所属系列。
+
 `match` 与 `preview` 都可能跑十几秒（上游 Bangumi 串行请求 + 模型对齐）。第 2、3 步的勾选只存在于前端，`apply` 一次提交全部选中项。
 
 **第 2 步按系列分子 tab**：合并组的季来自不同系列，各自写自己的库文件与 `.img`。`profileRows` 按 `seriesId` 分成 `profileTabs`（`seriesTitle` 做标签，主系列标「主系列」），`ProfileStep` 用子 tab 隔离——每个 tab 的季行只属于它自己，单系列时 tab 条不渲染。第 3 步的季卡片在合并组里额外标一条「系列：xxx」，避免把 A 的集当成 B 的改。

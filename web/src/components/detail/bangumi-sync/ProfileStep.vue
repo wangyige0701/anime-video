@@ -141,7 +141,7 @@
 
 		<div v-for="row in activeTab?.rows ?? []" :key="row.seasonId" class="group">
 			<header class="group-head">
-				<span class="group-title">{{ row.path }}</span>
+				<span class="group-title">{{ row.title }}</span>
 				<span class="chip chip--muted">{{ row.alignment }}</span>
 				<span class="group-stat">{{ statText(row) }}</span>
 			</header>

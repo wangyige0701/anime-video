@@ -71,10 +71,13 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-	await Promise.all(roots.map((root) => fs.rm(root, { recursive: true, force: true })));
+	// Windows 下并行移除多个刚写入的库目录会偶发 EPERM；逐个清理并重试短暂文件占用。
+	for (const root of roots) {
+		await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+	}
 	// 目录白名单写在自己这份数据目录里（见上面的 `ANIME_VIDEO_DATA_DIR`），这里连同它一起清掉
 	delete process.env.ANIME_VIDEO_DATA_DIR;
-	await fs.rm(dataDirectory, { recursive: true, force: true });
+	await fs.rm(dataDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('新建系列', () => {

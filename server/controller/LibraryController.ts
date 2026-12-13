@@ -1,4 +1,5 @@
 import type Koa from 'koa';
+import { isUndefined } from '@wang-yige/utils';
 import { Context, Controller, HttpMethod, Singleton } from 'koa-use-decorator-router';
 import { Status } from '~shared/http-status';
 import { ServerRoot } from '~shared/server-route-config';
@@ -7,7 +8,7 @@ import { ApiError } from '~server/src/error';
 import { NotFoundError } from '~server/src/error/notFound';
 import { readIdMap } from '~server/src/library/id-map';
 import { AdminOnly } from '~server/decorators/admin-only';
-import { Validate } from '~server/decorators/validate';
+import { formatValidationMessage, Validate } from '~server/decorators/validate';
 import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/src/schema/library-create';
 import { trashDeleteSchema } from '~server/src/schema/library-trash';
 import { deleteTrash, listTrash } from '~server/src/library/trash';
@@ -90,18 +91,33 @@ export class LibraryController {
 	/**
 	 * 删除回收目录里的文件。
 	 *
+	 * 参数走**查询串**（`?root=<库根>&names=<文件名>`，`names` 可重复），不走请求体：
+	 * `koa-body` 默认不解析 `DELETE` 的 body，为一个接口把 `DELETE` 加进 `parsedMethods`
+	 * 会让全局请求体解析行为跟着变。文件名由前端 `encodeURIComponent`，批量时按 20 个
+	 * 一批发送（URL 有长度上限）。
+	 *
 	 * `names` 缺省 = 清空该根（目录本身保留）。删除只发生在 `.trash/episodes` 第一层的
 	 * 普通文件上：路径由服务端拼、文件名必须是纯 basename，链接与子目录一律跳过。
 	 * `localOnly()` 已覆盖 `DELETE /data/**`，手机与只读设备会先被拦下。
 	 */
 	@AdminOnly()
 	@HttpMethod.Delete('/library/trash')
-	@Validate(() => trashDeleteSchema)
 	public async clearTrash(@Context() ctx: Koa.Context) {
-		const { root, names } = ctx.request.body as { root: string; names?: string[] };
-		const result = await deleteTrash(root, names);
+		const query = ctx.query as { root?: string; names?: string | string[] };
+		const rawNames = query.names;
+		const names = isUndefined(rawNames) ? void 0 : Array.isArray(rawNames) ? rawNames : [rawNames];
+		const parsed = trashDeleteSchema.safeParse({ root: query.root, names });
+		if (!parsed.success) {
+			throw new ApiError(Status.Failed, formatValidationMessage(parsed.error.issues));
+		}
+		const result = await deleteTrash(parsed.data.root, parsed.data.names);
 		ctx.log.info(
-			{ event: 'library.trash.deleted', root, deleted: result.deleted, freed: result.freed },
+			{
+				event: 'library.trash.deleted',
+				root: parsed.data.root,
+				deleted: result.deleted,
+				freed: result.freed,
+			},
 			'Trash cleaned',
 		);
 		return ctx.Success(result);

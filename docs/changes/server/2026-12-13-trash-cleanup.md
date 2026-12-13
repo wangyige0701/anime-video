@@ -16,10 +16,12 @@
 
 **接口**（`server/src/library/trash.ts` + `LibraryController`）
 
-| 路由 | 作用 | 权限 |
-| --- | --- | --- |
-| `GET /data/library/trash` | 按库根列出 `.trash/episodes` 第一层的文件名、大小、时间；只含有内容的根 | `@AdminOnly()` |
-| `DELETE /data/library/trash` | 删指定文件名，`names` 缺省 = 清空该根（目录保留） | `@AdminOnly()` + `localOnly()` 的 `DELETE /data/**` |
+| 路由                                      | 作用                                                                    | 权限                                                |
+| ----------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------- |
+| `GET /data/library/trash`                 | 按库根列出 `.trash/episodes` 第一层的文件名、大小、时间；只含有内容的根 | `@AdminOnly()`                                      |
+| `DELETE /data/library/trash?root=&names=` | 删指定文件名（`names` 可重复），缺省 = 清空该根（目录保留）             | `@AdminOnly()` + `localOnly()` 的 `DELETE /data/**` |
+
+**为什么参数走查询串而不是请求体**：`koa-body` 默认只解析 POST / PUT / PATCH，`DELETE` 的 `ctx.request.body` 永远是 `undefined`——第一版把参数放在 body 里，校验层直接回 400（实测「Invalid input: expected object, received undefined」）。为这一个接口把 `DELETE` 加进全局 `parsedMethods` 也能跑通，但那会改变所有 DELETE 请求的解析行为；改成查询串后只影响这一条路由。文件名可能含空格、中文、`#`/`&`，前端统一用 `URLSearchParams` 编码，批量按 20 个一批（URL 有长度上限）。
 
 边界：
 

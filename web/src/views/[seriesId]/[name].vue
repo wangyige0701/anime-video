@@ -148,6 +148,7 @@ import { useDraggable } from 'vue-draggable-plus';
 import { getStorageDatabase } from '@/storage';
 import { applyIdMap } from '@/utils/idMigration';
 import type { DownloadTaskView } from '@/api/download';
+import { createVideoPlayData } from '@/utils/videoPlay';
 
 definePage({
 	name: 'Detail',
@@ -804,16 +805,13 @@ async function handleApplied(next: Series) {
 function play(episode: Episode, season: Season, series: Series) {
 	if (episode.id && videoBoxRef.value) {
 		activeEpisodeId.value = episode.id;
-		videoBoxRef.value.openAndPlay({
-			seriesTitle: series.title || '',
-			seriesId: series.id || '',
-			seasonTitle: season.title || '',
-			seasonId: season.id || '',
-			episodeTitle: episode.title || '',
-			episodeId: episode.id || '',
-			episodeKind: episode.kind,
-			videoPath: episode.path || '',
-		});
+		videoBoxRef.value.openAndPlay(
+			createVideoPlayData({
+				series: { id: series.id, title: series.title },
+				season: { id: season.id, title: season.title },
+				episode,
+			}),
+		);
 	}
 }
 
@@ -872,29 +870,19 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 @use '@/scss/mixin/device.scss' as device;
+@use '@/scss/mixin/detail-shell.scss' as shell;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
 .detail {
-	--padding: 50px;
-	width: 100%;
-	padding-left: var(--padding);
-	padding-right: calc(token.$menu-width + token.$main-padding + var(--padding));
+	@include shell.root;
 }
 
 .top {
-	display: flex;
-	flex-direction: row;
-	flex-wrap: nowrap;
-	gap: 20px;
-	margin-bottom: 30px;
+	@include shell.top;
+
 	.info {
-		display: flex;
-		flex-direction: column;
-		gap: 15px;
-		flex: 1;
-		color: token.$text-color-secondary;
-		font-size: 1rem;
+		@include shell.info;
 	}
 }
 
@@ -1018,8 +1006,7 @@ onBeforeUnmount(() => {
  */
 @include device.mobile {
 	.detail {
-		--padding: #{token.$mobile-padding};
-		padding-right: var(--padding);
+		@include shell.root-mobile;
 	}
 
 	/**
@@ -1037,8 +1024,7 @@ onBeforeUnmount(() => {
 	}
 
 	.top {
-		gap: 12px;
-		margin-bottom: 14px;
+		@include shell.top-mobile;
 
 		.info {
 			gap: 8px;

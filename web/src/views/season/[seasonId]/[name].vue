@@ -121,6 +121,7 @@ import { openDialog } from '@/utils/dialog';
 import { uploadSeriesImages, type ImageBatchProgress } from '@/utils/imageUpload';
 import { getSeriesImageName } from '@/utils/series';
 import { createSeasonProfile, emptyProfile, profileFallbackOf } from '@/utils/seasonProfile';
+import { createVideoPlayData } from '@/utils/videoPlay';
 
 definePage({
 	name: 'Season',
@@ -367,16 +368,14 @@ function play(episode: Episode) {
 		return;
 	}
 	activeEpisodeId.value = episode.id;
-	videoBoxRef.value.openAndPlay({
-		seriesTitle: hostTitle.value,
-		seriesId: seriesId.value,
-		seasonTitle: season.value.title || '',
-		seasonId: season.value.id || '',
-		episodeTitle: episode.title || '',
-		episodeId: episode.id,
-		episodeKind: episode.kind,
-		videoPath: episode.path || '',
-	});
+	videoBoxRef.value.openAndPlay(
+		createVideoPlayData({
+			// 所属系列用季自己的 `seriesId`，与主系列实例是否加载成功无关
+			series: { id: seriesId.value, title: hostTitle.value },
+			season: { id: season.value.id, title: season.value.title },
+			episode,
+		}),
+	);
 }
 
 onMounted(async () => {
@@ -410,14 +409,12 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 @use '@/scss/mixin/device.scss' as device;
+@use '@/scss/mixin/detail-shell.scss' as shell;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
 .season-detail {
-	--padding: 50px;
-	width: 100%;
-	padding-left: var(--padding);
-	padding-right: calc(token.$menu-width + token.$main-padding + var(--padding));
+	@include shell.root;
 }
 
 .title-row .back {
@@ -499,20 +496,10 @@ onBeforeUnmount(() => {
 }
 
 .top {
-	display: flex;
-	flex-direction: row;
-	flex-wrap: nowrap;
-	gap: 20px;
-	margin-bottom: 30px;
+	@include shell.top;
 
 	.info {
-		display: flex;
-		flex-direction: column;
-		gap: 15px;
-		flex: 1;
-		min-width: 0;
-		color: token.$text-color-secondary;
-		font-size: 1rem;
+		@include shell.info;
 	}
 }
 
@@ -540,8 +527,7 @@ onBeforeUnmount(() => {
 
 @include device.mobile {
 	.season-detail {
-		--padding: #{token.$mobile-padding};
-		padding-right: var(--padding);
+		@include shell.root-mobile;
 	}
 
 	/**
@@ -549,8 +535,7 @@ onBeforeUnmount(() => {
 	 * （信息列里是主系列入口与元数据卡片）。只有信息列内部竖排，整块不再改成竖排。
 	 */
 	.top {
-		gap: 12px;
-		margin-bottom: 14px;
+		@include shell.top-mobile;
 	}
 
 	.mobile-title {

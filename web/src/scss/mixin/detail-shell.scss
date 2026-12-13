@@ -1,0 +1,58 @@
+@use '@/scss/token.scss' as token;
+
+/**
+ * 详情页（系列 `/seriesId/name` 与季 `/season/seasonId/name`）共用的骨架。
+ *
+ * 两个页面的业务不同——系列页是「合并多季 + 主季 + 收藏」，季页是「单季 + 返回主系列」——
+ * 但根容器的留白与「海报 + 右侧信息列」的横排是同一套尺寸。这段样式以前在两页各写一份，
+ * 改一次右侧留白要同时改两处、还得记得窄屏的那一条。
+ *
+ * 只收**完全一致**的声明。有差异的部分留在各自页面，不要加参数把 mixin 变成
+ * 「一个 mixin 两种外观」：例如 `.title-row` 的系列页是 `flex-wrap + center`、
+ * 季页是 `baseline`，`.title` 的最小宽度也不同（系列页要给操作组留位置），
+ * 这些属于版面决策，合成一份后每次调整都要先确认另一页没被带偏。
+ */
+
+/** 根容器：桌面右侧留出「菜单 + 主区留白 + 页面自身留白」，与 App.vue 的主滚动内边距配套 */
+@mixin root {
+	--padding: 50px;
+	width: 100%;
+	padding-left: var(--padding);
+	padding-right: calc(token.$menu-width + token.$main-padding + var(--padding));
+}
+
+/** 窄屏：导航在底部，桌面那笔菜单留白会挤掉内容，只保留页面自身留白 */
+@mixin root-mobile {
+	--padding: #{token.$mobile-padding};
+	padding-right: var(--padding);
+}
+
+/** 海报 + 右侧信息列的横排（桌面） */
+@mixin top {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	gap: 20px;
+	margin-bottom: 30px;
+}
+
+/**
+ * 右侧信息列：标题、元数据与简介竖排。
+ *
+ * 窄屏的 `.info` 只有系列页收紧了间距（季页保持原值），所以这里只放两页一致的桌面声明。
+ */
+@mixin info {
+	display: flex;
+	flex-direction: column;
+	gap: 15px;
+	flex: 1;
+	min-width: 0;
+	color: token.$text-color-secondary;
+	font-size: 1rem;
+}
+
+/** 窄屏的同一行：间距收紧，海报缩到 104px 后与信息列并排 */
+@mixin top-mobile {
+	gap: 12px;
+	margin-bottom: 14px;
+}

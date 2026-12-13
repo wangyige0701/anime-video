@@ -74,7 +74,9 @@
 ## 与系列详情页的关系
 
 两页共用：`DetailImage`、`DetailMetadata`、`DetailDescription`、`DetailSeason`（集列表与集排序）、
-`VideoBox`、`PLAYER_PLAYLIST`、`DETAIL_SERIES_DATA`。差异只有页面自己的骨架：
+`VideoBox`、`PLAYER_PLAYLIST`、`DETAIL_SERIES_DATA`，以及 `utils/videoPlay.ts` 的 `createVideoPlayData()`
+（点集后的播放数据映射只写一份）与 `scss/mixin/detail-shell.scss`（根容器留白、海报与信息列横排）。
+差异只有页面自己的骨架：
 
 | 项目     | 系列详情页                           | 季详情页                       |
 | -------- | ------------------------------------ | ------------------------------ |
@@ -82,6 +84,14 @@
 | 播放列表 | 全部季拼接（含合并成员）             | 只含本季                       |
 | 返回     | 浏览器返回                           | 面包屑回系列                   |
 | 浏览记录 | 只在 `VideoBox.setVideo()` 时写入    | 同左（打开页面不记）           |
+
+**不抽「整页外壳组件」**：模板真正重复的只有 `.top`（海报 + 信息列）与两处 `DetailDescription`，
+约 20 行；其余是 `actions`（主季/收藏/同步）与返回胶囊、accordion 与单季、合并季与单季的差异。
+抽成外壳需要标题、标题操作、返回、移动端标题附加项、列表等 5 个以上插槽，两页模板从合计 203 行
+变为外壳约 90 行 + 两页各约 60 行，总量不降；而且 `.top` / `.title-row` / `.title` 这些 scoped
+选择器会跨组件失效，必须把样式搬进外壳或改用 `:deep`，回归面覆盖两个核心页面。
+现有的共享策略是「下沉到子组件 + 开关」（`DetailSeason` 的 `sortable`、`EditableProfile` 的两个实现），
+页面骨架保持两份，只把同尺寸的布局声明放进 mixin。
 
 ## 验证
 

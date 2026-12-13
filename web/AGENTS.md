@@ -660,6 +660,10 @@ const loading = ref(false);
 
 模板里读 `status.loading`，写入只走 `onXxx()` / `offXxx()` / `toggleXxx()`。**`v-model` / `v-model:visible` / `@visible-change` 这类只回传布尔值的入口**，用一个小的 `setXxx(value: boolean)` 把真假翻译成 on/off，不要让组件模板直接给状态赋值。
 
+**例外：只有一个布尔、且唯一写入口就是 `v-model` 的弹层显隐**。这种状态没有「多个命名转换」可表达，包一层 `setVisible()` 只是把 `ref` 的赋值绕一圈，`ref` + `v-model:visible="visible"` 更短也更直白（`DetailStatus` / `DetailTypes` 就是这个形状）。判断口径是「有没有非赋值的语义」：只是开 / 关，用 `ref`；有 `loading` 之外的业务含义、或要和其它开关一起读，才用状态引用。
+
+状态引用比 `ref` 多一层 `customRef` 与代理，**不要为了统一把单个开关也换掉**；评审时按「读起来更简单」判断，而不是按「是否用了 status-ref」判断。
+
 纯 TS 模块（`hooks/`、`composables`、`stores`）里必须**显式** `import { useVueStatusRef } from 'status-ref/vue'`：Vite 的自动导入只处理 `.vue`，直接跑单测或其它入口时没有这层注入。
 
 边界：播放器状态切片（`player/state/*`）、Pinia 的数据就绪标记、`routeLoading`、`utils/permission` 的配对状态属于**领域状态**，仍用 `ref` 并由各自的具名 setter 收口；`utils/dialog`、`utils/drawer` 这类命令式挂载的宿主开关也只有一个，同样用 `ref`。这条约定针对组件与 UI composable 里成组的交互开关。

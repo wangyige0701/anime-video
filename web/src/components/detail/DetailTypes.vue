@@ -11,13 +11,12 @@
 			:hide-after="0"
 			:disabled="series.typesRef || !editable"
 			:width="350"
-			:visible="status.visible"
-			@update:visible="setVisible"
+			v-model:visible="visible"
 			@hide="updateTypes"
 		>
 			<template #reference>
 				<div v-if="!selectedTypesNames.length" class="placeholder">选择类型</div>
-				<div v-else class="types-container" :class="{ hover: status.visible }">
+				<div v-else class="types-container" :class="{ hover: visible }">
 					<div v-for="name in selectedTypesNames" :key="name" class="type-selected-item">{{ name }}</div>
 				</div>
 			</template>
@@ -49,18 +48,8 @@ const popover = useTemplateRef('popover');
 const series = inject<ComputedRef<EditableProfile>>(DETAIL_PROFILE)!;
 /** 类型属于系列元数据，手机与只读设备上只读：点开选择器改分类是管理端操作 */
 const editable = useEditable();
-const status = useVueStatusRef('visible');
-/**
- * 弹层的显隐由 `status.visible` 管；组件只回传布尔值，
- * 这里翻译成 on/off，避免在组件里散落布尔赋值。
- */
-function setVisible(value: boolean) {
-	if (value) {
-		status.onVisible();
-		return;
-	}
-	status.offVisible();
-}
+/** 弹层显隐：只有一个布尔、且只由 `v-model:visible` 驱动，用 `ref` 比状态引用更直接 */
+const visible = ref(false);
 
 const types = ref<number[]>([]);
 const selectedTypes = ref<number[]>([]);

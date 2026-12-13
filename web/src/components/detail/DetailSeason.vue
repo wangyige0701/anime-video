@@ -19,6 +19,21 @@
 						>，待补 {{ props.season.slots.length }} 集</template
 					>）
 				</span>
+				<!--
+					季资料缺失提示：季节点自己没配简介 / 日期 / 类型 / 状态里的任何一项。
+					这类季在顶部主季切换里也不会出现——列出来等于给一个切过去毫无变化的假选项。
+					同步 Bangumi 或手填任一字段后，这条提示自动消失。
+				-->
+				<el-tooltip
+					v-if="profileMissing"
+					content="这一季还没有自己的简介、日期、类型或状态；同步 Bangumi 或手动填写后消失。"
+					placement="bottom"
+					:show-after="300"
+					:hide-after="0"
+					:enterable="false"
+				>
+					<span class="missing-profile">未同步季信息</span>
+				</el-tooltip>
 				<!-- 合并后的系列里，季可能来自不同目录，标出来源才分得清 -->
 				<span v-if="props.groupTitle" class="group">{{ props.groupTitle }}</span>
 				<!-- 新增是写操作，与标题编辑、集类型标记同一档：手机与只读设备不提供 -->
@@ -233,6 +248,7 @@ import { openDrawer } from '@/utils/drawer';
 import { useCompactLayout } from '@/utils/device';
 import { useEditable } from '@/utils/permission';
 import { buildSeasonRows, seasonRowKey, slotTitleOf, type SeasonRow } from '@/utils/seasonTimeline';
+import { isMainSeasonSelectable } from '@/utils/seasonProfile';
 import { deleteSeasonSlot, syncSeasonSlots } from '@/api/season';
 import { ElMessage } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
@@ -476,6 +492,15 @@ const hasSlots = computed(() => props.season.slots.length > 0);
 
 /** 标题里的「共 N 集」把占位也算上：它们同样是这一季应有的集，只是还没文件 */
 const totalCount = computed(() => rows.value.length);
+
+/**
+ * 这一季是否一项目录级的「季信息」都没有。
+ *
+ * 判据用 `isMainSeasonSelectable()`（内部就是 `hasSeasonProfile()`，与服务端投影、
+ * 主季候选同一份），不在组件里另写一套空值判断，否则会出现「顶部能选、这里却说没资料」。
+ * 首帧 `season` 还是空对象时 `id` 为空，此时不提示。
+ */
+const profileMissing = computed(() => Boolean(props.season.id) && !isMainSeasonSelectable(props.season));
 
 /**
  * 标题是否已经吸在全局 header 下方。
@@ -735,6 +760,24 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		color: map.get(token.$theme, 'l-6');
 		font-size: 0.75rem;
 		line-height: 1.4;
+	}
+
+	/**
+	 * 「未同步季信息」提示。
+	 *
+	 * 用暖橙色而不是主题色：它不是状态标签，而是「这一季还没配资料、值得你去补」的提醒。
+	 * 主题色在五套配色里含义各不相同（有时只是品牌色），暖橙在所有主题下都读作「待处理」。
+	 * 描边 + 半透明底与 `.group` 同尺寸，标题行不会因为多一个胶囊而换行。
+	 */
+	.missing-profile {
+		padding: 1px 8px;
+		border: 1px solid rgba(255, 196, 120, 0.4);
+		border-radius: 10px;
+		background-color: rgba(255, 176, 80, 0.12);
+		color: #ffc98a;
+		font-size: 0.75rem;
+		line-height: 1.4;
+		white-space: nowrap;
 	}
 
 	/**
@@ -1077,6 +1120,17 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 			grid-column: 2;
 			grid-row: 3;
 			justify-self: start;
+		}
+
+		// 缺资料提示单独占一行：与来源标签同列，标签顺延到下一行，两者不会叠在一起
+		.missing-profile {
+			grid-column: 2;
+			grid-row: 3;
+			justify-self: start;
+		}
+
+		.missing-profile + .group {
+			grid-row: 4;
 		}
 	}
 

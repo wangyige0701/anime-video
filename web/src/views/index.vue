@@ -44,7 +44,7 @@ const library = useLibraryStore();
  */
 const editable = useEditable();
 useCreateEntryAction(() => (editable.value ? { label: '添加动画', run: () => openCreateEntry('series') } : null));
-const listRef = useTemplateRef<{ locateSeries: (seriesId: string) => Promise<boolean> }>('listRef');
+const listRef = useTemplateRef('listRef');
 
 /**
  * 已经提示过的系列。

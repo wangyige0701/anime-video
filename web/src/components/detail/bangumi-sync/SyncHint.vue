@@ -1,8 +1,8 @@
 <template>
-	<div class="sync-hint" :class="{ 'is-expanded': expanded }">
+	<div class="sync-hint" :class="{ 'is-expanded': status.expanded }">
 		<div class="hint-head">
 			<!-- 收起态只占一行：默认不该为了一个可选项挤压匹配结果的展示高度 -->
-			<el-button v-if="!expanded" class="hint-toggle" text size="small" @click="expanded = true">
+			<el-button v-if="!status.expanded" class="hint-toggle" text size="small" @click="status.onExpanded()">
 				<el-icon><EditPen /></el-icon>
 				补充说明{{ text ? '（已填写）' : '（可选）' }}
 			</el-button>
@@ -16,7 +16,7 @@
 			</div>
 		</div>
 		<el-input
-			v-if="expanded"
+			v-if="status.expanded"
 			v-model="text"
 			class="el-input--panel"
 			type="textarea"
@@ -26,11 +26,11 @@
 			:disabled="props.disabled"
 		/>
 		<!-- 「收起」放在输入框下方：留在头部会挤到触发器左边，展开前后位置不一致 -->
-		<div v-if="expanded" class="hint-foot">
+		<div v-if="status.expanded" class="hint-foot">
 			<p class="hint-limit">
 				说明会让模型整段重算，同一系列 {{ HINT_WINDOW_MINUTES }} 分钟内最多 {{ HINT_MAX_ATTEMPTS }} 次
 			</p>
-			<el-button class="hint-collapse" text size="small" @click="expanded = false">收起</el-button>
+			<el-button class="hint-collapse" text size="small" @click="status.offExpanded()">收起</el-button>
 		</div>
 	</div>
 </template>
@@ -60,7 +60,7 @@ const props = defineProps<{
 
 const text = defineModel<string>({ default: '' });
 /** 展开状态是纯 UI 细节，不向上抛：外层只关心说明写没写 */
-const expanded = ref(false);
+const status = useVueStatusRef('expanded');
 
 /** 次数上限来自共享常量，这里按分钟展示，改窗口时文案不会跟着过期 */
 const HINT_WINDOW_MINUTES = Math.round(HINT_WINDOW_MS / 60000);

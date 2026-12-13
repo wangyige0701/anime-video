@@ -4,12 +4,12 @@
 			<h1>收藏</h1>
 			<span v-if="items.length" class="meta">{{ metaText }}</span>
 			<div v-if="items.length" class="head-actions">
-				<template v-if="selecting">
+				<template v-if="selectStatus.selecting">
 					<button type="button" class="link-button" @click="toggleAll(itemIds)">
 						{{ allSelected ? '取消全选' : '全选' }}
 					</button>
 					<button type="button" class="link-button is-danger" :disabled="!count" @click="handleBulkRemove">
-						{{ confirming ? `确认移除 ${count} 部？` : '移除' }}
+						{{ selectStatus.confirming ? `确认移除 ${count} 部？` : '移除' }}
 					</button>
 					<button type="button" class="link-button" @click="end">完成</button>
 				</template>
@@ -19,10 +19,10 @@
 
 		<SeriesGrid
 			:series="items"
-			:sortable="!selecting"
+			:sortable="!selectStatus.selecting"
 			removable
 			remove-title="取消收藏"
-			:selectable="selecting"
+			:selectable="selectStatus.selecting"
 			:selected-ids="selectedIds"
 			@reorder="handleReorder"
 			@remove="handleRemove"
@@ -64,7 +64,7 @@ const library = useLibraryStore();
 const { ready } = storeToRefs(library);
 const items = shallowRef<Series[]>([]);
 const coarsePointer = useCoarsePointer();
-const { selecting, selectedIds, confirming, count, toggle, toggleAll, start, end, requestRemove } = useBulkSelect();
+const { status: selectStatus, selectedIds, count, toggle, toggleAll, start, end, requestRemove } = useBulkSelect();
 
 /** 触屏没有悬停，拖拽要先长按；提示文案跟着交互方式走 */
 const sortHint = computed(() => (coarsePointer.value ? '长按卡片拖动调整顺序' : '拖动卡片调整顺序'));
@@ -73,7 +73,7 @@ const itemIds = computed(() => items.value.map((series) => series.id));
 const allSelected = computed(() => items.value.length > 0 && count.value === items.value.length);
 /** 管理模式下计数换成已选数量，用户不用自己数勾了几个 */
 const metaText = computed(() =>
-	selecting.value ? `已选 ${count.value} 项` : `共 ${items.value.length} 部 · ${sortHint.value}`,
+	selectStatus.selecting ? `已选 ${count.value} 项` : `共 ${items.value.length} 部 · ${sortHint.value}`,
 );
 
 onMounted(async () => {

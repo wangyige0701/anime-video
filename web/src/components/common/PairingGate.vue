@@ -14,11 +14,11 @@
 					inputmode="numeric"
 					autocomplete="one-time-code"
 					placeholder="6 位数字"
-					:disabled="submitting"
+					:disabled="status.submitting"
 					@input="onInput"
 					@keyup.enter="submit"
 				/>
-				<el-button type="primary" size="large" :loading="submitting" @click="submit">配对</el-button>
+				<el-button type="primary" size="large" :loading="status.submitting" @click="submit">配对</el-button>
 			</div>
 			<p v-if="error" class="error">{{ error }}</p>
 
@@ -53,7 +53,7 @@ import { getApiErrorMessage } from '@/utils/apiError';
  * 或者先下载安卓客户端。配对码只能在电脑上看——它是「人在机器前」的证明，不在这里展示。
  */
 const code = ref('');
-const submitting = ref(false);
+const status = useVueStatusRef('submitting');
 const error = ref('');
 
 /** 只留数字：输入法可能带空格或全角字符，交给服务端校验前先收干净 */
@@ -63,10 +63,10 @@ function onInput(value: string) {
 }
 
 async function submit() {
-	if (submitting.value || code.value.length !== PAIRING_CODE_LENGTH) {
+	if (status.submitting || code.value.length !== PAIRING_CODE_LENGTH) {
 		return;
 	}
-	submitting.value = true;
+	status.onSubmitting();
 	error.value = '';
 	try {
 		await pairDevice(code.value);
@@ -77,7 +77,7 @@ async function submit() {
 		// 直接用 `message` 只会拿到 axios 的英文原文
 		error.value = getApiErrorMessage(cause) || '配对失败，请重试';
 		code.value = '';
-		submitting.value = false;
+		status.offSubmitting();
 	}
 }
 </script>

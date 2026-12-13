@@ -1,7 +1,7 @@
 <template>
 	<svg
 		class="volume-toggle-icon"
-		:class="{ 'is-muted': isMuted, 'is-toggling': isToggling }"
+		:class="{ 'is-muted': isMuted, 'is-toggling': status.isToggling }"
 		viewBox="0 0 1024 1024"
 		xmlns="http://www.w3.org/2000/svg"
 	>
@@ -82,7 +82,7 @@ const volume = computed({
 });
 const isMuted = computed(() => volume.value === 0);
 const displayVolume = computed(() => (isMuted.value ? lastVolume.value : volume.value));
-const isToggling = ref(false);
+const status = useVueStatusRef('isToggling');
 const artworkAnimationDuration = 340;
 let artworkAnimationFrame: number | undefined;
 let artworkAnimationTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -143,12 +143,12 @@ function triggerArtworkAnimation() {
 		cancelAnimationFrame(artworkAnimationFrame);
 	}
 	clearTimeout(artworkAnimationTimeout);
-	isToggling.value = false;
+	status.offIsToggling();
 	artworkAnimationFrame = requestAnimationFrame(() => {
-		isToggling.value = true;
+		status.onIsToggling();
 		artworkAnimationFrame = void 0;
 		artworkAnimationTimeout = setTimeout(() => {
-			isToggling.value = false;
+			status.offIsToggling();
 			artworkAnimationTimeout = void 0;
 		}, artworkAnimationDuration);
 	});

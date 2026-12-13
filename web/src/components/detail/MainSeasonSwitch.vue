@@ -9,7 +9,8 @@
 		-->
 		<el-popover
 			v-if="pickable"
-			v-model:visible="open"
+			:visible="status.open"
+			@update:visible="setOpen"
 			placement="bottom-end"
 			:width="264"
 			:show-arrow="false"
@@ -101,7 +102,16 @@ const props = withDefaults(
 
 const emit = defineEmits<{ (e: 'change', seasonId: string): void }>();
 
-const open = ref(false);
+const status = useVueStatusRef('open');
+
+/** 弹层只回传布尔值，这里翻译成 on/off */
+function setOpen(value: boolean) {
+	if (value) {
+		status.onOpen();
+		return;
+	}
+	status.offOpen();
+}
 
 const options = computed(() => mainSeasonOptions(props.seasons, props.mainSeasonId));
 
@@ -130,7 +140,7 @@ const hint = computed(() =>
 );
 
 function choose(seasonId: string) {
-	open.value = false;
+	status.offOpen();
 	if (seasonId !== props.mainSeasonId) {
 		emit('change', seasonId);
 	}

@@ -5,7 +5,7 @@
 			<span class="title">剧情简介</span>
 			<!-- 进入编辑或保存中时隐藏入口，保存完成后再出现 -->
 			<el-tooltip
-				v-if="!editing && !status.modifyDescription && editable"
+				v-if="!status.editing && !status.modifyDescription && editable"
 				content="编辑剧情简介"
 				placement="bottom"
 				:show-after="300"
@@ -20,30 +20,31 @@
 		</div>
 		<!-- 没有简介时不留一块空白：标题与编辑入口还在，点编辑可以直接写 -->
 		<div
-			v-if="props.profile.description || editing"
+			v-if="props.profile.description || status.editing"
 			ref="bodyRef"
 			class="body"
-			:class="{ collapsed: collapsed && !editing }"
+			:class="{ collapsed: status.collapsed && !status.editing }"
 		>
 			<TextEditor
 				ref="editorRef"
-				v-model:editing="editing"
+				:editing="status.editing"
+				@update:editing="setEditing"
 				:value="props.profile.description"
 				:loading="status.modifyDescription"
 				:disabled="props.disabled || !editable"
-				:hide-edit-icon="editing || status.modifyDescription"
+				:hide-edit-icon="status.editing || status.modifyDescription"
 				@blur="endEditDescription"
 			/>
 		</div>
 		<!-- 长简介默认收起：桌面与手机同一套，展开后按钮文字变成「收起」 -->
 		<button
-			v-if="needsToggle && !editing"
+			v-if="status.needsToggle && !status.editing"
 			type="button"
 			class="toggle"
-			:aria-expanded="!collapsed"
-			@click="collapsed = !collapsed"
+			:aria-expanded="!status.collapsed"
+			@click="status.toggleCollapsed()"
 		>
-			{{ collapsed ? '展开全部' : '收起' }}
+			{{ status.collapsed ? '展开全部' : '收起' }}
 		</button>
 	</div>
 </template>
@@ -63,11 +64,20 @@ const props = defineProps<{
 	disabled: boolean;
 }>();
 
-const status = useVueStatusRef('modifyDescription');
+const status = useVueStatusRef('modifyDescription', 'editing', 'collapsed', 'needsToggle');
 /** 简介编辑是写操作：手机与只读设备上只读 */
 const editable = useEditable();
-/** 编辑器是否处于编辑态，由 TextEditor 的 v-model:editing 回传 */
-const editing = ref(false);
+/**
+ * 编辑器是否处于编辑态，由 TextEditor 的 `update:editing` 回传。
+ * 只回传布尔值，这里翻译成 on/off。
+ */
+function setEditing(value: boolean) {
+	if (value) {
+		status.onEditing();
+		return;
+	}
+	status.offEditing();
+}
 /** 编辑器实例，仅用于从标题旁的按钮触发编辑 */
 const editorRef = useTemplateRef('editorRef');
 
@@ -81,8 +91,6 @@ const editorRef = useTemplateRef('editorRef');
  * 写死会在字号变化时露出半行。
  */
 const bodyRef = useTemplateRef('bodyRef');
-const collapsed = ref(false);
-const needsToggle = ref(false);
 const COLLAPSE_LINES = 6;
 
 /**
@@ -113,13 +121,17 @@ function measure(reset = false) {
 	const limit = Math.floor(lineHeight) * COLLAPSE_LINES;
 	element.style.setProperty('--collapse-height', `${limit}px`);
 	// 折叠时 `scrollHeight` 仍是内容全高（overflow 不影响它），不用先展开再量
-	needsToggle.value = element.scrollHeight > limit + 2;
-	if (!needsToggle.value) {
-		collapsed.value = false;
+	if (element.scrollHeight > limit + 2) {
+		status.onNeedsToggle();
+	} else {
+		status.offNeedsToggle();
+	}
+	if (!status.needsToggle) {
+		status.offCollapsed();
 		return;
 	}
 	if (reset) {
-		collapsed.value = true;
+		status.onCollapsed();
 	}
 }
 
@@ -178,13 +190,13 @@ useResizeObserver(bodyRef, (entries) => {
 watch(
 	() => props.profile.description,
 	() => {
-		collapsed.value = false;
+		status.offCollapsed();
 		void nextTick(() => measure(true));
 	},
 );
 
 function editDescription() {
-	if (editing.value) {
+	if (status.editing) {
 		return;
 	}
 	void editorRef.value?.edit();

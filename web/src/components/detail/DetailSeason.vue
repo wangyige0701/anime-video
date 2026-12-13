@@ -1,5 +1,5 @@
 <template>
-	<el-collapse-item ref="rootRef" :name="props.season.id" class="season" :class="{ 'is-stuck': isStuck }">
+	<el-collapse-item ref="rootRef" :name="props.season.id" class="season" :class="{ 'is-stuck': status.isStuck }">
 		<template #title>
 			<div class="season-title" @click="stopEditClick">
 				<!-- 拖拽季顺序的手柄，独立拦截点击避免触发折叠面板的展开/收起 -->
@@ -44,14 +44,14 @@
 					:show-after="300"
 					:hide-after="0"
 					:enterable="false"
-					:disabled="menuOpen"
+					:disabled="status.menuOpen"
 				>
 					<el-dropdown
 						class="ingest-entry"
 						trigger="click"
 						placement="bottom-end"
 						@command="runIngestCommand"
-						@visible-change="menuOpen = $event"
+						@visible-change="setMenuOpen"
 						@click.stop
 					>
 						<button class="upload-entry" type="button" @click.stop>
@@ -158,14 +158,14 @@
 							:show-after="300"
 							:hide-after="0"
 							:enterable="false"
-							:disabled="menuOpen"
+							:disabled="status.menuOpen"
 						>
 							<el-dropdown
 								class="episode-more slot-actions"
 								trigger="click"
 								placement="bottom-end"
 								@command="runSlotCommand($event, row.slot)"
-								@visible-change="menuOpen = $event"
+								@visible-change="setMenuOpen"
 								@click.stop
 							>
 								<button class="more" type="button" aria-label="给这一集补文件" @click.stop>
@@ -191,14 +191,14 @@
 							:show-after="300"
 							:hide-after="0"
 							:enterable="false"
-							:disabled="menuOpen"
+							:disabled="status.menuOpen"
 						>
 							<el-dropdown
 								class="episode-more"
 								trigger="click"
 								placement="bottom-end"
 								@command="runEpisodeCommand($event, row.episode)"
-								@visible-change="menuOpen = $event"
+								@visible-change="setMenuOpen"
 								@click.stop
 							>
 								<button class="more" type="button" aria-label="更多操作" @click.stop>
@@ -295,7 +295,6 @@ const desktopEditable = computed(() => editable.value && !useCompactLayout().val
  * 里面再塞 tooltip（根是 Fragment）就拿不到触发元素、点击也失效。菜单展开时禁用
  * tooltip，否则「更多操作」的提示会浮在菜单上方。
  */
-const menuOpen = ref(false);
 
 const emit = defineEmits<{
 	(e: 'play', episode: Episode): void;
@@ -509,20 +508,25 @@ const profileMissing = computed(() => Boolean(props.season.id) && !isMainSeasonS
  * 监听最近的可滚动祖先（主容器的 `el-scrollbar__wrap`），并用 rAF 合并滚动回调，
  * 避免每帧对每个季各做一次布局读取。
  */
-const isStuck = ref(false);
-const rootRef = useTemplateRef<{ $el?: HTMLElement }>('rootRef');
+
+const rootRef = useTemplateRef('rootRef');
 
 onMounted(() => {
-	const header = rootRef.value?.$el?.querySelector<HTMLElement>('.el-collapse-item__header');
+	const root = rootRef.value?.$el as HTMLElement | undefined;
+	const header = root?.querySelector('.el-collapse-item__header');
 	if (!header) {
 		return;
 	}
 	const stickyTop = Number.parseFloat(getComputedStyle(header).top) || 0;
-	const scroller = header.closest<HTMLElement>('.el-scrollbar__wrap');
+	const scroller = header.closest('.el-scrollbar__wrap');
 	let frame = 0;
 	const update = () => {
 		frame = 0;
-		isStuck.value = header.getBoundingClientRect().top <= stickyTop + 0.5;
+		if (header.getBoundingClientRect().top <= stickyTop + 0.5) {
+			status.onIsStuck();
+		} else {
+			status.offIsStuck();
+		}
 	};
 	const onScroll = () => {
 		if (frame) {
@@ -540,7 +544,16 @@ onMounted(() => {
 	});
 });
 
-const status = useVueStatusRef('sorting');
+const status = useVueStatusRef('sorting', 'menuOpen', 'isStuck');
+
+/** 下拉展开时要禁用同一行的按钮，`visible-change` 只回传布尔值 */
+function setMenuOpen(value: boolean) {
+	if (value) {
+		status.onMenuOpen();
+		return;
+	}
+	status.offMenuOpen();
+}
 const episodesRef = useTemplateRef('episodesRef');
 /**
  * 拖拽操作的本地镜像：season.episodes 是 customRef，原地 splice 不会触发更新，

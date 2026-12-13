@@ -6,7 +6,7 @@
 			{{ collapsedTip.label }}
 		</span>
 
-		<div class="time-axis" :class="{ expanded, dragging, dense }" @wheel="onWheel">
+		<div class="time-axis" :class="{ expanded, dragging: dragStatus.dragging, dense }" @wheel="onWheel">
 			<div v-if="expanded" class="panel-head">
 				<span class="head-range">{{ rangeLabel }}</span>
 				<span class="head-side">
@@ -42,7 +42,7 @@
 							:key="item.key"
 							class="month"
 							:class="{ empty: item.count === 0, selected: isMonthSelected(item.key, activeRange) }"
-							:title="dragging ? void 0 : `${item.key}：${item.count} 部`"
+							:title="dragStatus.dragging ? void 0 : `${item.key}：${item.count} 部`"
 						>
 							<span class="bar" :style="{ height: `${barHeight(item.count)}px` }"></span>
 							<span class="label">{{ item.month }}</span>
@@ -107,7 +107,7 @@ const viewportWidth = ref(0);
 const view = ref<AxisWindow>({ start: 0, count: 0 });
 
 /** 指针是否停在时间轴上（桌面悬停展开用） */
-const hovering = ref(false);
+const status = useVueStatusRef('hovering');
 
 const total = computed(() => props.axis.length);
 /** 收敛后的可见窗口，越界或数据变化后自动贴合有效范围 */
@@ -134,7 +134,12 @@ const zoomed = computed(() => currentView.value.count < total.value);
 /** 刻度柱最大高度，用于把数量映射为柱高；始终按全量统计，缩放时高度不变 */
 const maxCount = computed(() => props.axis.reduce((max, item) => Math.max(max, item.count), 0));
 
-const { dragging, previewRange, onPointerDown, cancel } = useTimeAxisSelection({
+const {
+	status: dragStatus,
+	previewRange,
+	onPointerDown,
+	cancel,
+} = useTimeAxisSelection({
 	getAxis: () => props.axis,
 	getLayout,
 	onAutoPan,
@@ -142,7 +147,7 @@ const { dragging, previewRange, onPointerDown, cancel } = useTimeAxisSelection({
 });
 
 // 拖动期间展示预览范围，静态展示已提交的范围
-const activeRange = computed(() => (dragging.value ? previewRange.value : props.modelValue));
+const activeRange = computed(() => (dragStatus.dragging ? previewRange.value : props.modelValue));
 
 /**
  * 是否呈现完整形态。
@@ -150,7 +155,7 @@ const activeRange = computed(() => (dragging.value ? previewRange.value : props.
  * 紧凑版面常驻；桌面由悬停驱动，拖动期间保持展开——松手前收起会让刻度高度变化，
  * 区间预览随之错位。
  */
-const expanded = computed(() => compact.value || hovering.value || dragging.value);
+const expanded = computed(() => compact.value || status.hovering || dragStatus.dragging);
 
 /** 面板与过滤栏共用的范围文案：拖动时实时更新，松手后显示已提交值 */
 const rangeLabel = computed(() => formatAxisRange(activeRange.value, '拖动选择时间范围'));
@@ -304,14 +309,14 @@ function onPointerEnter() {
 	if (compact.value) {
 		return;
 	}
-	hovering.value = true;
+	status.onHovering();
 }
 
 function onPointerLeave() {
 	if (compact.value) {
 		return;
 	}
-	hovering.value = false;
+	status.offHovering();
 }
 
 /**

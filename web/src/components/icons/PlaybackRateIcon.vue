@@ -1,7 +1,7 @@
 <template>
 	<svg
 		class="playback-rate-icon"
-		:class="{ 'is-active': active }"
+		:class="{ 'is-active': status.active }"
 		:style="{ '--playback-rate-duration': `${duration}ms` }"
 		viewBox="0 0 24 24"
 		xmlns="http://www.w3.org/2000/svg"
@@ -61,7 +61,7 @@ const props = withDefaults(
 	},
 );
 
-const active = ref(false);
+const status = useVueStatusRef('active');
 const duration = 360;
 let animationFrame: number | undefined;
 let animationTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -73,12 +73,12 @@ function trigger() {
 		cancelAnimationFrame(animationFrame);
 	}
 	clearTimeout(animationTimeout);
-	active.value = false;
+	status.offActive();
 	animationFrame = requestAnimationFrame(() => {
-		active.value = true;
+		status.onActive();
 		animationFrame = void 0;
 		animationTimeout = setTimeout(() => {
-			active.value = false;
+			status.offActive();
 			animationTimeout = void 0;
 		}, duration);
 	});

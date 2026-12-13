@@ -11,14 +11,25 @@
 			:show-after="0"
 			:hide-after="0"
 			:disabled="series.statusRef || !editable"
-			v-model:visible="visible"
+			:visible="status.visible"
+			@update:visible="setVisible"
 		>
 			<template #reference>
 				<div v-if="!statusName" class="placeholder">选择状态</div>
-				<div v-else class="status-container" :class="[statusClass(currentStatus), visible ? 'hover' : '']">
+				<div
+					v-else
+					class="status-container"
+					:class="[statusClass(currentStatus), status.visible ? 'hover' : '']"
+				>
 					<span>{{ statusName }}</span>
 					<!-- 原生 title：按钮在 el-popover 的 reference 插槽里，外包 tooltip 会破坏唯一触发元素 -->
-					<el-button v-if="!visible && editable" text class="del-btn" @click.stop="removeStatus" title="删除">
+					<el-button
+						v-if="!status.visible && editable"
+						text
+						class="del-btn"
+						@click.stop="removeStatus"
+						title="删除"
+					>
 						<template #icon>
 							<el-icon size="1.1rem"><CircleCloseFilled /></el-icon>
 						</template>
@@ -54,7 +65,19 @@ const detailStatuses = writableSeriesStatus;
 const series = inject<ComputedRef<EditableProfile>>(DETAIL_PROFILE)!;
 /** 状态同样只读：手机上误触会把整季标成「已完结」之类 */
 const editable = useEditable();
-const visible = ref(false);
+const status = useVueStatusRef('visible');
+/**
+ * 弹层的显隐由 `status.visible` 管；组件只回传布尔值，
+ * 这里翻译成 on/off，避免在组件里散落布尔赋值。
+ */
+function setVisible(value: boolean) {
+	if (value) {
+		status.onVisible();
+		return;
+	}
+	status.offVisible();
+}
+
 const currentStatus = ref(series.value.status);
 const statusName = computed(() => detailStatuses.find((item) => item.id === currentStatus.value)?.name);
 

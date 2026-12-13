@@ -42,7 +42,7 @@
 					<div class="timeline-tooltip" :class="{ 'is-time-only': !previewAvailable }">
 						<div v-if="previewAvailable" class="timeline-tooltip__preview">
 							<!-- 时间一变就进加载态：旧图留在原地会让人以为预览已经跟上了 -->
-							<el-icon v-if="previewLoading" class="timeline-tooltip__loading" size="4rem">
+							<el-icon v-if="previewStatus.previewLoading" class="timeline-tooltip__loading" size="4rem">
 								<PlayerLoading />
 							</el-icon>
 							<img v-else-if="previewSrc" :src="previewSrc" alt="" />
@@ -124,7 +124,12 @@ const previewAvailable = computed(() => playerStore.isPreviewAvailable && !isTou
  * 触屏的进度提示统一交给屏幕中间的 `VideoSeekPreview`（时间 + 预览图）。
  */
 const tooltipVisible = computed(() => !isTouch.value && (status.mouseEnter || status.dragging));
-const { previewSrc, previewLoading, handleHoverTime, handleHoverEnd } = useTimelinePreview({
+const {
+	previewSrc,
+	status: previewStatus,
+	handleHoverTime,
+	handleHoverEnd,
+} = useTimelinePreview({
 	getPreviewImage: () => getPlayerDriver()?.getPreviewImage,
 	source: () => playerStore.videoPath,
 	enabled: previewAvailable,

@@ -1,7 +1,7 @@
 <template>
 	<svg
 		class="play-start-icon"
-		:class="{ 'is-active': active }"
+		:class="{ 'is-active': status.active }"
 		:style="{ '--play-start-duration': `${duration}ms` }"
 		viewBox="0 0 24 24"
 		xmlns="http://www.w3.org/2000/svg"
@@ -16,10 +16,10 @@
 			stroke-linejoin="round"
 			stroke-width="3"
 		/>
-		<g v-show="!active" class="play-start-icon__arrow" transform="translate(6.8 5.5)">
+		<g v-show="!status.active" class="play-start-icon__arrow" transform="translate(6.8 5.5)">
 			<path :d="arrowPath" fill="currentColor" />
 		</g>
-		<g v-if="active" class="play-start-icon__arrow-runner" :transform="arrowTransform">
+		<g v-if="status.active" class="play-start-icon__arrow-runner" :transform="arrowTransform">
 			<path :d="arrowPath" fill="currentColor" />
 		</g>
 	</svg>
@@ -27,7 +27,7 @@
 
 <script setup lang="ts">
 import { isUndefined } from '@wang-yige/utils';
-const active = ref(false);
+const status = useVueStatusRef('active');
 const duration = 380;
 const staticArrowTransform = 'translate(6.8 5.5) rotate(0)';
 const arrowTransform = ref(staticArrowTransform);
@@ -41,10 +41,10 @@ function trigger() {
 	if (!isUndefined(animationFrame)) {
 		cancelAnimationFrame(animationFrame);
 	}
-	active.value = false;
+	status.offActive();
 	arrowTransform.value = staticArrowTransform;
 	animationFrame = requestAnimationFrame((startTime) => {
-		active.value = true;
+		status.onActive();
 		animateArrow(startTime);
 	});
 }
@@ -58,7 +58,7 @@ function animateArrow(startTime: number) {
 	}
 	arrowTransform.value = staticArrowTransform;
 	animationFrame = requestAnimationFrame(() => {
-		active.value = false;
+		status.offActive();
 		animationFrame = void 0;
 	});
 }

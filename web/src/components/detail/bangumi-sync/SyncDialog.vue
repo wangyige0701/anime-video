@@ -3,7 +3,7 @@
 		<StepBar
 			:steps="[isSeries ? '匹配季与条目' : '匹配条目', '确认资料', '确认剧集']"
 			:step="step"
-			:started="started"
+			:started="flowStatus.started"
 		/>
 
 		<!--
@@ -11,7 +11,7 @@
 			不属于下面三个步骤里的任何一步，所以摆在步骤条与内容之间居中，
 			而不是贴右侧——贴右时它和步骤条第三格、卡片右缘三者看起来都不齐。
 		-->
-		<div v-if="isSeries && step === 0 && !started" class="scope-row">
+		<div v-if="isSeries && step === 0 && !flowStatus.started" class="scope-row">
 			<SearchScope
 				v-model="searchPages"
 				v-model:member-keywords="memberKeywords"
@@ -21,7 +21,7 @@
 
 		<div v-loading="busy" class="body">
 			<el-scrollbar max-height="calc(80vh - 150px)">
-				<div v-if="!started" class="intro">
+				<div v-if="!flowStatus.started" class="intro">
 					<p class="intro-title">
 						<template v-if="isSeries">
 							将检索 Bangumi 上与「{{ props.title || '当前系列' }}」对应的条目
@@ -150,7 +150,7 @@ const isSeries = computed(() => props.scope.kind === 'series');
 
 const {
 	status,
-	started,
+	flowStatus,
 	step,
 	busy,
 	seasons,

@@ -6,11 +6,17 @@
 			挂到 body 会看不见。
 		-->
 		<template v-if="useDrawer">
-			<button type="button" class="episodes-title" :disabled="props.disabled" @click.stop="drawerVisible = true">
+			<button
+				type="button"
+				class="episodes-title"
+				:disabled="props.disabled"
+				@click.stop="status.onDrawerVisible()"
+			>
 				选集
 			</button>
 			<el-drawer
-				v-model="drawerVisible"
+				:model-value="status.drawerVisible"
+				@update:model-value="setDrawerVisible"
 				direction="rtl"
 				size="320px"
 				:append-to="drawerTarget"
@@ -19,7 +25,7 @@
 			>
 				<div class="drawer-panel">
 					<p class="drawer-title">选集</p>
-					<EpisodeList max-height="calc(100vh - 8rem)" @select="drawerVisible = false" />
+					<EpisodeList max-height="calc(100vh - 8rem)" @select="status.offDrawerVisible()" />
 				</div>
 			</el-drawer>
 		</template>
@@ -76,7 +82,16 @@ const popperOptions = { strategy: 'fixed' as const };
 const popoverTrigger = computed(() => (useCoarsePointer().value ? 'click' : 'hover'));
 const playerStore = usePlayerStore();
 const isTouch = useCoarsePointer();
-const drawerVisible = ref(false);
+const status = useVueStatusRef('drawerVisible');
+
+/** 抽屉只回传布尔值，这里翻译成 on/off */
+function setDrawerVisible(value: boolean) {
+	if (value) {
+		status.onDrawerVisible();
+		return;
+	}
+	status.offDrawerVisible();
+}
 
 /**
  * 触屏全屏用右侧抽屉。

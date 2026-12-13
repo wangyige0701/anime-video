@@ -43,7 +43,8 @@
 			<!-- 合并角标与成员面板：脱离入口放在这里，卡片主体仍然只负责跳转 -->
 			<el-popover
 				v-if="members.length"
-				v-model:visible="panelVisible"
+				:visible="status.panelVisible"
+				@update:visible="setPanelVisible"
 				trigger="click"
 				placement="bottom-end"
 				:width="280"
@@ -59,10 +60,10 @@
 					<button
 						type="button"
 						class="merge-badge"
-						:class="{ 'is-pinned': panelVisible }"
+						:class="{ 'is-pinned': status.panelVisible }"
 						data-no-drag
 						:aria-label="`已合并 ${members.length} 个系列，点击查看成员`"
-						:aria-expanded="panelVisible"
+						:aria-expanded="status.panelVisible"
 					>
 						<el-icon class="merge-icon"><Files /></el-icon>
 						<span class="merge-count">{{ members.length }}</span>
@@ -187,7 +188,16 @@ const cover = computed(() => coverUrl(mergeCovers.value.cover));
  * 鼠标移进面板后角标就失去 hover，文字会缩回数字——用户还在看面板，角标却已经收起。
  * 因此把展开态拆成「悬停」与「面板打开」两个来源，任一成立就展开。
  */
-const panelVisible = ref(false);
+const status = useVueStatusRef('panelVisible');
+
+/** 成员面板只回传布尔值，这里翻译成 on/off */
+function setPanelVisible(value: boolean) {
+	if (value) {
+		status.onPanelVisible();
+		return;
+	}
+	status.offPanelVisible();
+}
 
 /**
  * 叠层：除封面来源之外的每个系列各取一张首图，最多三层。

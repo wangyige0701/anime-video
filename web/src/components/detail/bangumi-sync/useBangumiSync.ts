@@ -141,7 +141,7 @@ function compactHint(value: string) {
 export function useBangumiSync(props: BangumiSyncInput) {
 	const status = useVueStatusRef('matching', 'previewing', 'applying');
 	/** 是否已手动开始：打开面板只是说明，检索要用户再确认一次 */
-	const started = ref(false);
+	const flowStatus = useVueStatusRef('started');
 	/** 0 = 匹配季与条目，1 = 确认资料，2 = 确认剧集 */
 	const step = ref(0);
 	const match = ref<BangumiMatchResult | null>(null);
@@ -282,7 +282,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	const summaryText = computed(() => describeSelectionSummary(summary.value));
 	const footer = computed(() =>
 		describeSyncFooter({
-			started: started.value,
+			started: flowStatus.started,
 			step: step.value,
 			matching: status.matching,
 			previewing: status.previewing,
@@ -406,10 +406,10 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 让用户先看清「要检索哪些季」再决定，比点开就发请求更可控。
 	 */
 	async function start() {
-		if (started.value) {
+		if (flowStatus.started) {
 			return;
 		}
-		started.value = true;
+		flowStatus.onStarted();
 		await loadMatch();
 	}
 
@@ -682,7 +682,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 
 	return {
 		status,
-		started,
+		flowStatus,
 		step,
 		busy,
 		seasons,

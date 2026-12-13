@@ -80,7 +80,7 @@
 
 				<!-- 两端滚动提示：只在对应方向还有内容时出现，点一下滚一屏 -->
 				<button
-					v-show="canScrollLeft"
+					v-show="status.canScrollLeft"
 					type="button"
 					class="scroll-hint is-left"
 					aria-label="向左查看更多筛选"
@@ -90,7 +90,7 @@
 					<el-icon :size="12"><ArrowLeft /></el-icon>
 				</button>
 				<button
-					v-show="canScrollRight"
+					v-show="status.canScrollRight"
 					type="button"
 					class="scroll-hint is-right"
 					aria-label="向右查看更多筛选"
@@ -108,7 +108,7 @@
 				:aria-expanded="!contentCollapsed"
 				:aria-label="contentCollapsed ? '展开筛选面板' : '收起筛选面板'"
 				:title="contentCollapsed ? '展开筛选面板' : '收起筛选面板'"
-				@click="collapsed = !collapsed"
+				@click="status.toggleCollapsed()"
 			>
 				<el-icon :size="14">
 					<ArrowUp v-if="contentCollapsed" />
@@ -178,7 +178,7 @@ const filter = useIndexFilterStore();
 const compact = useCompactLayout();
 
 /** 第二行（标签 / 时间轴）是否收起，紧凑版面的初始值 */
-const collapsed = ref(true);
+const status = useVueStatusRef(['collapsed', true] as const, 'canScrollLeft', 'canScrollRight');
 
 /**
  * 实际是否收起。
@@ -186,7 +186,7 @@ const collapsed = ref(true);
  * `collapsed` 只对紧凑版面有意义：桌面没有展开按钮，标签靠悬停浮出，
  * 若把收起态直接套到桌面，`.content` 会被 `v-show` 整个藏掉，PC 上就只剩两个分段控件了。
  */
-const contentCollapsed = computed(() => compact.value && collapsed.value);
+const contentCollapsed = computed(() => compact.value && status.collapsed);
 
 /** 生效中的筛选条数：标签 + 状态 + 时间范围，收起时用角标提示还有多少在起作用 */
 const activeCount = computed(() => filter.types.length + filter.statuses.length + (filter.dateRange ? 1 : 0));
@@ -203,8 +203,6 @@ const root = useTemplateRef('root');
 const segScroll = useTemplateRef('segScroll');
 
 /** 左右是否还有隐藏内容：决定两端提示箭头是否出现 */
-const canScrollLeft = ref(false);
-const canScrollRight = ref(false);
 
 /**
  * 刷新滚动提示。
@@ -216,12 +214,20 @@ const canScrollRight = ref(false);
 function updateScrollHints() {
 	const el = segScroll.value;
 	if (!el) {
-		canScrollLeft.value = false;
-		canScrollRight.value = false;
+		status.offCanScrollLeft();
+		status.offCanScrollRight();
 		return;
 	}
-	canScrollLeft.value = el.scrollLeft > 1;
-	canScrollRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+	if (el.scrollLeft > 1) {
+		status.onCanScrollLeft();
+	} else {
+		status.offCanScrollLeft();
+	}
+	if (el.scrollLeft + el.clientWidth < el.scrollWidth - 1) {
+		status.onCanScrollRight();
+	} else {
+		status.offCanScrollRight();
+	}
 }
 
 /** 提示箭头点击：滚一屏的六成，保留一点上下文，比整屏跳过去更容易接上 */

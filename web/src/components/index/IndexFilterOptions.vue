@@ -49,10 +49,7 @@ const emit = defineEmits<{
 
 const root = useTemplateRef('root');
 const row = useTemplateRef('row');
-/** 指针是否停在标签组上 */
-const hovering = ref(false);
-/** 标签是否超过一行，只有超过时才需要悬浮展开 */
-const expandable = ref(false);
+const status = useVueStatusRef('hovering', 'expandable');
 /**
  * 展开后的完整高度（像素）。
  *
@@ -72,17 +69,17 @@ const fullHeightStyle = computed(() => ({ '--row-full-h': `${fullHeight.value}px
  */
 const compact = useCompactLayout();
 
-const canExpand = computed(() => expandable.value);
-const expanded = computed(() => expandable.value && hovering.value);
+const canExpand = computed(() => status.expandable);
+const expanded = computed(() => status.expandable && status.hovering);
 
 function onPointerEnter() {
 	if (!compact.value) {
-		hovering.value = true;
+		status.onHovering();
 	}
 }
 
 function onPointerLeave() {
-	hovering.value = false;
+	status.offHovering();
 }
 
 /**
@@ -105,7 +102,11 @@ function measure() {
 	if (compact.value || expanded.value) {
 		return;
 	}
-	expandable.value = element.scrollHeight > container.clientHeight + 1;
+	if (element.scrollHeight > container.clientHeight + 1) {
+		status.onExpandable();
+	} else {
+		status.offExpandable();
+	}
 }
 
 let observer: ResizeObserver | undefined;

@@ -41,7 +41,7 @@ const AUTO_PAN_INTERVAL = 40;
  * 甚至拖到浏览器窗口外，也能正确收到移动与松开事件。
  */
 export function useTimeAxisSelection(options: AxisDragOptions) {
-	const dragging = ref(false);
+	const status = useVueStatusRef('dragging');
 	/** 起点与终点都使用完整轴下标，窗口平移后无需重新换算 */
 	const startIndex = ref(-1);
 	const endIndex = ref(-1);
@@ -56,7 +56,7 @@ export function useTimeAxisSelection(options: AxisDragOptions) {
 
 	/** 拖动过程中的预览范围，未拖动时为 null */
 	const previewRange = computed<SeriesDateRange | null>(() => {
-		if (!dragging.value) {
+		if (!status.dragging) {
 			return null;
 		}
 		return rangeFromIndexes(options.getAxis(), startIndex.value, endIndex.value);
@@ -95,7 +95,7 @@ export function useTimeAxisSelection(options: AxisDragOptions) {
 
 	function autoPanFrame(time: number) {
 		frame = 0;
-		if (!dragging.value) {
+		if (!status.dragging) {
 			return;
 		}
 		const direction = panDirection();
@@ -140,7 +140,7 @@ export function useTimeAxisSelection(options: AxisDragOptions) {
 	}
 
 	function onPointerMove(event: PointerEvent) {
-		if (!dragging.value) {
+		if (!status.dragging) {
 			return;
 		}
 		lastClientX = event.clientX;
@@ -158,11 +158,11 @@ export function useTimeAxisSelection(options: AxisDragOptions) {
 	 * 避免把取消的手势当成一次选择。
 	 */
 	function finish(commit: boolean) {
-		if (!dragging.value) {
+		if (!status.dragging) {
 			return;
 		}
 		const range = rangeFromIndexes(options.getAxis(), startIndex.value, endIndex.value);
-		dragging.value = false;
+		status.offDragging();
 		stopAutoPan();
 		removeListeners();
 		if (commit && range) {
@@ -180,7 +180,7 @@ export function useTimeAxisSelection(options: AxisDragOptions) {
 
 	function onPointerDown(event: PointerEvent) {
 		// 只响应鼠标左键/单指触摸，右键与多指手势留给浏览器默认行为
-		if (event.button !== 0 || dragging.value) {
+		if (event.button !== 0 || status.dragging) {
 			return;
 		}
 		const index = indexAt(event.clientX);
@@ -195,7 +195,7 @@ export function useTimeAxisSelection(options: AxisDragOptions) {
 			capturedElement = target;
 			capturedPointerId = event.pointerId;
 		}
-		dragging.value = true;
+		status.onDragging();
 		startIndex.value = index;
 		endIndex.value = index;
 		lastClientX = event.clientX;
@@ -206,7 +206,7 @@ export function useTimeAxisSelection(options: AxisDragOptions) {
 
 	// 作用域销毁时移除全局监听并停掉动画帧，避免组件卸载后仍持有回调
 	onScopeDispose(() => {
-		dragging.value = false;
+		status.offDragging();
 		stopAutoPan();
 		removeListeners();
 	});
@@ -216,5 +216,5 @@ export function useTimeAxisSelection(options: AxisDragOptions) {
 		finish(false);
 	}
 
-	return { dragging, previewRange, onPointerDown, cancel };
+	return { status, previewRange, onPointerDown, cancel };
 }

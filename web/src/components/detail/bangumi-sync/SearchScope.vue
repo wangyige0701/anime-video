@@ -1,18 +1,19 @@
 <template>
 	<el-popover
-		v-model:visible="open"
+		:visible="status.open"
+		@update:visible="setOpen"
 		placement="bottom-end"
 		:width="236"
 		trigger="click"
 		popper-class="bangumi-scope-popper"
 	>
 		<template #reference>
-			<button type="button" class="scope-trigger" aria-label="调整搜索范围" @keydown.esc="open = false">
+			<button type="button" class="scope-trigger" aria-label="调整搜索范围" @keydown.esc="status.offOpen()">
 				<span>搜索范围 {{ pages }} 页</span>
 				<el-icon class="scope-caret"><CaretBottom /></el-icon>
 			</button>
 		</template>
-		<div class="scope-panel" @keydown.esc="open = false">
+		<div class="scope-panel" @keydown.esc="status.offOpen()">
 			<p class="scope-title">每个关键词查询页数</p>
 			<div class="scope-options">
 				<button
@@ -82,7 +83,16 @@ const pages = defineModel<number>({ default: DEFAULT_BANGUMI_SEARCH_PAGES });
  */
 const memberKeywords = defineModel<string[]>('memberKeywords', { default: () => [] });
 /** 浮层开合：选中后立即收起，避免它悬在结果上挡住视线 */
-const open = ref(false);
+const status = useVueStatusRef('open');
+
+/** 弹层只回传布尔值，这里翻译成 on/off */
+function setOpen(value: boolean) {
+	if (value) {
+		status.onOpen();
+		return;
+	}
+	status.offOpen();
+}
 
 const pageOptions = Array.from(
 	{ length: BANGUMI_SEARCH_PAGES_MAX - BANGUMI_SEARCH_PAGES_MIN + 1 },
@@ -110,7 +120,7 @@ const summary = computed(() => {
 
 function pick(page: number) {
 	pages.value = page;
-	open.value = false;
+	status.offOpen();
 }
 </script>
 

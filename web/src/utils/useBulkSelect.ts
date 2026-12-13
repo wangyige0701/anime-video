@@ -14,11 +14,9 @@ import { isUndefined } from '@wang-yige/utils';
 const CONFIRM_TIMEOUT = 4000;
 
 export function useBulkSelect() {
-	/** 是否处于管理（多选）模式 */
-	const selecting = ref(false);
+	/** 多选模式与「再点一次确认」都由 status 统一开关 */
+	const status = useVueStatusRef('selecting', 'confirming');
 	const selectedIds = ref<string[]>([]);
-	/** 删除按钮是否已经进入「再点一次确认」状态 */
-	const confirming = ref(false);
 	let confirmTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const count = computed(() => selectedIds.value.length);
@@ -32,7 +30,7 @@ export function useBulkSelect() {
 			clearTimeout(confirmTimer);
 			confirmTimer = void 0;
 		}
-		confirming.value = false;
+		status.offConfirming();
 	}
 
 	/** 切换单项；选择集合变了，之前的确认态就不再对应同一批数据 */
@@ -50,13 +48,13 @@ export function useBulkSelect() {
 	}
 
 	function start() {
-		selecting.value = true;
+		status.onSelecting();
 		selectedIds.value = [];
 		cancelConfirm();
 	}
 
 	function end() {
-		selecting.value = false;
+		status.offSelecting();
 		selectedIds.value = [];
 		cancelConfirm();
 	}
@@ -70,14 +68,14 @@ export function useBulkSelect() {
 		if (count.value === 0) {
 			return false;
 		}
-		if (confirming.value) {
+		if (status.confirming) {
 			cancelConfirm();
 			return true;
 		}
-		confirming.value = true;
+		status.onConfirming();
 		confirmTimer = setTimeout(() => {
 			confirmTimer = void 0;
-			confirming.value = false;
+			status.offConfirming();
 		}, CONFIRM_TIMEOUT);
 		return false;
 	}
@@ -85,9 +83,8 @@ export function useBulkSelect() {
 	onScopeDispose(cancelConfirm);
 
 	return {
-		selecting,
+		status,
 		selectedIds,
-		confirming,
 		count,
 		isSelected,
 		toggle,

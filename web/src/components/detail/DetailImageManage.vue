@@ -20,7 +20,7 @@
 				:hide-after="0"
 				:enterable="false"
 			>
-				<label class="upload" :class="{ busy: uploading }">
+				<label class="upload" :class="{ busy: status.uploading }">
 					<el-icon :size="14"><UploadFilled /></el-icon>
 					<span>{{ uploadLabel }}</span>
 					<input
@@ -28,7 +28,7 @@
 						type="file"
 						multiple
 						:accept="ACCEPT"
-						:disabled="uploading"
+						:disabled="status.uploading"
 						@change="onPickImages"
 					/>
 				</label>
@@ -92,7 +92,7 @@ const props = withDefaults(
 const ACCEPT = '.jpg,.jpeg,.png,.webp,.gif';
 
 const listRef = useTemplateRef('listRef');
-const status = useVueStatusRef('saving');
+const status = useVueStatusRef('saving', 'uploading');
 /**
  * 本地顺序镜像：拖拽库原地调整数组，用 shallowRef 时必须显式 triggerRef
  * 才能让序号标签跟着重排。字符串项没有循环引用，直接原样返回即可。
@@ -109,11 +109,10 @@ useDraggable(listRef, images, {
 });
 
 /** 上传状态：进行中时按钮不可再点，文案换成进度 */
-const uploading = ref(false);
 const progress = ref<ImageBatchProgress | null>(null);
 
 const uploadLabel = computed(() => {
-	if (!uploading.value || !progress.value) {
+	if (!status.uploading || !progress.value) {
 		return '上传图片';
 	}
 	const { done, total } = progress.value;
@@ -123,7 +122,7 @@ const uploadLabel = computed(() => {
 
 const uploadTitle = computed(() => {
 	const progressInfo = progress.value;
-	if (!uploading.value || !progressInfo) {
+	if (!status.uploading || !progressInfo) {
 		return `选择图片上传（一次最多 ${IMAGE_UPLOAD_MAX} 张）`;
 	}
 	const percent = progressInfo.fileSize ? Math.floor((progressInfo.fileBytes / progressInfo.fileSize) * 100) : 0;
@@ -142,7 +141,7 @@ props.dialog.setButtons([
 ]);
 
 async function save() {
-	if (status.saving || uploading.value) {
+	if (status.saving || status.uploading) {
 		return;
 	}
 	status.onSaving();
@@ -171,7 +170,7 @@ async function onPickImages(event: Event) {
 	const picked = [...(input.files ?? [])];
 	// 清空 value，否则再次选同一个文件不会触发 change
 	input.value = '';
-	if (!picked.length || !props.upload || uploading.value) {
+	if (!picked.length || !props.upload || status.uploading) {
 		return;
 	}
 	if (picked.length > IMAGE_UPLOAD_MAX) {
@@ -179,7 +178,7 @@ async function onPickImages(event: Event) {
 		picked.length = IMAGE_UPLOAD_MAX;
 	}
 
-	uploading.value = true;
+	status.onUploading();
 	progress.value = { done: 0, total: picked.length, fileName: '', fileBytes: 0, fileSize: 0 };
 	try {
 		const result = await props.upload(picked, (next) => {
@@ -196,7 +195,7 @@ async function onPickImages(event: Event) {
 	} catch (error) {
 		ElMessage.error(error instanceof Error ? error.message : '上传失败');
 	} finally {
-		uploading.value = false;
+		status.offUploading();
 		progress.value = null;
 	}
 }

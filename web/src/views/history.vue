@@ -4,18 +4,23 @@
 			<h1>历史</h1>
 			<span v-if="items.length" class="meta">{{ metaText }}</span>
 			<div v-if="items.length" class="head-actions">
-				<template v-if="selecting">
+				<template v-if="selectStatus.selecting">
 					<button type="button" class="link-button" @click="toggleAll(itemIds)">
 						{{ allSelected ? '取消全选' : '全选' }}
 					</button>
 					<button type="button" class="link-button is-danger" :disabled="!count" @click="handleBulkRemove">
-						{{ confirming ? `确认删除 ${count} 项？` : '删除' }}
+						{{ selectStatus.confirming ? `确认删除 ${count} 项？` : '删除' }}
 					</button>
 					<button type="button" class="link-button" @click="end">完成</button>
 				</template>
 				<template v-else>
 					<button type="button" class="link-button" @click="start">管理</button>
-					<button type="button" class="link-button" :class="{ 'is-danger': clearing }" @click="handleClear">
+					<button
+						type="button"
+						class="link-button"
+						:class="{ 'is-danger': status.clearing }"
+						@click="handleClear"
+					>
 						{{ clearLabel }}
 					</button>
 				</template>
@@ -26,7 +31,7 @@
 			:series="items"
 			removable
 			remove-title="删除这条记录"
-			:selectable="selecting"
+			:selectable="selectStatus.selecting"
 			:selected-ids="selectedIds"
 			@remove="handleRemove"
 			@select="toggle"
@@ -64,17 +69,17 @@ definePage({
 const library = useLibraryStore();
 const { ready } = storeToRefs(library);
 const items = shallowRef<Series[]>([]);
-const { selecting, selectedIds, confirming, count, toggle, toggleAll, start, end, requestRemove } = useBulkSelect();
+const { status: selectStatus, selectedIds, count, toggle, toggleAll, start, end, requestRemove } = useBulkSelect();
 /** 「清空历史」的二次确认状态：第一次点击只换成确认文案，短时间内不点就复原 */
-const clearing = ref(false);
+const status = useVueStatusRef('clearing');
 /** 清空确认的回退定时器，页面离开时必须清掉 */
 let clearTimer: ReturnType<typeof setTimeout> | undefined;
 
 const itemIds = computed(() => items.value.map((series) => series.id));
 const allSelected = computed(() => items.value.length > 0 && count.value === items.value.length);
-const clearLabel = computed(() => (clearing.value ? '确认清空？' : '清空历史'));
+const clearLabel = computed(() => (status.clearing ? '确认清空？' : '清空历史'));
 /** 管理模式只显示已选数量，日常显示总数 */
-const metaText = computed(() => (selecting.value ? `已选 ${count.value} 项` : `共 ${items.value.length} 部`));
+const metaText = computed(() => (selectStatus.selecting ? `已选 ${count.value} 项` : `共 ${items.value.length} 部`));
 
 onMounted(async () => {
 	await library.initialize();
@@ -120,7 +125,7 @@ function cancelClearConfirm() {
 		clearTimeout(clearTimer);
 		clearTimer = void 0;
 	}
-	clearing.value = false;
+	status.offClearing();
 }
 
 /**
@@ -130,10 +135,10 @@ function cancelClearConfirm() {
  * 确认态 4 秒后自动复原，避免用户点了第一下就走开、下次回来按钮还停在确认态。
  */
 function handleClear() {
-	if (!clearing.value) {
-		clearing.value = true;
+	if (!status.clearing) {
+		status.onClearing();
 		clearTimer = setTimeout(() => {
-			clearing.value = false;
+			status.offClearing();
 			clearTimer = void 0;
 		}, 4000);
 		return;

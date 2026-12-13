@@ -1,7 +1,7 @@
 <template>
 	<svg
 		class="play-next-icon"
-		:class="{ 'is-active': active }"
+		:class="{ 'is-active': status.active }"
 		:style="{ '--play-next-duration': `${duration}ms` }"
 		viewBox="0 0 1137 1024"
 		xmlns="http://www.w3.org/2000/svg"
@@ -29,16 +29,16 @@ const props = withDefaults(
 	},
 );
 
-const active = ref(false);
+const status = useVueStatusRef('active');
 const duration = 800;
 
 function trigger() {
-	if (active.value) {
+	if (status.active) {
 		return;
 	}
-	active.value = true;
+	status.onActive();
 	setTimeout(() => {
-		active.value = false;
+		status.offActive();
 	}, duration);
 }
 

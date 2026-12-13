@@ -11,16 +11,23 @@
 			:hide-after="0"
 			:disabled="series.dateRef || !editable"
 			width="auto"
-			v-model:visible="visible"
+			:visible="status.visible"
+			@update:visible="setVisible"
 			@hide="updateDate"
 		>
 			<template #reference>
 				<div v-if="isPlaceholder" class="placeholder">选择上线时间</div>
-				<div v-else class="date-container" :class="{ hover: visible }">
+				<div v-else class="date-container" :class="{ hover: status.visible }">
 					<span>{{ date[0] }} / {{ date[1]?.toString().padStart(2, '0') }}</span>
 					<!-- 原生 title：按钮在 el-popover 的 reference 插槽里，reference 会被 ElOnlyChild
 					     收成唯一元素，外面再包 tooltip 会让弹层拿不到触发元素 -->
-					<el-button v-if="!visible && editable" class="reset" text @click.stop="removeDate" title="重置">
+					<el-button
+						v-if="!status.visible && editable"
+						class="reset"
+						text
+						@click.stop="removeDate"
+						title="重置"
+					>
 						<el-icon :class="{ loading: status.loading }" size="1.2rem"><RefreshLeft /></el-icon>
 					</el-button>
 				</div>
@@ -42,10 +49,20 @@ import { toMonthDate } from '@/utils/date';
 import { RefreshLeft } from '@element-plus/icons-vue';
 
 const popover = useTemplateRef('popover');
-const status = useVueStatusRef('loading');
+const status = useVueStatusRef('loading', 'visible');
 const series = inject<ComputedRef<EditableProfile>>(DETAIL_PROFILE)!;
 const editable = useEditable();
-const visible = ref(false);
+/**
+ * popover 的显隐由 `status.visible` 管；`update:visible` 只回传布尔值，
+ * 这里翻译成 on/off 两个动作，避免在组件里散落布尔赋值。
+ */
+function setVisible(value: boolean) {
+	if (value) {
+		status.onVisible();
+		return;
+	}
+	status.offVisible();
+}
 const date = ref<[number?, number?]>([]);
 const isPlaceholder = computed(() => !isNumber(date.value[0]) || !isNumber(date.value[1]));
 const bindDate = computed({

@@ -3,9 +3,9 @@
 		title="安卓客户端"
 		hint="手机与这台电脑在同一局域网时，用手机浏览器打开下载页安装；首次使用需要输入下面的配对码。"
 		:state-label="statusText"
-		:state-ok="pairingRequired"
+		:state-ok="status.pairingRequired"
 		:meta="meta"
-		:loading="loading"
+		:loading="status.loading"
 	>
 		<SettingField
 			label="配对码"
@@ -15,7 +15,7 @@
 				<span class="code" :class="{ expired: !activeCode }">{{ codeText }}</span>
 				<span class="countdown">{{ countdownText }}</span>
 			</div>
-			<el-button :loading="refreshing" @click="reloadCode">{{ generateText }}</el-button>
+			<el-button :loading="status.refreshing" @click="reloadCode">{{ generateText }}</el-button>
 		</SettingField>
 
 		<SettingField label="已配对设备" align="top" wide>
@@ -27,15 +27,15 @@
 					     只按列表长度置灰会让「全部清除」变成点不动的按钮 -->
 					<el-button
 						size="small"
-						:disabled="(!devices.length && !tokenCount) || resetting"
-						:loading="resetting"
+						:disabled="(!devices.length && !tokenCount) || status.resetting"
+						:loading="status.resetting"
 						@click="resetAll"
 					>
 						全部清除
 					</el-button>
 				</div>
 
-				<p v-if="devicesLoading" class="device-empty">读取中…</p>
+				<p v-if="status.devicesLoading" class="device-empty">读取中…</p>
 				<!-- 列表接口在「配对已关闭」时会被服务端拒掉（/pair/* 一并 403），
 				     而状态接口仍能报出设备数：两者相矛盾时要说明原因，不能假装没有设备 -->
 				<p v-else-if="!devices.length && tokenCount" class="device-empty">
@@ -102,17 +102,16 @@ import { formatMoment } from '@/utils/format';
  * 面板与网页都只是「看配对码」的窗口，真正的配对发生在手机上（提交配对码换 token）。
  * 倒计时按服务端返回的过期时间算，不按本地时长递减——两者不一致时以服务端为准。
  */
-const loading = ref(false);
-const refreshing = ref(false);
-const resetting = ref(false);
-const devicesLoading = ref(false);
+const status = useVueStatusRef('loading', 'refreshing', 'resetting', 'devicesLoading', [
+	'pairingRequired',
+	true,
+] as const);
 const revokingId = ref('');
 const devices = ref<PairedDeviceView[]>([]);
 const code = ref('');
 const expiresAt = ref(0);
 const tokenCount = ref(0);
 const adminTokenCount = ref(0);
-const pairingRequired = ref(true);
 const now = ref(Date.now());
 
 let timer: number | null = null;
@@ -139,7 +138,7 @@ const tokenCountText = computed(() => {
 		? `${tokenCount.value} 台（管理 ${adminTokenCount.value}）`
 		: `${tokenCount.value} 台`;
 });
-const statusText = computed(() => (pairingRequired.value ? '配对已开启' : '配对已关闭'));
+const statusText = computed(() => (status.pairingRequired ? '配对已开启' : '配对已关闭'));
 const meta = computed(() => [
 	{ label: '已配对', value: tokenCountText.value },
 	{ label: '发现服务', value: 'UDP 47825' },
@@ -165,7 +164,7 @@ function deviceMeta(device: PairedDeviceView) {
 }
 
 async function loadDevices() {
-	devicesLoading.value = true;
+	status.onDevicesLoading();
 	try {
 		const { devices: list } = await getPairedDevices();
 		devices.value = list;
@@ -173,7 +172,7 @@ async function loadDevices() {
 		// 非本机访问会被服务端拒绝：列表留空即可，配对码那一栏已经表达了同样的限制
 		devices.value = [];
 	} finally {
-		devicesLoading.value = false;
+		status.offDevicesLoading();
 	}
 }
 
@@ -212,7 +211,7 @@ async function removeDevice(device: PairedDeviceView) {
 }
 
 async function loadCode() {
-	refreshing.value = true;
+	status.onRefreshing();
 	try {
 		const view = await getPairingCode();
 		// 服务端在有效期内会返回原来那个码；已经过期的一律不显示
@@ -224,28 +223,32 @@ async function loadCode() {
 		code.value = '';
 		expiresAt.value = 0;
 	} finally {
-		refreshing.value = false;
+		status.offRefreshing();
 	}
 }
 
 async function loadStatus() {
-	loading.value = true;
+	status.onLoading();
 	try {
 		const view = await getPairingStatus();
-		pairingRequired.value = view.required;
+		if (view.required) {
+			status.onPairingRequired();
+		} else {
+			status.offPairingRequired();
+		}
 		tokenCount.value = view.tokenCount ?? 0;
 		adminTokenCount.value = view.adminTokenCount ?? 0;
 	} catch {
-		pairingRequired.value = true;
+		status.onPairingRequired();
 		tokenCount.value = 0;
 		adminTokenCount.value = 0;
 	} finally {
-		loading.value = false;
+		status.offLoading();
 	}
 }
 
 async function reloadCode() {
-	refreshing.value = true;
+	status.onRefreshing();
 	try {
 		// 必须走「强制换新」的接口：GET 在有效期内返回的还是原来那个码
 		const view = await regeneratePairingCode();
@@ -256,7 +259,7 @@ async function reloadCode() {
 	} catch {
 		ElMessage.error('生成失败，请确认是在运行服务的这台电脑上操作');
 	} finally {
-		refreshing.value = false;
+		status.offRefreshing();
 	}
 }
 
@@ -277,7 +280,7 @@ async function resetAll() {
 	if (!confirmed) {
 		return;
 	}
-	resetting.value = true;
+	status.onResetting();
 	try {
 		const { revoked } = await resetPairing();
 		tokenCount.value = 0;
@@ -285,7 +288,7 @@ async function resetAll() {
 		devices.value = [];
 		ElMessage.success(revoked > 0 ? `已清除 ${revoked} 台设备` : '没有已配对的设备');
 	} finally {
-		resetting.value = false;
+		status.offResetting();
 	}
 }
 

@@ -1,9 +1,9 @@
 <template>
 	<Transition name="seek-preview">
-		<div v-if="visible" class="seek-preview">
+		<div v-if="status.visible" class="seek-preview">
 			<div v-if="previewAvailable" class="seek-preview__frame">
 				<!-- 和桌面 tooltip 一致：时间一变就进加载态，图到了才换 -->
-				<el-icon v-if="previewLoading" class="seek-preview__loading" size="3rem">
+				<el-icon v-if="previewStatus.previewLoading" class="seek-preview__loading" size="3rem">
 					<PlayerLoading />
 				</el-icon>
 				<img v-else-if="previewSrc" class="seek-preview__image" :src="previewSrc" alt="" />
@@ -30,7 +30,7 @@ const PREVIEW_DELAY = 450;
 const HIDE_DELAY = 700;
 
 const playerStore = usePlayerStore();
-const visible = ref(false);
+const status = useVueStatusRef('visible');
 const displayTime = ref(0);
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -44,7 +44,13 @@ const previewAvailable = computed(() => playerStore.isPreviewAvailable);
 const dragging = computed(() => playerStore.seekPreviewTime !== null);
 const timeText = computed(() => formatDuration(displayTime.value, playerStore.duration));
 
-const { previewSrc, previewLoading, handleHoverTime, handleHoverEnd, reset } = useTimelinePreview({
+const {
+	previewSrc,
+	status: previewStatus,
+	handleHoverTime,
+	handleHoverEnd,
+	reset,
+} = useTimelinePreview({
 	getPreviewImage: () => getPlayerDriver()?.getPreviewImage,
 	source: () => playerStore.videoPath,
 	enabled: previewAvailable,
@@ -63,13 +69,13 @@ watch(
 			scheduleHide();
 			return;
 		}
-		if (!visible.value) {
+		if (!status.visible) {
 			// 上一次淡出时留下的图不要带进新一轮：先清空，取到新图再换上来
 			reset();
 		}
 		cancelHide();
 		displayTime.value = time;
-		visible.value = true;
+		status.onVisible();
 		handleHoverTime(time);
 	},
 	{ flush: 'sync' },
@@ -107,7 +113,7 @@ function cancelHide() {
 
 function hide() {
 	cancelHide();
-	visible.value = false;
+	status.offVisible();
 	handleHoverEnd();
 }
 

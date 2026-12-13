@@ -1,13 +1,13 @@
 <template>
 	<div class="video-controller-container" @click.stop @dblclick.stop>
-		<VideoTimeline @dragging="isTimelineDragging = $event" />
+		<VideoTimeline @dragging="setTimelineDragging" />
 
 		<div class="video-menus">
 			<VideoControllerSpace
 				ref="leftControllerSpace"
 				:tooltip-container="tooltipContainer"
 				:size="spaceSize"
-				:disabled="isTimelineDragging"
+				:disabled="status.isTimelineDragging"
 			>
 				<el-button :data-tooltip="tooltipPrev" text :disabled="!canPrev" @click.stop="handlePrev">
 					<el-icon>
@@ -48,19 +48,22 @@
 				ref="rightControllerSpace"
 				:tooltip-container="tooltipContainer"
 				:size="spaceSize"
-				:disabled="isTimelineDragging"
+				:disabled="status.isTimelineDragging"
 			>
 				<!--
 					选集、字幕在竖屏小窗口里收起来：宽度只够放「上一集 / 播放 / 下一集 / 全屏」，
 					这些面板全屏后才有展开的空间（选集此时改从右侧滑出）
 				-->
-				<VideoEpisodes v-if="!compact" :popover-container="tooltipContainer" :disabled="isTimelineDragging" />
+				<VideoEpisodes
+					v-if="!compact"
+					:popover-container="tooltipContainer"
+					:disabled="status.isTimelineDragging"
+				/>
 				<!-- 字幕选择 -->
 				<VideoSubtitle
 					v-if="!compact && playerStore.isSubtitleTrackUseable && playerStore.subtitleTracks.length"
-					ref="subtitleRef"
 					:popover-container="tooltipContainer"
-					:disabled="isTimelineDragging"
+					:disabled="status.isTimelineDragging"
 				/>
 				<!-- 自动播放开关 -->
 				<el-switch
@@ -141,7 +144,16 @@ const leftControllerSpace = useTemplateRef('leftControllerSpace');
 const rightControllerSpace = useTemplateRef('rightControllerSpace');
 const startIcon = useTemplateRef('startIcon');
 const playbackRateIcon = useTemplateRef('playbackRateIcon');
-const isTimelineDragging = ref(false);
+const status = useVueStatusRef('isTimelineDragging');
+
+/** 时间轴只回传布尔值，这里翻译成 on/off */
+function setTimelineDragging(value: boolean) {
+	if (value) {
+		status.onIsTimelineDragging();
+		return;
+	}
+	status.offIsTimelineDragging();
+}
 
 /** 按钮文案统一在这里拼：模板只绑定结果，不拼字符串、不做条件判断 */
 const tooltipPrev = computed(() => `上一个${getKeyboardActionText(KeyboardAction.Prev)}`);

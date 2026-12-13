@@ -4,8 +4,16 @@
 			<p class="summary">{{ summary }}</p>
 			<div class="actions">
 				<!-- 清理进行中不允许重新扫描：扫描会清空当前任务，进度条就断了 -->
-				<el-button size="small" :loading="scanning" :disabled="pruning" @click="runScan">扫描</el-button>
-				<el-button v-if="prunable.length" size="small" type="danger" :loading="pruning" @click="startPrune">
+				<el-button size="small" :loading="status.scanning" :disabled="status.pruning" @click="runScan"
+					>扫描</el-button
+				>
+				<el-button
+					v-if="prunable.length"
+					size="small"
+					type="danger"
+					:loading="status.pruning"
+					@click="startPrune"
+				>
 					删除 {{ prunable.length }} 个文件
 				</el-button>
 			</div>
@@ -22,7 +30,7 @@
 			</div>
 		</div>
 		<!-- 完成态只留一行提示，几秒后自动消失：100% 的进度条常驻会让人以为任务还在跑 -->
-		<p v-else-if="showDone" class="done">清理完成：{{ doneText }}</p>
+		<p v-else-if="status.showDone" class="done">清理完成：{{ doneText }}</p>
 
 		<!-- 扫描结果：系列 + 文件名 + 体积 + 时间，一眼能判断这是不是自己还要的东西 -->
 		<!-- 列表限高 + 内部滚动：一次可能扫出几百张，不能让面板无限长 -->
@@ -35,7 +43,7 @@
 				<span v-if="item.protected" class="badge">刚创建，保留</span>
 			</div>
 		</el-scrollbar>
-		<p v-else-if="scanned && !scanning" class="empty">没有零引用图片</p>
+		<p v-else-if="status.scanned && !status.scanning" class="empty">没有零引用图片</p>
 
 		<!-- 删除结果的明细：被跳过的每一项都说明原因，不是只给一个数字 -->
 		<div v-if="failures.length" class="result">
@@ -69,13 +77,10 @@ import SettingSection from './SettingSection.vue';
  * 服务端还有一道：`/data` 的写接口只放行本机或管理码设备，扫描接口同样登记为受限。
  */
 
-const scanning = ref(false);
-const pruning = ref(false);
-const scanned = ref(false);
+const status = useVueStatusRef('scanning', 'pruning', 'scanned', 'showDone');
 const result = ref<ImagePruneScan | null>(null);
 const job = ref<ImagePruneJob | null>(null);
 /** 完成提示：进度条不常驻，收尾时换成一行提示，几秒后自动消失 */
-const showDone = ref(false);
 const doneText = ref('');
 /** 跳过明细单独存：完成提示消失后它仍要留着，供人逐条看原因 */
 const failures = ref<ImagePruneJob['failed']>([]);
@@ -87,7 +92,7 @@ const items = computed<ImagePruneItem[]>(() => result.value?.items ?? []);
 const prunable = computed(() => items.value.filter((item) => !item.protected));
 
 const summary = computed(() => {
-	if (scanning.value) {
+	if (status.scanning) {
 		return '正在扫描 .img 目录…';
 	}
 	if (!result.value) {
@@ -129,15 +134,15 @@ function shortName(name: string) {
 }
 
 async function scanImages() {
-	scanning.value = true;
+	status.onScanning();
 	resetPruneState();
 	try {
 		result.value = await scanUnusedImages();
-		scanned.value = true;
+		status.onScanned();
 	} catch (error) {
 		ElMessage.error(`扫描失败：${(error as Error).message}`);
 	} finally {
-		scanning.value = false;
+		status.offScanning();
 	}
 }
 
@@ -150,7 +155,7 @@ function resetPruneState() {
 	clearDoneTimer();
 	job.value = null;
 	failures.value = [];
-	showDone.value = false;
+	status.offShowDone();
 	doneText.value = '';
 }
 
@@ -169,13 +174,13 @@ async function startPrune() {
 		return;
 	}
 	resetPruneState();
-	pruning.value = true;
+	status.onPruning();
 	try {
 		const started = await pruneUnusedImages(targets.map((item) => ({ seriesId: item.seriesId, name: item.name })));
 		job.value = started;
 		watchJob(started.id);
 	} catch (error) {
-		pruning.value = false;
+		status.offPruning();
 		ElMessage.error(`清理失败：${(error as Error).message}`);
 	}
 }
@@ -196,7 +201,7 @@ function watchJob(jobId: string) {
 				pollTimer = window.setTimeout(tick, 250);
 				return;
 			}
-			pruning.value = false;
+			status.offPruning();
 			pollTimer = null;
 			// 删除结果落定：已删项从清单、总数与可释放体积里一起摘掉
 			if (result.value) {
@@ -209,10 +214,10 @@ function watchJob(jobId: string) {
 				: `已删除 ${snapshot.deleted.length} 个文件`;
 			ElMessage.success(doneText.value);
 			// 完成提示短暂停留后消失；跳过明细留在页面上，不受这个计时影响
-			showDone.value = true;
+			status.onShowDone();
 			scheduleDoneHide();
 		} catch (error) {
-			pruning.value = false;
+			status.offPruning();
 			stopPolling();
 			// 任务查询失败（过期 / 网络）不能让进度条永远停在「正在删除…」：
 			// 清掉快照，提示重新扫描拿到真实结果。
@@ -236,7 +241,7 @@ const DONE_HIDE_MS = 2800;
 function scheduleDoneHide() {
 	clearDoneTimer();
 	doneTimer = window.setTimeout(() => {
-		showDone.value = false;
+		status.offShowDone();
 		doneTimer = null;
 	}, DONE_HIDE_MS);
 }

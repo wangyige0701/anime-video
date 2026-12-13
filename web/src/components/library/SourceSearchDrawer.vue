@@ -8,14 +8,14 @@
 				clearable
 				@keyup.enter="search"
 			/>
-			<el-button type="primary" :loading="loading" @click="search">搜索</el-button>
+			<el-button type="primary" :loading="status.loading" @click="search">搜索</el-button>
 		</div>
 
 		<!-- 本季的下载任务：只在有任务时出现，避免空面板占位 -->
 		<section v-if="tasks.length" class="tasks">
 			<header class="tasks-head">
 				<span class="tasks-title">本季下载</span>
-				<el-button link size="small" :loading="refreshing" @click="refreshTasks">刷新进度</el-button>
+				<el-button link size="small" :loading="status.refreshing" @click="refreshTasks">刷新进度</el-button>
 			</header>
 			<ul class="task-list">
 				<li v-for="task in tasks" :key="task.taskId" class="task" :class="`task--${task.state}`">
@@ -99,7 +99,7 @@
 			与深色抽屉完全不搭（项目里只有 `el-scrollbar` 一套滚动条主题）。
 			这里是「占满剩余高度」的滚动区，所以不给 `max-height`，靠 flex 拿高度。
 		-->
-		<el-scrollbar ref="resultRef" v-loading="loading" class="result">
+		<el-scrollbar ref="resultRef" v-loading="status.loading" class="result">
 			<div class="result-body">
 				<ul v-if="activeGroup" class="items">
 					<li v-for="item in activeGroup.items" :key="item.hash" class="item">
@@ -129,7 +129,7 @@
 								迅雷下载
 							</el-button>
 							<el-button
-								v-if="engineConfigured"
+								v-if="status.engineConfigured"
 								size="small"
 								type="primary"
 								:loading="busyHash === item.hash && busyAction === 'download'"
@@ -142,7 +142,10 @@
 					</li>
 				</ul>
 
-				<el-empty v-if="searched && !loading && !items.length" description="没有搜到资源，换个关键词试试" />
+				<el-empty
+					v-if="status.searched && !status.loading && !items.length"
+					description="没有搜到资源，换个关键词试试"
+				/>
 			</div>
 		</el-scrollbar>
 
@@ -195,17 +198,14 @@ const props = defineProps<{
 }>();
 
 const keyword = ref(props.seasonTitle);
-const loading = ref(false);
-const searched = ref(false);
+const status = useVueStatusRef('loading', 'searched', 'engineConfigured', 'refreshing');
 const error = ref('');
 const items = ref<SourceItem[]>([]);
 const busyHash = ref('');
 const busyAction = ref<'copy' | 'open' | 'download' | ''>('');
 const lastSource = ref<LastSourceRecord | null>(null);
 
-const engineConfigured = ref(false);
 const tasks = ref<DownloadTaskView[]>([]);
-const refreshing = ref(false);
 const busyTask = ref('');
 
 /** 站点字幕组列表的顺序（服务端从番剧页读来）；取不到时为空，分组退回按条目数排 */
@@ -234,7 +234,7 @@ const activeGroup = computed(
 /** 用户手动点过 tab 之后，就不再让「上次来源」把选中项拉回去 */
 let pickedByUser = false;
 
-const resultRef = useTemplateRef<{ setScrollTop: (top: number) => void }>('resultRef');
+const resultRef = useTemplateRef('resultRef');
 
 /**
  * 选中项跟随结果集。
@@ -267,7 +267,7 @@ function selectGroup(key: string) {
 const host = ref('mikanime.tv');
 const scopes = ref<Array<'keyword' | 'bangumi'>>([]);
 const scopeHint = computed(() => {
-	if (!searched.value || !items.value.length) {
+	if (!status.searched || !items.value.length) {
 		return '';
 	}
 	if (scopes.value.includes('bangumi')) {
@@ -307,11 +307,15 @@ async function loadLastSource() {
 async function loadTasks() {
 	try {
 		const result = await getDownloads();
-		engineConfigured.value = result.engine.configured;
+		if (result.engine.configured) {
+			status.onEngineConfigured();
+		} else {
+			status.offEngineConfigured();
+		}
 		tasks.value = result.tasks.filter((task) => task.seasonId === props.seasonId);
 	} catch {
 		// 任务列表拿不到不该挡住搜索：把引擎当成未配置，用户仍能复制磁力
-		engineConfigured.value = false;
+		status.offEngineConfigured();
 	}
 }
 
@@ -369,10 +373,10 @@ function stateText(task: DownloadTaskView) {
 }
 
 async function search() {
-	if (loading.value) {
+	if (status.loading) {
 		return;
 	}
-	loading.value = true;
+	status.onLoading();
 	error.value = '';
 	try {
 		const result = await searchSeasonSource(props.seasonId, keyword.value.trim() || void 0);
@@ -380,12 +384,12 @@ async function search() {
 		groupOrder.value = (result.groups ?? []).map((group) => group.name);
 		host.value = result.host || 'mikanime.tv';
 		scopes.value = result.scopes ?? [];
-		searched.value = true;
+		status.onSearched();
 	} catch (caught) {
 		items.value = [];
 		error.value = describeError(caught, '搜索失败，请稍后重试');
 	} finally {
-		loading.value = false;
+		status.offLoading();
 	}
 }
 
@@ -491,10 +495,10 @@ async function rememberSource(resolved: SourceResolved, item: SourceItem) {
  * 所以刷完要重拉列表，再看看有没有失败原因要提示。
  */
 async function refreshTasks() {
-	if (refreshing.value) {
+	if (status.refreshing) {
 		return;
 	}
-	refreshing.value = true;
+	status.onRefreshing();
 	try {
 		const result = await refreshDownloads();
 		await loadTasks();
@@ -508,7 +512,7 @@ async function refreshTasks() {
 	} catch (caught) {
 		ElMessage.warning(describeError(caught, '刷新失败'));
 	} finally {
-		refreshing.value = false;
+		status.offRefreshing();
 	}
 }
 

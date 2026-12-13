@@ -640,6 +640,29 @@ const listRef = useTemplateRef<ComponentPublicInstance>('listRef');
 const path = useTemplateRef<SVGPathElement>('path');
 ```
 
+### 布尔状态
+
+组件、composable 里「开 / 关」性质的布尔状态统一用 `useVueStatusRef()`（`status-ref/vue`，已自动导入），不要写 `const xxx = ref(false)` 再到处 `xxx.value = true/false`：
+
+```ts
+// 正确：声明即得到只读布尔属性 + on/off/toggle
+const status = useVueStatusRef('loading', 'dragging');
+status.onLoading();
+status.offDragging();
+status.toggleLoading();
+
+// 初始值为 true 时用 as const 交给类型推断
+const status = useVueStatusRef(['expanded', true] as const);
+
+// 禁止
+const loading = ref(false);
+loading.value = true;
+```
+
+模板里读 `status.loading`，写入只走 `onXxx()` / `offXxx()` / `toggleXxx()`。**`v-model` / `v-model:visible` / `@visible-change` 这类只回传布尔值的入口**，用一个小的 `setXxx(value: boolean)` 把真假翻译成 on/off，不要让组件模板直接给状态赋值。
+
+边界：播放器状态切片（`player/state/*`）、Pinia 的数据就绪标记、`routeLoading`、`utils/permission` 的配对状态属于**领域状态**，仍用 `ref` 并由各自的具名 setter 收口；这条约定针对组件与 UI composable 的交互开关。
+
 ### 标签闭合
 
 `<slot>` 必须写显式闭合标签，禁止自闭合；其余标签按组件处理，无子内容时用自闭合：

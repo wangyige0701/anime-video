@@ -10,7 +10,7 @@
 					:model="nameModel"
 					:rules="directoryRules"
 					label-position="top"
-					:disabled="submitting"
+					:disabled="status.submitting"
 				>
 					<el-form-item v-if="isSeries" label="创建到哪个根目录">
 						<el-select v-model="rootIndex" class="root-select" placeholder="选择允许的根目录">
@@ -98,7 +98,7 @@
 						clearable
 						@keyup.enter="runKeywordSearch"
 					/>
-					<el-button :loading="searching" @click="runKeywordSearch">搜索</el-button>
+					<el-button :loading="status.searching" @click="runKeywordSearch">搜索</el-button>
 				</div>
 				<div class="search-meta">
 					<!--
@@ -122,7 +122,8 @@
 							选中后触发器直接显示实际范围（如「2016 年 4 月」）。
 						-->
 						<el-popover
-							v-model:visible="preciseVisible"
+							:visible="status.preciseVisible"
+							@update:visible="setPreciseVisible"
 							trigger="click"
 							placement="bottom-start"
 							popper-class="precise-time-popper"
@@ -190,7 +191,7 @@
 					<span class="search-hint">{{ searchHint }}</span>
 				</div>
 
-				<div v-loading="searching" class="grid-wrap">
+				<div v-loading="status.searching" class="grid-wrap">
 					<!-- 快速抵达：按星期跳转；没有作品的星期置灰，点了也没东西可看 -->
 					<div v-if="groupedCandidates.length > 1" class="week-jump">
 						<button
@@ -243,12 +244,16 @@
 						</div>
 						<!-- 翻页放在分组末尾：新到的条目会并进已有的星期分组，不需要另一块列表 -->
 						<div class="more">
-							<el-button v-if="hasMore" :loading="loadingMore" @click="loadMore">加载更多</el-button>
+							<el-button v-if="status.hasMore" :loading="status.loadingMore" @click="loadMore"
+								>加载更多</el-button
+							>
 							<span v-else class="more-end">已到末尾</span>
 						</div>
 					</template>
-					<p v-else-if="!searching" class="empty">
-						{{ searched ? '没有找到条目，换个关键词或年份试试' : '选一个年份，或输入关键词开始检索' }}
+					<p v-else-if="!status.searching" class="empty">
+						{{
+							status.searched ? '没有找到条目，换个关键词或年份试试' : '选一个年份，或输入关键词开始检索'
+						}}
 					</p>
 				</div>
 			</div>
@@ -279,7 +284,7 @@
 					:rules="directoryRules"
 					label-position="top"
 					class="confirm-form"
-					:disabled="submitting"
+					:disabled="status.submitting"
 				>
 					<!-- 选的是已有系列时目录名不可改：它已经是磁盘上的实体，这里只新增一季 -->
 					<el-form-item v-if="isSeries" label="系列目录名" prop="seriesName">
@@ -386,7 +391,7 @@
 				<!-- 新建季才有「已有图片」：新系列还没有 .img 文件可复用 -->
 				<div v-if="!isSeries && props.seriesId" class="reuse">
 					<p class="sizes-label">复用这个系列已有的图片</p>
-					<p v-if="loadingImages" class="sizes-hint">正在读取 .img…</p>
+					<p v-if="status.loadingImages" class="sizes-hint">正在读取 .img…</p>
 					<template v-else-if="localFiles.length">
 						<VueDraggable
 							v-if="pickedRefs.length"
@@ -441,13 +446,13 @@
 		<!-- 抽屉没有 footer 插槽：按钮由内容自己渲染，整组随步骤切换 -->
 		<div class="footer">
 			<el-button v-if="step === 0" @click="props.dialog.cancel()">取消</el-button>
-			<el-button v-else :disabled="submitting" @click="step -= 1">上一步</el-button>
+			<el-button v-else :disabled="status.submitting" @click="step -= 1">上一步</el-button>
 			<!--
 				目录名留空时**不禁用**按钮：禁用的按钮点不动、也不说为什么。
 				点下去走表单校验，错误直接贴在字段下方。
 			-->
 			<el-button v-if="step < 2" type="primary" :disabled="!canLeave" @click="goNext">下一步</el-button>
-			<el-button v-else type="primary" :loading="submitting" :disabled="submitting" @click="submit">
+			<el-button v-else type="primary" :loading="status.submitting" :disabled="status.submitting" @click="submit">
 				创建
 			</el-button>
 		</div>
@@ -514,7 +519,24 @@ const props = defineProps<{
 
 const isSeries = computed(() => props.mode === 'series');
 const step = ref(0);
-const submitting = ref(false);
+const status = useVueStatusRef(
+	'submitting',
+	'searching',
+	'searched',
+	'hasMore',
+	'loadingMore',
+	'loadingImages',
+	'preciseVisible',
+);
+
+/** 精确时间弹层只回传布尔值，这里翻译成 on/off */
+function setPreciseVisible(value: boolean) {
+	if (value) {
+		status.onPreciseVisible();
+		return;
+	}
+	status.offPreciseVisible();
+}
 const error = ref('');
 
 /** 目录 */
@@ -608,8 +630,8 @@ function fetchSeriesSuggestions(query: string, callback: (items: SeriesSuggestio
 	);
 }
 
-const step0Form = useTemplateRef<FormInstance>('step0Form');
-const confirmForm = useTemplateRef<FormInstance>('confirmForm');
+const step0Form = useTemplateRef('step0Form');
+const confirmForm = useTemplateRef('confirmForm');
 /**
  * 目录名的校验规则（两步共用）。
  *
@@ -642,8 +664,6 @@ const directoryRules = computed<FormRules>(() => ({
 
 /** 检索 */
 const keyword = ref('');
-const searching = ref(false);
-const searched = ref(false);
 const candidates = ref<BangumiDiscoverCandidate[]>([]);
 /** 分组后的候选；周一…周日，最后是「未定档」 */
 const groupedCandidates = computed(() => groupByWeekday(candidates.value));
@@ -661,11 +681,9 @@ const SEARCH_PAGES_MORE = 2;
  */
 const activeQuery = ref<{ input: BangumiDiscoverSearchInput; caption: string } | null>(null);
 const nextOffset = ref(0);
-const hasMore = ref(false);
-const loadingMore = ref(false);
 /** 结果区说明：范围或关键词 + 条数，翻页时一起变 */
 const searchHint = computed(() => {
-	if (!searched.value || !candidates.value.length) {
+	if (!status.searched || !candidates.value.length) {
 		return '';
 	}
 	const total = `共 ${candidates.value.length} 条`;
@@ -685,7 +703,6 @@ const seriesTitle = ref('');
 const sizes = ref<BangumiImageSize[]>(['large']);
 /** 该系列 .img 里的已有图片（新建季时可复用） */
 const localFiles = ref<SeriesImageFile[]>([]);
-const loadingImages = ref(false);
 /** 已选复用图片的引用（`.img/x.jpg`），数组顺序即追加顺序 */
 const pickedRefs = ref<string[]>([]);
 
@@ -800,7 +817,6 @@ const isPreciseRange = computed(
 const preciseLabel = computed(() => (isPreciseRange.value ? activeRange.value.label : '精确时间'));
 
 /** 面板状态：年份选择器的当前值 + 弹层开关 */
-const preciseVisible = ref(false);
 const pickerYear = ref(NOW.getFullYear());
 
 /** 打开面板时把年份对齐到当前范围：已在「2016 年 4 月」就不该还停在今年 */
@@ -827,7 +843,7 @@ function isQuarterActive(quarter: number) {
  * 每动一下年份就查一次会多打几次上游。季度按钮与「全年」才是最终动作。
  */
 function applyPrecise(quarter?: number) {
-	preciseVisible.value = false;
+	status.offPreciseVisible();
 	pickRange(quarter ? quarterKeyOf(pickerYear.value, quarter) : yearKeyOf(pickerYear.value));
 }
 
@@ -885,13 +901,13 @@ async function loadLocalImages() {
 	if (!props.seriesId) {
 		return;
 	}
-	loadingImages.value = true;
+	status.onLoadingImages();
 	try {
 		localFiles.value = await getSeriesImages(props.seriesId);
 	} catch {
 		// 读取失败不该阻断创建：用户可以只下载条目封面
 	} finally {
-		loadingImages.value = false;
+		status.offLoadingImages();
 	}
 }
 
@@ -991,9 +1007,9 @@ watch(rootIndex, (value, previous) => {
  */
 async function runSearch(query: { input: BangumiDiscoverSearchInput; caption: string }, append = false) {
 	if (append) {
-		loadingMore.value = true;
+		status.onLoadingMore();
 	} else {
-		searching.value = true;
+		status.onSearching();
 	}
 	try {
 		const result = await searchBangumi({
@@ -1008,15 +1024,19 @@ async function runSearch(query: { input: BangumiDiscoverSearchInput; caption: st
 		} else {
 			candidates.value = result.candidates;
 		}
-		hasMore.value = result.hasMore;
+		if (result.hasMore) {
+			status.onHasMore();
+		} else {
+			status.offHasMore();
+		}
 		nextOffset.value = result.nextOffset;
 		activeQuery.value = query;
-		searched.value = true;
+		status.onSearched();
 	} catch {
 		// 失败提示由 API 层统一给出；保留上一次结果与 activeQuery，用户可原地重试
 	} finally {
-		searching.value = false;
-		loadingMore.value = false;
+		status.offSearching();
+		status.offLoadingMore();
 	}
 }
 
@@ -1034,7 +1054,7 @@ function runRangeSearch() {
 
 /** 换范围：立刻重查，不要求用户再点一次「搜索」；重复点当前范围不重复请求 */
 function pickRange(key: BangumiRangeKey) {
-	if (key === selectedRange.value && searched.value) {
+	if (key === selectedRange.value && status.searched) {
 		return;
 	}
 	selectedRange.value = key;
@@ -1060,7 +1080,7 @@ function runKeywordSearch() {
  * 按钮只在 `hasMore` 时渲染，这里再判一次是为了挡住「连点」。
  */
 function loadMore() {
-	if (!activeQuery.value || loadingMore.value || !hasMore.value) {
+	if (!activeQuery.value || status.loadingMore || !status.hasMore) {
 		return;
 	}
 	void runSearch(activeQuery.value, true);
@@ -1101,7 +1121,7 @@ function toggleSize(size: BangumiImageSize) {
 }
 
 async function submit() {
-	if (submitting.value) {
+	if (status.submitting) {
 		return;
 	}
 	if (!detail.value) {
@@ -1117,7 +1137,7 @@ async function submit() {
 	if (!(await validateForm(confirmForm.value))) {
 		return;
 	}
-	submitting.value = true;
+	status.onSubmitting();
 	error.value = '';
 	props.dialog.unclosable();
 	try {
@@ -1162,7 +1182,7 @@ async function submit() {
 		error.value = err instanceof Error ? err.message : '创建失败';
 		props.dialog.closable();
 	} finally {
-		submitting.value = false;
+		status.offSubmitting();
 	}
 }
 
@@ -1179,7 +1199,7 @@ async function goNext() {
 			return;
 		}
 		step.value = 1;
-		if (!searched.value) {
+		if (!status.searched) {
 			runRangeSearch();
 		}
 		return;

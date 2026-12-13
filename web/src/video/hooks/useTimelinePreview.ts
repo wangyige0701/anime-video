@@ -22,7 +22,7 @@ type TimelinePreviewOptions = {
 
 export function useTimelinePreview(options: TimelinePreviewOptions) {
 	const previewSrc = ref<string>();
-	const previewLoading = ref(false);
+	const status = useVueStatusRef('previewLoading');
 	let previewRange: { startTime: number; endTime: number } | undefined;
 	let latestHoverTime: number | undefined;
 	let queuedPreviewTime: number | undefined;
@@ -63,10 +63,10 @@ export function useTimelinePreview(options: TimelinePreviewOptions) {
 		if (!isRequestRunning && isTimeInPreviewRange(time)) {
 			queuedPreviewTime = void 0;
 			cancelScheduled();
-			previewLoading.value = false;
+			status.offPreviewLoading();
 			return;
 		}
-		previewLoading.value = true;
+		status.onPreviewLoading();
 		scheduleRequest(time);
 	}
 
@@ -74,7 +74,7 @@ export function useTimelinePreview(options: TimelinePreviewOptions) {
 		cancelScheduled();
 		queuedPreviewTime = void 0;
 		latestHoverTime = void 0;
-		previewLoading.value = false;
+		status.offPreviewLoading();
 	}
 
 	function queueRequest(time: number) {
@@ -112,13 +112,13 @@ export function useTimelinePreview(options: TimelinePreviewOptions) {
 					// 只要没有排队的下一张就收掉加载态：请求回来后如果时间已经滑出这一格，
 					// 旧实现会一直留着 `previewLoading`，界面上就是转不完的圈。
 					if (isUndefined(queuedPreviewTime)) {
-						previewLoading.value = false;
+						status.offPreviewLoading();
 					}
 				} catch {
 					if (requestSourceVersion === sourceVersion && isUndefined(queuedPreviewTime)) {
 						previewRange = void 0;
 						previewSrc.value = void 0;
-						previewLoading.value = false;
+						status.offPreviewLoading();
 					}
 				}
 			}
@@ -141,12 +141,12 @@ export function useTimelinePreview(options: TimelinePreviewOptions) {
 		latestHoverTime = void 0;
 		previewRange = void 0;
 		previewSrc.value = void 0;
-		previewLoading.value = false;
+		status.offPreviewLoading();
 	}
 
 	return {
 		previewSrc,
-		previewLoading,
+		status,
 		handleHoverTime,
 		handleHoverEnd,
 		reset,

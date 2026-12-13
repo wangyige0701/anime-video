@@ -4,12 +4,12 @@
 		<div v-if="phase === 'pick'" class="pick">
 			<label
 				class="drop"
-				:class="{ over: dragging }"
-				@dragover.prevent="dragging = true"
-				@dragleave="dragging = false"
+				:class="{ over: status.dragging }"
+				@dragover.prevent="status.onDragging()"
+				@dragleave="status.offDragging()"
 				@drop.prevent="onDrop"
 			>
-				<input ref="inputRef" class="file" type="file" :accept="ACCEPT" @change="onChange" />
+				<input class="file" type="file" :accept="ACCEPT" @change="onChange" />
 				<el-icon class="drop-icon"><UploadFilled /></el-icon>
 				<span class="drop-title">点这里选视频，或直接拖进来</span>
 				<span class="drop-hint">{{ ACCEPT_HINT }}</span>
@@ -67,7 +67,13 @@
 			<!-- 完成态没有「放弃」可言：那时会话已经结束，按钮的语义只剩「关闭」 -->
 			<el-button v-if="phase !== 'done'" :disabled="busy" @click="abandon">放弃</el-button>
 			<el-button v-if="phase === 'failed'" type="primary" :disabled="busy" @click="retry">重试</el-button>
-			<el-button v-if="phase === 'pick'" type="primary" :disabled="!canStart" :loading="starting" @click="start">
+			<el-button
+				v-if="phase === 'pick'"
+				type="primary"
+				:disabled="!canStart"
+				:loading="status.starting"
+				@click="start"
+			>
 				{{ resumeBytes ? '继续上传' : '开始上传' }}
 			</el-button>
 			<el-button v-else-if="phase === 'done'" type="primary" @click="finish">完成</el-button>
@@ -127,13 +133,11 @@ const ACCEPT_HINT = '支持 MP4 / MKV / AVI / FLV / M4V / MOV / WebM，单文件
 
 type Phase = 'pick' | 'uploading' | 'finishing' | 'done' | 'failed';
 
-const inputRef = ref<HTMLInputElement>();
 const phase = ref<Phase>('pick');
-const dragging = ref(false);
+const status = useVueStatusRef('dragging', 'starting');
 const file = ref<File | null>(null);
 const fileName = ref('');
 const error = ref('');
-const starting = ref(false);
 const percent = ref(0);
 const doneBytes = ref(0);
 const resumeBytes = ref(0);
@@ -147,7 +151,7 @@ let finalResult: FinalizeVideoResult | null = null;
 let stopped = false;
 
 const busy = computed(() => phase.value === 'uploading' || phase.value === 'finishing');
-const canStart = computed(() => !!file.value && !!fileName.value.trim() && !starting.value);
+const canStart = computed(() => !!file.value && !!fileName.value.trim() && !status.starting);
 
 const doneText = computed(() => {
 	const total = file.value?.size ?? 0;
@@ -215,7 +219,7 @@ function onChange(event: Event) {
 }
 
 function onDrop(event: DragEvent) {
-	dragging.value = false;
+	status.offDragging();
 	adoptFile(event.dataTransfer?.files?.[0] ?? null);
 }
 
@@ -247,7 +251,7 @@ async function start() {
 	}
 	fileName.value = name;
 	stopped = false;
-	starting.value = true;
+	status.onStarting();
 	error.value = '';
 	phase.value = 'uploading';
 
@@ -318,7 +322,7 @@ async function start() {
 		// 与全局提示同一套文案：axios 的英文原文不能直接露给用户
 		error.value = getApiErrorMessage(err) || '上传失败';
 	} finally {
-		starting.value = false;
+		status.offStarting();
 	}
 }
 

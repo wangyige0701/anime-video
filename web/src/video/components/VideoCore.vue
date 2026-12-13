@@ -49,7 +49,6 @@
 						<Sunny v-if="status.brightness" />
 						<VolumeToggleIcon
 							v-else
-							ref="volumeIcon"
 							:volume="playerStore.volume"
 							@update:volume="playerStore.setVolume($event)"
 						/>

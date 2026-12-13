@@ -46,7 +46,7 @@
 			:class="`phase-${dragState.phase}`"
 			:style="dragLayerStyle"
 		>
-			<div class="series-drag-card" :class="{ flipped: dragStatus.dragFlipped, 'has-cover': hasCover }">
+			<div class="series-drag-card" :class="{ flipped: status.dragFlipped, 'has-cover': hasCover }">
 				<div class="face front">
 					<img v-if="hasCover" :src="dragState.imageUrl" alt="" draggable="false" />
 					<span v-else>{{ dragState.title }}</span>
@@ -107,7 +107,7 @@ const props = withDefaults(
 );
 
 const filter = useIndexFilterStore();
-const status = useVueStatusRef('loading', 'over');
+const status = useVueStatusRef('loading', 'over', 'dragFlipped');
 /** 拖动卡片即合并系列（写操作），只读设备上不开启拖拽 */
 const canManage = useCanManage();
 /**
@@ -217,12 +217,11 @@ const dragCoverStyle = computed(() => (hasCover.value ? { backgroundImage: `url(
  * 挂载时如果直接是终态，浏览器没有起始值可插值，翻转动画不会执行；
  * 因此等浮层渲染完、下一帧再切换，才有「拿起时翻过来」的效果。
  */
-const dragStatus = useVueStatusRef('dragFlipped');
 watch(
 	() => dragState.phase,
 	async (phase) => {
 		if (phase === 'idle') {
-			dragStatus.offDragFlipped();
+			status.offDragFlipped();
 			return;
 		}
 		if (phase !== 'drag') {
@@ -230,7 +229,7 @@ watch(
 		}
 		await nextTick();
 		requestAnimationFrame(() => {
-			dragStatus.onDragFlipped();
+			status.onDragFlipped();
 		});
 	},
 );

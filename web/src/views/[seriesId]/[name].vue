@@ -383,6 +383,24 @@ async function loadMembers(current: Series) {
 	rebuildSeasons();
 }
 
+/**
+ * 重取合并成员系列的缓存。
+ *
+ * 同步、换源与上传都会改动成员系列的数据，而 `loadMembers()` 用 `getSeriesDetail(memberId)`
+ * 读缓存：成员不重拉的话，成员季会停在改动前——换源表现为「文件名与集数没变」，
+ * 上传新集表现为「少显示一集」。单个成员失败不阻断：主系列已经刷新，
+ * `loadMembers()` 里单个成员读不到也会跳过，不该让整页刷新失败。
+ */
+async function refreshMergedMembers(current: Series) {
+	await Promise.all(
+		(current.mergedIds ?? []).map((id) =>
+			useVideoStore()
+				.refreshSeries(id)
+				.catch(() => null),
+		),
+	);
+}
+
 // el-collapse 的模板 ref 是组件实例，拖拽需要挂到它的根元素上
 useDraggable(
 	computed(() => listRef.value?.$el as HTMLElement | undefined),
@@ -688,6 +706,8 @@ async function reloadSeriesAfterUpload() {
 	const info = await useVideoStore()
 		.refreshSeries(seriesId)
 		.catch(() => useVideoStore().getSeriesDetail(seriesId));
+	// 新集也可能落在合并成员的季里：成员缓存不重取，`loadMembers()` 拿到的还是旧集列表
+	await refreshMergedMembers(info);
 	series.value = info;
 	await loadMembers(info);
 }
@@ -724,8 +744,18 @@ async function handleReplaced(info: ReplaceVideoInfo) {
 	// 必须走 refresh：`getSeriesDetail()` 命中缓存时直接返回**换源前**的 Series 对象，
 	// 季/集的 id 还是旧的，页面上看不出任何变化（表现为「换完没刷新」）。
 	// refreshSeries 会清掉系列/季/集的缓存再重新拉，成员随后单独取。
-	const next = await useVideoStore().refreshSeries(seriesId);
+	const next = await useVideoStore()
+		.refreshSeries(seriesId)
+		.catch(() => null);
+	if (!next) {
+		// 数据已经写进库，只是这一页没法立刻重取：说清楚，别让用户以为换源失败
+		ElMessage.warning('片源已更换，但页面数据刷新失败，请手动刷新');
+		return;
+	}
 	series.value = next;
+	// 换源可能落在合并成员的季上：主系列刷新不清成员自己的缓存，
+	// 不重取成员的话那一季仍是旧文件名与旧集数（同样是「换完没刷新」）
+	await refreshMergedMembers(next);
 	await loadMembers(next);
 	ElMessage.success(
 		info.trashed ? '片源已更换，旧文件已移入回收目录' : '片源已更换（旧文件移动失败，已保留在原目录）',
@@ -767,14 +797,7 @@ async function handleDownloadPlaced(task: DownloadTaskView) {
 
 async function handleApplied(next: Series) {
 	series.value = next;
-	const memberIds = next.mergedIds ?? [];
-	await Promise.all(
-		memberIds.map((id) =>
-			useVideoStore()
-				.refreshSeries(id)
-				.catch(() => null),
-		),
-	);
+	await refreshMergedMembers(next);
 	await loadMembers(next);
 }
 

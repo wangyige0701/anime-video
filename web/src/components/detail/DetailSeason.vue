@@ -503,7 +503,9 @@ async function replaceFromSeasonFile(episode: Episode) {
 		if (result.replace) {
 			emit('replaced', result.replace);
 		}
-		ElMessage.success('已换成该文件作为片源，旧文件已移入回收目录');
+		// 成功提示由宿主统一给出（详情页与季页都监听 `replaced`，文案按 `trashed` 区分
+		// 「已入回收目录 / 移动失败留在原处」）。这里再弹一条会变成两句重复的提示，
+		// 而且这句写死「已移入」，与服务端 `trashed: false` 的真实结果矛盾。
 	} catch {
 		// 失败原因由 API 拦截器统一提示；保留当前列表，用户可以重选
 	}

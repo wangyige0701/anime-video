@@ -232,14 +232,19 @@ async function deleteByKeys(keys: Array<{ root: string; name: string }>) {
 	let deleted = 0;
 	let freed = 0;
 	// 每批 20 个：文件名可能很长（番剧发布名常见 80+ 字符），一次全塞进查询串会顶到 URL 上限
-	for (const [root, names] of groups) {
-		for (let index = 0; index < names.length; index += DELETE_BATCH_SIZE) {
-			const result = await deleteLibraryTrash(root, names.slice(index, index + DELETE_BATCH_SIZE));
-			deleted += result.deleted;
-			freed += result.freed;
+	try {
+		for (const [root, names] of groups) {
+			for (let index = 0; index < names.length; index += DELETE_BATCH_SIZE) {
+				const result = await deleteLibraryTrash(root, names.slice(index, index + DELETE_BATCH_SIZE));
+				deleted += result.deleted;
+				freed += result.freed;
+			}
 		}
+	} finally {
+		// 中途某一批失败时，前面几批**已经删掉了**：列表必须跟着刷新，
+		// 否则用户会对着已经不存在的文件反复点删除（每次都报「删除失败」）
+		await load();
 	}
-	await load();
 	ElMessage.success(
 		deleted ? `已删除 ${deleted} 个文件，释放 ${formatFileSize(freed)}` : '这些文件已经不在了，列表已刷新',
 	);

@@ -340,7 +340,14 @@ async function handleReplaced(info: ReplaceVideoInfo) {
 	}
 	// 换源改的是「本系列的数据」：集 id 与季资料都变了，缓存的系列对象还是旧的。
 	// 先清缓存重拉系列，再从新系列里取本季——只重取本季会让系列页头/季列表停在换源前。
-	const next = await useVideoStore().refreshSeries(seriesId.value);
+	const next = await useVideoStore()
+		.refreshSeries(seriesId.value)
+		.catch(() => null);
+	if (!next) {
+		// 数据已经写进库，只是这一页没法立刻重取：说清楚，别让用户以为换源失败
+		ElMessage.warning('片源已更换，但页面数据刷新失败，请手动刷新');
+		return;
+	}
 	const refreshed = next.seasons.find((item) => item.id === season.value.id);
 	if (refreshed) {
 		season.value = refreshed;

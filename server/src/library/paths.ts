@@ -55,6 +55,22 @@ export function trashEpisodesDirOf(root: string) {
 	return path.join(path.resolve(root), TRASH_DIR_NAME, 'episodes');
 }
 
+/**
+ * 建 `.trash/episodes` 并给 `.trash` 补 Windows 隐藏属性。
+ *
+ * 回收目录是服务端的实现细节：换源下来的旧文件只是「暂存」，不该在资源管理器里
+ * 和系列目录并排出现（用户看到一排 `.trash` 只会以为库坏了）。隐藏只防误触，
+ * 不是安全边界——HTTP 层按路径段拒绝写入 `.trash`，扫描也跳过它。
+ *
+ * 幂等：目录已存在时只补属性；属性失败不影响换源本身（`ensureHidden` 返回 false）。
+ */
+export async function ensureTrashDir(root: string): Promise<string> {
+	const directory = trashEpisodesDirOf(root);
+	await fs.mkdir(directory, { recursive: true });
+	await ensureHidden(path.join(path.resolve(root), TRASH_DIR_NAME));
+	return directory;
+}
+
 export function initMarkerOf(root: string) {
 	return path.join(dataDirOf(root), INIT_MARKER_NAME);
 }

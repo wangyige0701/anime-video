@@ -9,6 +9,8 @@ import { readIdMap } from '~server/src/library/id-map';
 import { AdminOnly } from '~server/decorators/admin-only';
 import { Validate } from '~server/decorators/validate';
 import { libraryCreateSeasonSchema, libraryCreateSeriesSchema } from '~server/src/schema/library-create';
+import { trashDeleteSchema } from '~server/src/schema/library-trash';
+import { deleteTrash, listTrash } from '~server/src/library/trash';
 import {
 	createSeason,
 	createSeries,
@@ -70,6 +72,39 @@ export class LibraryController {
 			throw new ApiError(Status.Failed, message, message);
 		}
 		return ctx.Success(await listLibraryEntries(rootIndex));
+	}
+
+	/**
+	 * 回收目录总览（只读）。
+	 *
+	 * 换源下来的旧片源都在 `<库根>/.trash/episodes`，没有任何界面能看到它们——
+	 * 用户只能去资源管理器翻隐藏目录。这条接口按库根列出文件名、大小与时间，
+	 * 供设置页的「回收站」清理。`@AdminOnly()`：只给本机与管理设备。
+	 */
+	@AdminOnly()
+	@HttpMethod.Get('/library/trash')
+	public async getTrash(@Context() ctx: Koa.Context) {
+		return ctx.Success(await listTrash());
+	}
+
+	/**
+	 * 删除回收目录里的文件。
+	 *
+	 * `names` 缺省 = 清空该根（目录本身保留）。删除只发生在 `.trash/episodes` 第一层的
+	 * 普通文件上：路径由服务端拼、文件名必须是纯 basename，链接与子目录一律跳过。
+	 * `localOnly()` 已覆盖 `DELETE /data/**`，手机与只读设备会先被拦下。
+	 */
+	@AdminOnly()
+	@HttpMethod.Delete('/library/trash')
+	@Validate(() => trashDeleteSchema)
+	public async clearTrash(@Context() ctx: Koa.Context) {
+		const { root, names } = ctx.request.body as { root: string; names?: string[] };
+		const result = await deleteTrash(root, names);
+		ctx.log.info(
+			{ event: 'library.trash.deleted', root, deleted: result.deleted, freed: result.freed },
+			'Trash cleaned',
+		);
+		return ctx.Success(result);
 	}
 
 	/**

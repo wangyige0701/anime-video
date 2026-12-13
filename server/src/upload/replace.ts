@@ -7,7 +7,7 @@ import { Season } from '~server/data/season';
 import { Series } from '~server/data/series';
 import { ApiError } from '~server/src/error';
 import { appendIdMap } from '~server/src/library/id-map';
-import { assertUserWritablePath, assertWritableDirectory, trashEpisodesDirOf } from '~server/src/library/paths';
+import { assertUserWritablePath, assertWritableDirectory, ensureTrashDir } from '~server/src/library/paths';
 import { exists, validateVideoPart, type FinalizeVideoResult, type ReplacedVideoInfo } from './complete';
 import { CONTAINER_HINT, detectVideoContainer, type VideoContainer } from './container';
 import { dropUploadSession, type UploadSession } from './session';
@@ -318,8 +318,8 @@ async function moveToTrash(oldEpisode: Episode, log: (message: string) => void) 
 			log(`旧片源不是普通文件，保持原位：${source}`);
 			return false;
 		}
-		const directory = trashEpisodesDirOf(oldEpisode.getSeason().getSeries().getLibrary().root);
-		await fs.mkdir(directory, { recursive: true });
+		// 建目录时顺手补隐藏属性：`.trash` 与 `.data` / `.img` 同属内部目录
+		const directory = await ensureTrashDir(oldEpisode.getSeason().getSeries().getLibrary().root);
 		const target = await unusedTrashPath(directory, path.basename(source));
 		await fs.rename(source, target);
 		return true;

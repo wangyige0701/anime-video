@@ -135,7 +135,7 @@
 2. **校验文件**：与新增共用 `validateVideoPart()`（体积 → 扩展名 → 容器签名）。
 3. **目标名**：季内已有文件（含旧文件）重名时加 `-2`/`-3` 后缀。**绝不覆盖别的集，也绝不覆盖旧文件**。
 4. **rename**：`.replace-<集 id>.part` → 新文件名。
-5. **旧文件入库根 `.trash/episodes/<yyyyMMddHHmmss>-<原文件名>`**：不删除、不自动清理、不提供 HTTP 入口。移动失败**不阻断换源**，只记 `upload.replace.partial` 并让旧文件留在原位。符号链接不动：移走链接不会带走目标文件。
+5. **旧文件入库根 `.trash/episodes/<yyyyMMddHHmmss>-<原文件名>`**：不自动清理；移动失败**不阻断换源**，只记 `upload.replace.partial` 并让旧文件留在原位。符号链接不动：移走链接不会带走目标文件。目录与 `.data` / `.img` 一样带 Windows 隐藏属性（`ensureTrashDir()`，老库在第一次读列表时补），清理走 `GET/DELETE /data/library/trash`（见下）。
 6. **扫描装配**：`Series.updateSeries()` 删掉旧行（文件已不在）、插入新行。
 7. **搬旧行资料**：`title` / `kind` / `sourceId` 写到新行；`sort` 用 `updateEpisodeSort()` 搬回旧位置——扫描默认把新集排在末尾，不搬就成了「多了一集」。
 8. **写 id 映射**：`appendIdMap()` 向 `<库根>/.data/idmap.json` 追加 `old→new` 并更新 `generatedAt`（**严格递增**，同一毫秒内连续换源也要保证前端能判定为更新）。
@@ -156,6 +156,15 @@
 - 幂等边界：换完再点一次，旧文件已在 `.trash/episodes/`，季里只剩新片源，候选列表里也就不再有旧文件可选。
 
 **鉴权与上传换源同一档**：`localOnly()` 按「`POST /data/**`」整表拦截，只有本机（或管理码配对的管理权限）能调；前端入口同样挂在 `useEditable()` 的「更多」菜单里，手机与只读设备看不到。
+
+### 回收站（`GET/DELETE /data/library/trash`）
+
+换源进来的旧片源之前只有「写」：没有任何接口能列出或清理，用户只能去资源管理器翻隐藏目录。现在两条都补齐：
+
+- `GET` 按库根列出 `.trash/episodes` **第一层**的文件名、大小与时间；空目录/目录不存在返回空，不是错误。只读，`@AdminOnly()`（只给本机与管理设备）。
+- `DELETE` 收 `{ root, names? }`：`names` 缺省表示清空该根（目录本身保留，换源还能继续往里放）。库根必须是**配置过的根**（`Path.resolve` 比较），文件名必须是纯 basename（带 `/`、`\`、`.`、`..` 一律 400），且只删第一层的普通文件——子目录与链接跳过，不给路径穿越与「误删用户塞进来的东西」留口子。
+- 删除是幂等的：文件已经不在了就返回 `deleted: 0`，不报错。
+- 目录创建时 `ensureTrashDir()` 顺手 `attrib +h`；隐藏规则上线前建的老 `.trash` 在第一次 `GET` 列表时补属性（进程内缓存，只跑一次）。隐藏只防误触，不是安全边界——HTTP 层仍按路径段拒绝写入 `.trash`。
 
 ## 日志
 

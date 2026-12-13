@@ -8,6 +8,7 @@ import {
 	countChangedImagePicks,
 	createLocalPick,
 	createRemotePick,
+	imageSubjectsForNode,
 	mapDownloadResults,
 	picksFromAlbum,
 	prefillImagePicks,
@@ -85,6 +86,27 @@ function preview(): BangumiPreviewResult {
 		warnings: [],
 	};
 }
+
+describe('节点可选的 Bangumi 封面', () => {
+	it('系列节点只汇集自己所属季的条目，成员系列之间不串图', () => {
+		const data = preview();
+		data.seasons.push({ ...data.seasons[0]!, seasonId: 's2', subjectIds: [456] });
+		data.seasons.push({ ...data.seasons[0]!, seasonId: 'member-season', seriesId: 'series-2', subjectIds: [789] });
+		data.subjects.push({ subjectId: 789, name: '成员季', nameCn: '', images: {} });
+		expect(imageSubjectsForNode(data, SERIES_IMAGE_NODE, 'series-1').map((item) => item.subjectId)).toEqual([
+			123, 456,
+		]);
+		expect(imageSubjectsForNode(data, 'series:series-2', 'series-1').map((item) => item.subjectId)).toEqual([789]);
+		expect(imageSubjectsForNode(data, 'member-season', 'series-1').map((item) => item.subjectId)).toEqual([789]);
+	});
+
+	it('没有归属季或预览时不提供其它系列的图片', () => {
+		const data = preview();
+		expect(imageSubjectsForNode(data, 'series:series-2', 'series-1')).toEqual([]);
+		expect(imageSubjectsForNode(data, 'missing-season', 'series-1')).toEqual([]);
+		expect(imageSubjectsForNode(null, SERIES_IMAGE_NODE, 'series-1')).toEqual([]);
+	});
+});
 
 describe('可选项摊平', () => {
 	it('按条目 × 尺寸展开，丢掉没有地址的档位', () => {

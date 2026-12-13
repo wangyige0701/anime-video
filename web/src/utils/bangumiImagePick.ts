@@ -47,6 +47,20 @@ export function seriesIdOfImageNode(nodeKey: string) {
 	return nodeKey.slice(MEMBER_SERIES_NODE_PREFIX.length);
 }
 
+/** 系列封面只使用本系列所属季的条目；季封面只使用该季绑定的条目。 */
+export function imageSubjectsForNode(preview: BangumiPreviewResult | null, nodeKey: string, mainSeriesId: string) {
+	if (!preview) {
+		return [];
+	}
+	const subjectIds = isSeriesImageNode(nodeKey)
+		? preview.seasons
+				.filter((season) => season.seriesId === (seriesIdOfImageNode(nodeKey) || mainSeriesId))
+				.flatMap((season) => season.subjectIds)
+		: (preview.seasons.find((season) => season.seasonId === nodeKey)?.subjectIds ?? []);
+	const ids = new Set(subjectIds);
+	return preview.subjects.filter((subject) => ids.has(subject.subjectId));
+}
+
 export interface ImagePick {
 	/** 唯一键：远程项 `bgm:<subjectId>:<size>`，本地项 `local:<引用名>` */
 	key: string;

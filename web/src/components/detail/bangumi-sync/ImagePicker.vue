@@ -10,7 +10,7 @@
 			与深色面板完全不搭（项目里只有 `el-scrollbar` 一套滚动条主题）。
 			两个来源共用一个滚动容器，切换分段时滚动位置也不会留在另一份内容上。
 		-->
-		<el-scrollbar class="pool" max-height="280px">
+		<el-scrollbar class="pool" max-height="min(560px, calc(100dvh - 300px))">
 			<div class="pool-body">
 				<!-- 远程图：只渲染缩略图，选中后再决定是否下载 -->
 				<template v-if="source === 'bangumi'">

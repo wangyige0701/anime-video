@@ -20,6 +20,7 @@ import {
 	applyImagePicks,
 	collectDownloadGroups,
 	countChangedImagePicks,
+	imageSubjectsForNode,
 	isSeriesImageNode,
 	mapDownloadResults,
 	prefillImagePicks,
@@ -764,20 +765,8 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		picked.profile[key] = value;
 	}
 
-	/**
-	 * 某个节点可选的 Bangumi 图。
-	 *
-	 * 系列主节点看全部条目（每个系列都能从本次任何条目里挑一张当封面）；
-	 * 季节点只看这一季绑定的条目——同系列其它季的封面放进这一季的选择器里，只会让人误选。
-	 */
 	function imageSubjectsOf(nodeKey: string) {
-		const subjects = preview.value?.subjects ?? [];
-		if (isSeriesImageNode(nodeKey)) {
-			return subjects;
-		}
-		const season = preview.value?.seasons.find((item) => item.seasonId === nodeKey);
-		const ids = new Set(season?.subjectIds ?? []);
-		return subjects.filter((subject) => ids.has(subject.subjectId));
+		return imageSubjectsForNode(preview.value, nodeKey, props.scope.seriesId);
 	}
 
 	/** 保存某个节点的图片选择（顺序即最终顺序） */

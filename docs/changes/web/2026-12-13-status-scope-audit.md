@@ -23,7 +23,7 @@ function setVisible(value: boolean) {
 
 ## 复核结论
 
-逐文件看过 56 处状态引用，按「读起来是否更简单」分成三类：
+逐文件看过 55 处状态引用（改后 53 处，两处换成 `ref`），按「读起来是否更简单」分成三类：
 
 - **改回 `ref`（2 处）**：`DetailStatus.vue`、`DetailTypes.vue` 的弹层显隐。它们各只有一个布尔，写入口只有 `el-popover` 的 `v-model:visible`，模板里也只是 `visible ? 'hover' : ''`。现在是一行 `const visible = ref(false)` + `v-model:visible="visible"`，删掉 26 行翻译代码。
 - **保留状态引用（成组）**：`DetailDescription`（4 个）、`DetailSeason`（3 个）、`ImageCleanupCard`（4 个）、各设置卡片、`useBangumiSync`（4 个）、`IndexFilterBar`（3 个）等——多个开关一起读、一起复位，命名转换确实在表达语义。

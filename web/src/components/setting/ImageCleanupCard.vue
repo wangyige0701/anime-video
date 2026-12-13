@@ -12,15 +12,17 @@
 		</div>
 
 		<!-- 进度：删除是后台任务，前端按 250ms 轮询同一个任务快照 -->
-		<div v-if="job" class="progress">
+		<div v-if="job?.state === 'running'" class="progress">
 			<div class="progress-head">
-				<span>{{ job.state === 'running' ? '正在删除…' : '删除完成' }}</span>
+				<span>正在删除…</span>
 				<span class="count">{{ job.done }} / {{ job.total }}</span>
 			</div>
 			<div class="track" role="progressbar" :aria-valuenow="job.done" :aria-valuemax="job.total">
 				<i :style="{ width: `${percent}%` }"></i>
 			</div>
 		</div>
+		<!-- 完成态只留一行提示，几秒后自动消失：100% 的进度条常驻会让人以为任务还在跑 -->
+		<p v-else-if="showDone" class="done">清理完成：{{ doneText }}</p>
 
 		<!-- 扫描结果：系列 + 文件名 + 体积 + 时间，一眼能判断这是不是自己还要的东西 -->
 		<!-- 列表限高 + 内部滚动：一次可能扫出几百张，不能让面板无限长 -->
@@ -36,10 +38,10 @@
 		<p v-else-if="scanned && !scanning" class="empty">没有零引用图片</p>
 
 		<!-- 删除结果的明细：被跳过的每一项都说明原因，不是只给一个数字 -->
-		<div v-if="job?.failed.length" class="result">
-			<p class="result-title">跳过 {{ job.failed.length }} 个：</p>
+		<div v-if="failures.length" class="result">
+			<p class="result-title">跳过 {{ failures.length }} 个：</p>
 			<ul class="result-list">
-				<li v-for="(item, index) in job.failed" :key="index">
+				<li v-for="(item, index) in failures" :key="index">
 					<span class="result-name">{{ shortName(item.name) || item.seriesId || '清理任务' }}</span>
 					<span class="result-reason">{{ item.message }}</span>
 				</li>
@@ -72,7 +74,13 @@ const pruning = ref(false);
 const scanned = ref(false);
 const result = ref<ImagePruneScan | null>(null);
 const job = ref<ImagePruneJob | null>(null);
+/** 完成提示：进度条不常驻，收尾时换成一行提示，几秒后自动消失 */
+const showDone = ref(false);
+const doneText = ref('');
+/** 跳过明细单独存：完成提示消失后它仍要留着，供人逐条看原因 */
+const failures = ref<ImagePruneJob['failed']>([]);
 let pollTimer: number | null = null;
+let doneTimer: number | null = null;
 
 const items = computed<ImagePruneItem[]>(() => result.value?.items ?? []);
 /** 只删「不是刚创建」的那些：十分钟内的文件可能是「已落盘、还没写进图集」的中间态 */
@@ -122,10 +130,10 @@ function shortName(name: string) {
 
 async function scanImages() {
 	scanning.value = true;
+	resetPruneState();
 	try {
 		result.value = await scanUnusedImages();
 		scanned.value = true;
-		job.value = null;
 	} catch (error) {
 		ElMessage.error(`扫描失败：${(error as Error).message}`);
 	} finally {
@@ -135,6 +143,15 @@ async function scanImages() {
 
 function runScan() {
 	void scanImages();
+}
+
+/** 新任务开始前清掉上一次的进度、完成提示与跳过明细，避免两轮结果叠在一起 */
+function resetPruneState() {
+	clearDoneTimer();
+	job.value = null;
+	failures.value = [];
+	showDone.value = false;
+	doneText.value = '';
 }
 
 async function startPrune() {
@@ -151,6 +168,7 @@ async function startPrune() {
 	if (!confirmed) {
 		return;
 	}
+	resetPruneState();
 	pruning.value = true;
 	try {
 		const started = await pruneUnusedImages(targets.map((item) => ({ seriesId: item.seriesId, name: item.name })));
@@ -184,18 +202,21 @@ function watchJob(jobId: string) {
 			if (result.value) {
 				result.value = applyPruneResult(result.value, snapshot.deleted);
 			}
+			failures.value = snapshot.failed;
 			const skipped = snapshot.failed.length;
-			ElMessage.success(
-				skipped
-					? `已删除 ${snapshot.deleted.length} 个文件，${skipped} 个被跳过`
-					: `已删除 ${snapshot.deleted.length} 个文件`,
-			);
+			doneText.value = skipped
+				? `已删除 ${snapshot.deleted.length} 个文件，${skipped} 个被跳过`
+				: `已删除 ${snapshot.deleted.length} 个文件`;
+			ElMessage.success(doneText.value);
+			// 完成提示短暂停留后消失；跳过明细留在页面上，不受这个计时影响
+			showDone.value = true;
+			scheduleDoneHide();
 		} catch (error) {
 			pruning.value = false;
 			stopPolling();
 			// 任务查询失败（过期 / 网络）不能让进度条永远停在「正在删除…」：
 			// 清掉快照，提示重新扫描拿到真实结果。
-			job.value = null;
+			resetPruneState();
 			ElMessage.error(`读取清理进度失败，请重新扫描确认结果：${(error as Error).message}`);
 		}
 	};
@@ -209,7 +230,28 @@ function stopPolling() {
 	}
 }
 
-onBeforeUnmount(stopPolling);
+/** 完成提示的停留时长：够读完「删了几个、跳过几个」，又不至于一直占着一块地方 */
+const DONE_HIDE_MS = 2800;
+
+function scheduleDoneHide() {
+	clearDoneTimer();
+	doneTimer = window.setTimeout(() => {
+		showDone.value = false;
+		doneTimer = null;
+	}, DONE_HIDE_MS);
+}
+
+function clearDoneTimer() {
+	if (doneTimer !== null) {
+		window.clearTimeout(doneTimer);
+		doneTimer = null;
+	}
+}
+
+onBeforeUnmount(() => {
+	stopPolling();
+	clearDoneTimer();
+});
 </script>
 
 <style scoped lang="scss">
@@ -241,6 +283,28 @@ onBeforeUnmount(stopPolling);
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
+}
+
+/**
+ * 完成提示。
+ *
+ * 进度条到 100% 后直接收掉，换成这一行；颜色用与同步对话框一致的「保持」绿，
+ * 不用主题色——任务已经结束，这里不该再像进行中的控件。
+ */
+.done {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	@include text.text(0.75rem, 1.6, #8fd67a);
+
+	&::before {
+		content: '';
+		width: 5px;
+		height: 5px;
+		border-radius: 50%;
+		background-color: currentColor;
+	}
 }
 
 .progress-head {

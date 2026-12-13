@@ -661,6 +661,8 @@ loading.value = true;
 
 模板里读 `status.loading`，写入只走 `onXxx()` / `offXxx()` / `toggleXxx()`。**`v-model` / `v-model:visible` / `@visible-change` 这类只回传布尔值的入口**，用一个小的 `setXxx(value: boolean)` 把真假翻译成 on/off，不要让组件模板直接给状态赋值。
 
+纯 TS 模块（`hooks/`、`composables`、`stores`）里必须**显式** `import { useVueStatusRef } from 'status-ref/vue'`：Vite 的自动导入只处理 `.vue`，直接跑单测或其它入口时没有这层注入。
+
 边界：播放器状态切片（`player/state/*`）、Pinia 的数据就绪标记、`routeLoading`、`utils/permission` 的配对状态属于**领域状态**，仍用 `ref` 并由各自的具名 setter 收口；这条约定针对组件与 UI composable 的交互开关。
 
 ### 标签闭合

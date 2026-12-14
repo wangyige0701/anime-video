@@ -8,23 +8,22 @@
 		:last-viewed="props.lastViewed"
 		last-viewed-label="上次看到"
 		:last-viewed-title="LAST_VIEWED_TITLE"
-		@mouseenter="startBadgeScroll"
-		@mouseleave="stopBadgeScroll"
 		:collectible="props.collectible"
 		:collected="props.collected"
 		data-no-drag
+		@mouseenter="startBadgeScroll"
+		@mouseleave="stopBadgeScroll"
 		@toggle-collect="emit('toggleCollect', props.entry.mainSeriesId)"
 	>
 		<!--
-			所属系列角标：右上角。合并角标的位置让给它——季卡不参与拖拽合并，
-			两张卡同一位置承担「这张卡属于谁」的说明，视觉位置保持统一。
+			所属系列角标在海报左下角，避免与左上角的“上次看到”重叠。
 		-->
 		<template #extras>
 			<span v-if="hostLabel" class="host-badge" :title="`属于「${hostLabel}」`">
 				<el-icon class="host-icon"><Collection /></el-icon>
-				<span ref="hostText" class="host-text"
-					><span ref="hostTextInner">{{ hostLabel }}</span></span
-				>
+				<span ref="hostText" class="host-text">
+					<span ref="hostTextInner">{{ hostLabel }}</span>
+				</span>
 			</span>
 		</template>
 	</EntryCard>
@@ -34,6 +33,7 @@
 import type { RouteLocationRaw } from 'vue-router';
 import type { IndexEntry } from '@/utils/entries';
 import { Collection } from '@element-plus/icons-vue';
+import { onBeforeUnmount } from 'vue';
 import { getSeriesCoverUrl } from '@/utils/series';
 import EntryCard from './EntryCard.vue';
 
@@ -46,7 +46,7 @@ const LAST_VIEWED_TITLE = '上次看到的动画';
  * 卡片本体（海报、标题、操作按钮、悬停反馈）与系列卡完全一致，全部由 `EntryCard` 实现；
  * 这里只加季独有的两处差异：
  * - 不画合并叠层、不参与拖拽合并（季不是合并单位，卡片根节点带 `data-no-drag`）；
- * - 右上角显示所属系列标题，代替合并角标；标注文案是「上次看到」而不是「最近浏览」，
+ * - 海报左下角显示所属系列标题，避开最近观看标记；标注文案是「上次看到」而不是「最近浏览」，
  *   因为历史表是系列维度，不能暗示本季已看完。
  *
  * 卡片字段全部取自 `IndexEntry` 的回落结果（季资料为空时回落到系列），
@@ -122,11 +122,14 @@ function stopBadgeScroll() {
 	badgeAnimation?.cancel();
 	badgeAnimation = null;
 }
+
+onBeforeUnmount(stopBadgeScroll);
 </script>
 
 <style scoped lang="scss">
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
+@use '@/scss/mixin/device.scss' as device;
 
 /**
  * 所属系列角标（季卡唯一的独有样式）。
@@ -156,6 +159,9 @@ function stopBadgeScroll() {
 	box-shadow:
 		inset 0 0 0 1px rgba(255, 255, 255, 0.18),
 		0 2px 10px rgba(0, 0, 0, 0.5);
+	@include device.mobile {
+		bottom: 34px;
+	}
 }
 
 .host-icon {

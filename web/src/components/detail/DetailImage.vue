@@ -68,9 +68,7 @@
 				@mouseover.stop="onInside"
 				@mouseleave.stop="offInside"
 			></span>
-			<span v-if="props.images.length > 7" class="dot-count"
-				>{{ activeIndex + 1 }}/{{ props.images.length }}</span
-			>
+			<span v-if="props.images.length > 7" class="dot-count">{{ dotCountLabel }}</span>
 		</div>
 	</div>
 </template>
@@ -104,6 +102,7 @@ const status = useVueStatusRef('inside', 'click', 'transition').onTransition();
 const autoChangeInterval = ref<number>(5000);
 const activeImage = ref('');
 const activeIndex = computed(() => Math.max(0, props.images.indexOf(activeImage.value)));
+const dotCountLabel = computed(() => `${activeIndex.value + 1}/${props.images.length}`);
 const visibleDots = computed(() => visibleImageDots(props.images, activeIndex.value));
 const offset = ref(0);
 const previewSrcList = computed(() => {

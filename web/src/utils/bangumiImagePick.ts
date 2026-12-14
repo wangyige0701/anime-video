@@ -267,6 +267,17 @@ export function collectDownloadGroups(
 	return [...groups.values()];
 }
 
+/** 图片下载接口每次最多接收 10 个条目；按组拆请求并保留原顺序。 */
+export function splitDownloadGroups(groups: readonly DownloadGroup[], limit = 10): DownloadGroup[] {
+	const batches: DownloadGroup[] = [];
+	for (const group of groups) {
+		for (let index = 0; index < group.subjectIds.length; index += limit) {
+			batches.push({ ...group, subjectIds: group.subjectIds.slice(index, index + limit) });
+		}
+	}
+	return batches;
+}
+
 /**
  * 把下载结果还原成 `远程项键 → 引用`。
  *

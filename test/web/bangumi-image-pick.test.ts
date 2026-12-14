@@ -19,6 +19,7 @@ import {
 	isSeriesImageNode,
 	seriesIdOfImageNode,
 	seriesImageNode,
+	splitDownloadGroups,
 } from '@/utils/bangumiImagePick';
 
 /**
@@ -157,6 +158,16 @@ describe('批量下载入参', () => {
 
 	it('没有任何远程项时没有分组，调用方据此跳过下载', () => {
 		expect(collectDownloadGroups({ s1: [createLocalPick('.img/a.jpg', 'a')] }, sameSeries)).toEqual([]);
+	});
+
+	it('同系列同规格超过十个条目时分批提交，不能触发服务端上限', () => {
+		const ids = Array.from({ length: 23 }, (_, index) => index + 1);
+		expect(splitDownloadGroups([{ seriesId: 'series-1', size: 'large', subjectIds: ids }])).toEqual([
+			{ seriesId: 'series-1', size: 'large', subjectIds: ids.slice(0, 10) },
+			{ seriesId: 'series-1', size: 'large', subjectIds: ids.slice(10, 20) },
+			{ seriesId: 'series-1', size: 'large', subjectIds: ids.slice(20) },
+		]);
+		expect(splitDownloadGroups([])).toEqual([]);
 	});
 });
 

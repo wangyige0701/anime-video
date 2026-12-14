@@ -19,6 +19,7 @@ import { subscribe } from '@/event/bus';
 import {
 	applyImagePicks,
 	collectDownloadGroups,
+	splitDownloadGroups,
 	countChangedImagePicks,
 	imageSubjectsForNode,
 	isSeriesImageNode,
@@ -712,7 +713,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		try {
 			// 先下载再写入：`apply` 只认已入库的引用，服务端对不存在的引用整次拒绝。
 			// 下载失败时提前返回，保持对话框打开——写一半图集比「什么都没写」更难收拾。
-			const groups = collectDownloadGroups(imagePicks.value, nodeSeriesId);
+			const groups = splitDownloadGroups(collectDownloadGroups(imagePicks.value, nodeSeriesId));
 			/** 系列 id → 该系列下载到的引用；引用同名但只存在于下过的系列 `.img` 里 */
 			const downloaded = new Map<string, Map<string, string>>();
 			for (const group of groups) {

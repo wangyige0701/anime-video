@@ -244,6 +244,8 @@
 
 ## 详情页 Bangumi 同步
 
+图片下载接口每次最多接收 10 个 `subjectIds`；确认同步时先按系列和规格分组，再由 `splitDownloadGroups()` 把每组拆为不超过 10 个条目的请求，所有批次的下载映射汇总后才写入资料。
+
 `components/detail/BangumiSync.vue`（系列页）与 `SeasonBangumiSync.vue`（季页）只是标题行右侧的入口（打开对话框 + 处理结果），对话框内容拆在 `components/detail/bangumi-sync/`：`SyncDialog.vue`（步骤条、三步面板与页脚）、`MatchStep.vue`、`ProfileStep.vue`、`PreviewStep.vue`、`SyncHint.vue`、`SearchScope.vue`、`ImagePicker.vue`（图片选择），流程与派生状态在 `useBangumiSync.ts`。**流程只写一份**：`useBangumiSync()` 接一个 `BangumiSyncScope { kind, key, seriesId, seriesPath, snapshot, match, preview, apply, downloadImages }`，`scopes.ts` 的 `createSeriesScope()` / `createSeasonScope()` 负责接线（季级预览由 `utils/seasonBangumiSync.ts` 适配成一季的系列形状，提交时再拆成平铺的一项），面板按 `scope.kind` 收敛文案与「系列信息」分组。**同步只面向电脑端**：入口用 `useEditable()` 判定，手机上不渲染，面板也不做窄屏适配。服务端对接 `POST /data/series/:id/bangumi/*` 与 `POST /data/season/:seasonId/bangumi/*` 两组三段接口，接口与推断规则见 `docs/modules/server/bangumi-sync.md`，面板自身的流程、差异规则与布局约束见 `docs/modules/web/bangumi-sync.md`，变更记录见 `docs/changes/web/2026-11-27-bangumi-sync-ui.md`。
 
 - **打开对话框不检索**：面板先显示说明（这次会检索哪些季、含哪些合并系列），点「开始同步」才发 `match`。`match` 会请求 Bangumi 并可能调用模型，点开就发不可接受；`describeSyncFooter()` 的 `started: false` 分支只给「取消 / 开始同步」。

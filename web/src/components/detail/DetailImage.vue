@@ -60,7 +60,7 @@
 		</div>
 		<div class="dots" v-if="props.images.length > 1">
 			<span
-				v-for="(dot, index) in props.images"
+				v-for="(dot, index) in visibleDots"
 				:key="index"
 				class="dot"
 				:class="{ active: activeImage === dot }"
@@ -68,6 +68,9 @@
 				@mouseover.stop="onInside"
 				@mouseleave.stop="offInside"
 			></span>
+			<span v-if="props.images.length > 7" class="dot-count"
+				>{{ activeIndex + 1 }}/{{ props.images.length }}</span
+			>
 		</div>
 	</div>
 </template>
@@ -78,6 +81,7 @@ import AppImage from '@/components/common/AppImage.vue';
 import { useEditable } from '@/utils/permission';
 import { getSeriesPath } from '@/utils/series';
 import { getImageUrl } from '~shared/server-route-config';
+import { visibleImageDots } from '@/utils/imageDots';
 
 const props = withDefaults(
 	defineProps<{
@@ -99,6 +103,8 @@ let autoChangeIntervalId: number | null = null;
 const status = useVueStatusRef('inside', 'click', 'transition').onTransition();
 const autoChangeInterval = ref<number>(5000);
 const activeImage = ref('');
+const activeIndex = computed(() => Math.max(0, props.images.indexOf(activeImage.value)));
+const visibleDots = computed(() => visibleImageDots(props.images, activeIndex.value));
 const offset = ref(0);
 const previewSrcList = computed(() => {
 	if (props.images?.length) {
@@ -266,6 +272,12 @@ function autoChangeImage() {
 	justify-content: center;
 	align-items: center;
 	gap: 8px;
+	max-width: 100%;
+}
+.dot-count {
+	white-space: nowrap;
+	font-size: 0.625rem;
+	color: map.get(token.$theme, 'l-8');
 }
 .dot {
 	--size: 8px;

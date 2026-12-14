@@ -23,6 +23,8 @@
 
 ## 系列、季、集数据方案
 
+首页按季卡片的所属系列标记放在海报下缘，避免覆盖左上角“上次看到”；长标记悬停时自动滚动，尊重系统减少动态效果设置。详情页图片超过 7 张时，轮播分页器只显示当前附近的 5 个圆点与“当前/总数”，避免窄屏溢出。
+
 剧集的 `sort` 是连续的显示位置，`episodeNumber?` 是可含小数的独立集号；旧数据缺省时按 `sort` 显示。详情页点击集号可手动编辑，`PUT /episode/:id/number` 返回整季集 DTO 并同步本地顺序。同步 Bangumi 时把官方 `sort` 写为 `episodeNumber`；有空集占位时，季内混排优先使用该数字，缺失才解析文件名。实现与验证见 [详情页剧集排序](../docs/modules/web/detail-episode-sort.md)。
 
 `src/data/` 将服务端 DTO 转为带响应式状态、实例缓存和更新方法的领域对象。类型契约来自 `~types/videos`，请求函数位于 `src/api/series.ts`、`season.ts`、`episode.ts`，`stores/video.ts` 只作为页面访问数据层的薄封装，不重复保存实体列表。

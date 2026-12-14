@@ -8,6 +8,8 @@
 		:last-viewed="props.lastViewed"
 		last-viewed-label="上次看到"
 		:last-viewed-title="LAST_VIEWED_TITLE"
+		@mouseenter="startBadgeScroll"
+		@mouseleave="stopBadgeScroll"
 		:collectible="props.collectible"
 		:collected="props.collected"
 		data-no-drag
@@ -20,7 +22,9 @@
 		<template #extras>
 			<span v-if="hostLabel" class="host-badge" :title="`属于「${hostLabel}」`">
 				<el-icon class="host-icon"><Collection /></el-icon>
-				<span class="host-text">{{ hostLabel }}</span>
+				<span ref="hostText" class="host-text"
+					><span ref="hostTextInner">{{ hostLabel }}</span></span
+				>
 			</span>
 		</template>
 	</EntryCard>
@@ -87,6 +91,37 @@ const hostLabel = computed(() => {
 	const host = props.entry.hostTitle?.trim() ?? '';
 	return host && host !== props.entry.title ? host : '';
 });
+
+const hostText = ref<HTMLElement | null>(null);
+const hostTextInner = ref<HTMLElement | null>(null);
+let badgeAnimation: Animation | null = null;
+
+function startBadgeScroll() {
+	if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+		return;
+	}
+	const viewport = hostText.value;
+	const inner = hostTextInner.value;
+	if (!viewport || !inner) {
+		return;
+	}
+	const distance = inner.scrollWidth - viewport.clientWidth;
+	if (distance <= 0) {
+		return;
+	}
+	badgeAnimation = inner.animate([{ transform: 'translateX(0)' }, { transform: `translateX(-${distance}px)` }], {
+		duration: Math.max(1800, distance * 45),
+		delay: 500,
+		direction: 'alternate',
+		iterations: Infinity,
+		easing: 'ease-in-out',
+	});
+}
+
+function stopBadgeScroll() {
+	badgeAnimation?.cancel();
+	badgeAnimation = null;
+}
 </script>
 
 <style scoped lang="scss">
@@ -101,8 +136,8 @@ const hostLabel = computed(() => {
  */
 .host-badge {
 	position: absolute;
-	top: 6px;
-	right: 6px;
+	bottom: 52px;
+	left: 6px;
 	z-index: 40;
 	display: inline-flex;
 	align-items: center;
@@ -134,5 +169,8 @@ const hostLabel = computed(() => {
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+	span {
+		display: inline-block;
+	}
 }
 </style>

@@ -36,7 +36,7 @@ export class Episode extends Common implements IEpisode {
 	/**
 	 * 按 id 取实例并用 DTO 覆盖字段。
 	 *
-	 * 写入后重取列表（同步、刷新）必须走这里：`new Episode(dto)` 只会返回缓存里的旧对象，
+	 * 写入后重取列表（同步）必须走这里：`new Episode(dto)` 只会返回缓存里的旧对象，
 	 * 看起来「拿到新数据」，实际字段还是同步前的。
 	 */
 	public static fromDto(episode: IEpisode) {
@@ -46,11 +46,6 @@ export class Episode extends Common implements IEpisode {
 		}
 		cached.writeDto(episode);
 		return cached;
-	}
-
-	/** 用 DTO 覆盖全部字段；实例被多处引用，只能就地更新 */
-	public syncFromDto(episode: IEpisode) {
-		this.writeDto(episode);
 	}
 
 	private writeDto(episode: IEpisode) {

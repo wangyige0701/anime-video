@@ -27,10 +27,11 @@
 
 - `Season.syncFromDto()` 在写季字段之后，用 DTO 重建集列表：`season.episodes.map(Episode.fromDto)`。
   DTO 没带 `episodes` 时保持现有集，不清空。
-- `Episode` 新增 `fromDto()` / `syncFromDto()`，并把构造函数的归一化（`kind` 兜底、集号与区间的
+- `Episode` 新增静态 `fromDto()`，并把构造函数的归一化（`kind` 兜底、集号与区间的
   合法性、`sourceId` 空串）收进私有 `writeDto()`，构造与写回走同一份规则。
   `fromDto()` **复用缓存实例并就地覆盖**，不新建对象：播放列表、关系 bind cache 以及别处持有的
   引用都指向同一个集对象，换实例会让它们停在旧值。
+  只保留静态入口：`Season` 重建集列表用的是它，实例级再挂一个 `syncFromDto` 没有调用者。
 
 ## 验证
 

@@ -14,6 +14,7 @@ import {
 	picksFromAlbum,
 	prefillImagePicks,
 	remotePicksOf,
+	remoteGroupsForSize,
 	resolvePicks,
 	SERIES_IMAGE_NODE,
 	sameRefs,
@@ -173,6 +174,14 @@ describe('批量下载入参', () => {
 });
 
 describe('图片规格批量选择', () => {
+	it('只展示当前规格有图的条目，没有该规格时显示空列表', () => {
+		const subjects = [
+			{ subjectId: 1, name: '甲', nameCn: '', images: { large: 'large.jpg' } },
+			{ subjectId: 2, name: '乙', nameCn: '', images: { small: 'small.jpg' } },
+		];
+		expect(remoteGroupsForSize(subjects, 'large').map((group) => group.subject.subjectId)).toEqual([1]);
+		expect(remoteGroupsForSize(subjects, 'common')).toEqual([]);
+	});
 	it('全选仅追加未选项，保留现有封面顺序；空候选不改变内容', () => {
 		const first = createRemotePick(1, 'large', 'one');
 		const second = createRemotePick(2, 'large', 'two');

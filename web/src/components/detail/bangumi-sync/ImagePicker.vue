@@ -93,7 +93,7 @@ import {
 	appendUniqueImagePicks,
 	createLocalPick,
 	localPickKey,
-	remotePicksOf,
+	remoteGroupsForSize,
 	type ImagePick,
 } from '@/utils/bangumiImagePick';
 import { getSeriesPath } from '@/utils/series';
@@ -141,17 +141,15 @@ const hintText = computed(() =>
 	source.value === 'bangumi' ? '选中的图会在开始同步时下载入库' : '来自本系列 .img 目录，可直接引用',
 );
 
-/** 远程图按条目分组：同一部作品的各档尺寸放在一起比较，比混在一起好挑 */
+/** 远程图按当前规格和条目分组；没有这一规格的条目不占位置。 */
 const remoteGroups = computed(() =>
-	props.subjects.map((subject) => ({
+	remoteGroupsForSize(props.subjects, selectedSize.value).map(({ subject, picks }) => ({
 		subjectId: subject.subjectId,
 		label: subject.nameCn || subject.name || `条目 ${subject.subjectId}`,
-		picks: remotePicksOf([subject])
-			.filter((pick) => pick.size === selectedSize.value)
-			.map((pick) => ({
-				...pick,
-				label: SIZE_LABEL[pick.size!],
-			})),
+		picks: picks.map((pick) => ({
+			...pick,
+			label: SIZE_LABEL[pick.size!],
+		})),
 	})),
 );
 

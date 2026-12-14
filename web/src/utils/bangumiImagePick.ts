@@ -112,6 +112,13 @@ export function remotePicksOf(subjects: BangumiPreviewSubject[]): ImagePick[] {
 	return picks;
 }
 
+/** 规格切换后只保留该规格有图片的条目，空组不能占据图片池。 */
+export function remoteGroupsForSize(subjects: BangumiPreviewSubject[], size: BangumiImageSize) {
+	return subjects
+		.map((subject) => ({ subject, picks: remotePicksOf([subject]).filter((pick) => pick.size === size) }))
+		.filter((group) => group.picks.length > 0);
+}
+
 /**
  * 引用的文件名：`.img/a.jpg` 与 `E:\库\某动画\.img\a.jpg` 都是 `a.jpg`。
  *

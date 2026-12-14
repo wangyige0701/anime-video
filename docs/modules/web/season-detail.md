@@ -20,7 +20,7 @@
 | 资料区   | `DetailMetadata` + `DetailDescription`，写入走季资料聚合端点                                                                                                    |
 | 集列表   | 复用 `DetailSeason`（`sortable=false` 去掉季拖拽手柄），整页一个季、进入即展开；**折叠标题保留**（季名 + 集数），它同时是集列表的标题行与吸顶行                 |
 | 空集占位 | 见下节：一键补齐 Bangumi 的缺集，占位行可上传/下载绑定；**手机端不渲染入口**                                                                                    |
-| 同步     | `SeasonBangumiSync.vue`（`useEditable()` + `syncAvailable` 才显示，**只面向电脑端**），走季级三段接口                                                           |
+| 同步     | `SeasonBangumiSync.vue`（`useEditable()` + `syncAvailable` 才显示，**只面向电脑端**），走季级三段接口；写入后自己重取一次季 DTO，`syncFromDto()` 连集列表一起写回（含集标题、类型与集号） |
 | 播放     | `VideoBox.openAndPlay()`；`PLAYER_PLAYLIST` **只含本季**，跨季连播属于系列详情页的语义                                                                          |
 | 记录键   | 播放记录、历史与返回链接按**主系列**（`mainSeriesIdOf()` 反查，与首页共用）；`season.seriesId` 只用于季资料、刷新与图片上传                                        |
 | 刷新     | 左上角「刷新当前系列」按 `videoStore.refreshTargetId`（进页面时设为 `season.seriesId`）扫描**归属系列**，不是播放作用域的主系列；刷新完成后监听 `refreshEmitter` 的 `refreshed` 重取本季        |

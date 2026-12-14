@@ -29,6 +29,31 @@ export class Episode extends Common implements IEpisode {
 
 		super();
 
+		this.writeDto(episode);
+		Episode.cache.set(episode.id, this);
+	}
+
+	/**
+	 * 按 id 取实例并用 DTO 覆盖字段。
+	 *
+	 * 写入后重取列表（同步、刷新）必须走这里：`new Episode(dto)` 只会返回缓存里的旧对象，
+	 * 看起来「拿到新数据」，实际字段还是同步前的。
+	 */
+	public static fromDto(episode: IEpisode) {
+		const cached = Episode.cache.get(episode.id);
+		if (!cached) {
+			return new Episode(episode);
+		}
+		cached.writeDto(episode);
+		return cached;
+	}
+
+	/** 用 DTO 覆盖全部字段；实例被多处引用，只能就地更新 */
+	public syncFromDto(episode: IEpisode) {
+		this.writeDto(episode);
+	}
+
+	private writeDto(episode: IEpisode) {
 		for (const key of Object.keys(this.values) as Array<keyof IEpisode>) {
 			(this.values[key] as Ref<unknown>).value = episode[key];
 		}
@@ -47,8 +72,6 @@ export class Episode extends Common implements IEpisode {
 				: void 0;
 		// 旧数据没有片源标识，空串即「来源未知」
 		this.values.sourceId.value = typeof episode.sourceId === 'string' ? episode.sourceId : '';
-
-		Episode.cache.set(episode.id, this);
 	}
 
 	// region 属性访问器

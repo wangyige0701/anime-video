@@ -307,13 +307,20 @@ export class Season extends Common implements SeasonValue {
 	// endregion
 
 	/**
-	 * 用服务端返回的完整季 DTO 刷新本地字段。
+	 * 用服务端返回的完整季 DTO 刷新本地字段与集列表。
 	 *
-	 * 供季详情页在同步写入后重新取一次详情：`Season` 是按 id 缓存的，`new Season(dto)`
-	 * 会直接返回旧实例，必须显式把新值写进去，否则界面上还是同步前的标题与排序。
+	 * 供季详情页在同步写入后重新取一次详情：`Season` 与 `Episode` 都按 id 缓存，
+	 * `new Season(dto)` 会直接返回旧实例，必须显式把新值写进去。
+	 *
+	 * 集列表也要一并写回：Bangumi 季级同步改的正是集标题、类型与集号，只覆盖季字段会让
+	 * 集行停在同步前（看起来像「同步完页面没刷新」）。复用缓存实例而不是新建，
+	 * 播放列表与关系 ref 才不会指向另一份状态。
 	 */
 	public syncFromDto(season: ISeason) {
 		this.applyDto(season);
+		if (Array.isArray(season.episodes)) {
+			this.setEpisodes(season.episodes.map((episode) => Episode.fromDto(episode)));
+		}
 	}
 
 	/** 服务端返回完整季 DTO，用它整体覆盖本地字段（episodes 由 `setEpisodes` 单独维护） */

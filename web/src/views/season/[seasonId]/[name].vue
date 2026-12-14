@@ -391,6 +391,30 @@ async function handleReplaced(info: ReplaceVideoInfo) {
 	);
 }
 
+/**
+ * 全局刷新完成：重取这一季。
+ *
+ * 刷新接口重扫的是季所在目录，服务端数据已经是新的，页面手里的季实例还是旧的
+ * （`refreshSeries()` 会把季/集缓存一起删掉，旧实例不会自更新）；不重取就看不到
+ * 刚下载完的集。只认自己归属系列的通知：季页的播放作用域挂在主系列上，
+ * 那个系列刷新与本页无关。
+ */
+async function handleRefreshed(event: { seriesId: string }) {
+	if (!season.value.id || event.seriesId !== season.value.seriesId) {
+		return;
+	}
+	const dto = await getSeasonById(season.value.id).catch(() => null);
+	if (!dto) {
+		return;
+	}
+	season.value = new Season(dto);
+	hostSeries.value = await useVideoStore()
+		.getSeriesDetail(season.value.seriesId)
+		.catch(() => hostSeries.value);
+}
+
+refreshEmitter.on('refreshed', handleRefreshed);
+
 function play(episode: Episode) {
 	if (!episode.id || !videoBoxRef.value) {
 		return;
@@ -418,6 +442,9 @@ onMounted(async () => {
 		season.value = new Season(info);
 		activeNames.value = [season.value.id];
 		route.meta.setTitle!(season.value.title);
+		// 刷新按钮按季的**归属系列**扫描：播放作用域的 seriesId 是主系列，
+		// 季被合并进别的系列时按主系列刷新会扫到另一个目录，这一季不会有任何变化
+		useVideoStore().setRefreshTarget(season.value.seriesId);
 		// 归属系列用来取资料回落与头图；主系列用来落播放记录、历史与返回链接。
 		// 两者并行：主系列反查要全量列表（首页通常已加载，直接打开季页时会补一次请求），
 		// 失败都不该让整页打不开，缺省时各自回落到对方。
@@ -445,6 +472,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+	refreshEmitter.off('refreshed', handleRefreshed);
 	playerStore.reset();
 });
 </script>

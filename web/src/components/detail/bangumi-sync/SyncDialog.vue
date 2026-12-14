@@ -10,8 +10,10 @@
 			检索参数单独一行、水平居中：它是「这次检索怎么查」的参数，
 			不属于下面三个步骤里的任何一步，所以摆在步骤条与内容之间居中，
 			而不是贴右侧——贴右时它和步骤条第三格、卡片右缘三者看起来都不齐。
+			季级同样要摆：不开这一步，季页只能先点「开始同步」触发一次检索，
+			之后才在匹配步骤里看到页数与关键词（想先调范围再搜就做不到）。
 		-->
-		<div v-if="isSeries && step === 0 && !status.started" class="scope-row">
+		<div v-if="step === 0 && !status.started" class="scope-row">
 			<SearchScope
 				v-model="searchPages"
 				v-model:member-keywords="memberKeywords"

@@ -57,7 +57,12 @@ async function handleRefresh() {
 	status.onRefresh();
 	try {
 		if (isDetail.value) {
-			await videoStore.refreshSeries(playerStore.seriesId);
+			// 详情页自己声明刷新目标：季页展示的季可能属于合并进来的成员系列，
+			// 播放作用域的 seriesId 是主系列，按它刷新会扫到另一个目录
+			const target = videoStore.refreshTargetId || playerStore.seriesId;
+			await videoStore.refreshSeries(target);
+			// 缓存里的实例已经换新，页面手里的还是旧的：广播出去让它自己重取
+			refreshEmitter.emit('refreshed', { seriesId: target });
 		} else {
 			const series = await videoStore.refresh();
 			refreshEmitter.emit('series', series);

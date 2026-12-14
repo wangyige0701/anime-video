@@ -720,6 +720,32 @@ async function handleSlotFilled() {
 }
 
 /**
+ * 全局刷新完成。
+ *
+ * `refreshSeries()` 先删掉系列/季/集的缓存再重拉，页面手里那个实例不会跟着变，
+ * 不重取的话刚扫描出来的集永远不出现（表现为「点了刷新没反应」）。
+ *
+ * 合并进来的成员系列各自是独立目录、独立数据：服务端刷新主系列只扫主系列自己的
+ * 目录，成员必须逐个再刷一次，否则这些季的标题、集数与顺序都停在刷新前。
+ */
+async function handleRefreshed(event: { seriesId: string }) {
+	if (event.seriesId !== seriesId || isUnmounted) {
+		return;
+	}
+	const info = await useVideoStore()
+		.getSeriesDetail(seriesId)
+		.catch(() => null);
+	if (!info) {
+		return;
+	}
+	await refreshMergedMembers(info);
+	series.value = info;
+	await loadMembers(info);
+}
+
+refreshEmitter.on('refreshed', handleRefreshed);
+
+/**
  * 换源成功。
  *
  * 新文件的文件名变了，集 id 就跟着变——本地库里的播放进度/收藏还挂在旧 id 上，
@@ -827,6 +853,8 @@ onMounted(async () => {
 		await loadMembers(info);
 		if (!isUnmounted) {
 			playerStore.setSeriesId(series.value.id);
+			// 刷新按钮按这里声明的系列扫描：详情页展示的就是这一整个系列
+			useVideoStore().setRefreshTarget(series.value.id);
 			// 这里不记浏览：打开详情页只是看信息，真正开始播放某一集时才由播放器写入
 			const lastSeasonId = await playerStore.getLastSeasonId();
 			if (lastSeasonId) {
@@ -864,6 +892,7 @@ onBeforeRouteLeave(() => {
 
 onBeforeUnmount(() => {
 	isUnmounted = true;
+	refreshEmitter.off('refreshed', handleRefreshed);
 	playerStore.reset();
 });
 </script>

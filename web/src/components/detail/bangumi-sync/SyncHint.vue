@@ -1,11 +1,17 @@
 <template>
 	<div class="sync-hint" :class="{ 'is-expanded': status.expanded }">
 		<div class="hint-head">
-			<!-- 收起态只占一行：默认不该为了一个可选项挤压匹配结果的展示高度 -->
-			<el-button v-if="!status.expanded" class="hint-toggle" text size="small" @click="status.onExpanded()">
-				<el-icon><EditPen /></el-icon>
+			<!--
+				收起态只占一行：默认不该为了一个可选项挤压匹配结果的展示高度。
+
+				用原生按钮而不是 el-button：同一行右侧的「搜索范围」是无内边距的文字入口，
+				Element 的 text 按钮带 11px 内边距、主色文字和 hover 底色，展开态点击时还会
+				留下焦点描边，两者并排一眼就能看出不是一类控件。这里按同一套强度手写。
+			-->
+			<button v-if="!status.expanded" type="button" class="hint-toggle" @click="status.onExpanded()">
+				<el-icon class="hint-icon"><EditPen /></el-icon>
 				补充说明{{ text ? '（已填写）' : '（可选）' }}
-			</el-button>
+			</button>
 			<template v-else>
 				<span class="hint-title">补充说明</span>
 				<span class="hint-tip">{{ props.tip }}</span>
@@ -92,6 +98,36 @@ const HINT_WINDOW_MINUTES = Math.round(HINT_WINDOW_MS / 60000);
 	display: flex;
 	align-items: center;
 	margin-left: auto;
+}
+
+/**
+ * 收起态的「补充说明」入口。
+ *
+ * 强度与右侧「搜索范围」同一档：12px、`l-6`，无内边距、无底色，悬停与键盘聚焦时
+ * 只提亮文字。写成按钮而不是纯文本是因为它要可聚焦、可按 Enter 展开。
+ */
+.hint-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: map.get(token.$theme, 'l-6');
+	font-size: 0.75rem;
+	line-height: 1.4;
+	cursor: pointer;
+	transition: color 0.16s ease;
+
+	.hint-icon {
+		font-size: 0.8125rem;
+	}
+
+	&:hover,
+	&:focus-visible {
+		color: map.get(token.$theme, 'l-8');
+		outline: none;
+	}
 }
 
 .hint-foot {

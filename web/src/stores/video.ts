@@ -7,6 +7,18 @@ export const useVideoStore = defineStore('video', () => {
 	/** 全量系列数据是否已经完成初始化 */
 	const initialized = computed(() => Series.isInitialized);
 
+	/**
+	 * 当前详情页声明的刷新目标系列。
+	 *
+	 * 全局刷新按钮不能直接用 `playerStore.seriesId`：季详情页的播放记录挂在**主系列**上，
+	 * 而它展示的季可能属于被合并进来的成员系列。按播放作用域去刷新，扫的是另一个目录
+	 * （表现为「点了刷新，这一季没有任何变化」）。页面自己知道该刷哪个系列，进页面时声明。
+	 */
+	const refreshTargetId = ref('');
+	function setRefreshTarget(seriesId: string) {
+		refreshTargetId.value = seriesId;
+	}
+
 	async function initialize() {
 		return await Series.initialized();
 	}
@@ -44,6 +56,8 @@ export const useVideoStore = defineStore('video', () => {
 	return {
 		loading,
 		initialized,
+		refreshTargetId,
+		setRefreshTarget,
 		initialize,
 		getSeriesDetail,
 		refresh,

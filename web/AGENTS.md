@@ -96,6 +96,8 @@
 
 单系列刷新 `Series.refreshSeries(seriesId)` 只处理目标树：如果目标已缓存，先遍历当前 seasons/episodes 删除对应子实体 cache，再删除 series cache；随后请求服务端刷新该 ID，并重新调用 `getSeriesDetail()` 完整装配。它不会清除关系 bind cache，新的 `setSeasons()` / `setEpisodes()` 会更新已有关系 ref。
 
+**详情页刷新要「打对系列」并「刷新后重取」**：`GlobalActions.vue` 在详情页按 `videoStore.refreshTargetId`（页面进站时声明）刷新，不能用 `playerStore.seriesId`——季详情页那个值是播放记录用的主系列，季被合并进别的系列时会扫到另一个目录。刷新成功后再发 `refreshEmitter.emit('refreshed', { seriesId })`，详情页监听并按 id 重取：`refreshSeries()` 换的是缓存里的实例，页面手里那个旧对象不会自己更新。系列页重取后还要对 `mergedIds` 逐个 `refreshSeries` 再 `loadMembers()`（服务端只扫一条系列，成员是独立目录）。
+
 刷新 API 的错误会向调用方传播，由 `GlobalActions.vue` 统一结束 loading 并显示失败消息。不要在 data 层新增另一套页面提示或悄悄保留一半刷新后的 cache；修改刷新顺序时必须同时考虑三类实例 cache、父子 bind cache 和 initialized 状态。
 
 ### 分页、搜索与本地查询

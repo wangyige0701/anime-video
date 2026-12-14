@@ -60,8 +60,10 @@ BangumiSyncScope { kind: 'series' | 'season', key, snapshot, match, preview, app
   包装时系列段填空值，与空快照比较后恒为「相同」，因此季级提交里不会出现 `series` 段；
 - 提交前用 `flattenSeasonApply()` 把 `seasons[0]` 拆出来（季级请求体就是平铺的一个季），
   只剩 `seasonId` 时返回 `null`，不发空请求；
-- 面板按 `scope.kind` 收敛三处：步骤条第 1 步文案（匹配条目 / 匹配季与条目）、说明页文案与
-  「搜索范围 + 成员关键词」（季级不出现）、`ProfileStep` 的「系列信息」分组（季级不渲染）。
+- 面板按 `scope.kind` 收敛三处：步骤条第 1 步文案（匹配条目 / 匹配季与条目）、`ProfileStep`
+  的「系列信息」分组（季级不渲染）。**检索参数不算季级例外**：顶部「搜索范围」一栏两种 scope 都渲染
+  （`step === 0 && !status.started`），否则季级只能先点「开始同步」搜一次才在匹配步骤里看到页数，
+  想先调范围再搜做不到；季级的成员关键词为空，浮层里只有页数与自定义关键词。
 
 ## 2. 三步流程
 

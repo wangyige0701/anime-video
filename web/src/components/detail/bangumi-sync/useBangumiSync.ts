@@ -7,9 +7,9 @@ import type {
 } from '@/@types/bangumi-sync';
 import type { BangumiCurrentSnapshot, BangumiPreviewDiff, BangumiSelection } from '@/utils/bangumiSync';
 import type { ImagePick } from '@/utils/bangumiImagePick';
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { useVueStatusRef } from 'status-ref/vue';
-import { DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
+import { readBangumiSearchPreferences, saveBangumiSearchPreferences } from '@/utils/bangumiSearchPreferences';
 import { getSeriesStatusName } from '~shared/series-status';
 import { getSeriesTypeName } from '~shared/series-types';
 import { EVENT_NAMES } from '~shared/events';
@@ -186,6 +186,7 @@ function compactHint(value: string) {
  * 对话框每次都重新挂载，所以这里不需要重置逻辑：状态随应用销毁一起释放。
  */
 export function useBangumiSync(props: BangumiSyncInput) {
+	const savedSearch = readBangumiSearchPreferences(props.scope.seriesId);
 	/**
 	 * `matching` / `previewing` / `applying` 是三步请求的在途标记；
 	 * `started` 是「已手动开始」：打开面板只是说明，检索要用户再确认一次。
@@ -206,7 +207,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 一句说明只对其中一步有意义。共用会让第一步的说明在生成预览时被当成对齐依据，
 	 * 白白为每一季多调一次模型。
 	 */
-	const matchHint = ref('');
+	const matchHint = ref(savedSearch.matchHint);
 	const alignHint = ref('');
 	/**
 	 * 本次检索每个关键词翻几页。
@@ -214,21 +215,29 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 不写进全局设置：候选规模取决于这个名字有多少同名作品，逐次选择更合适。
 	 * 重新匹配用的就是当前值，改完直接点页脚按钮即可。
 	 */
-	const searchPages = ref(DEFAULT_BANGUMI_SEARCH_PAGES);
+	const searchPages = ref(savedSearch.searchPages);
 	/**
 	 * 额外纳入搜索的候选标题（合并成员 / 本地季标题，多选）。
 	 *
 	 * 默认空：名字多数时候与主系列重复，多搜一个就是多一份请求与候选 token。
 	 * 但续作换名、OVA 是独立条目时不搜就搜不到，所以只能逐个勾选。
 	 */
-	const memberKeywords = ref<string[]>([]);
+	const memberKeywords = ref<string[]>(savedSearch.memberKeywords);
 	/**
 	 * 用户自己输入的关键词（可多个）。
 	 *
 	 * 与勾选候选标题互补：正片与剧场版标题完全不一致时，勾哪个季标题都没用，
 	 * 只能手输剧场版的名字；每个关键词都会独立检索一轮后再合并候选池。
 	 */
-	const customKeywords = ref<string[]>([]);
+	const customKeywords = ref<string[]>(savedSearch.customKeywords);
+	watch([searchPages, memberKeywords, customKeywords, matchHint], () => {
+		saveBangumiSearchPreferences(props.scope.seriesId, {
+			searchPages: searchPages.value,
+			memberKeywords: memberKeywords.value,
+			customKeywords: customKeywords.value,
+			matchHint: matchHint.value,
+		});
+	});
 	/** 匹配中的检索进度；由 `bangumi.match.progress` 事件推来，请求结束清空 */
 	const progress = ref<BangumiSearchProgress | null>(null);
 	/** 进度订阅；每次匹配开始时重新订阅，结束退订，不跨请求存活 */

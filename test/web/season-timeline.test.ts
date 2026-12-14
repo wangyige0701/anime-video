@@ -15,9 +15,15 @@ describe('季内行点击播放', () => {
 	});
 });
 
-/** 只用到 id 与 path 两个字段，其余交给类型断言 */
-function episode(id: string, fileName: string, episodeNumber?: number) {
-	return { id, path: `C:/library/系列/第 1 季/${fileName}`, title: fileName, episodeNumber } as unknown as Episode;
+/** 只用到 id / sort / path / episodeNumber，其余交给类型断言 */
+function episode(id: string, sort: number, episodeNumber?: number, fileName = `${id}.mp4`) {
+	return {
+		id,
+		sort,
+		path: `C:/library/系列/第 1 季/${fileName}`,
+		title: fileName,
+		episodeNumber,
+	} as unknown as Episode;
 }
 
 function slot(number: number, title = '') {
@@ -28,42 +34,37 @@ const summarize = (rows: ReturnType<typeof buildSeasonRows>) =>
 	rows.map((row) => (row.kind === 'episode' ? row.episode.id : `slot:${row.slot.number}`));
 
 describe('季内行合并', () => {
-	it('没有占位时保持原有顺序（真实集的顺序由用户拖拽决定，不能重排）', () => {
-		const rows = buildSeasonRows([episode('e3', '第 03 集.mp4'), episode('e1', '第 01 集.mp4')], []);
-		expect(summarize(rows)).toEqual(['e3', 'e1']);
+	it('没有占位时按 sort 排序，不看传入顺序（顺序就是拖拽/写入后的位置）', () => {
+		const rows = buildSeasonRows([episode('e3', 2), episode('e1', 1)], []);
+		expect(summarize(rows)).toEqual(['e1', 'e3']);
 	});
 
-	it('有占位时按集号混排，缺口落在正确位置', () => {
-		const rows = buildSeasonRows(
-			[episode('e1', '第 01 集 a.mp4'), episode('e2', '第 02 集 b.mp4'), episode('e5', '第 05 集 e.mp4')],
-			[slot(3, '第三集'), slot(4, '第四集')],
-		);
+	it('有占位时按位置混排，缺口落在正确位置', () => {
+		const rows = buildSeasonRows([episode('e1', 1), episode('e2', 2), episode('e5', 5)], [slot(3), slot(4)]);
 		expect(summarize(rows)).toEqual(['e1', 'e2', 'slot:3', 'slot:4', 'e5']);
 	});
 
-	it('已保存的小数集号优先于文件名，插在占位与整数集之间', () => {
+	it('集号与文件名都不参与排序：只看 sort', () => {
+		// 补进来的第 5 集排在第 4 位（sort=4），标签仍是它自己的集号
 		const rows = buildSeasonRows(
-			[episode('e1', '第 01 集.mp4'), episode('e19', '特别篇.mp4', 18.5), episode('e20', '第 20 集.mp4')],
-			[slot(18), slot(19)],
+			[episode('e1', 1, void 0, '第 01 集.mp4'), episode('e5', 4, 5, '第 05 集.mp4')],
+			[slot(2), slot(3)],
 		);
-		expect(summarize(rows)).toEqual(['e1', 'slot:18', 'e19', 'slot:19', 'e20']);
+		expect(summarize(rows)).toEqual(['e1', 'slot:2', 'slot:3', 'e5']);
 	});
 
-	it('同一集号既有文件又有占位时文件在前（文件是事实，占位只是预期）', () => {
-		const rows = buildSeasonRows([episode('e5', '第 05 集.mp4')], [slot(5)]);
+	it('同一位置既有文件又有占位时文件在前（文件是事实，占位只是预期）', () => {
+		const rows = buildSeasonRows([episode('e5', 5)], [slot(5)]);
 		expect(summarize(rows)).toEqual(['e5', 'slot:5']);
 	});
 
-	it('解析不出集号的集排在末尾，且保持原有相对顺序', () => {
-		const rows = buildSeasonRows(
-			[episode('sp2', '特别篇 02.mp4'), episode('e1', '第 01 集.mp4'), episode('sp1', 'OVA.mp4')],
-			[slot(2)],
-		);
-		expect(summarize(rows)).toEqual(['e1', 'slot:2', 'sp2', 'sp1']);
+	it('占位按集号插在对应位置，小数集号不影响位置', () => {
+		const rows = buildSeasonRows([episode('e19', 19, 18.5), episode('e20', 20)], [slot(18), slot(19)]);
+		expect(summarize(rows)).toEqual(['slot:18', 'e19', 'slot:19', 'e20']);
 	});
 
 	it('占位行 key 与集 id 不冲突，标题缺省时有可读文案', () => {
-		const rows = buildSeasonRows([episode('slot-5', '第 05 集.mp4')], [slot(5)]);
+		const rows = buildSeasonRows([episode('slot-5', 5)], [slot(5)]);
 		expect(rows.map((row) => (row.kind === 'episode' ? row.episode.id : row.slot.id))).toEqual([
 			'slot-5',
 			'slot-5',

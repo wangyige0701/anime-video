@@ -31,8 +31,9 @@
 （同一张网格、同一套序号），数据与接口见
 [docs/modules/server/episode-slots.md](../server/episode-slots.md)。
 
-- 合并与排序在 `web/src/utils/seasonTimeline.ts` 的 `buildSeasonRows()`：**有占位才按集号混排**，
-  没有占位时原样返回——已有季的显示顺序（用户拖出来的）不受这次功能影响。
+- 合并与排序在 `web/src/utils/seasonTimeline.ts` 的 `buildSeasonRows()`：**顺序只看 `sort`**，
+  真实集按 `sort` 升序，占位（没有 `sort`）拿自己的集号当位置插进去；同位置时文件在前。
+  集号不参与排序，只用于显示。
 - 占位行不可播放、不可拖拽；有占位时整季隐藏集拖拽手柄（行里混着两类节点，拖拽下标与集数组对不上）。
 - 右侧「+」菜单：上传本地文件 / 从蜜柑获取 / 删除这条占位。删除会记进 `dismissedSlots`，
   再补齐也不会补回来，所以确认框要写明这一点。

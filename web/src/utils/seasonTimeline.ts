@@ -25,6 +25,17 @@ export interface SeasonSlotRow {
 
 export type SeasonRow = SeasonEpisodeRow | SeasonSlotRow;
 
+/**
+ * 点击这一行能否播放。
+ *
+ * 占位是「还没有内容」，点击恒不响应；编辑集数或集标题时这一下只用于结束编辑，
+ * 也不能启动播放器（否则改个标题就把视频放起来）。判定集中在纯函数里，
+ * 组件只负责把两类编辑态合并成一个布尔值传进来。
+ */
+export function canPlaySeasonRow(kind: SeasonRow['kind'], editing: boolean) {
+	return kind === 'episode' && !editing;
+}
+
 /** 行 key：集用 id，占位用 `slot-<集号>`，两者不会撞车 */
 export function seasonRowKey(row: SeasonRow) {
 	return row.kind === 'episode' ? row.episode.id : row.slot.id;

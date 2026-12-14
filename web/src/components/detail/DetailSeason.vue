@@ -85,6 +85,8 @@
 						active: row.kind === 'episode' && props.activeEpisodeId === row.episode.id,
 						'episode--slot': row.kind === 'slot',
 					}"
+					@pointerdown.capture="markEditingPointer"
+					@click.capture="clearEditingPointerAfterClick"
 					@click.stop="playRow(row)"
 				>
 					<span class="index">
@@ -109,8 +111,17 @@
 								@keydown.enter.prevent="saveEpisodeNumber(row.episode)"
 								@keydown.esc.prevent="cancelNumberEdit"
 							/>
-							<el-button size="small" text @click.stop="saveEpisodeNumber(row.episode)">保存</el-button>
-							<el-button size="small" text @click.stop="cancelNumberEdit">取消</el-button>
+							<!-- 只有保存按钮：取消交给 Esc 与「点卡片空白处」，两个按钮并排反而比输入框还宽 -->
+							<el-tooltip content="保存集数" :show-after="300" :hide-after="0" :enterable="false">
+								<button
+									class="number-action"
+									type="button"
+									aria-label="保存集数"
+									@click.stop="saveEpisodeNumber(row.episode)"
+								>
+									<el-icon :size="14"><Check /></el-icon>
+								</button>
+							</el-tooltip>
 						</template>
 						<el-tooltip
 							v-else-if="row.kind === 'episode' && editable"
@@ -253,6 +264,7 @@
 							:loading="row.episode.titleRef"
 							:disabled="!editable"
 							:show-edit-icon="editable"
+							@update:editing="setTitleEditing(row.episode.id, $event)"
 							@blur="updateEpisodeTitle(row.episode, $event)"
 						/>
 					</div>
@@ -272,7 +284,7 @@ import { updateEpisodeNumber as saveEpisodeNumberRequest } from '@/api/episode';
 import type { SeasonSlot } from '~types/videos';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
-import { MoreFilled, Plus, Rank, Upload } from '@element-plus/icons-vue';
+import { Check, MoreFilled, Plus, Rank, Upload } from '@element-plus/icons-vue';
 import type { FinalizeVideoResult, ReplaceVideoInfo } from '@/@types/upload';
 import type { DownloadTaskView } from '@/api/download';
 import UploadVideoDialog from '@/components/library/UploadVideoDialog.vue';
@@ -283,12 +295,19 @@ import { confirmDialog } from '@/utils/dialog/confirm';
 import { openDrawer } from '@/utils/drawer';
 import { useCompactLayout } from '@/utils/device';
 import { useEditable } from '@/utils/permission';
-import { buildSeasonRows, fileNameOf, seasonRowKey, slotTitleOf, type SeasonRow } from '@/utils/seasonTimeline';
+import {
+	buildSeasonRows,
+	canPlaySeasonRow,
+	fileNameOf,
+	seasonRowKey,
+	slotTitleOf,
+	type SeasonRow,
+} from '@/utils/seasonTimeline';
 import { isMainSeasonSelectable } from '@/utils/seasonProfile';
 import { deleteSeasonSlot, syncSeasonSlots } from '@/api/season';
 import { replaceEpisodeFromSeasonFile } from '@/api/episode';
 import { ElMessage } from 'element-plus';
-import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue';
 import { useDraggable } from 'vue-draggable-plus';
 
 const props = withDefaults(
@@ -413,10 +432,43 @@ async function removeSlot(slot: SeasonSlot) {
 	}
 }
 
-/** 点击行：只有真实集能播放；占位是「还没有内容」，点在空白处不应有任何动作 */
+/**
+ * 点击行：正常态播放；编辑集数或集标题时不播放。
+ *
+ * 集数输入框没有失焦退出（改的是数字，不是焦点），点卡片空白处要先把它关掉，
+ * 否则界面表现为「点了没反应」，用户只能去找 Esc。标题失焦会先于 click 结束编辑，
+ * 这一下靠按下时记住的 `editingPointerClick` 拦住，不会顺带把视频放起来。
+ */
 function playRow(row: SeasonRow) {
-	if (row.kind === 'episode') {
-		emit('play', row.episode);
+	if (row.kind !== 'episode') {
+		return;
+	}
+	if (!canPlaySeasonRow(row.kind, isEditing.value || editingPointerClick)) {
+		cancelNumberEdit();
+		return;
+	}
+	emit('play', row.episode);
+}
+
+/** 按下时的编辑态。标题失焦早于 click，只按 click 时刻的状态判断会漏掉「刚结束编辑」这一下 */
+let editingPointerClick = false;
+
+/** 标题失焦会先于 click 清除编辑态，按下时先记住状态并保留到本次点击结束。 */
+function markEditingPointer() {
+	editingPointerClick = isEditing.value;
+}
+
+function clearEditingPointerAfterClick() {
+	queueMicrotask(() => {
+		editingPointerClick = false;
+	});
+}
+
+function setTitleEditing(episodeId: string, editing: boolean) {
+	if (editing) {
+		editingTitleId.value = episodeId;
+	} else if (editingTitleId.value === episodeId) {
+		editingTitleId.value = '';
 	}
 }
 
@@ -648,7 +700,21 @@ const episodesRef = useTemplateRef('episodesRef');
  */
 const episodes = shallowRef<Episode[]>([]);
 const editingNumberId = ref('');
+const editingTitleId = ref('');
 const numberDraft = ref('');
+/**
+ * 当前仍留在列表里的集 id。
+ *
+ * 编辑态按 id 记录：集被换源或系列刷新掉时，编辑器是直接卸载的，不会走 blur，
+ * 残留的 id 会让这个季的卡片点击被永久挡住。按当前行过滤一次即可自愈。
+ */
+const rowEpisodeIds = computed(
+	() => new Set(rows.value.flatMap((row) => (row.kind === 'episode' ? [row.episode.id] : []))),
+);
+/** 集资料（集数或集标题）是否正在编辑，卡片点击据此让路 */
+const isEditing = computed(
+	() => rowEpisodeIds.value.has(editingNumberId.value) || rowEpisodeIds.value.has(editingTitleId.value),
+);
 /** 拖拽前的顺序快照，仅在提交失败时用于恢复 */
 let orderSnapshot: Episode[] = [];
 
@@ -702,9 +768,20 @@ async function updateEpisodeTitle(episode: Episode, value: string) {
 	await episode.updateTitle(title);
 }
 
-function beginNumberEdit(episode: Episode) {
+/**
+ * 进入集数编辑。
+ *
+ * 打开后立刻聚焦并全选：Enter / Esc 两个快捷键都挂在输入框上，不聚焦就收不到，
+ * 取消按钮去掉之后「点空白处」会是唯一出口。`preventScroll` 避免聚焦把卡片顶进视口中央。
+ */
+async function beginNumberEdit(episode: Episode) {
 	editingNumberId.value = episode.id;
 	numberDraft.value = String(episode.episodeNumber ?? episode.sort);
+	await nextTick();
+	const root = rootRef.value?.$el as HTMLElement | undefined;
+	const input = root?.querySelector<HTMLInputElement>('.number-input input');
+	input?.focus({ preventScroll: true });
+	input?.select();
 }
 
 function cancelNumberEdit() {
@@ -807,7 +884,9 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 
 .season {
 	--radius: 15px;
-	--border: 1px solid map.get(token.$theme, 'l-4');
+	// 自定义属性的值不会求值 Sass 函数，必须插值：漏掉 `#{}` 时这里会原样输出
+	// `map.get(...)`，`var(--border)` 变成无效值，标题栏与内容区的边框全部失效。
+	--border: 1px solid #{map.get(token.$theme, 'l-4')};
 	--el-collapse-border-color: #{map.get(token.$theme, 'l-4')};
 	// 标题与内容必须同色：标题吸顶时不能透出滚动内容，内容区就得跟着用不透明底
 	--el-collapse-header-bg-color: #{map.get(token.$theme, 'd-2')};
@@ -852,7 +931,9 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		}
 	}
 	:deep(.el-collapse-item__wrap) {
-		border-bottom: 0;
+		// 延续标题栏的细边框，靠轮廓区分页面渐变，不改变面板与集卡片的原配色。
+		border-inline: var(--border);
+		border-bottom: var(--border);
 		border-radius: 0 0 var(--radius) var(--radius);
 	}
 	:deep(.el-collapse-item__content) {
@@ -1024,6 +1105,31 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	.number-input {
 		width: 75px;
 	}
+	/**
+	 * 集数编辑的保存。
+	 *
+	 * 只有一个按钮：取消走 Esc 与「点卡片空白处」，再挂一个取消钮会跟输入框一样宽。
+	 * 底不能用 `d-3`：正在编辑时代集卡片本身就处于 hover（`d-3`），填充色会和卡片
+	 * 完全同色，只剩一圈描边。保存是这一行的主操作，用主题基色 + 白图标。
+	 */
+	.number-action {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		width: 25px;
+		height: 24px;
+		padding: 0;
+		border: 1px solid map.get(token.$theme, 'primary');
+		border-radius: 5px;
+		background: map.get(token.$theme, 'primary');
+		color: token.$text-color-primary;
+		cursor: pointer;
+		&:hover,
+		&:focus-visible {
+			border-color: map.get(token.$theme, 'l-7');
+		}
+	}
 
 	/**
 	 * 集类型标签。
@@ -1138,6 +1244,25 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		min-width: 0;
 		word-break: break-all;
 		color: token.$text-color-secondary;
+		// 标题编辑入口跟随卡片悬停；键盘聚焦时与触屏上仍能看到。
+		:deep(.edit) {
+			opacity: 0;
+			pointer-events: none;
+		}
+		&:focus-within :deep(.edit) {
+			opacity: 1;
+			pointer-events: auto;
+		}
+		@include device.coarse-pointer {
+			:deep(.edit) {
+				opacity: 1;
+				pointer-events: auto;
+			}
+		}
+	}
+	&:hover .episode-title :deep(.edit) {
+		opacity: 1;
+		pointer-events: auto;
 	}
 	.last-episode {
 		// 与集类型标签同一行，靠右排列；不参与压缩，避免标签挤压时图标变形

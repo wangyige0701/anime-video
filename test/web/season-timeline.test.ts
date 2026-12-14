@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { SeasonSlot } from '~types/videos';
 import type { Episode } from '@/data/episode';
-import { buildSeasonRows, fileNameOf, slotTitleOf } from '@/utils/seasonTimeline';
+import { buildSeasonRows, canPlaySeasonRow, fileNameOf, slotTitleOf } from '@/utils/seasonTimeline';
+
+describe('季内行点击播放', () => {
+	it('普通剧集可播放，占位不可播放', () => {
+		expect(canPlaySeasonRow('episode', false)).toBe(true);
+		expect(canPlaySeasonRow('slot', false)).toBe(false);
+	});
+
+	it('编辑集数或集标题期间的点击不可播放', () => {
+		expect(canPlaySeasonRow('episode', true)).toBe(false);
+		expect(canPlaySeasonRow('slot', true)).toBe(false);
+	});
+});
 
 /** 只用到 id 与 path 两个字段，其余交给类型断言 */
 function episode(id: string, fileName: string, episodeNumber?: number) {

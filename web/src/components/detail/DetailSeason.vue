@@ -889,10 +889,11 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 
 .season {
 	--radius: 15px;
-	// 自定义属性的值不会求值 Sass 函数，必须插值：漏掉 `#{}` 时这里会原样输出
-	// `map.get(...)`，`var(--border)` 变成无效值，标题栏与内容区的边框全部失效。
-	--border: 1px solid #{map.get(token.$theme, 'l-4')};
-	--el-collapse-border-color: #{map.get(token.$theme, 'l-4')};
+	// 面板轮廓只画一次，画在根节点（`.el-collapse-item.season`）上，用 `box-shadow`
+	// 而不是 `border`：边框会进盒模型，Element 折叠动画按 `scrollHeight` 量高度，
+	// 切换瞬间多出/少掉 1px，看到的就是「底边闪一下」；阴影不占布局、也不参与测量。
+	// 自定义属性不会求值 Sass 函数，颜色必须插值。
+	--ring: 0 0 0 1px #{map.get(token.$theme, 'l-4')};
 	// 标题与内容必须同色：标题吸顶时不能透出滚动内容，内容区就得跟着用不透明底
 	--el-collapse-header-bg-color: #{map.get(token.$theme, 'd-2')};
 	--el-collapse-header-text-color: #{token.$text-color-primary};
@@ -903,6 +904,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	border: 0;
 	border-radius: var(--radius);
 	background-color: map.get(token.$theme, 'd-2');
+	box-shadow: var(--ring);
 	// 不能加 overflow: hidden：祖先一旦裁剪溢出，标题栏的 sticky 就会失效。
 	// 圆角改由标题栏顶部和内容区底部分别声明。
 	:deep(.el-collapse-item__header) {
@@ -913,16 +915,12 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		height: auto;
 		min-height: unset;
 		padding: 26px 20px 20px;
-		border: var(--border);
-		border-bottom: 0;
+		// 轮廓在根节点上，标题不能再带边框：两条线会重影，而且 Element 给标题的
+		// 默认底边正是展开时压在内容顶端的那条
+		border: 0;
 		border-radius: var(--radius) var(--radius) 0 0;
 		// 吸顶必须用不透明底：半透明会让集卡片从标题下面透出来
 		background-color: map.get(token.$theme, 'd-2');
-		transition: border-color 0.2s ease;
-		// hover 只动边框：改背景色会在标题和内容之间凭空多出一条色差
-		&:hover {
-			border-color: map.get(token.$theme, 'l-4');
-		}
 		// 层次感只靠向下的渐变，不用 box-shadow：阴影会在左右两侧发灰。
 		// 默认隐藏，吸顶时才显示——没吸顶时标题和内容连在一起，加阴影反而像断裂
 		&::after {
@@ -936,9 +934,9 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		}
 	}
 	:deep(.el-collapse-item__wrap) {
-		// 延续标题栏的细边框，靠轮廓区分页面渐变，不改变面板与集卡片的原配色。
-		border-inline: var(--border);
-		border-bottom: var(--border);
+		// Element 默认给内容区一条 1px 底边；它的高度就是展开动画的高度，
+		// 这条边会贴着动画边缘从标题下面一路扫到底部，必须去掉
+		border: 0;
 		border-radius: 0 0 var(--radius) var(--radius);
 	}
 	:deep(.el-collapse-item__content) {
@@ -953,7 +951,6 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	// 收起后只剩标题栏一条，四角都要圆，也不该再压一层阴影到下一个季上
 	&:not(.is-active) {
 		:deep(.el-collapse-item__header) {
-			border-bottom: var(--border);
 			border-radius: var(--radius);
 			&::after {
 				display: none;

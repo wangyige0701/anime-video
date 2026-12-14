@@ -4,20 +4,25 @@
 			<el-segmented v-model="source" :options="SOURCE_OPTIONS" />
 			<span class="hint">{{ hintText }}</span>
 		</div>
+		<div v-if="source === 'bangumi'" class="size-row">
+			<el-segmented v-model="selectedSize" :options="SIZE_OPTIONS" />
+			<el-button size="small" text @click="selectCurrentSize">全选当前规格</el-button>
+			<el-button size="small" text @click="clearCurrentSize">取消当前规格</el-button>
+		</div>
 
 		<!--
 			图片池统一用 `el-scrollbar`：原生滚动条在 Windows 上是带箭头的灰轨道，
 			与深色面板完全不搭（项目里只有 `el-scrollbar` 一套滚动条主题）。
 			两个来源共用一个滚动容器，切换分段时滚动位置也不会留在另一份内容上。
 		-->
-		<el-scrollbar class="pool" max-height="min(560px, calc(100dvh - 300px))">
+		<el-scrollbar class="pool" max-height="min(440px, calc(100dvh - 390px))">
 			<div class="pool-body">
 				<!-- 远程图：只渲染缩略图，选中后再决定是否下载 -->
 				<template v-if="source === 'bangumi'">
 					<div v-for="group in remoteGroups" :key="group.subjectId" class="pool-group">
 						<p class="group-label">
 							{{ group.label }}
-							<span class="group-size">{{ group.picks.length }} 档</span>
+							<span class="group-size">{{ group.picks.length }} 张</span>
 						</p>
 						<div class="grid">
 							<button
@@ -77,14 +82,20 @@
 </template>
 
 <script setup lang="ts">
-import type { BangumiPreviewSubject } from '@/@types/bangumi-sync';
+import type { BangumiImageSize, BangumiPreviewSubject } from '@/@types/bangumi-sync';
 import type { SeriesImageFile } from '~types/videos';
 import { Check } from '@element-plus/icons-vue';
 import { getImageUrl } from '~shared/server-route-config';
 import { useDraggable } from 'vue-draggable-plus';
 import type { DialogManager } from '@/utils/dialog';
 import { getSeriesImages } from '@/api/series';
-import { createLocalPick, localPickKey, remotePicksOf, type ImagePick } from '@/utils/bangumiImagePick';
+import {
+	appendUniqueImagePicks,
+	createLocalPick,
+	localPickKey,
+	remotePicksOf,
+	type ImagePick,
+} from '@/utils/bangumiImagePick';
 import { getSeriesPath } from '@/utils/series';
 
 /**
@@ -116,8 +127,10 @@ const SOURCE_OPTIONS: Array<{ label: string; value: 'bangumi' | 'local' }> = [
 ];
 
 const SIZE_LABEL = { large: '大', common: '中', medium: '小', small: '微' } as const;
+const SIZE_OPTIONS = Object.entries(SIZE_LABEL).map(([value, label]) => ({ label, value }));
 
 const source = ref<'bangumi' | 'local'>('bangumi');
+const selectedSize = ref<BangumiImageSize>('large');
 const localPicks = ref<ImagePick[]>([...props.picks]);
 const localFiles = ref<SeriesImageFile[]>([]);
 const { loadingLocal, onLoadingLocal, offLoadingLocal } = useVueStatusRef('loadingLocal');
@@ -133,12 +146,26 @@ const remoteGroups = computed(() =>
 	props.subjects.map((subject) => ({
 		subjectId: subject.subjectId,
 		label: subject.nameCn || subject.name || `条目 ${subject.subjectId}`,
-		picks: remotePicksOf([subject]).map((pick) => ({
-			...pick,
-			label: SIZE_LABEL[pick.size!],
-		})),
+		picks: remotePicksOf([subject])
+			.filter((pick) => pick.size === selectedSize.value)
+			.map((pick) => ({
+				...pick,
+				label: SIZE_LABEL[pick.size!],
+			})),
 	})),
 );
+
+function selectCurrentSize() {
+	localPicks.value = appendUniqueImagePicks(
+		localPicks.value,
+		remoteGroups.value.flatMap((group) => group.picks),
+	);
+}
+
+function clearCurrentSize() {
+	const keys = new Set(remoteGroups.value.flatMap((group) => group.picks.map((pick) => pick.key)));
+	localPicks.value = localPicks.value.filter((pick) => !keys.has(pick.key));
+}
 
 const listRef = useTemplateRef('listRef');
 useDraggable(listRef, localPicks, {
@@ -216,13 +243,37 @@ onMounted(async () => {
 
 :global(.bangumi-image-picker-dialog) {
 	max-height: 96dvh;
-	overflow-y: auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+:global(.bangumi-image-picker-dialog .el-dialog__body) {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
 }
 
 .image-picker {
 	display: flex;
 	flex-direction: column;
+	flex: 1;
 	gap: 12px;
+	min-height: 0;
+	width: 100%;
+}
+
+.pool {
+	flex: 1;
+	min-height: 0;
+}
+
+.size-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 }
 
 .sources {
@@ -309,11 +360,17 @@ onMounted(async () => {
 
 .cell-check {
 	position: absolute;
-	top: 4px;
-	right: 4px;
-	color: map.get(token.$theme, 'primary');
-	background-color: #fff;
+	top: 5px;
+	right: 5px;
+	width: 22px;
+	height: 22px;
+	justify-content: center;
+	color: #fff;
+	background-color: map.get(token.$theme, 'primary');
 	border-radius: 50%;
+	box-shadow:
+		0 0 0 2px #fff,
+		0 2px 8px rgba(0, 0, 0, 0.7);
 }
 
 .empty {
@@ -322,6 +379,7 @@ onMounted(async () => {
 }
 
 .selected {
+	flex: none;
 	border-top: 1px solid map.get(token.$theme, 'd-2');
 	padding-top: 12px;
 }
@@ -347,6 +405,8 @@ onMounted(async () => {
 	flex-wrap: wrap;
 	gap: 8px;
 	min-height: 20px;
+	max-height: min(180px, calc((100dvh - 430px) / 2));
+	overflow-y: auto;
 }
 
 .selected-item {

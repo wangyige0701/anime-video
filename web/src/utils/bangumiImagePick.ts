@@ -278,6 +278,12 @@ export function splitDownloadGroups(groups: readonly DownloadGroup[], limit = 10
 	return batches;
 }
 
+/** 当前规格全选时只追加尚未选中的项，维持原有封面顺序。 */
+export function appendUniqueImagePicks(current: readonly ImagePick[], candidates: readonly ImagePick[]): ImagePick[] {
+	const keys = new Set(current.map((pick) => pick.key));
+	return [...current, ...candidates.filter((pick) => !keys.has(pick.key))];
+}
+
 /**
  * 把下载结果还原成 `远程项键 → 引用`。
  *

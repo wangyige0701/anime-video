@@ -3,6 +3,7 @@ import type { BangumiApplyInput, BangumiPreviewResult } from '@/@types/bangumi-s
 import type { BangumiCurrentSnapshot } from '@/utils/bangumiSync';
 import {
 	albumRefOf,
+	appendUniqueImagePicks,
 	applyImagePicks,
 	collectDownloadGroups,
 	countChangedImagePicks,
@@ -168,6 +169,15 @@ describe('批量下载入参', () => {
 			{ seriesId: 'series-1', size: 'large', subjectIds: ids.slice(20) },
 		]);
 		expect(splitDownloadGroups([])).toEqual([]);
+	});
+});
+
+describe('图片规格批量选择', () => {
+	it('全选仅追加未选项，保留现有封面顺序；空候选不改变内容', () => {
+		const first = createRemotePick(1, 'large', 'one');
+		const second = createRemotePick(2, 'large', 'two');
+		expect(appendUniqueImagePicks([first], [first, second])).toEqual([first, second]);
+		expect(appendUniqueImagePicks([first], [])).toEqual([first]);
 	});
 });
 

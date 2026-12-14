@@ -29,8 +29,6 @@
 				multiple
 				filterable
 				:reserve-keyword="false"
-				collapse-tags
-				collapse-tags-tooltip
 				clearable
 				popper-class="bangumi-popper"
 				placeholder="选择 Bangumi 条目"

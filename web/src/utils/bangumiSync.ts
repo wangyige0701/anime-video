@@ -108,8 +108,10 @@ export interface BangumiCurrentSnapshot {
 		episodeTitles: Record<string, string>;
 		/** episodeId → 当前集类型；同步会把类型一起写入，比对时必须带上 */
 		episodeKinds: Record<string, EpisodeKind>;
-		/** episodeId → 已保存的独立集数数字；缺省表示旧数据仍使用 sort */
+		/** episodeId → 已保存的独立集数数字；缺省表示旧数据仍使用索引 */
 		episodeNumbers?: Record<string, number | undefined>;
+		/** episodeId → 合并集的结束集号；缺省表示单集 */
+		episodeNumberEnds?: Record<string, number | undefined>;
 		/** 当前季图集（有序引用） */
 		images: string[];
 	}>;
@@ -157,7 +159,13 @@ export interface BangumiSnapshotSource {
 		subjectIds?: number[];
 		/** 季图集（`.img/x.jpg` 引用）；旧调用方不传按空处理 */
 		images?: string[];
-		episodes: Array<{ id: string; title: string; kind: EpisodeKind; episodeNumber?: number }>;
+		episodes: Array<{
+			id: string;
+			title: string;
+			kind: EpisodeKind;
+			episodeNumber?: number;
+			episodeNumberEnd?: number;
+		}>;
 	}>;
 }
 
@@ -216,6 +224,11 @@ export function buildCurrentSnapshot(
 				season.episodes
 					.filter((episode) => !isUndefined(episode.episodeNumber))
 					.map((episode) => [episode.id, episode.episodeNumber]),
+			),
+			episodeNumberEnds: Object.fromEntries(
+				season.episodes
+					.filter((episode) => !isUndefined(episode.episodeNumberEnd))
+					.map((episode) => [episode.id, episode.episodeNumberEnd]),
 			),
 			images: [...(season.images ?? [])],
 		})),
@@ -349,6 +362,7 @@ export function diffPreview(preview: BangumiPreviewResult, current: BangumiCurre
 									title: local?.episodeTitles[episode.episodeId] ?? '',
 									kind: local?.episodeKinds[episode.episodeId],
 									number: local?.episodeNumbers?.[episode.episodeId],
+									numberEnd: local?.episodeNumberEnds?.[episode.episodeId],
 								}),
 							).some(Boolean),
 					]),
@@ -360,13 +374,18 @@ export function diffPreview(preview: BangumiPreviewResult, current: BangumiCurre
 
 /** 逐集复选框同时写标题、类型与集数；把原因拆开供预览明确展示。 */
 export function episodeChangeFields(
-	episode: Pick<BangumiPreviewEpisode, 'title' | 'kind' | 'officialSort'>,
-	current: { title: string; kind?: EpisodeKind; number?: number },
+	episode: Pick<BangumiPreviewEpisode, 'title' | 'kind' | 'officialSort'> & { episodeNumberEnd?: number | null },
+	current: { title: string; kind?: EpisodeKind; number?: number; numberEnd?: number },
 ) {
 	return {
 		title: !sameText(episode.title, current.title),
 		kind: !sameEpisodeKind(episode.kind, current.kind),
-		number: episode.officialSort !== null && episode.officialSort !== current.number,
+		// 区间也算集数的变化：1-3 改成 1 同样是「集数将更新」，只比起始值会漏判
+		number:
+			episode.officialSort !== null
+				? episode.officialSort !== current.number || (episode.episodeNumberEnd ?? void 0) !== current.numberEnd
+				: // 对不上的集会被清空集号：本地还留着旧数字，这一行同样需要更新
+					current.number !== void 0,
 	};
 }
 
@@ -465,7 +484,13 @@ export function buildApplyInput(preview: BangumiPreviewResult, selection: Bangum
 				...(episode.kind === 'unmatched'
 					? {}
 					: { kind: episode.kind === 'special' ? ('special' as const) : ('main' as const) }),
-				...(episode.officialSort === null ? {} : { episodeNumber: episode.officialSort }),
+				// 对不上官方剧集的额外视频（NCOP / OVA / 合集）不该保留集号：
+				// 以前同步会把未编号的集固化成位置号，留下「第 6 集」这样的假集号
+				...(episode.officialSort === null ? { episodeNumber: null } : { episodeNumber: episode.officialSort }),
+				// 合并集的结束集号：缺省由服务端清掉旧区间，因此不传就是「这一集不再合并」
+				...(episode.officialSort === null || episode.episodeNumberEnd === null
+					? {}
+					: { episodeNumberEnd: episode.episodeNumberEnd }),
 			}));
 		if (episodes.length) {
 			item.episodes = episodes;

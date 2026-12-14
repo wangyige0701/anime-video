@@ -83,6 +83,25 @@ describe('合并集的预览', () => {
 		expect(two!.title).toBe('第4话／第5话／第6话');
 		// 落库位置仍按文件顺序，不因合并而跳号
 		expect(preview.episodes.map((item) => item.position)).toEqual([1, 2]);
+		// 集号是区间而不是只取第一集：否则第二行会直接从「第 4 集」开始
+		expect(one!.officialSort).toBe(1);
+		expect(one!.episodeNumberEnd).toBe(3);
+		expect(two!.officialSort).toBe(4);
+		expect(two!.episodeNumberEnd).toBe(6);
+	});
+
+	it('覆盖的官方集不连续时只保留起始集号', () => {
+		// 模型偶尔会把 1、2、4 塞进同一个文件：写「1-4」等于凭空多出一集没装进去的内容
+		const gaps = [official[0]!, official[1]!, official[3]!];
+		const preview = buildSeasonPreview(
+			season(['01-04.mp4']),
+			official,
+			new Map([['01-04.mp4', gaps[0]!]]),
+			new Map([['01-04.mp4', gaps]]),
+		);
+		expect(preview.episodes[0]!.officialSort).toBe(1);
+		expect(preview.episodes[0]!.episodeNumberEnd).toBeNull();
+		expect(preview.episodes[0]!.coveredCount).toBe(3);
 	});
 
 	it('模型判定合并但没给标题时用首集标题，覆盖集数照常', () => {

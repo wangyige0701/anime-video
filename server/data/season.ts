@@ -530,9 +530,15 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		return await task;
 	}
 
-	/** 写入集数数字，并把新设置数字的集插进当前顺序；与拖拽共用排序队列。 */
-	public async updateEpisodeNumbers(updates: Map<string, number | null>) {
-		const task = this.episodeSortQueue.then(() => this.doUpdateEpisodeNumbers(updates));
+	/**
+	 * 写入集数数字，并把新设置数字的集插进当前顺序；与拖拽共用排序队列。
+	 *
+	 * `ends` 是合并集的结束集号，只有 Bangumi 同步会传：`updates` 里的每一项都会把区间
+	 * 整体重写一次，因此没出现在 `ends` 里的集就是「单集」，旧区间会被清掉，
+	 * 不会留下「文件已经不是合并集、标签还写着 1-3」的脏数据。
+	 */
+	public async updateEpisodeNumbers(updates: Map<string, number | null>, ends: Map<string, number> = new Map()) {
+		const task = this.episodeSortQueue.then(() => this.doUpdateEpisodeNumbers(updates, ends));
 		this.episodeSortQueue = task.then(
 			() => {},
 			() => {},
@@ -540,7 +546,10 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		return await task;
 	}
 
-	private async doUpdateEpisodeNumbers(updates: Map<string, number | null>): Promise<Episode[]> {
+	private async doUpdateEpisodeNumbers(
+		updates: Map<string, number | null>,
+		ends: Map<string, number>,
+	): Promise<Episode[]> {
 		const episodes = await this.episodes;
 		const entries = await Promise.all(
 			episodes.map(async (episode) => ({
@@ -563,16 +572,16 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		const ids = insertEpisodeNumbers(entries, numbers);
 		const current = [...entries].sort((a, b) => a.sort - b.sort).map((entry) => entry.id);
 		const moved = ids.some((id, index) => id !== current[index]);
-		// 旧集没有独立集数时，先记住修改前的位置。否则插入 2.5 后原第 3 集会显示成第 4 集。
-		if (moved) {
-			for (const entry of entries) {
-				if (isUndefined(entry.episodeNumber) && !updates.has(entry.id)) {
-					await entry.episode.rewriteEpisodeNumber(entry.sort);
-				}
-			}
-		}
+		/*
+		 * 不给未设置集号的集补数字。
+		 *
+		 * 以前插入 2.5 时会把未编号的集「固化」成当前 sort，否则它们显示成新位置会像跳号。
+		 * 现在没有集号的行只显示季内序号（序号本来就跟着位置走），固化反而有害：
+		 * 对不上官方剧集的额外视频（NCOP、OVA、花絮）会凭空得到「第 13 集」这样的数字，
+		 * 而且从此再也分不清它是正片还是附赠内容。数字只能来自官方或用户手动设置。
+		 */
 		for (const [id, number] of updates) {
-			await byId.get(id)!.episode.rewriteEpisodeNumber(number === null ? void 0 : number);
+			await byId.get(id)!.episode.rewriteEpisodeNumber(number === null ? void 0 : number, ends.get(id));
 		}
 		if (moved) {
 			for (let index = 0; index < ids.length; index++) {

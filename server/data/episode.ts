@@ -19,6 +19,7 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		'id',
 		'sort',
 		'episodeNumber',
+		'episodeNumberEnd',
 		'path',
 		'extension',
 		'title',
@@ -35,6 +36,16 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 			return;
 		}
 		this.cache.delete(id);
+	}
+
+	/**
+	 * 归一化合并集的结束集号：必须有起始集号、是有限数且严格大于起始值。
+	 *
+	 * 写入与读取各收口一次：写侧挡住非法区间，读侧兜住被手工改过的库文件，
+	 * DTO 里不会出现「第 3-1 集」。
+	 */
+	private static normalizeNumberEnd(number: number | undefined, end: number | undefined) {
+		return !isUndefined(number) && typeof end === 'number' && Number.isFinite(end) && end > number ? end : void 0;
 	}
 
 	public static async getAllEpisodes(season: Season) {
@@ -183,6 +194,11 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		return this.field('episodeNumber');
 	}
 
+	/** 合并集覆盖到的最后一集；缺省表示这个文件只有一集 */
+	public get episodeNumberEnd() {
+		return this.field('episodeNumberEnd');
+	}
+
 	public get path() {
 		return this.field('path');
 	}
@@ -219,9 +235,15 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		await this.write('sort', sort);
 	}
 
-	/** 集数数字与位置排序分开保存；清空后回退到 sort。 */
-	public async rewriteEpisodeNumber(number: number | undefined) {
+	/**
+	 * 集数数字与位置排序分开保存；清空后回退到索引。
+	 *
+	 * `end` 是合并集的结束集号，只有同步 Bangumi 会传。手动改集号不传它，
+	 * 于是区间在整个字段上被一并清掉——手动输入的是单值，留着旧区间会拼出「5-3」。
+	 */
+	public async rewriteEpisodeNumber(number: number | undefined, end?: number) {
 		await this.write('episodeNumber', number);
+		await this.write('episodeNumberEnd', Episode.normalizeNumberEnd(number, end));
 	}
 
 	/** 更新集标题；空标题（含纯空白）恢复默认标题，即文件名去掉扩展名 */
@@ -288,6 +310,7 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 			config.episodeNumber >= 0
 				? config.episodeNumber
 				: void 0;
+		config.episodeNumberEnd = Episode.normalizeNumberEnd(config.episodeNumber, config.episodeNumberEnd);
 		config.path = baseName;
 		config.extension = extension;
 		config.title = config.title || fileName;

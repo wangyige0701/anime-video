@@ -138,6 +138,26 @@ describe('单季预览', () => {
 		expect(preview.notes.some((note) => note.includes('特别篇标记'))).toBe(true);
 	});
 
+	it('对不上的文件排在正片之后，即使它以前被写过集号', () => {
+		// EXTRA 没有编号也没有特别篇标记，规则无法归属；它的旧集号 1.5 不该再把它插在正片中间
+		const input: LocalSeasonInput = {
+			seasonId: 'season-1',
+			path: '第2季',
+			title: '第二季',
+			episodes: [
+				{ id: 'e1', fileName: '01.mp4', sort: 1, episodeNumber: 1 },
+				{ id: 'e2', fileName: 'EXTRA.mp4', sort: 2, episodeNumber: 1.5 },
+				{ id: 'e3', fileName: '02.mp4', sort: 3, episodeNumber: 2 },
+			],
+		};
+		const preview = buildSeasonPreview(input, official);
+		expect(preview.episodes.map((item) => [item.fileName, item.kind, item.position])).toEqual([
+			['01.mp4', 'main', 1],
+			['02.mp4', 'main', 2],
+			['EXTRA.mp4', 'unmatched', 3],
+		]);
+	});
+
 	it('未匹配的文件排在末尾并保留文件名标题', () => {
 		// 官方正片是 0..2、SP 序号是 3；09 既不在正片里也不对应任何 SP
 		const preview = buildSeasonPreview(localSeason(['01.mp4', '02.mp4', '09.mp4']), official);

@@ -12,6 +12,7 @@ export class Episode extends Common implements IEpisode {
 		id: ref(''),
 		sort: ref(0),
 		episodeNumber: ref<number | undefined>(void 0),
+		episodeNumberEnd: ref<number | undefined>(void 0),
 		path: ref(''),
 		extension: ref(''),
 		title: ref(''),
@@ -37,6 +38,13 @@ export class Episode extends Common implements IEpisode {
 			typeof episode.episodeNumber === 'number' && Number.isFinite(episode.episodeNumber)
 				? episode.episodeNumber
 				: void 0;
+		// 区间必须严格大于起始集号，否则按单集处理：库文件可能被手工改过
+		this.values.episodeNumberEnd.value =
+			typeof episode.episodeNumberEnd === 'number' &&
+			Number.isFinite(episode.episodeNumberEnd) &&
+			episode.episodeNumberEnd > (this.values.episodeNumber.value ?? -1)
+				? episode.episodeNumberEnd
+				: void 0;
 		// 旧数据没有片源标识，空串即「来源未知」
 		this.values.sourceId.value = typeof episode.sourceId === 'string' ? episode.sourceId : '';
 
@@ -55,6 +63,11 @@ export class Episode extends Common implements IEpisode {
 
 	public get episodeNumber() {
 		return this.values.episodeNumber.value;
+	}
+
+	/** 合并集覆盖到的最后一集；缺省表示这个文件只有一集 */
+	public get episodeNumberEnd() {
+		return this.values.episodeNumberEnd.value;
 	}
 
 	public get path() {
@@ -129,9 +142,10 @@ export class Episode extends Common implements IEpisode {
 	}
 
 	/** 手动改集号后用服务端返回的完整排序快照同步字段。 */
-	public syncNumberAndSort(value: Pick<IEpisode, 'sort' | 'episodeNumber'>) {
+	public syncNumberAndSort(value: Pick<IEpisode, 'sort' | 'episodeNumber' | 'episodeNumberEnd'>) {
 		this.values.sort.value = value.sort;
 		this.values.episodeNumber.value = value.episodeNumber;
+		this.values.episodeNumberEnd.value = value.episodeNumberEnd;
 	}
 	// endregion
 

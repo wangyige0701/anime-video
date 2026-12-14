@@ -46,7 +46,7 @@ export function buildSeasonSnapshot(season: {
 	asEntry: boolean;
 	subjectIds: number[];
 	images?: string[];
-	episodes: Array<{ id: string; title: string; kind: 'main' | 'special' }>;
+	episodes: Array<{ id: string; title: string; kind: 'main' | 'special'; episodeNumberEnd?: number }>;
 }): BangumiCurrentSnapshot {
 	const source: BangumiSnapshotSource = {
 		images: [],

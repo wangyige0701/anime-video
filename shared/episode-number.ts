@@ -63,3 +63,16 @@ export function parseEpisodeNumber(fileName: string): number | undefined {
 	}
 	return void 0;
 }
+
+/**
+ * 集数标签：单集是 `1`，合并集是 `1-3`，没有集号返回空串。
+ *
+ * 只负责拼展示文案，序号的合法性（结束值必须大于起始值）由数据层归一化时收口，
+ * 这里再判一次是为了让手工改过的库文件也不会拼出 `3-1`。
+ */
+export function formatEpisodeRange(start?: number, end?: number) {
+	if (typeof start !== 'number') {
+		return '';
+	}
+	return typeof end === 'number' && end > start ? `${start}-${end}` : String(start);
+}

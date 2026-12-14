@@ -86,8 +86,8 @@
 								>集类型将更新</span
 							>
 							<span v-if="episodeChanges(season.seasonId, episode).number" class="meta-item">
-								集数数字 {{ localEpisodeNumber(season.seasonId, episode.episodeId) ?? '未设置' }} →
-								{{ episode.officialSort }}
+								集数数字 {{ localEpisodeNumberText(season.seasonId, episode.episodeId) }} →
+								{{ previewNumberText(episode) }}
 							</span>
 						</div>
 					</div>
@@ -112,6 +112,7 @@ import type { BangumiPreviewDiff, BangumiCurrentSnapshot, BangumiSelection } fro
 import type { BangumiPreviewEpisode, BangumiPreviewResult } from '@/@types/bangumi-sync';
 import type { CheckboxValueType } from 'element-plus';
 import type { EpisodeKind } from '~shared/episode-kind';
+import { formatEpisodeRange } from '~shared/episode-number';
 import { describeAlignment, episodeChangeFields, previewSeasonHeading } from '@/utils/bangumiSync';
 import SyncHint from './SyncHint.vue';
 
@@ -165,11 +166,32 @@ function localEpisodeNumber(seasonId: string, episodeId: string) {
 	return props.snapshot.seasons.find((item) => item.seasonId === seasonId)?.episodeNumbers?.[episodeId];
 }
 
+function localEpisodeNumberEnd(seasonId: string, episodeId: string) {
+	return props.snapshot.seasons.find((item) => item.seasonId === seasonId)?.episodeNumberEnds?.[episodeId];
+}
+
+/** 本地集数文案：合并集显示区间，未设置时明说，不要让「未设置 → 1-3」读成两个空值 */
+function localEpisodeNumberText(seasonId: string, episodeId: string) {
+	return (
+		formatEpisodeRange(localEpisodeNumber(seasonId, episodeId), localEpisodeNumberEnd(seasonId, episodeId)) ||
+		'未设置'
+	);
+}
+
+/** 预览里即将写入的集数文案；对不上的集会被清空集号，不能显示成空箭头 */
+function previewNumberText(episode: BangumiPreviewEpisode) {
+	if (episode.officialSort === null) {
+		return '清空';
+	}
+	return formatEpisodeRange(episode.officialSort, episode.episodeNumberEnd ?? void 0);
+}
+
 function episodeChanges(seasonId: string, episode: BangumiPreviewEpisode) {
 	return episodeChangeFields(episode, {
 		title: localEpisodeTitle(seasonId, episode.episodeId),
 		kind: localEpisodeKind(seasonId, episode.episodeId),
 		number: localEpisodeNumber(seasonId, episode.episodeId),
+		numberEnd: localEpisodeNumberEnd(seasonId, episode.episodeId),
 	});
 }
 

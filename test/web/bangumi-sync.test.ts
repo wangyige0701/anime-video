@@ -263,8 +263,37 @@ describe('buildApplyInput', () => {
 		const input = buildApplyInput(data, selection);
 		expect(input.seasons?.[0]?.episodes).toEqual([
 			{ episodeId: 'e1', title: '第0话', kind: 'special', episodeNumber: 1 },
-			{ episodeId: 'e2', title: '拾遗' },
+			// 对不上的集显式下发 null：清掉以前同步固化的假集号
+			{ episodeId: 'e2', title: '拾遗', episodeNumber: null },
 		]);
+	});
+
+	it('合并集提交时带结束集号，单集不带', () => {
+		const data = preview([
+			previewSeason('a', [
+				['e1', '第一话／第二话／第三话'],
+				['e2', '第四话'],
+			]),
+		]);
+		data.seasons[0]!.episodes[0]!.episodeNumberEnd = 3;
+		const selection = createSelection(data);
+		selection.seasons[0]!.episodes = { e1: true, e2: true };
+		expect(buildApplyInput(data, selection).seasons?.[0]?.episodes).toEqual([
+			{ episodeId: 'e1', title: '第一话／第二话／第三话', kind: 'main', episodeNumber: 1, episodeNumberEnd: 3 },
+			// 结束集号缺省即「单集」：服务端据此清掉该集可能残留的旧区间
+			{ episodeId: 'e2', title: '第四话', kind: 'main', episodeNumber: 2 },
+		]);
+	});
+
+	it('区间变化也算集数有变化', () => {
+		const data = preview([previewSeason('a', [['e1', '第一话']])]);
+		data.seasons[0]!.episodes[0]!.episodeNumberEnd = 3;
+		const single = snapshot({ seasons: [snapshotSeason({ episodeIds: ['e1'], episodeNumbers: { e1: 1 } })] });
+		expect(diffPreview(data, single).seasons[0]!.episodes.e1).toBe(false);
+		const ranged = snapshot({
+			seasons: [snapshotSeason({ episodeIds: ['e1'], episodeNumbers: { e1: 1 }, episodeNumberEnds: { e1: 3 } })],
+		});
+		expect(diffPreview(data, ranged).seasons[0]!.episodes.e1).toBe(true);
 	});
 
 	it('取消重排后不下发 order', () => {
@@ -458,14 +487,56 @@ describe('diffPreview', () => {
 		expect(diffPreview(data, synced).seasons[0]!.episodes).toEqual({ e1: true, e2: true });
 	});
 
-	it('未匹配的集不写类型，本地原值不变所以视为一致', () => {
+	it('对不上的集本地还留着旧集号时判为要清空', () => {
+		const data = preview([
+			previewSeason('a', [
+				['e1', '第一话'],
+				['e2', '拾遗', 'unmatched'],
+			]),
+		]);
+		data.seasons[0]!.episodes[1]!.officialSort = null;
+		const stale = snapshot({
+			seasons: [
+				snapshotSeason({
+					episodeIds: ['e1', 'e2'],
+					episodeTitles: { e1: '第一话', e2: '拾遗' },
+					episodeNumbers: { e1: 1, e2: 6 },
+				}),
+			],
+		});
+		expect(diffPreview(data, stale).seasons[0]!.episodes.e2).toBe(false);
+		const clean = snapshot({
+			seasons: [
+				snapshotSeason({
+					episodeIds: ['e1', 'e2'],
+					episodeTitles: { e1: '第一话', e2: '拾遗' },
+					episodeNumbers: { e1: 1 },
+				}),
+			],
+		});
+		expect(diffPreview(data, clean).seasons[0]!.episodes.e2).toBe(true);
+	});
+
+	it('未匹配的集不写类型，没有旧集号时本地原值不变所以视为一致', () => {
 		const data = preview([
 			previewSeason('a', [
 				['e1', '第一话'],
 				['e2', '第二话', 'unmatched'],
 			]),
 		]);
-		const diff = diffPreview(data, snapshot());
+		// e2 本地没有集号：同步只会清空（无变化），不写 kind，整行算一致
+		const diff = diffPreview(
+			data,
+			snapshot({
+				seasons: [
+					snapshotSeason({
+						episodeIds: ['e1', 'e2'],
+						episodeTitles: { e1: '第一话', e2: '第二话' },
+						episodeNumbers: { e1: 1 },
+					}),
+				],
+			}),
+		);
 		expect(diff.seasons[0]!.episodes.e2).toBe(true);
 	});
 
@@ -565,6 +636,8 @@ describe('buildCurrentSnapshot', () => {
 					images: [],
 					episodeKinds: { e2: 'main', e1: 'special' },
 					episodeNumbers: {},
+					// 合并区间同样要进快照：只看起始集号会把「1-3 变成 1」判成没变化
+					episodeNumberEnds: {},
 				},
 			],
 		});

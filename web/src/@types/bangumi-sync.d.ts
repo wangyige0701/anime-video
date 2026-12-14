@@ -80,6 +80,8 @@ export interface BangumiPreviewEpisode {
 	coveredCount: number;
 	/** 合并集覆盖的各集标题，按播出顺序；普通文件为空数组 */
 	coveredTitles: string[];
+	/** 合并集的结束集号；`null` 表示单集，或覆盖的官方集不连续 */
+	episodeNumberEnd: number | null;
 }
 
 /** 季资料：来自该季绑定的条目，与系列资料同构 */
@@ -196,8 +198,10 @@ export interface BangumiApplyInput {
 			title: string;
 			/** 缺省表示不改集类型；未匹配到官方剧集的集不带该字段 */
 			kind?: 'main' | 'special';
-			/** Bangumi 的 sort，可为 0 或小数；缺省表示不改 */
-			episodeNumber?: number;
+			/** Bangumi 的 sort，可为 0 或小数；`null` = 清空，缺省表示不改 */
+			episodeNumber?: number | null;
+			/** 合并集的结束集号；缺省表示单集，会清掉该集已有的区间 */
+			episodeNumberEnd?: number;
 		}>;
 	}>;
 }

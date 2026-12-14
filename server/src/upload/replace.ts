@@ -102,6 +102,8 @@ export async function replaceEpisodeWithFile(
 		title: await oldEpisode.title,
 		sort: await oldEpisode.sort,
 		episodeNumber: await oldEpisode.episodeNumber,
+		// 合并集的区间也要跟着搬：只搬起始集号会让「1-3」在换源后变成「1」
+		episodeNumberEnd: await oldEpisode.episodeNumberEnd,
 		kind: await oldEpisode.kind,
 		sourceId: await oldEpisode.sourceId,
 	};
@@ -368,12 +370,19 @@ export async function findEpisodeByPath(season: Season, target: string) {
  */
 async function restoreEpisodeProfile(
 	episode: Episode,
-	snapshot: { title: string; sort: number; episodeNumber?: number; kind: IEpisode['kind']; sourceId: string },
+	snapshot: {
+		title: string;
+		sort: number;
+		episodeNumber?: number;
+		episodeNumberEnd?: number;
+		kind: IEpisode['kind'];
+		sourceId: string;
+	},
 	sourceId: string,
 ) {
 	await episode.updateTitle(snapshot.title);
 	await episode.updateKind(snapshot.kind);
-	await episode.rewriteEpisodeNumber(snapshot.episodeNumber);
+	await episode.rewriteEpisodeNumber(snapshot.episodeNumber, snapshot.episodeNumberEnd);
 	await episode.updateSourceId(sourceId);
 	const season = episode.getSeason();
 	// 扫描把新集排在末尾；搬到旧位置才是「同一集的片源变了」，而不是「多了一集」

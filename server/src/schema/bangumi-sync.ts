@@ -84,8 +84,16 @@ const seasonApplyShape = {
 				title: z.string().trim().min(1).max(300),
 				// 缺省表示不改集类型；只有正片与特别篇两种
 				kind: z.enum(['main', 'special']).optional(),
-				/** Bangumi 的 sort，可为 0 或小数；缺省表示不改集数数字 */
-				episodeNumber: z.number().finite().min(0).optional(),
+				/**
+				 * Bangumi 的 sort，可为 0 或小数；缺省表示不改集数数字。
+				 * `null` 表示清空：对不上官方剧集的额外视频不该顶着「第 6 集」。
+				 */
+				episodeNumber: z.number().finite().min(0).nullable().optional(),
+				/**
+				 * 合并集的结束集号：与 `episodeNumber` 组成「第 1-3 集」。
+				 * 缺省表示单集（会清掉旧区间）；不大于起始集号时按单集处理。
+				 */
+				episodeNumberEnd: z.number().finite().min(0).optional(),
 			}),
 		)
 		.optional(),

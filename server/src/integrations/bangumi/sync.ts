@@ -21,7 +21,6 @@ import {
 import type { Series } from '~server/data/series';
 import type { Season, SeasonProfilePatch, SeasonSlotInput } from '~server/data/season';
 import type { Episode } from '~server/data/episode';
-import { insertEpisodeNumbers } from '~server/data/episode-number-order';
 import { seriesTypes } from '~shared/series-types';
 import { isWritableSeriesStatus } from '~shared/series-status';
 import { ApiError } from '~server/src/error';
@@ -112,6 +111,12 @@ export interface PreviewEpisode {
 	coveredCount: number;
 	/** 合并集覆盖的各集标题，按播出顺序；普通文件为空数组 */
 	coveredTitles: string[];
+	/**
+	 * 合并集的结束集号：与 `officialSort` 组成「第 1-3 集」这样的区间标签。
+	 *
+	 * `null` 表示单集，或者覆盖的官方集不连续——那时给区间会凭空多出没被装进去的集。
+	 */
+	episodeNumberEnd: number | null;
 }
 
 /**
@@ -241,7 +246,15 @@ export interface ApplyInput {
 		/** 该季图集（有序）；提供即覆盖，空数组表示解绑 */
 		images?: string[];
 		order?: string[];
-		episodes?: Array<{ episodeId: string; title: string; kind?: EpisodeKind; episodeNumber?: number }>;
+		episodes?: Array<{
+			episodeId: string;
+			title: string;
+			kind?: EpisodeKind;
+			/** `null` 表示清空集数数字（对不上的额外视频）；缺省表示不改 */
+			episodeNumber?: number | null;
+			/** 合并集的结束集号；缺省表示单集，会清掉该集已有的区间 */
+			episodeNumberEnd?: number;
+		}>;
 	}>;
 }
 
@@ -412,12 +425,22 @@ export function summarizeSeason(season: LocalSeasonInput, alias: string): LocalS
 }
 
 /**
- * 生成单季预览。
+ * 合并集覆盖到的结束集号。
  *
- * 顺序始终取自本地文件名。规则只在能确证时生效（见 `alignByRules`）；否则用 AI 的
- * 对应关系——特别篇归属与合并集都只可能来自 AI，由模型判断哪个文件对应哪条官方集。
- * 未匹配的文件保留在列表末尾并带原文件名标题，不会被静默丢弃。
+ * 只有覆盖的官方集是**连续整数**时才给区间：模型偶尔会把 1、2、4 塞进同一个文件，
+ * 这时写「1-4」会凭空多出一集没装进去的内容，宁可只显示起始集号。
+ * 起始集号取 `officialSort`（模型给的第一集），结束值必须严格大于它。
  */
+function mergedNumberEnd(covered: OfficialEpisode[], start: number): number | null {
+	if (covered.length < 2) {
+		return null;
+	}
+	const sorts = [...covered].map((episode) => episode.sort).sort((a, b) => a - b);
+	const contiguous = sorts.every((value, index) => index === 0 || value === sorts[index - 1]! + 1);
+	const end = sorts[sorts.length - 1]!;
+	return contiguous && end > start ? end : null;
+}
+
 /**
  * 生成单季预览。
  *
@@ -469,7 +492,8 @@ export function buildSeasonPreview(
 	const episodes: PreviewEpisode[] = ordered.map((fileName, index) => {
 		const episode = assignments.get(fileName);
 		const episodeId = byFileName.get(fileName);
-		const coveredTitles = (mergedMap?.get(fileName) ?? []).map((item) => item.title);
+		const covered = mergedMap?.get(fileName) ?? [];
+		const coveredTitles = covered.map((item) => item.title);
 		if (!episodeId) {
 			// 数据层的集列表与文件列表不一致属于内部错误，宁可中止也不写出错位的排序
 			throw new ApiError(Status.InternalServerError, `文件 ${fileName} 没有对应的集记录，请先刷新系列`);
@@ -485,6 +509,7 @@ export function buildSeasonPreview(
 				officialTitle: '',
 				coveredCount: 0,
 				coveredTitles: [],
+				episodeNumberEnd: null,
 			};
 		}
 		const merged = coveredTitles.length > 1;
@@ -500,31 +525,32 @@ export function buildSeasonPreview(
 			officialTitle: merged ? coveredTitles.join(' / ') : episode.title,
 			coveredCount: merged ? coveredTitles.length : 0,
 			coveredTitles: merged ? coveredTitles : [],
+			episodeNumberEnd: merged ? mergedNumberEnd(covered, episode.sort) : null,
 		};
 	});
-	const numberUpdates = new Map(
-		episodes
-			.filter((episode) => episode.officialSort !== null)
-			.map((episode) => [episode.episodeId, episode.officialSort!] as const),
-	);
-	const positionById = new Map(
-		insertEpisodeNumbers(
-			season.episodes.map((episode, index) => ({
-				id: episode.id,
-				sort: episode.sort ?? index + 1,
-				episodeNumber: episode.episodeNumber,
-			})),
-			numberUpdates,
-		).map((id, index) => [id, index] as const),
-	);
-	episodes.sort((a, b) => positionById.get(a.episodeId)! - positionById.get(b.episodeId)!);
+	/*
+	 * 有集号的靠前、没有任何匹配的靠后。
+	 *
+	 * 对上官方集的按官方集号升序——一个文件装了三集时用它覆盖的起始集号，
+	 * 与集号列显示的顺序一致；对不上的（NCOP、OVA、花絮、文件名带噪点的额外视频）
+	 * 排在正片之后，保持文件名顺序。
+	 *
+	 * 这里不按 `insertEpisodeNumbers()` 算位置：那套规则会把「本地原有的集号」
+	 * 一起排进来，对不上的文件如果之前被写过数字，就会插在正片中间。
+	 */
+	episodes.sort((a, b) => {
+		if (a.officialSort === null || b.officialSort === null) {
+			return Number(a.officialSort === null) - Number(b.officialSort === null);
+		}
+		return a.officialSort - b.officialSort;
+	});
 	episodes.forEach((episode, index) => {
 		episode.position = index + 1;
 	});
 
 	if (episodes.some((episode) => episode.kind === 'unmatched')) {
 		alignment = 'partial';
-		warnings.push('存在未对应到官方剧集的文件，已保留原排序和文件名，请手动确认');
+		warnings.push('存在未对应到官方剧集的文件，已排在正片之后并保留文件名，请手动确认');
 	}
 
 	// missing 按最终采用的对应关系重算：AI 生效时规则结论已作废，不能沿用它的 missing
@@ -1424,7 +1450,10 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 		}
 		if (item.episodes?.length) {
 			const episodeById = new Map<string, Episode>();
-			const numberUpdates = new Map<string, number>();
+			// 值为 `null` 表示清空该集集号；对不上的额外视频要能把旧数字清掉
+			const numberUpdates = new Map<string, number | null>();
+			// 合并集的结束集号：与起始集号一起写，缺省即「单集」，会清掉该集旧的区间
+			const endUpdates = new Map<string, number>();
 			for (const episode of await season.episodes) {
 				episodeById.set(await episode.id, episode);
 			}
@@ -1438,9 +1467,17 @@ export async function applyChangeSet(group: Series[], input: ApplyInput): Promis
 				if (!isUndefined(entry.episodeNumber)) {
 					numberUpdates.set(entry.episodeId, entry.episodeNumber);
 				}
+				if (
+					!isUndefined(entry.episodeNumber) &&
+					entry.episodeNumber !== null &&
+					!isUndefined(entry.episodeNumberEnd) &&
+					entry.episodeNumberEnd > entry.episodeNumber
+				) {
+					endUpdates.set(entry.episodeId, entry.episodeNumberEnd);
+				}
 			}
 			if (numberUpdates.size) {
-				await season.updateEpisodeNumbers(numberUpdates);
+				await season.updateEpisodeNumbers(numberUpdates, endUpdates);
 			}
 		}
 		if (item.order?.length) {

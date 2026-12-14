@@ -125,21 +125,22 @@
 						</template>
 						<el-tooltip
 							v-else-if="row.kind === 'episode' && editable"
-							content="编辑集数数字，清空则按排序显示"
+							content="编辑集数数字；清空后只显示季内序号，合并集的区间也会一并清掉"
 							:show-after="300"
 							:hide-after="0"
 							:enterable="false"
 						>
-							<button class="number-button" type="button" @click.stop="beginNumberEdit(row.episode)">
-								第 {{ row.episode.episodeNumber ?? row.episode.sort }} 集
+							<button
+								class="number-button"
+								:class="{ 'number-button--index': !row.episode.episodeNumber }"
+								type="button"
+								@click.stop="beginNumberEdit(row.episode)"
+							>
+								{{ rowNumberLabel(row) }}
 							</button>
 						</el-tooltip>
-						<span v-else
-							>第
-							{{
-								row.kind === 'slot' ? row.slot.number : (row.episode.episodeNumber ?? row.episode.sort)
-							}}
-							集</span
+						<span v-else :class="{ 'number-index': row.kind === 'episode' && !row.episode.episodeNumber }">
+							{{ rowNumberLabel(row) }}</span
 						>
 						<!--
 							空集占位：Bangumi 里存在、本地还没有文件的集。
@@ -281,6 +282,7 @@
 <script setup lang="ts">
 import { isUndefined } from '@wang-yige/utils';
 import { updateEpisodeNumber as saveEpisodeNumberRequest } from '@/api/episode';
+import { formatEpisodeRange } from '~shared/episode-number';
 import type { SeasonSlot } from '~types/videos';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
@@ -625,6 +627,23 @@ async function replaceEpisode(episode: Episode) {
 const rows = computed(() => buildSeasonRows(episodes.value, props.season.slots));
 const hasSlots = computed(() => props.season.slots.length > 0);
 
+/**
+ * 行首的集数标签。
+ *
+ * 有集号时显示「第 1 集」，合并集显示「第 1-3 集」——一个文件装了连续三集，
+ * 只写起始值会让下一行直接从「第 4 集」开始，看起来像漏了两集。
+ *
+ * 没有集号的集不拼「第 N 集」：那个 N 只是季内序号，不是官方集号，
+ * 写成「第 N 集」等于把索引冒充成事实。占位本身就是官方集号，照旧显示。
+ */
+function rowNumberLabel(row: SeasonRow) {
+	if (row.kind === 'slot') {
+		return `第 ${row.slot.number} 集`;
+	}
+	const range = formatEpisodeRange(row.episode.episodeNumber, row.episode.episodeNumberEnd);
+	return range ? `第 ${range} 集` : String(row.episode.sort).padStart(2, '0');
+}
+
 /** 标题里的「共 N 集」把占位也算上：它们同样是这一季应有的集，只是还没文件 */
 const totalCount = computed(() => rows.value.length);
 
@@ -795,7 +814,7 @@ async function saveEpisodeNumber(episode: Episode) {
 	const value = numberDraft.value.trim();
 	const number = value ? Number(value) : null;
 	if (number !== null && (!/^\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(number))) {
-		ElMessage.warning('集数数字需为 0 或正数，可填写小数；清空则使用排序位置');
+		ElMessage.warning('集数数字需为 0 或正数，可填写小数；清空后只显示季内序号');
 		return;
 	}
 	if (number === (episode.episodeNumber ?? null)) {
@@ -1102,6 +1121,18 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 
 	.number-button:hover {
 		text-decoration: underline;
+	}
+
+	/**
+	 * 没有集号时的标签退化成季内序号。
+	 *
+	 * 等宽数字让 09 与 10 宽度一致，右侧标题的起始位置不会随集数进位抖动；
+	 * 轻微降透明度是唯一的区分——它不是官方集号，但也不该看起来像被禁用。
+	 */
+	.number-button--index,
+	.number-index {
+		font-variant-numeric: tabular-nums;
+		opacity: 0.85;
 	}
 
 	.number-input {

@@ -13,6 +13,8 @@ export const STORAGE_TABLE = {
 	collect: 'collect_state',
 	/** 浏览历史；按 `viewedAt` 倒序展示 */
 	history: 'history_state',
+	/** Bangumi 检索偏好：系列页与季页各存一行，容量淘汰时保留 */
+	bangumiSearch: 'bangumi_search',
 } as const;
 
 const KEY_COLUMN = { name: 'key', type: 'string', primary: true } as const;
@@ -33,7 +35,7 @@ const KEY_COLUMN = { name: 'key', type: 'string', primary: true } as const;
  * `CREATE TABLE IF NOT EXISTS`。）
  */
 export const PLAYER_STORAGE_SCHEMA: StorageSchema = {
-	version: 2,
+	version: 3,
 	tables: [
 		{
 			name: STORAGE_TABLE.settings,
@@ -92,6 +94,23 @@ export const PLAYER_STORAGE_SCHEMA: StorageSchema = {
 				KEY_COLUMN,
 				{ name: 'seriesId', type: 'string', index: true },
 				{ name: 'viewedAt', type: 'number' },
+			],
+		},
+		{
+			// 主键是 `kind:id`：系列页与季页各一行，同系列下的季不能用系列那一行，
+			// 否则在季页改页数会把系列页的检索习惯一起改掉。
+			// 季级没有成员关键词（检索接口不接受），该列固定空数组。
+			name: STORAGE_TABLE.bangumiSearch,
+			persistent: true,
+			flushDelay: 100,
+			columns: [
+				KEY_COLUMN,
+				{ name: 'kind', type: 'string' },
+				{ name: 'scopeId', type: 'string', index: true },
+				{ name: 'searchPages', type: 'number' },
+				{ name: 'memberKeywords', type: 'json' },
+				{ name: 'customKeywords', type: 'json' },
+				{ name: 'matchHint', type: 'string' },
 			],
 		},
 	],

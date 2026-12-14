@@ -149,14 +149,22 @@ const isSeries = computed(() => props.scope.kind === 'series');
  *
  * 季标题（「第一季」「第二季」）单独搜没意义，但和系列名一起能命中独立条目的续作/OVA；
  * 合并成员的标题则覆盖「续作换了名字」的情况。去重、去空后交给浮层逐个勾选。
+ *
+ * 季级固定为空：季级检索接口不接受成员关键词，而且候选里只有这一季自己的标题
+ * （与主检索词相同），勾了也不会生效——不显示比「显示了但没用」好。
  */
-const keywordOptions = computed(() => [
-	...new Set(
-		[...props.mergedTitles, ...props.scope.snapshot.seasons.map((season) => season.title)]
-			.map((value) => value.trim())
-			.filter(Boolean),
-	),
-]);
+const keywordOptions = computed(() => {
+	if (!isSeries.value) {
+		return [];
+	}
+	return [
+		...new Set(
+			[...props.mergedTitles, ...props.scope.snapshot.seasons.map((season) => season.title)]
+				.map((value) => value.trim())
+				.filter(Boolean),
+		),
+	];
+});
 
 const {
 	status,

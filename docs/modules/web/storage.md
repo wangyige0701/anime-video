@@ -16,7 +16,7 @@
 ```text
 web/src/storage/
 ├── index.ts          # 数据库入口、引擎选择与回退
-├── schema.ts         # 表结构定义（settings/series/season/episode）
+├── schema.ts         # 表结构定义（settings/series/season/episode/collect/history/bangumi_search）
 ├── schema-parser.ts  # 校验、主键/索引解析、SQLite DDL 生成
 ├── engine.ts         # StorageEngine 抽象类
 ├── database.ts       # StorageDatabase + StorageTable（缓存与合并写入）
@@ -29,12 +29,19 @@ web/src/storage/
 
 ## 表结构
 
-| 表              | 主键                          | 字段                                               | 说明                     |
-| --------------- | ----------------------------- | -------------------------------------------------- | ------------------------ |
-| `settings`      | 设置键                        | `value`                                            | persistent，容量淘汰不删 |
-| `series_state`  | `seriesId`                    | `seriesId`、`lastSeasonId`、`lastEpisodeId`        | 详情页恢复位置           |
-| `season_state`  | `seriesId:seasonId`           | `seriesId`、`seasonId`、`subtitleTrack`            | 季级字幕选择             |
-| `episode_state` | `seriesId:seasonId:episodeId` | `seriesId`、`seasonId`、`episodeId`、`currentTime` | 集进度                   |
+| 表               | 主键                          | 字段                                                               | 说明                                  |
+| ---------------- | ----------------------------- | ------------------------------------------------------------------ | ------------------------------------- |
+| `settings`       | 设置键                        | `value`                                                            | persistent，容量淘汰不删              |
+| `series_state`   | `seriesId`                    | `seriesId`、`lastSeasonId`、`lastEpisodeId`                        | 详情页恢复位置                        |
+| `season_state`   | `seriesId:seasonId`           | `seriesId`、`seasonId`、`subtitleTrack`                            | 季级字幕选择                          |
+| `episode_state`  | `seriesId:seasonId:episodeId` | `seriesId`、`seasonId`、`episodeId`、`currentTime`                 | 集进度                                |
+| `collect_state`  | `seriesId`                    | `seriesId`、`position`                                             | persistent，收藏顺序                  |
+| `history_state`  | `seriesId`                    | `seriesId`、`viewedAt`                                             | 最近一次浏览                          |
+| `bangumi_search` | `kind:id`                     | `kind`、`scopeId`、`searchPages`、`memberKeywords`、`customKeywords`、`matchHint` | persistent，Bangumi 检索偏好 |
+
+## 表结构
+
+`bangumi_search` 存 Bangumi 同步面板的检索参数，主键是 `kind:id`（`series:<id>` / `season:<id>`）：**系列页与季页各一行**，同一个系列下的季不会读写系列那一行。季级的 `memberKeywords` 固定空数组（季级检索接口不接受该参数）。表标记 `persistent`，容量淘汰时保留。
 
 引擎自动维护 `updatedAt`（写入时间），只用于 localStorage 容量淘汰，不是过期时间。
 
@@ -67,7 +74,7 @@ localStorage 有同源配额限制，因此只有该引擎做容量管理：
 
 - 不设置任何过期时间；
 - 每次写入后统计所有受管表键的字符数，超过 `maxChars`（默认 400 万字符）时按最久未更新淘汰；
-- `persistent: true` 的 settings 表永不淘汰；
+- `persistent: true` 的表（`settings`、`collect_state`、`bangumi_search`）永不淘汰；
 - 写入触发配额异常时先淘汰其它表的旧行再重试一次，仍失败则交给表门面重试；
 - 淘汰后按 85% 目标水位，避免在阈值附近反复触发。
 

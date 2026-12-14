@@ -164,7 +164,7 @@
 - 桌面过滤栏是 `position: fixed` 的**悬浮条**：以整个屏幕为基准，但四周留白——横向用 `$main-padding`（左对齐侧边栏/顶栏、右对齐内容列右沿，1380px @1440），离底 `--filter-float-gap`（12px），四角 12px 圆角 + 描边 + 柔投影，看起来是一块浮起来的控制面板而不是贴着屏幕边的横条。**不要让它贴满屏幕**（用户否过）。也不能改用负 margin 去铺：`.el-scrollbar__wrap` 有 `padding-left` 且 `overflow: auto`，超出部分会被裁掉（实测左侧一截控件被切在半路），只有脱离文档流的 `fixed` 能跨出这一层。固定定位不占文档流，因此 `.list` 用 `padding-bottom: calc(var(--filter-sheet-h, 76px) + var(--filter-float-gap, 12px) + 16px)` 补位。窄屏回到文档流的 `sticky`（`bottom` 让开标签栏）、圆角收一档、贴边内缩。
 - 过滤栏的 `z-index` 必须高于卡片内部的所有层级（`.link` 10、`.drop-target::after` 30、`.merge-badge` 40，当前 100）：`.series-card` 没有自己的层叠上下文，这些子元素的层级会直接与外层比较，过滤栏给太小就会被滚到底部的卡片盖住。同时不能高过拖拽浮层（2600）与 `el-popover`，否则浮层和成员面板会被压到下面。
 
-状态写入 `localStorage`（键见 `config/constants.ts` 的 `INDEX_FILTER_STORAGE_KEY`），刷新页面后保持上次选择；读取时对过滤方式、排序方式、数组与时间范围逐项校验，脏数据回退到默认值。规则细节、状态流与已知限制见 `docs/modules/web/index-filter.md`。
+状态写入 `settings` 表（键见 `config/constants.ts` 的 `INDEX_FILTER_STORAGE_KEY`），刷新页面后保持上次选择；读取时对过滤方式、排序方式、数组与时间范围逐项校验，脏数据回退到默认值。规则细节、状态流与已知限制见 `docs/modules/web/index-filter.md`。
 
 ## 首页系列合并
 
@@ -250,12 +250,12 @@
 
 剧集确认行的单个勾选框同时涵盖标题、类型和集数数字；预览必须分字段显示变化原因。旧集没有独立集数数字时，即使标题相同也可勾选以补写官方集号，不能把这一行标成“替换原标题”。
 
-匹配步骤的条目多选框**直接展示全部已选标签**（不折叠成「+N」），选中项多了就让控件换行，方便逐个核对与移除；输入只用于筛选候选，选中后清空输入（`reserve-keyword=false`）。每个系列的检索页数、成员关键词、自定义关键词与匹配说明保存在浏览器 `localStorage`（`utils/bangumiSearchPreferences.ts`，见「本地存储与数据表」的例外清单），再次打开同系列时恢复；本地存储失效时使用默认值，不影响同步请求。
+匹配步骤的条目多选框**直接展示全部已选标签**（不折叠成「+N」），选中项多了就让控件换行，方便逐个核对与移除；输入只用于筛选候选，选中后清空输入（`reserve-keyword=false`）。检索参数（页数、成员关键词、自定义关键词、匹配说明）存在 `bangumi_search` 表（`utils/bangumiSearchPreferences.ts`，主键 `series:<id>` / `season:<id>`），**系列页与季页各存一行**：在季页改页数不会改掉系列页的习惯，不再按「季归属系列」共享。表是异步读的，`useBangumiSync` 先渲染默认值、读到后再回填，回填那一轮不触发保存（`applyingPreferences`），否则默认值会把上次的条件冲掉；读取期间用户已改过输入时以用户输入为准并补存一次。季级没有成员关键词：检索接口不接受，读写都归一成空数组，`keywordOptions` 也为空。表不可用时使用默认值，不影响同步请求。
 
 `components/detail/BangumiSync.vue`（系列页）与 `SeasonBangumiSync.vue`（季页）只是标题行右侧的入口（打开对话框 + 处理结果），对话框内容拆在 `components/detail/bangumi-sync/`：`SyncDialog.vue`（步骤条、三步面板与页脚）、`MatchStep.vue`、`ProfileStep.vue`、`PreviewStep.vue`、`SyncHint.vue`、`SearchScope.vue`、`ImagePicker.vue`（图片选择），流程与派生状态在 `useBangumiSync.ts`。**流程只写一份**：`useBangumiSync()` 接一个 `BangumiSyncScope { kind, key, seriesId, seriesPath, snapshot, match, preview, apply, downloadImages }`，`scopes.ts` 的 `createSeriesScope()` / `createSeasonScope()` 负责接线（季级预览由 `utils/seasonBangumiSync.ts` 适配成一季的系列形状，提交时再拆成平铺的一项），面板按 `scope.kind` 收敛文案与「系列信息」分组。**同步只面向电脑端**：入口用 `useEditable()` 判定，手机上不渲染，面板也不做窄屏适配。服务端对接 `POST /data/series/:id/bangumi/*` 与 `POST /data/season/:seasonId/bangumi/*` 两组三段接口，接口与推断规则见 `docs/modules/server/bangumi-sync.md`，面板自身的流程、差异规则与布局约束见 `docs/modules/web/bangumi-sync.md`，变更记录见 `docs/changes/web/2026-11-27-bangumi-sync-ui.md`。
 
 - **打开对话框不检索**：面板先显示说明（这次会检索哪些季、含哪些合并系列），点「开始同步」才发 `match`。`match` 会请求 Bangumi 并可能调用模型，点开就发不可接受；`describeSyncFooter()` 的 `started: false` 分支只给「取消 / 开始同步」。
-- **搜索范围是每次匹配的参数**：`SearchScope.vue` 提供一行 12px 的小字入口「搜索范围 N 页」，点开浮层选 1–5 页（默认 1，边界在 `shared/bangumi-search.ts`，`defineModel` 的默认值也用该文件的 `DEFAULT_BANGUMI_SEARCH_PAGES`，不要自己写 1），值存在 `useBangumiSync` 的 `searchPages` 里随 `match` 发出，重新匹配沿用当前值。不要放进设置页：候选规模取决于名字的同名作品数量，逐次选择才有意义。浮层文案必须写「每个关键词最多 N 条」——候选池是关键词数 × 每关键词条数，写成「最多 N 条候选」会被读成总数。**只做弹出层**：说明页在步骤条下方右对齐，匹配页通过 `SyncHint` 的 `#extra` 插槽与「补充说明」同一行；无论补充说明是否展开都不能常驻占位（会挤压输入框或结果区）。触发器固定在行末、「收起」放在输入框下方，保证展开前后位置不位移。选中即写值并收起，Esc 与点击外部都要能关。**成员关键词逐个勾选**：浮层列出 `member-titles` 的每一项，不选就只搜主系列（标题 + 目录名）；不要做成「全加/全不加」的开关——成员之间差别很大，有的只是同名前缀、勾了纯浪费，有的确实是另一部作品。
+- **搜索范围是每次匹配的参数**：`SearchScope.vue` 提供一行 12px 的小字入口「搜索范围 N 页」，点开浮层选 1–5 页（默认 1，边界在 `shared/bangumi-search.ts`，`defineModel` 的默认值也用该文件的 `DEFAULT_BANGUMI_SEARCH_PAGES`，不要自己写 1），值存在 `useBangumiSync` 的 `searchPages` 里随 `match` 发出，重新匹配沿用当前值。不要放进设置页：候选规模取决于名字的同名作品数量，逐次选择才有意义。浮层文案必须写「每个关键词最多 N 条」——候选池是关键词数 × 每关键词条数，写成「最多 N 条候选」会被读成总数。**只做弹出层**：说明页在步骤条下方右对齐，匹配页通过 `SyncHint` 的 `#extra` 插槽与「补充说明」同一行；无论补充说明是否展开都不能常驻占位（会挤压输入框或结果区）。触发器固定在行末、「收起」放在输入框下方，保证展开前后位置不位移。选中即写值并收起，Esc 与点击外部都要能关。**成员关键词逐个勾选**：浮层列出 `member-titles` 的每一项，不选就只搜主系列（标题 + 目录名）；不要做成「全加/全不加」的开关——成员之间差别很大，有的只是同名前缀、勾了纯浪费，有的确实是另一部作品。**季级不渲染这个分组**：`keywordOptions` 为空，季级接口没有成员关键词参数，候选也只有这一季自己的标题，显示了只会让人以为勾了有用。
 - **服务端通知统一走一条 SSE**：`@/event/bus` 的 `subscribe(name, handler)` 复用同一个 `EventSource`（`/data/events`），最后一个订阅者离开自动关闭；系统信息与匹配进度都在这一条上，不要各自 new 一条。事件名只能用 `shared/events.ts` 里的常量。
 - **匹配进度靠事件**：`useBangumiSync` 在请求开始前订阅 `bangumi.match.progress`、按 `seriesId` 过滤，文案由纯函数 `describeSearchProgress()` 生成后传给 `MatchStep` 的 `.progress`，`finally` 里退订并清空。`rows` 是去重前的原始条数，文案写「已取回」而不是「候选」；进度只是增强信息，不能影响匹配主流程。
 - 对话框分三步：第 1 步确认「本地季 → Bangumi 条目」的对应（AI 已给出建议，可改可清空），第 2 步确认系列标题与封面、逐季资料与「是否独立成卡」，第 3 步确认集标题、集类型与整体重排。`apply` 只在第 3 步点确认后调用一次。**系列标题、主季与季资料只在第 2 步出现，季标题与集标题只在第 3 步出现**——同一个字段两屏都能改，用户无法判断哪一处是最终提交值。第 2 步每个系列 tab 的「系列标题」是该系列自身的字段（初值 = 当前标题，只有改过才进 `apply`）；标题不从条目标题自动推断，候选只是「用条目名」快捷填入，改坏了要有「恢复原标题」退路。同一屏还有「主季」单选：候选只列该系列在本次预览涉及的季，初值 = 当前主季，未手动改选时保留当前主季（即使不在本次候选里），仅此前没有主季时落到第一季——**此前没有主季的唯一季因此默认选中**（新系列同步完就把它设为主季）；`el-radio-group` 的间距要加在它自己身上（外层 `gap` 只推整体），只有一季时禁用但保留选中态。
@@ -384,14 +384,15 @@
 
 ### 本地存储与数据表
 
-浏览器本地数据统一从 `@/storage` 读写，不要在业务代码里直接访问 `localStorage`。目前只有两处例外，且都**只允许在自己的模块里**读写：
+浏览器本地数据统一从 `@/storage` 读写，不要在业务代码里直接访问 `localStorage`。`localStorage` 只是存储层的**兜底引擎**：IndexedDB 不支持或打开失败时由 `engines/local-storage.ts` 接管，业务代码不感知，也不直接读写它的键。
 
-- `utils/themeStorage.ts`：主题首帧要同步读取，异步存储会让页面先闪一下默认配色。
-- `utils/bangumiSearchPreferences.ts`：同步面板在 `setup()` 里就要拿四个检索参数（页数、成员关键词、自定义关键词、匹配说明）的初值，异步存储只能等挂载后回填——那会先把默认值渲染出来，紧接着的 `watch` 又把默认值写回去，用户的检索习惯反而被清掉。键按系列隔离（`anime-video:bangumi-search:<seriesId>`），读写都包了 try/catch，隐私模式下退化成默认值。
+唯一的同步读取例外：
+
+- `utils/themeStorage.ts`：主题首帧要同步读取，异步存储会让页面先闪一下默认配色；只允许在该模块内读写，键也由它自己维护。
 
 新增例外必须同时改这一条，只写代码不写例外就会和这里的规则打架。
 
-- `storage/schema.ts` 定义表结构（settings / series_state / season_state / episode_state），`storage/schema-parser.ts` 校验主键、索引并生成 SQLite DDL；字段变更先改 schema。
+- `storage/schema.ts` 定义表结构（settings / series_state / season_state / episode_state / collect_state / history_state / bangumi_search），`storage/schema-parser.ts` 校验主键、索引并生成 SQLite DDL；字段变更先改 schema。检索偏好单独一张 `bangumi_search`：主键是 `kind:id`，系列页与季页各一行，`persistent` 不参与淘汰。
 - 引擎实现集中在 `storage/engines/`：`NativeSqliteStorageEngine` 在壳内（存在 `window.__APP_NATIVE__`）优先使用，`IndexedDbStorageEngine` 是浏览器的默认方案，`LocalStorageStorageEngine` 是 IndexedDB 不支持或打开失败时的兜底。引擎都继承 `storage/engine.ts` 的 `StorageEngine` 抽象类。
 - `StorageDatabase` 按 schema 创建表门面；`StorageTable` 负责内存缓存与 `flushDelay` 合并写入，`set` / `setMany` / `delete` 返回是否成功，不向调用方抛异常。
 - localStorage 引擎不设置过期时间：写入后按所有受管键的字符数判断容量，超过预算时按 `updatedAt` 淘汰最久行；settings 表标记 `persistent`，永不参与淘汰。

@@ -7,9 +7,14 @@ import type {
 } from '@/@types/bangumi-sync';
 import type { BangumiCurrentSnapshot, BangumiPreviewDiff, BangumiSelection } from '@/utils/bangumiSync';
 import type { ImagePick } from '@/utils/bangumiImagePick';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useVueStatusRef } from 'status-ref/vue';
-import { readBangumiSearchPreferences, saveBangumiSearchPreferences } from '@/utils/bangumiSearchPreferences';
+import {
+	readBangumiSearchPreferences,
+	saveBangumiSearchPreferences,
+	type BangumiSearchScope,
+} from '@/utils/bangumiSearchPreferences';
+import { DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
 import { getSeriesStatusName } from '~shared/series-status';
 import { getSeriesTypeName } from '~shared/series-types';
 import { EVENT_NAMES } from '~shared/events';
@@ -186,7 +191,13 @@ function compactHint(value: string) {
  * 对话框每次都重新挂载，所以这里不需要重置逻辑：状态随应用销毁一起释放。
  */
 export function useBangumiSync(props: BangumiSyncInput) {
-	const savedSearch = readBangumiSearchPreferences(props.scope.seriesId);
+	/**
+	 * 检索偏好的存储范围：系列页与季页各一行。
+	 *
+	 * `key` 已经是「系列 id / 季 id」，与进度事件同源，不再按「季归属系列」去共享：
+	 * 在季页改页数不该顺手改掉系列页的习惯。
+	 */
+	const searchScope: BangumiSearchScope = { kind: props.scope.kind, id: props.scope.key };
 	/**
 	 * `matching` / `previewing` / `applying` 是三步请求的在途标记；
 	 * `started` 是「已手动开始」：打开面板只是说明，检索要用户再确认一次。
@@ -207,7 +218,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 一句说明只对其中一步有意义。共用会让第一步的说明在生成预览时被当成对齐依据，
 	 * 白白为每一季多调一次模型。
 	 */
-	const matchHint = ref(savedSearch.matchHint);
+	const matchHint = ref('');
 	const alignHint = ref('');
 	/**
 	 * 本次检索每个关键词翻几页。
@@ -215,29 +226,68 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 不写进全局设置：候选规模取决于这个名字有多少同名作品，逐次选择更合适。
 	 * 重新匹配用的就是当前值，改完直接点页脚按钮即可。
 	 */
-	const searchPages = ref(savedSearch.searchPages);
+	const searchPages = ref(DEFAULT_BANGUMI_SEARCH_PAGES);
 	/**
 	 * 额外纳入搜索的候选标题（合并成员 / 本地季标题，多选）。
 	 *
+	 * 只对系列级有效：季级检索接口没有这个参数，存储层读到也会归一成空数组。
 	 * 默认空：名字多数时候与主系列重复，多搜一个就是多一份请求与候选 token。
 	 * 但续作换名、OVA 是独立条目时不搜就搜不到，所以只能逐个勾选。
 	 */
-	const memberKeywords = ref<string[]>(savedSearch.memberKeywords);
+	const memberKeywords = ref<string[]>([]);
 	/**
 	 * 用户自己输入的关键词（可多个）。
 	 *
 	 * 与勾选候选标题互补：正片与剧场版标题完全不一致时，勾哪个季标题都没用，
 	 * 只能手输剧场版的名字；每个关键词都会独立检索一轮后再合并候选池。
 	 */
-	const customKeywords = ref<string[]>(savedSearch.customKeywords);
-	// 用户编辑检索条件就保存，下一次打开同系列的对话框直接恢复；不参与服务端设置。
-	watch([searchPages, memberKeywords, customKeywords, matchHint], () => {
-		saveBangumiSearchPreferences(props.scope.seriesId, {
+	const customKeywords = ref<string[]>([]);
+	/** 本地偏好是异步读的：读到之前不写回，否则默认值会把上次保存的条件冲掉 */
+	let preferencesReady = false;
+	/** 读取完成前用户已经改过输入：以用户输入为准，不用本地值覆盖 */
+	let preferencesTouched = false;
+	/** 正在把本地值灌进 ref：这一轮 watch 不是用户编辑 */
+	let applyingPreferences = false;
+
+	function persistSearchPreferences() {
+		void saveBangumiSearchPreferences(searchScope, {
 			searchPages: searchPages.value,
 			memberKeywords: memberKeywords.value,
 			customKeywords: customKeywords.value,
 			matchHint: matchHint.value,
 		});
+	}
+
+	// 用户编辑检索条件就保存，下一次打开同一范围的对话框直接恢复；不参与服务端设置。
+	watch([searchPages, memberKeywords, customKeywords, matchHint], () => {
+		if (applyingPreferences) {
+			return;
+		}
+		preferencesTouched = true;
+		if (!preferencesReady) {
+			return;
+		}
+		persistSearchPreferences();
+	});
+
+	// IndexedDB 只能异步读：先给默认值，读到后再回填。回填引起的那一轮 watch
+	// 用 `applyingPreferences` 挡掉，避免刚读出来的值又被当成用户编辑写回去。
+	void readBangumiSearchPreferences(searchScope).then((saved) => {
+		if (!preferencesTouched) {
+			applyingPreferences = true;
+			matchHint.value = saved.matchHint;
+			searchPages.value = saved.searchPages;
+			memberKeywords.value = saved.memberKeywords;
+			customKeywords.value = saved.customKeywords;
+			void nextTick(() => {
+				applyingPreferences = false;
+			});
+		}
+		preferencesReady = true;
+		// 读取期间用户已经改过：那时不能保存（会覆盖读到的值），现在补一次
+		if (preferencesTouched) {
+			persistSearchPreferences();
+		}
 	});
 	/** 匹配中的检索进度；由 `bangumi.match.progress` 事件推来，请求结束清空 */
 	const progress = ref<BangumiSearchProgress | null>(null);

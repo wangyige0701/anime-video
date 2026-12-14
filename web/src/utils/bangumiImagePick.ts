@@ -18,6 +18,7 @@ import type {
 } from '@/@types/bangumi-sync';
 import type { BangumiCurrentSnapshot } from '@/utils/bangumiSync';
 import { getImageUrl } from '~shared/server-route-config';
+import { BANGUMI_IMAGE_SUBJECTS_MAX } from '~shared/bangumi-images';
 import { IMAGE_REFERENCE_PREFIX } from '~shared/library-dirs';
 
 /**
@@ -274,9 +275,9 @@ export function collectDownloadGroups(
 	return [...groups.values()];
 }
 
-/** 图片下载接口每次最多接收 10 个条目；按组拆请求并保留原顺序。 */
+/** 图片下载接口单次接受的上限在 `shared/bangumi-images.ts`；按组拆请求并保留原顺序。 */
 export function splitDownloadGroups(groups: readonly DownloadGroup[]): DownloadGroup[] {
-	const limit = 10;
+	const limit = BANGUMI_IMAGE_SUBJECTS_MAX;
 	const batches: DownloadGroup[] = [];
 	for (const group of groups) {
 		for (let index = 0; index < group.subjectIds.length; index += limit) {

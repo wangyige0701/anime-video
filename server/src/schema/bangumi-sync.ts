@@ -3,6 +3,7 @@ import { HINT_MAX_LENGTH } from '~shared/bangumi-hint';
 import {
 	BANGUMI_CUSTOM_KEYWORDS_MAX,
 	BANGUMI_KEYWORD_MAX_LENGTH,
+	BANGUMI_MEMBER_KEYWORDS_MAX,
 	BANGUMI_SEARCH_PAGES_MAX,
 	BANGUMI_SEARCH_PAGES_MIN,
 } from '~shared/bangumi-search';
@@ -97,7 +98,10 @@ export const bangumiMatchSchema = z
 		// 额外纳入搜索的合并成员标题：按成员逐个勾选，服务端会与真实成员标题求交集。
 		// 条数上限只是挡住异常大的数组——真实成员数远小于它，设得太紧会让「合并了很多季」
 		// 的正常系列在勾选后直接 400
-		memberKeywords: z.array(z.string().trim().min(1).max(HINT_MAX_LENGTH)).max(50).optional(),
+		memberKeywords: z
+			.array(z.string().trim().min(1).max(HINT_MAX_LENGTH))
+			.max(BANGUMI_MEMBER_KEYWORDS_MAX)
+			.optional(),
 		// 用户自己输入的关键词：每个都会独立检索一轮，条数与长度都有上限
 		customKeywords: z
 			.array(z.string().trim().min(1).max(BANGUMI_KEYWORD_MAX_LENGTH))

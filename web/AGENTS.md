@@ -244,13 +244,13 @@
 
 ## 详情页 Bangumi 同步
 
-图片下载接口每次最多接收 10 个 `subjectIds`；确认同步时先按系列和规格分组，再由 `splitDownloadGroups()` 把每组拆为不超过 10 个条目的请求，所有批次的下载映射汇总后才写入资料。
+图片下载接口每次最多接收 `BANGUMI_IMAGE_SUBJECTS_MAX`（`shared/bangumi-images.ts`，前端与 `schema/images.ts` 共用这一份）个 `subjectIds`；确认同步时先按系列和规格分组，再由 `splitDownloadGroups()` 把每组拆为不超过该上限的请求，所有批次的下载映射汇总后才写入资料。
 
 `ImagePicker.vue` 的 Bangumi 图池按尺寸切换，每次只展示当前尺寸在所属条目中的图片；批量按钮显示当前规格“已选/可选”，未全选时补选、全选时取消。图池与已选区各自使用 `el-scrollbar`，弹窗自身不滚动，页脚确认与取消按钮保持可见。
 
 剧集确认行的单个勾选框同时涵盖标题、类型和集数数字；预览必须分字段显示变化原因。旧集没有独立集数数字时，即使标题相同也可勾选以补写官方集号，不能把这一行标成“替换原标题”。
 
-匹配步骤的条目多选框压缩已选标签，输入只用于筛选候选。每个系列的检索页数、成员关键词、自定义关键词与匹配说明保存在浏览器 `localStorage`，再次打开同系列时恢复；本地存储失效时使用默认值，不影响同步请求。
+匹配步骤的条目多选框**直接展示全部已选标签**（不折叠成「+N」），选中项多了就让控件换行，方便逐个核对与移除；输入只用于筛选候选，选中后清空输入（`reserve-keyword=false`）。每个系列的检索页数、成员关键词、自定义关键词与匹配说明保存在浏览器 `localStorage`（`utils/bangumiSearchPreferences.ts`，见「本地存储与数据表」的例外清单），再次打开同系列时恢复；本地存储失效时使用默认值，不影响同步请求。
 
 `components/detail/BangumiSync.vue`（系列页）与 `SeasonBangumiSync.vue`（季页）只是标题行右侧的入口（打开对话框 + 处理结果），对话框内容拆在 `components/detail/bangumi-sync/`：`SyncDialog.vue`（步骤条、三步面板与页脚）、`MatchStep.vue`、`ProfileStep.vue`、`PreviewStep.vue`、`SyncHint.vue`、`SearchScope.vue`、`ImagePicker.vue`（图片选择），流程与派生状态在 `useBangumiSync.ts`。**流程只写一份**：`useBangumiSync()` 接一个 `BangumiSyncScope { kind, key, seriesId, seriesPath, snapshot, match, preview, apply, downloadImages }`，`scopes.ts` 的 `createSeriesScope()` / `createSeasonScope()` 负责接线（季级预览由 `utils/seasonBangumiSync.ts` 适配成一季的系列形状，提交时再拆成平铺的一项），面板按 `scope.kind` 收敛文案与「系列信息」分组。**同步只面向电脑端**：入口用 `useEditable()` 判定，手机上不渲染，面板也不做窄屏适配。服务端对接 `POST /data/series/:id/bangumi/*` 与 `POST /data/season/:seasonId/bangumi/*` 两组三段接口，接口与推断规则见 `docs/modules/server/bangumi-sync.md`，面板自身的流程、差异规则与布局约束见 `docs/modules/web/bangumi-sync.md`，变更记录见 `docs/changes/web/2026-11-27-bangumi-sync-ui.md`。
 
@@ -297,7 +297,7 @@
 
 - 分组菜单由 `setting.vue` 的 `groups` 定义：**「通用」放本机偏好（外观、播放器），「外部服务」放需要凭据的第三方接口**；新增分组往 `groups` 加一项即可，模板不变。窄屏（≤760px）菜单变横向标签行。
 - 分组内容拆到 `components/setting/`：`SettingSection`（面板外壳 + 说明 + 生效值摘要 + 操作条）、`SettingField`（字段行）、`SettingAdvanced`（进阶参数折叠）、`AppearanceCard`、`PlayerSettingsCard`、`AiSettingsCard`、`BangumiSettingsCard`、`DownloadSettingsCard`、`DownloadEngineCard`、`TrashSettingsCard`，探测文案规则在 `useProbe.ts`。页面只负责布局与路由，不要把表单写回页面模板。
-- **回收站只删不恢复**（`TrashSettingsCard`）：列出各库根 `.trash/episodes` 的文件，支持逐行勾选（组头 indeterminate 全选）后批量删、行内单个删、按根清空、全部清空；删除走 `DELETE /data/library/trash?root=&names=`（**参数走查询串**，`DELETE` 的 body 服务端默认不解析）。不做「恢复」——把旧片源搬回季目录会让集 id 再变一次、播放进度又要重映射一次；换源提示里的「旧文件已移入回收目录」指向这个页面，别让用户去资源管理器翻隐藏目录。
+- **回收站只删不恢复**（`TrashSettingsCard`）：列出各库根 `.trash/episodes` 的文件，支持逐行勾选（组头 indeterminate 全选）后批量删、行内单个删、按根清空、全部清空；删除走 `DELETE /data/library/trash?root=&names=`（**参数走查询串**，`DELETE` 的 body 服务端默认不解析）。`names` 缺省 = 清空该根，**显式空数组 = 一个都不删**；`api/library.ts` 的 `deleteLibraryTrash()` 对空数组直接返回 `{ deleted: 0, freed: 0 }` 不发请求——空数组编码进查询串就是「缺省」，会让「勾选被筛空」变成一次整根清空。不做「恢复」——把旧片源搬回季目录会让集 id 再变一次、播放进度又要重映射一次；换源提示里的「旧文件已移入回收目录」指向这个页面，别让用户去资源管理器翻隐藏目录。
 - **设置页的文字按钮必须加 `el-button--panel`**：全局 `button.scss` 只给这个变体做了深色 hover，不套就走 Element 默认的 `--el-fill-color-light`（悬停变白砖）与 danger 实心块（橙红在紫色主题里很跳）。行内删除这类常驻按钮用 `opacity` 弱化，不要用 `display: none` / `opacity: 0` 藏起来——用户会以为没有单删入口。
 - **换源后必须清缓存再取系列**：`Series.getSeriesDetail()` 命中缓存时直接返回**换源前**的对象（季/集 id 全是旧的），`handleReplaced` 里必须用 `useVideoStore().refreshSeries(seriesId)`；季详情页除了重取本季，也要先 `refreshSeries` 再从中取季，否则系列页头与季列表停在换源前。
 - **左基线统一**：标题、说明、摘要、字段标签都从面板内边距起排。面板头部不放图标块——图标会把标题整体右移，与下面的字段列形成两条竖线。`SettingField` 的标签列固定 116px，说明文字落在控件下方而不是标签列里。
@@ -384,7 +384,12 @@
 
 ### 本地存储与数据表
 
-浏览器本地数据统一从 `@/storage` 读写，不要在业务代码里直接访问 `localStorage`（主题首帧同步读取是唯一例外，继续使用 `utils/themeStorage.ts`）。
+浏览器本地数据统一从 `@/storage` 读写，不要在业务代码里直接访问 `localStorage`。目前只有两处例外，且都**只允许在自己的模块里**读写：
+
+- `utils/themeStorage.ts`：主题首帧要同步读取，异步存储会让页面先闪一下默认配色。
+- `utils/bangumiSearchPreferences.ts`：同步面板在 `setup()` 里就要拿四个检索参数（页数、成员关键词、自定义关键词、匹配说明）的初值，异步存储只能等挂载后回填——那会先把默认值渲染出来，紧接着的 `watch` 又把默认值写回去，用户的检索习惯反而被清掉。键按系列隔离（`anime-video:bangumi-search:<seriesId>`），读写都包了 try/catch，隐私模式下退化成默认值。
+
+新增例外必须同时改这一条，只写代码不写例外就会和这里的规则打架。
 
 - `storage/schema.ts` 定义表结构（settings / series_state / season_state / episode_state），`storage/schema-parser.ts` 校验主键、索引并生成 SQLite DDL；字段变更先改 schema。
 - 引擎实现集中在 `storage/engines/`：`NativeSqliteStorageEngine` 在壳内（存在 `window.__APP_NATIVE__`）优先使用，`IndexedDbStorageEngine` 是浏览器的默认方案，`LocalStorageStorageEngine` 是 IndexedDB 不支持或打开失败时的兜底。引擎都继承 `storage/engine.ts` 的 `StorageEngine` 抽象类。

@@ -39,6 +39,15 @@ export const BANGUMI_CUSTOM_KEYWORDS_MAX = 8;
 export const BANGUMI_KEYWORD_MAX_LENGTH = 40;
 
 /**
+ * 成员关键词（勾选的季标题）条数上限。
+ *
+ * 只服务「系列级匹配」：合并组有几十个季时，把每个季标题都勾上等于把上游翻成几十轮。
+ * 服务端 schema 用它拒绝超限请求，前端存检索偏好时用同一份截断——两处各写一个数字，
+ * 改上限就会变成「界面还能勾、请求被拒」。
+ */
+export const BANGUMI_MEMBER_KEYWORDS_MAX = 50;
+
+/**
  * 归一化用户自定义关键词。
  *
  * 去掉首尾空白与空串、按条数截断、超长条丢弃；重复项在 `buildKeywords()` 里统一去重。

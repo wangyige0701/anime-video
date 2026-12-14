@@ -84,6 +84,12 @@ export function getLibraryTrash() {
  * 文件名必须是纯 basename；删除不可恢复，调用方必须先做二次确认。
  */
 export function deleteLibraryTrash(root: string, names?: string[]) {
+	// 空数组 = 一个都不删，必须在这里直接返回：`URLSearchParams` 不会把空数组编码成参数，
+	// 请求看起来就是「缺省」，服务端会按「清空该根」执行。勾选集合被筛空的调用方
+	// 一旦走到这里，就是一次不可恢复的整根清空。
+	if (names && !names.length) {
+		return Promise.resolve<TrashDeleteResult>({ deleted: 0, freed: 0 });
+	}
 	const params = new URLSearchParams({ root });
 	for (const name of names ?? []) {
 		params.append('names', name);

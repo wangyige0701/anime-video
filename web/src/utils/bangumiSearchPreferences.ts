@@ -1,6 +1,7 @@
 import {
 	BANGUMI_CUSTOM_KEYWORDS_MAX,
 	BANGUMI_KEYWORD_MAX_LENGTH,
+	BANGUMI_MEMBER_KEYWORDS_MAX,
 	BANGUMI_SEARCH_PAGES_MAX,
 	BANGUMI_SEARCH_PAGES_MIN,
 	DEFAULT_BANGUMI_SEARCH_PAGES,
@@ -50,7 +51,8 @@ export function readBangumiSearchPreferences(
 				value.searchPages! <= BANGUMI_SEARCH_PAGES_MAX
 					? value.searchPages!
 					: DEFAULT_BANGUMI_SEARCH_PAGES,
-			memberKeywords: strings(value.memberKeywords, 50, HINT_MAX_LENGTH),
+			// 条数与长度都取与服务端 schema 同一份值：截断口径不一致时会出现「存得下、请求被拒」
+			memberKeywords: strings(value.memberKeywords, BANGUMI_MEMBER_KEYWORDS_MAX, HINT_MAX_LENGTH),
 			customKeywords: strings(value.customKeywords, BANGUMI_CUSTOM_KEYWORDS_MAX, BANGUMI_KEYWORD_MAX_LENGTH),
 			matchHint: typeof value.matchHint === 'string' ? value.matchHint.slice(0, HINT_MAX_LENGTH) : '',
 		};

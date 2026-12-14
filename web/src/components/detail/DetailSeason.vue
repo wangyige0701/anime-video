@@ -806,10 +806,15 @@ async function saveEpisodeNumber(episode: Episode) {
 	try {
 		const result = await saveEpisodeNumberRequest(episode.id, number);
 		const current = new Map(episodes.value.map((item) => [item.id, item]));
-		const ordered = result.map((item) => {
-			const local = current.get(item.id)!;
+		// 服务端返回的是**整季**剧集：别的设备刚新增的集本地没有实例，跳过它（刷新后才出现），
+		// 不能写非空断言——那会把「Cannot read properties of undefined」当成保存失败弹给用户
+		const ordered = result.flatMap((item) => {
+			const local = current.get(item.id);
+			if (!local) {
+				return [];
+			}
 			local.syncNumberAndSort(item);
-			return local;
+			return [local];
 		});
 		props.season.setEpisodes(ordered);
 		cancelNumberEdit();

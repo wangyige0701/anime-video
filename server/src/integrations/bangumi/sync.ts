@@ -725,29 +725,30 @@ export function normalizeHint(value?: string | null) {
 }
 
 /**
- * 搜索关键词：主系列的标题与目录名，外加被合并系列的名字。
+ * 搜索关键词：主系列的标题，外加显式加进来的标题。
  *
- * 合并进来的往往就是续作或同一作品的不同写法（「微速前进」/「微速前行！」），
- * 只拿主系列名去搜会把另一部作品漏掉。
+ * 目录名**不参与**：它与标题绝大多数时候只差一个标点、全角半角或缩写，搜回来的是同一批
+ * 候选，却让请求数（关键词数 × 页数）直接翻倍。真正需要按目录名搜的情况（标题被换成
+ * 中文译名、目录留的是日文原名）让用户在「自定义关键词」里补一个就行。
  */
-export function buildKeywords(seriesName: string, seriesTitle: string, extraTitles: string[] = []) {
-	return [...new Set([seriesTitle, seriesName, ...extraTitles].map((value) => value.trim()).filter(Boolean))];
+export function buildKeywords(seriesTitle: string, extraTitles: string[] = []) {
+	return [...new Set([seriesTitle, ...extraTitles].map((value) => value.trim()).filter(Boolean))];
 }
 
 /**
  * 实际用于搜索的关键词。
  *
- * **默认只用主系列**（标题 + 目录名，通常去重后剩 1 个）：合并成员的名字绝大多数时候
- * 只是重复消耗——它们和主系列同名或只差一个后缀，搜回来的候选基本一致，却要多付
- * 每关键词 × 页数的请求与候选 token。
+ * **默认只有一个：主系列标题**（标题为空时退回目录名，解析阶段已把标题回填成目录名，
+ * 这一层只是兜底）。合并成员的名字绝大多数时候只是重复消耗——它们和主系列同名或只差
+ * 一个后缀，搜回来的候选基本一致，却要多付每关键词 × 页数的请求与候选 token。
  *
  * 但成员并不总是同义：续作换了名字、OVA 是独立条目时，不搜就真的搜不到。所以由用户
  * **逐个勾选**要加进来的成员标题，而不是一个「全加」开关。`selectedMembers` 会与
  * 真实的成员标题求交集：未知字符串直接忽略，避免前端传错词把搜索范围带偏。
  */
 export function resolveSearchKeywords(
-	seriesName: string,
 	seriesTitle: string,
+	seriesName: string,
 	memberTitles: string[],
 	selectedMembers: string[] = [],
 	customKeywords: string[] = [],
@@ -756,7 +757,7 @@ export function resolveSearchKeywords(
 	const picked = selectedMembers.map((value) => value.trim()).filter((value) => allowed.has(value));
 	// 自定义关键词不参与白名单：它们就是用户为了让正片/剧场版各自命中而手输的词，
 	// 只做长度与条数归一化。与标题重复的词由 `buildKeywords()` 去重。
-	return buildKeywords(seriesName, seriesTitle, [...picked, ...customKeywords]);
+	return buildKeywords(seriesTitle.trim() || seriesName.trim(), [...picked, ...customKeywords]);
 }
 
 /**
@@ -876,8 +877,8 @@ export async function runMatch(
 	const hint = normalizeHint(options.hint);
 	const pages = normalizeBangumiSearchPages(options.pages);
 	const keywords = resolveSearchKeywords(
-		seriesName,
 		seriesTitle,
+		seriesName,
 		extraTitles,
 		options.memberKeywords,
 		normalizeCustomKeywords(options.customKeywords),

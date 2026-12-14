@@ -354,11 +354,14 @@ describe('bangumiMatchSchema', () => {
 describe('resolveSearchKeywords', () => {
 	const MEMBERS = ['无职转生 OVA', '无职转生 第二季'];
 
-	it('默认只用主系列的标题与目录名', () => {
-		expect(resolveSearchKeywords('无职转生', '无职转生 ～异世界行ったら本気だす～', MEMBERS)).toEqual([
+	it('默认只搜主系列标题，不带目录名', () => {
+		expect(resolveSearchKeywords('无职转生 ～异世界行ったら本気だす～', '无职转生', MEMBERS)).toEqual([
 			'无职转生 ～异世界行ったら本気だす～',
-			'无职转生',
 		]);
+	});
+
+	it('标题为空时退回目录名', () => {
+		expect(resolveSearchKeywords('', '无职转生', MEMBERS)).toEqual(['无职转生']);
 	});
 
 	it('只加入被勾选的那几个成员标题', () => {

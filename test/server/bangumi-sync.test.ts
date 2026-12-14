@@ -268,17 +268,16 @@ describe('排序数组校验', () => {
 });
 
 describe('buildKeywords', () => {
-	it('标题与目录名都参与，去重后保序', () => {
-		expect(buildKeywords('碧蓝航线', '碧蓝航线', [])).toEqual(['碧蓝航线']);
-		expect(buildKeywords('目录名', '标题', [])).toEqual(['标题', '目录名']);
+	it('默认只有主系列标题，目录名不参与', () => {
+		expect(buildKeywords('碧蓝航线', [])).toEqual(['碧蓝航线']);
 	});
 
-	it('带上被合并系列的名字：只看主系列会漏掉续作的条目', () => {
-		expect(buildKeywords('微速前进', '微速前进', ['微速前行！'])).toEqual(['微速前进', '微速前行！']);
+	it('带上被显式加入的标题：父系列搜不到成员条目', () => {
+		expect(buildKeywords('微速前进', ['微速前行！'])).toEqual(['微速前进', '微速前行！']);
 	});
 
 	it('空值与重复项不会产生多余关键词', () => {
-		expect(buildKeywords('', '  ', ['', '标题'])).toEqual(['标题']);
+		expect(buildKeywords('  ', ['', '标题', '标题'])).toEqual(['标题']);
 	});
 });
 

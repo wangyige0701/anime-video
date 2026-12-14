@@ -155,10 +155,10 @@ export class BangumiController {
 	/**
 	 * 季级匹配：只搜这一季。
 	 *
-	 * 复用系列级流程，范围收窄到一个季；关键词在「系列标题 + 系列目录名」之外再补上
-	 * **季标题与季目录名**——季标题常是「第一季」，单搜没有意义，但和系列名一起用
-	 * 能命中「第二季」「OVA」这类独立条目。季级不接收成员关键词：范围只有这一季，
-	 * 把别的作品的候选拉进来只会让模型挑错。
+	 * 复用系列级流程，范围收窄到一个季；关键词与系列级同一口径——**默认只有主系列标题**，
+	 * 再叠加用户手输的自定义关键词。不额外塞季标题与季目录名：季目录名多半就是「正片」
+	 * 这种结构名，搜出去只会白白多一轮请求；季标题（「第一季」）单独搜也没有意义。
+	 * 季级同样不接收成员关键词：范围只有这一季，把别的作品的候选拉进来只会让模型挑错。
 	 */
 	@HttpMethod.Post('/season/:seasonId/bangumi/match')
 	@Validate(() => seasonBangumiMatchSchema)
@@ -182,10 +182,9 @@ export class BangumiController {
 			readSeasonInput(season),
 		]);
 		const result = await this.runWithProgress(seasonId, () =>
-			runMatch(seriesName, seriesTitle, [local], [local.title, local.path], {
+			runMatch(seriesName, seriesTitle, [local], [], {
 				hint: instruction,
 				pages,
-				memberKeywords: [local.title, local.path],
 				customKeywords,
 				onProgress: (event) => recordSearchProgress(seasonId, event),
 			}),

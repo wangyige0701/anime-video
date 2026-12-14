@@ -11,6 +11,7 @@ import {
 	describeSelectionSummary,
 	describeSyncFooter,
 	diffPreview,
+	episodeChangeFields,
 	orderSeasonsBySuggestion,
 	previewSeasonHeading,
 	selectedMainSeasonId,
@@ -383,6 +384,11 @@ describe('describeAlignment', () => {
 });
 
 describe('diffPreview', () => {
+	it('标题相同但旧集缺数字时仅提示补写集数，不误称要替换标题', () => {
+		expect(
+			episodeChangeFields({ title: '第一话', kind: 'main', officialSort: 1 }, { title: '第一话', kind: 'main' }),
+		).toEqual({ title: false, kind: false, number: true });
+	});
 	it('逐项一致时全部标记为相同', () => {
 		const data = preview([
 			previewSeason(

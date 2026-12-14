@@ -96,6 +96,7 @@ const hostText = ref<HTMLElement | null>(null);
 const hostTextInner = ref<HTMLElement | null>(null);
 let badgeAnimation: Animation | null = null;
 
+/** 标记不接管卡片点击，所以从卡片悬停启动；只在文字溢出时横向滚动。 */
 function startBadgeScroll() {
 	if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
 		return;
@@ -123,6 +124,7 @@ function stopBadgeScroll() {
 	badgeAnimation = null;
 }
 
+// 列表分页或模式切换会销毁卡片，不能让 Web Animations 留在已移除的节点上。
 onBeforeUnmount(stopBadgeScroll);
 </script>
 

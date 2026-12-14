@@ -14,6 +14,7 @@ export interface BangumiSearchPreferences {
 	matchHint: string;
 }
 
+/** 只按系列 ID 隔离偏好：同系列的系列页与季页复用检索习惯。 */
 const keyOf = (seriesId: string) => `anime-video:bangumi-search:${seriesId}`;
 const defaults = (): BangumiSearchPreferences => ({
 	searchPages: DEFAULT_BANGUMI_SEARCH_PAGES,
@@ -36,6 +37,7 @@ export function readBangumiSearchPreferences(
 	storage?: Pick<Storage, 'getItem'>,
 ): BangumiSearchPreferences {
 	try {
+		// localStorage getter 本身也可能因浏览器权限抛错，必须放进 try 内。
 		const raw = (storage ?? localStorage).getItem(keyOf(seriesId));
 		if (!raw) {
 			return defaults();

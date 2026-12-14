@@ -6,8 +6,10 @@
 		</div>
 		<div v-if="source === 'bangumi'" class="size-row">
 			<el-segmented v-model="selectedSize" :options="SIZE_OPTIONS" />
-			<el-button size="small" text @click="selectCurrentSize">全选当前规格</el-button>
-			<el-button size="small" text @click="clearCurrentSize">取消当前规格</el-button>
+			<span class="size-count">已选 {{ currentSizeSelectedCount }}/{{ currentSizePicks.length }}</span>
+			<el-button size="small" text :disabled="!currentSizePicks.length" @click="toggleCurrentSize">
+				{{ currentSizeSelectedCount === currentSizePicks.length ? '取消当前规格' : '全选当前规格' }}
+			</el-button>
 		</div>
 
 		<!--
@@ -69,13 +71,16 @@
 				<span class="selected-title">已选 {{ localPicks.length }} 张</span>
 				<span class="selected-hint">拖动可调整顺序，第一张就是封面</span>
 			</div>
-			<div ref="listRef" class="selected-list">
-				<div v-for="(pick, index) in localPicks" :key="pick.key" class="selected-item">
-					<img :src="pick.url" :alt="pick.key" />
-					<span v-if="index === 0" class="first-tag">封面</span>
-					<button class="item-remove" title="移除" @click="remove(pick.key)">×</button>
+			<!-- 已选区单独滚动，图片再多也不把外层页脚推离视口。 -->
+			<el-scrollbar max-height="min(180px, calc((100dvh - 430px) / 2))">
+				<div ref="listRef" class="selected-list">
+					<div v-for="(pick, index) in localPicks" :key="pick.key" class="selected-item">
+						<img :src="pick.url" :alt="pick.key" />
+						<span v-if="index === 0" class="first-tag">封面</span>
+						<button class="item-remove" title="移除" @click="remove(pick.key)">×</button>
+					</div>
 				</div>
-			</div>
+			</el-scrollbar>
 			<p v-if="!localPicks.length" class="empty">还没有选择任何图片</p>
 		</div>
 	</div>
@@ -153,15 +158,19 @@ const remoteGroups = computed(() =>
 	})),
 );
 
-function selectCurrentSize() {
-	localPicks.value = appendUniqueImagePicks(
-		localPicks.value,
-		remoteGroups.value.flatMap((group) => group.picks),
-	);
-}
+/** 批量按钮只作用于当前可见规格，已选其它规格和已有图片不受影响。 */
+const currentSizePicks = computed(() => remoteGroups.value.flatMap((group) => group.picks));
+const currentSizeSelectedCount = computed(
+	() => currentSizePicks.value.filter((pick) => pickedKeys.value.has(pick.key)).length,
+);
 
-function clearCurrentSize() {
-	const keys = new Set(remoteGroups.value.flatMap((group) => group.picks.map((pick) => pick.key)));
+/** 未全选时补齐当前规格；全选时仅移除当前规格，保留其它尺寸与原封面顺序。 */
+function toggleCurrentSize() {
+	if (currentSizeSelectedCount.value !== currentSizePicks.value.length) {
+		localPicks.value = appendUniqueImagePicks(localPicks.value, currentSizePicks.value);
+		return;
+	}
+	const keys = new Set(currentSizePicks.value.map((pick) => pick.key));
 	localPicks.value = localPicks.value.filter((pick) => !keys.has(pick.key));
 }
 
@@ -272,6 +281,12 @@ onMounted(async () => {
 	display: flex;
 	align-items: center;
 	gap: 6px;
+}
+.size-count {
+	margin-left: auto;
+	white-space: nowrap;
+	color: map.get(token.$theme, 'l-6');
+	font-size: 0.75rem;
 }
 
 .sources {
@@ -403,8 +418,6 @@ onMounted(async () => {
 	flex-wrap: wrap;
 	gap: 8px;
 	min-height: 20px;
-	max-height: min(180px, calc((100dvh - 430px) / 2));
-	overflow-y: auto;
 }
 
 .selected-item {

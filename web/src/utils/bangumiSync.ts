@@ -344,14 +344,29 @@ export function diffPreview(preview: BangumiPreviewResult, current: BangumiCurre
 					season.episodes.map((episode) => [
 						episode.episodeId,
 						!!episode.title.trim() &&
-							sameText(episode.title, local?.episodeTitles[episode.episodeId] ?? '') &&
-							sameEpisodeKind(episode.kind, local?.episodeKinds[episode.episodeId]) &&
-							(episode.officialSort === null ||
-								episode.officialSort === local?.episodeNumbers?.[episode.episodeId]),
+							!Object.values(
+								episodeChangeFields(episode, {
+									title: local?.episodeTitles[episode.episodeId] ?? '',
+									kind: local?.episodeKinds[episode.episodeId],
+									number: local?.episodeNumbers?.[episode.episodeId],
+								}),
+							).some(Boolean),
 					]),
 				),
 			};
 		}),
+	};
+}
+
+/** 逐集复选框同时写标题、类型与集数；把原因拆开供预览明确展示。 */
+export function episodeChangeFields(
+	episode: Pick<BangumiPreviewEpisode, 'title' | 'kind' | 'officialSort'>,
+	current: { title: string; kind?: EpisodeKind; number?: number },
+) {
+	return {
+		title: !sameText(episode.title, current.title),
+		kind: !sameEpisodeKind(episode.kind, current.kind),
+		number: episode.officialSort !== null && episode.officialSort !== current.number,
 	};
 }
 

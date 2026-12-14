@@ -275,7 +275,8 @@ export function collectDownloadGroups(
 }
 
 /** 图片下载接口每次最多接收 10 个条目；按组拆请求并保留原顺序。 */
-export function splitDownloadGroups(groups: readonly DownloadGroup[], limit = 10): DownloadGroup[] {
+export function splitDownloadGroups(groups: readonly DownloadGroup[]): DownloadGroup[] {
+	const limit = 10;
 	const batches: DownloadGroup[] = [];
 	for (const group of groups) {
 		for (let index = 0; index < group.subjectIds.length; index += limit) {
@@ -288,7 +289,14 @@ export function splitDownloadGroups(groups: readonly DownloadGroup[], limit = 10
 /** 当前规格全选时只追加尚未选中的项，维持原有封面顺序。 */
 export function appendUniqueImagePicks(current: readonly ImagePick[], candidates: readonly ImagePick[]): ImagePick[] {
 	const keys = new Set(current.map((pick) => pick.key));
-	return [...current, ...candidates.filter((pick) => !keys.has(pick.key))];
+	const added: ImagePick[] = [];
+	for (const pick of candidates) {
+		if (!keys.has(pick.key)) {
+			keys.add(pick.key);
+			added.push(pick);
+		}
+	}
+	return [...current, ...added];
 }
 
 /**

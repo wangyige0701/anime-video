@@ -75,12 +75,19 @@
 								<span class="meta-label">文件</span>{{ episode.fileName }}
 							</span>
 							<span
-								v-if="!sameEpisode(index, episode.episodeId)"
+								v-if="episodeChanges(season.seasonId, episode).title"
 								class="meta-item"
 								:title="localEpisodeTitle(season.seasonId, episode.episodeId)"
 							>
 								<span class="meta-label">原集标题</span>
 								{{ localEpisodeTitle(season.seasonId, episode.episodeId) || '空' }}
+							</span>
+							<span v-if="episodeChanges(season.seasonId, episode).kind" class="meta-item"
+								>集类型将更新</span
+							>
+							<span v-if="episodeChanges(season.seasonId, episode).number" class="meta-item">
+								集数数字 {{ localEpisodeNumber(season.seasonId, episode.episodeId) ?? '未设置' }} →
+								{{ episode.officialSort }}
 							</span>
 						</div>
 					</div>
@@ -105,7 +112,7 @@ import type { BangumiPreviewDiff, BangumiCurrentSnapshot, BangumiSelection } fro
 import type { BangumiPreviewEpisode, BangumiPreviewResult } from '@/@types/bangumi-sync';
 import type { CheckboxValueType } from 'element-plus';
 import type { EpisodeKind } from '~shared/episode-kind';
-import { describeAlignment, previewSeasonHeading } from '@/utils/bangumiSync';
+import { describeAlignment, episodeChangeFields, previewSeasonHeading } from '@/utils/bangumiSync';
 import SyncHint from './SyncHint.vue';
 
 /**
@@ -152,6 +159,18 @@ function sameEpisode(index: number, episodeId: string) {
 /** 一集在本地的当前标题，用于「原集标题」提示 */
 function localEpisodeTitle(seasonId: string, episodeId: string) {
 	return props.snapshot.seasons.find((item) => item.seasonId === seasonId)?.episodeTitles[episodeId] ?? '';
+}
+
+function localEpisodeNumber(seasonId: string, episodeId: string) {
+	return props.snapshot.seasons.find((item) => item.seasonId === seasonId)?.episodeNumbers?.[episodeId];
+}
+
+function episodeChanges(seasonId: string, episode: BangumiPreviewEpisode) {
+	return episodeChangeFields(episode, {
+		title: localEpisodeTitle(seasonId, episode.episodeId),
+		kind: localEpisodeKind(seasonId, episode.episodeId),
+		number: localEpisodeNumber(seasonId, episode.episodeId),
+	});
 }
 
 /** 一集在本地的当前类型；快照里没有该集时按正片处理，与数据层默认值一致 */

@@ -230,6 +230,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 	 * 只能手输剧场版的名字；每个关键词都会独立检索一轮后再合并候选池。
 	 */
 	const customKeywords = ref<string[]>(savedSearch.customKeywords);
+	// 用户编辑检索条件就保存，下一次打开同系列的对话框直接恢复；不参与服务端设置。
 	watch([searchPages, memberKeywords, customKeywords, matchHint], () => {
 		saveBangumiSearchPreferences(props.scope.seriesId, {
 			searchPages: searchPages.value,

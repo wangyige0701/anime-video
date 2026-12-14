@@ -16,13 +16,16 @@
 		@toggle-collect="emit('toggleCollect', props.entry.mainSeriesId)"
 	>
 		<!--
-			所属系列角标在海报左下角，避免与左上角的“上次看到”重叠。
+			所属系列角标在海报左下角，右侧为收藏按钮留出空间。
 		-->
 		<template #extras>
 			<span v-if="hostLabel" class="host-badge" :title="`属于「${hostLabel}」`">
 				<el-icon class="host-icon"><Collection /></el-icon>
 				<span ref="hostText" class="host-text">
-					<span ref="hostTextInner">{{ hostLabel }}</span>
+					<span ref="hostTextInner" class="host-text-inner">
+						<span>{{ hostLabel }}</span>
+						<span aria-hidden="true">{{ hostLabel }}</span>
+					</span>
 				</span>
 			</span>
 		</template>
@@ -35,6 +38,7 @@ import type { IndexEntry } from '@/utils/entries';
 import { Collection } from '@element-plus/icons-vue';
 import { onBeforeUnmount } from 'vue';
 import { getSeriesCoverUrl } from '@/utils/series';
+import { hostBadgeLoopDistance } from '@/utils/hostBadgeScroll';
 import EntryCard from './EntryCard.vue';
 
 /** 标注的完整说明；胶囊里放不下这么长，靠 `title` 与无障碍标签补全 */
@@ -98,6 +102,7 @@ let badgeAnimation: Animation | null = null;
 
 /** 标记不接管卡片点击，所以从卡片悬停启动；只在文字溢出时横向滚动。 */
 function startBadgeScroll() {
+	stopBadgeScroll();
 	if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
 		return;
 	}
@@ -106,22 +111,27 @@ function startBadgeScroll() {
 	if (!viewport || !inner) {
 		return;
 	}
-	const distance = inner.scrollWidth - viewport.clientWidth;
-	if (distance <= 0) {
+	const textWidth = inner.firstElementChild?.scrollWidth ?? 0;
+	inner.classList.add('is-scrolling');
+	const gap = parseFloat(getComputedStyle(inner).columnGap) || 0;
+	const distance = hostBadgeLoopDistance(textWidth, viewport.clientWidth, gap);
+	if (!distance) {
+		inner.classList.remove('is-scrolling');
 		return;
 	}
+	// 第二份文字紧接第一份；末帧与首帧的可见内容相同，循环时不会跳回或倒放。
 	badgeAnimation = inner.animate([{ transform: 'translateX(0)' }, { transform: `translateX(-${distance}px)` }], {
 		duration: Math.max(1800, distance * 45),
 		delay: 500,
-		direction: 'alternate',
 		iterations: Infinity,
-		easing: 'ease-in-out',
+		easing: 'linear',
 	});
 }
 
 function stopBadgeScroll() {
 	badgeAnimation?.cancel();
 	badgeAnimation = null;
+	hostTextInner.value?.classList.remove('is-scrolling');
 }
 
 // 列表分页或模式切换会销毁卡片，不能让 Web Animations 留在已移除的节点上。
@@ -137,19 +147,21 @@ onBeforeUnmount(stopBadgeScroll);
  * 所属系列角标（季卡唯一的独有样式）。
  *
  * 海报底色不可控，沿用卡片上其它角标的语言：半透明深底 + 内侧亮描边 + 投影；
- * 标题可能很长，窄屏卡片只有一百来像素，所以宽度设上限并省略，完整标题放在 `title` 里。
+ * 标题可能很长，窄屏卡片只有一百来像素；右侧为收藏按钮留位，文字超出时省略，
+ * 完整标题放在 `title` 里。
  */
 .host-badge {
 	position: absolute;
 	bottom: 52px;
 	left: 6px;
+	// 收藏按钮从右侧占 32px，再留 6px 间距；滚到长标题末尾也不能被按钮盖住。
+	right: 38px;
 	z-index: 40;
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
 	height: 22px;
 	padding: 0 8px 0 6px;
-	max-width: calc(100% - 12px);
 	border-radius: 11px;
 	background: rgba(10, 8, 18, 0.72);
 	color: rgba(255, 255, 255, 0.92);
@@ -177,8 +189,19 @@ onBeforeUnmount(stopBadgeScroll);
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
-	span {
-		display: inline-block;
+}
+
+.host-text-inner {
+	display: inline-flex;
+	width: max-content;
+	&.is-scrolling {
+		gap: 16px;
+	}
+	span + span {
+		display: none;
+	}
+	&.is-scrolling span + span {
+		display: inline;
 	}
 }
 </style>

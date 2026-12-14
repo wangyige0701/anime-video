@@ -113,7 +113,7 @@ describe('原生 SQLite 引擎', () => {
 		expect(stub.calls).toHaveLength(1);
 		const statements = stub.calls[0]!.payload.statements ?? [];
 		// 每张表各有一条 CREATE TABLE，加上索引语句
-		expect(statements.filter((item) => item.sql.startsWith('CREATE TABLE'))).toHaveLength(6);
+		expect(statements.filter((item) => item.sql.startsWith('CREATE TABLE'))).toHaveLength(7);
 		expect(statements.some((item) => item.sql.includes('CREATE TABLE IF NOT EXISTS "episode_state"'))).toBe(true);
 		expect(statements.some((item) => item.sql.includes('CREATE TABLE IF NOT EXISTS "collect_state"'))).toBe(true);
 	});

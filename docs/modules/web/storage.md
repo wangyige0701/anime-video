@@ -39,7 +39,7 @@ web/src/storage/
 | `history_state`  | `seriesId`                    | `seriesId`、`viewedAt`                                             | 最近一次浏览                          |
 | `bangumi_search` | `kind:id`                     | `kind`、`scopeId`、`searchPages`、`memberKeywords`、`customKeywords`、`matchHint` | persistent，Bangumi 检索偏好 |
 
-## 表结构
+## Bangumi 检索偏好表
 
 `bangumi_search` 存 Bangumi 同步面板的检索参数，主键是 `kind:id`（`series:<id>` / `season:<id>`）：**系列页与季页各一行**，同一个系列下的季不会读写系列那一行。季级的 `memberKeywords` 固定空数组（季级检索接口不接受该参数）。表标记 `persistent`，容量淘汰时保留。
 

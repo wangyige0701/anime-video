@@ -34,7 +34,7 @@
 					<input v-model="memberKeywords" type="checkbox" :value="title" />
 					<span>{{ title }}</span>
 				</label>
-				<p class="scope-hint">默认只用主系列的名字；续作换名、OVA 独立条目时勾上对应标题</p>
+				<p class="scope-hint">默认只搜主系列标题；续作换名、OVA 独立条目时勾上对应标题</p>
 			</div>
 			<div class="scope-custom">
 				<p class="scope-subtitle">自定义关键词</p>

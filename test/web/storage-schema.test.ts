@@ -6,11 +6,25 @@ import type { StorageSchema } from '../../web/src/storage/types';
 describe('parseStorageSchema', () => {
 	it('解析播放器表结构的主键、索引与持久化标记', () => {
 		const parsed = parseStorageSchema(PLAYER_STORAGE_SCHEMA);
-		expect(parsed.tables).toHaveLength(6);
+		expect(parsed.tables).toHaveLength(7);
 		expect(parsed.tableMap.get(STORAGE_TABLE.settings)?.persistent).toBe(true);
 		expect(parsed.tableMap.get(STORAGE_TABLE.episode)?.primaryKey).toBe('key');
 		expect(parsed.tableMap.get(STORAGE_TABLE.episode)?.indexes).toEqual(['seriesId', 'seasonId']);
 		expect(parsed.tableMap.get(STORAGE_TABLE.episode)?.flushDelay).toBe(500);
+	});
+
+	it('Bangumi 检索偏好按范围分行存储，且不参与容量淘汰', () => {
+		const parsed = parseStorageSchema(PLAYER_STORAGE_SCHEMA);
+		expect(parsed.tableMap.get(STORAGE_TABLE.bangumiSearch)?.persistent).toBe(true);
+		expect(parsed.tableMap.get(STORAGE_TABLE.bangumiSearch)?.columns.map((column) => column.name)).toEqual([
+			'key',
+			'kind',
+			'scopeId',
+			'searchPages',
+			'memberKeywords',
+			'customKeywords',
+			'matchHint',
+		]);
 	});
 
 	it('收藏表持久化并带手动顺序字段，历史表按浏览时间排序', () => {

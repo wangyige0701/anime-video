@@ -46,4 +46,5 @@
 - `test/server/episode-number.test.ts`（新增 4 例）：`formatEpisodeRange()` 的单集 / 区间 / 非法区间 / 缺集号。
 - `test/server/bangumi-sync.test.ts`：新增「对不上的文件排在正片之后，即使它以前被写过集号」。
 - `test/web/bangumi-sync.test.ts`：合并集提交带 `episodeNumberEnd`、区间变化判为集数有变化、快照带 `episodeNumberEnds`、对不上的集提交 `episodeNumber: null` 且本地有旧数字时判为要清空。
-- 全量：`test/web` 59 文件 596 例、`test/server` 69 文件 659 例通过；`vue-tsc` 与服务端 `tsc --skipLibCheck` 无报错；真实页面（3021）确认无集号的行显示 `01…08`、点集号进入编辑并预填当前值。
+- 全量：`test/web` 59 文件 596 例、`test/server` 69 文件 659 例通过；`vue-tsc` 与服务端 `tsc --skipLibCheck` 无报错；真实页面（3021）确认无集号的行显示 `01…08`。
+- 复查补漏：点开无集号集时，编辑框原本预填季内序号，一次回车就会把序号写成集号，与「只显示序号」的目标冲突。已改为留空并加 `placeholder`，见 [2026-12-14-episode-number-draft-blank](2026-12-14-episode-number-draft-blank.md)。

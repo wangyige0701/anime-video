@@ -107,6 +107,7 @@
 								v-model="numberDraft"
 								class="number-input"
 								size="small"
+								placeholder="不设集号"
 								@click.stop
 								@keydown.enter.prevent="saveEpisodeNumber(row.episode)"
 								@keydown.esc.prevent="cancelNumberEdit"
@@ -795,7 +796,15 @@ async function updateEpisodeTitle(episode: Episode, value: string) {
  */
 async function beginNumberEdit(episode: Episode) {
 	editingNumberId.value = episode.id;
-	numberDraft.value = String(episode.episodeNumber ?? episode.sort);
+	/*
+	 * 没有集号就留空，不能预填 `sort`。
+	 *
+	 * 行首在没有集号时显示的是季内序号（`06`），预填成 `6` 再回车会被
+	 * `saveEpisodeNumber()` 当成「用户改成第 6 集」写进库：点开看一眼就回车，
+	 * 额外视频头上就多了一个假集号，和「那个 N 只是序号」的口径正好相反。
+	 * 留空后回车等于「不设置」，与清空集号是同一个结果，不会产生写入。
+	 */
+	numberDraft.value = isUndefined(episode.episodeNumber) ? '' : String(episode.episodeNumber);
 	await nextTick();
 	const root = rootRef.value?.$el as HTMLElement | undefined;
 	const input = root?.querySelector<HTMLInputElement>('.number-input input');

@@ -222,6 +222,7 @@ describe('集对齐提示词与结果校验', () => {
 			'第 5 个文件是把第 5、6 集合在一起',
 		);
 		expect(hinted[0]!.content).toContain('用户补充说明：第 5 个文件是把第 5、6 集合在一起');
+		expect(hinted[0]!.content).toContain('"kinds"');
 		expect(JSON.parse(hinted[1]!.content.split('\n')[0]!)).toEqual(JSON.parse(plain[1]!.content.split('\n')[0]!));
 	});
 
@@ -230,7 +231,42 @@ describe('集对齐提示词与结果校验', () => {
 		expect(result.map.get('00-特别篇.mp4')!.title).toBe('第0话');
 		expect(result.map.get('00-特别篇.mp4')!.kind).toBe('main');
 		expect(result.map.get('SP.mp4')!.kind).toBe('special');
+		expect(result.kinds.size).toBe(0);
 		expect(result.warnings).toEqual([]);
+	});
+
+	it('解析 kinds 覆盖集类型并归一简写', () => {
+		const result = parseAlignResult(
+			{
+				map: { f1: 'k1', f2: 'k2', f3: 'k3' },
+				kinds: { f1: 'sp', f2: 'OVA', f3: 'custom: 剧场版' },
+			},
+			files,
+			official,
+		);
+		expect(result.kinds.get('00-特别篇.mp4')).toBe('special');
+		expect(result.kinds.get('01.mp4')).toBe('ova');
+		expect(result.kinds.get('SP.mp4')).toBe('custom: 剧场版');
+		expect(result.warnings).toEqual([]);
+	});
+
+	it('kinds 忽略 main、未知编号、非字符串与未匹配官方集的文件', () => {
+		const result = parseAlignResult(
+			{
+				map: { f1: 'k1', f2: null, f3: 'k3' },
+				kinds: { f1: 'main', f2: 'ova', f3: 2, f9: 'ova' },
+			},
+			files,
+			official,
+		);
+		expect(result.kinds.size).toBe(0);
+		expect(result.warnings.some((warning) => warning.includes('未知文件编号 f9'))).toBe(true);
+		expect(result.map.get('01.mp4')).toBeNull();
+	});
+
+	it('空 kinds 值被忽略', () => {
+		const result = parseAlignResult({ map: { f1: 'k1' }, kinds: { f1: '   ' } }, files, official);
+		expect(result.kinds.size).toBe(0);
 	});
 
 	it('官方集被重复分配时后来的文件视为无对应', () => {

@@ -327,6 +327,47 @@ describe('OVA / 剧场版等独立条目的排序与分类', () => {
 		expect(result.missing).toEqual([]);
 		expect(result.notes.some((note) => note.includes('2 个 OVA / OAD 等额外剧集'))).toBe(true);
 	});
+
+	it('正片条目的特别篇排在所有正片之后，不按 sort 混入正片中间', () => {
+		// 特别篇与正片各自从 1 开始编号：按 sort 混排会让 SP1 落到第 1 话前面
+		const official = collectOfficialEpisodes([
+			{
+				subjectId: 111,
+				partIndex: 0,
+				platform: 'TV',
+				episodes: [
+					episode({ id: 1, subject_id: 111, sort: 1, name_cn: '第1话' }),
+					episode({ id: 2, subject_id: 111, type: 1, sort: 1, name_cn: 'SP1' }),
+					episode({ id: 3, subject_id: 111, sort: 2, name_cn: '第2话' }),
+					episode({ id: 4, subject_id: 111, type: 1, sort: 2, name_cn: 'SP2' }),
+				],
+			},
+		]);
+		expect(official.map((item) => [item.kind, item.title, item.order])).toEqual([
+			['main', '第1话', 0],
+			['main', '第2话', 1],
+			['special', 'SP1', 2],
+			['special', 'SP2', 3],
+		]);
+	});
+
+	it('OVA 条目内 type=1 的剧集仍归条目平台类型，不落回特别篇', () => {
+		const official = collectOfficialEpisodes([
+			{
+				subjectId: 222,
+				partIndex: 0,
+				platform: 'OVA',
+				episodes: [
+					episode({ id: 11, subject_id: 222, sort: 1, name_cn: 'OVA 上' }),
+					episode({ id: 12, subject_id: 222, type: 1, sort: 2, name_cn: 'OVA 特典' }),
+				],
+			},
+		]);
+		expect(official.map((item) => [item.kind, item.order])).toEqual([
+			['ova', 0],
+			['ova', 1],
+		]);
+	});
 });
 
 /**

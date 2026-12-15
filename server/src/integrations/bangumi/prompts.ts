@@ -9,6 +9,8 @@
  * 2. **集对齐**：本地文件 → 官方剧集，仅用于取标题，不参与排序。
  */
 import { isUndefined } from '@wang-yige/utils';
+import type { EpisodeKind } from '~shared/episode-kind';
+import { normalizeEpisodeKind } from '~shared/episode-kind';
 import type { ChatMessage } from '../ai/client';
 import type { OfficialEpisode } from './align';
 
@@ -88,7 +90,9 @@ const MATCH_HINT_RULES = `本条输入带有用户补充说明（hint），它�
 const ALIGN_HINT_RULES = `本条输入带有用户补充说明（hint），它修正的是「本地文件 → 官方剧集」的归属：
 - 优先按说明判定，但仍只能使用 o 中出现过的集；
 - 说明不能改变播放顺序（顺序由本地文件名决定，不由你决定）；
-- 说明不能改变输入事实（文件名、集号、官方标题），与事实冲突时以事实为准。`;
+- 说明不能改变输入事实（文件名、集号、官方标题），与事实冲突时以事实为准；
+- 说明要求给某些文件标记集类型（特别篇 / OVA / OAD 或自定义短文案）时，在输出 JSON 里加 "kinds"：{"f8":"ova"}，键必须是输入中的文件编号；未要求时不要输出该字段；kinds 不影响 map 的归属判定；
+- 说明里「不要取集号 / 不要写集数数字」不是让你改归属：非正片（特别篇 / OVA / OAD / 剧场版等）文件本来就不写集数数字，给出正确归属与 kinds 即可。`;
 
 /** 追加在 system 末尾；`hint` 已由调用方 trim 过，必然非空 */
 function appendHint(system: string, rules: string, hint: string) {
@@ -226,6 +230,8 @@ export interface AlignResult {
 	merged: Map<string, OfficialEpisode[]>;
 	/** 合并集标题：文件名 → 模型给出的合并结果；模型没给标题的合并不在此表 */
 	titles: Map<string, string>;
+	/** 文件名 → 模型按补充说明指定的集类型；只含非 main 的有效值 */
+	kinds: Map<string, EpisodeKind>;
 	reason: string;
 	warnings: string[];
 }
@@ -244,9 +250,10 @@ export function parseAlignResult(content: unknown, files: string[], official: Of
 	const map = new Map<string, OfficialEpisode | null>();
 	const merged = new Map<string, OfficialEpisode[]>();
 	const titles = new Map<string, string>();
+	const kinds = new Map<string, EpisodeKind>();
 	const raw = (content as { map?: unknown })?.map;
 	if (!raw || typeof raw !== 'object') {
-		return { map, merged, titles, reason: '', warnings: ['AI 未返回 map 对象'] };
+		return { map, merged, titles, kinds, reason: '', warnings: ['AI 未返回 map 对象'] };
 	}
 	// 模型回传的是 k1..kN，这里先建索引，避免按 id 反查时退化成 O(n²)
 	const byEpisodeKey = new Map<string, OfficialEpisode>();
@@ -321,11 +328,36 @@ export function parseAlignResult(content: unknown, files: string[], official: Of
 			}
 		}
 	}
+	// 集类型标记只认输入里出现过的文件编号，且只对已对应到官方集的文件生效
+	const rawKinds = (content as { kinds?: unknown })?.kinds;
+	if (rawKinds && typeof rawKinds === 'object' && !Array.isArray(rawKinds)) {
+		const fileByKey = new Map(files.map((fileName, index) => [`f${index + 1}`, fileName]));
+		for (const [fileId, value] of Object.entries(rawKinds as Record<string, unknown>)) {
+			const fileName = fileByKey.get(fileId);
+			if (!fileName) {
+				warnings.push(`kinds 指向未知文件编号 ${fileId}，已忽略`);
+				continue;
+			}
+			if (typeof value !== 'string') {
+				continue;
+			}
+			const text = value.trim();
+			if (!text) {
+				continue;
+			}
+			// 提示词约定使用预设值；模型偶尔回 sp / OVA 这类简写，统一归一到预设值
+			const kind = normalizeEpisodeKind(text.toLowerCase() === 'sp' ? 'special' : text);
+			if (kind === 'main' || !map.get(fileName)) {
+				continue;
+			}
+			kinds.set(fileName, kind);
+		}
+	}
 	const reason =
 		typeof (content as { reason?: unknown })?.reason === 'string'
 			? (content as { reason: string }).reason.trim()
 			: '';
-	return { map, merged, titles, reason, warnings };
+	return { map, merged, titles, kinds, reason, warnings };
 }
 
 /** 构造集对齐输入：文件名与截图顺序一致，模型用 f1..fN 回传 */

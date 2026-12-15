@@ -51,9 +51,10 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 因此：
 
-- 排序键必须是 `(partIndex, kind 分组, sort)`：`type` 只保留 0/1，`type=4` 的 PV 也可能是 `sort=0`，混进来会与「第 0 话」抢同一个位置。**正片条目与额外条目分桶**：平台为 OVA / OAD / 剧场版 / 电影 / 特别 / 番外 / 其他等（`isMainSubjectPlatform()`）的条目是另一套编号体系，它们的剧集统一排在所有正片条目之后，并各自带 `kind`（`ova` / `oad` / 平台文案，正片条目 `type=0` 为 `main`、`type=1` 为 `special`）；`OfficialEpisode.order` 给出季内统一顺序，预览与 `apply` 都按它排，避免 OVA 按自己的集号插进正片中间。
+- 排序键必须是 `(partIndex, kind 分组, sort)`：`type` 只保留 0/1，`type=4` 的 PV 也可能是 `sort=0`，混进来会与「第 0 话」抢同一个位置。**正片条目、特别篇与额外条目分桶**：正片条目里 `type=0` 的本篇为 `main`、`type=1` 的特别篇为 `special`；平台为 OVA / OAD / 剧场版 / 电影 / 特别 / 番外 / 其他等（`isMainSubjectPlatform()`）的独立条目是另一套编号体系，统一排在所有正片条目之后，并各自带 `kind`（`ova` / `oad` / 平台文案；条目内 `type=1` 也归条目平台，不落回特别篇）。季内统一顺序是「正片本篇（按 partIndex、sort）→ 正片条目的特别篇（按 partIndex、sort）→ 独立条目（按 partIndex、sort）」：特别篇常从 0/1 重新编号，与正片混排会按 `sort` 插进正片中间。`OfficialEpisode.order` 给出季内统一顺序，预览与 `apply` 都按它排。
+- 只给 **`kind === 'main'`** 的集写集数数字：`officialSort` 来自 `sort`，其余类型（`special` / `ova` / `oad` 等）`officialSort: null`、`episodeNumberEnd: null`，提交 `episodeNumber: null` 清掉旧值——把非正片的 `sort` 落库会与正片集号撞车（`ep` 字段始终不用）。
 - 项目内的 `sort` 是 1..N 的连续位置号，不承载「第几集」语义；独立的 `episodeNumber` 保存官方小数集号，`episodeNumberEnd` 是合并集的结束集号。旧集没有该字段时以当前 `sort` 参与插入定位；新数字插入后重编 `sort`，**不给未设置集号的集补数字**——集号只能来自官方或用户手动设置。落库走 `Season.updateEpisodeNumbers(updates, ends)`（集号 + 区间一次写完），显式勾选整体重排时再走 `Season.rewriteEpisodeOrder(ids)`。
-- 预览的季内顺序：**对得上官方集的按 `OfficialEpisode.order` 升序**——正片条目在前，OVA / 剧场版等独立条目整体排在正片之后；对不上的（NCOP、合集、花絮等额外视频）排在最后，保持文件名顺序。对不上的文件即使之前被写过集号，也不能插回正片中间。
+- 预览的季内顺序：**对得上官方集的按官方统一顺序排列**——先按 `OfficialEpisode.order`（正片本篇在前，特别篇其次，OVA / 剧场版等独立条目整体排在最后），模型按说明把某集改标成非正片时也归到非正片区（仍按 `order`）；对不上的（NCOP、合集、花絮等额外视频）排在最后，保持文件名顺序。对不上的文件即使之前被写过集号，也不能插回正片中间。
 - 对不上的集提交的是 `episodeNumber: null`（清空），不是「不改」：以前同步把未编号的集固化成位置号，额外视频会顶着「第 6 集」，只有显式清空才能纠正。
 
 ## 三段接口
@@ -154,12 +155,13 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 四条都通过才 `resolved: true`。任一条命中即 `resolved: false`，由模型接手；但 `assignments` 仍保留**已确证**的文件，模型不可用时不会被清空——预览里这些文件照常显示官方标题，其余标为「未匹配」等人工确认。
 
-**只有正片条目的本篇（`kind === 'main'`）参与规则匹配**：特别篇与 OVA / OAD / 剧场版等独立条目属于另一套编号体系，不能参与正片集号表，只在 `notes` 里分别提示数量与「已排在正片之后并未参与规则匹配」。
+**只有正片条目的本篇（`kind === 'main'`）参与规则匹配**：正片条目的特别篇（`type=1`）与 OVA / OAD / 剧场版等独立条目属于另一套编号体系，不参与正片集号表，只在 `notes` 里分别提示数量与「已排在正片之后并未参与规则匹配」。
 
 **提示词契约（`prompts.ts`）**：
 
-- `ALIGN_SYSTEM` 的输入 `o`：正片行仍为 `[id, 集号, 标题]`，其余为 `[id, 标记, 序号, 标题]`，标记为 `sp`（特别篇）或 `ova` / `oad` / 平台文案（剧场版等）；顺序即正片在前、独立条目在后。
+- `ALIGN_SYSTEM` 的输入 `o`：正片行仍为 `[id, 集号, 标题]`，其余为 `[id, 标记, 序号, 标题]`，标记为 `sp`（特别篇）或 `ova` / `oad` / 平台文案（剧场版等）；顺序即正片在前、特别篇其次、独立条目在后。
 - 规则 3 / 4：文件名含特别篇 / SP / OVA / OAD / 番外，或归属的是独立条目（ova / oad / 剧场版等）时不得仅凭编号塞给正片，按文件名语义找对应标记的官方集、找不到返回 `null`；非正片标记各有自己的编号体系，不得仅因序号相同配给正片文件，本地文件数少于正片数时优先视为缺集，不拿额外集补位。
+- **结果可带 `kinds`**（仅 `hint` 非空时提示词里追加 `ALIGN_HINT_RULES`）：说明要求给某些文件标记集类型（特别篇 / OVA / OAD 或自定义短文案）时，模型在 JSON 里加 `kinds: {"f8":"ova"}`，键必须是输入中的文件编号；未要求时不要输出该字段，kinds 不影响 `map` 的归属判定。说明里「不要取集号 / 不要写集数数字」只是让非正片文件按类型显示，不改归属。`parseAlignResult()` 只采纳指向输入文件、值是非空字符串且已对应到官方集、非 `main` 的项（`sp` 与中文预设文案归一成预设值，其余过 `normalizeEpisodeKind()`）；未知文件编号告警后忽略。`buildSeasonPreview()` 仅在 AI 生效时应用 `aiKinds`，改类型后 `kind` 以说明为准，且按新类型归到非正片区。
 - 不带 `hint` 时不追加附加规则（`buildAlignMessages()` 返回的 system 即 `ALIGN_SYSTEM` 本身，payload 结构不变）。`MatchCandidate.platform` 只随匹配结果返回供界面查看，`buildMatchMessages()` 的候选行仍保持 5 项，不增加提示词体积。
 
 `resolved: false` 时 `runPreview()` 才调一次模型，且只传该季的文件与官方集。模型返回的映射仍要经过双射校验（每个文件一条、每条官方集最多用一次），**顺序继续取自本地文件名**——提示词里明确要求模型只做对应关系、不参与决定顺序。模型调用失败不影响整季：捕获后写入 warning，退回规则已确证的部分。

@@ -252,6 +252,59 @@ describe('单季预览', () => {
 			['OVA2.mp4', 'ova', 4],
 		]);
 	});
+
+	it('特别篇不写集号数字，且排在正片之后', () => {
+		const special = collectOfficialEpisodes([
+			{
+				subjectId: 111,
+				partIndex: 0,
+				platform: 'TV',
+				episodes: [
+					episode({ id: 1, sort: 1, name_cn: '第1话' }),
+					episode({ id: 2, type: 1, sort: 1, name_cn: 'SP 第1话' }),
+					episode({ id: 3, sort: 2, name_cn: '第2话' }),
+				],
+			},
+		]);
+		const input = localSeason(['01.mp4', '02.mp4', 'SP.mp4']);
+		const aiMap = new Map([
+			['01.mp4', special[0]!],
+			['02.mp4', special[1]!],
+			['SP.mp4', special[2]!],
+		]);
+		const preview = buildSeasonPreview(input, special, aiMap);
+		expect(preview.episodes.map((item) => [item.fileName, item.kind, item.officialSort, item.position])).toEqual([
+			['01.mp4', 'main', 1, 1],
+			['02.mp4', 'main', 2, 2],
+			['SP.mp4', 'special', null, 3],
+		]);
+		expect(preview.episodes.at(-1)!.episodeNumberEnd).toBeNull();
+	});
+
+	it('AI 按说明改写集类型后归到非正片区，不取官方集号', () => {
+		const input = localSeason(['01.mp4', '02.mp4', 'EXTRA.mp4']);
+		const aiMap = new Map([
+			['01.mp4', official[0]!],
+			['02.mp4', official[1]!],
+			['EXTRA.mp4', official[2]!],
+		]);
+		const aiKinds = new Map<string, string>([['01.mp4', 'ova']]);
+		const preview = buildSeasonPreview(input, official, aiMap, void 0, void 0, aiKinds);
+		expect(preview.episodes.map((item) => [item.fileName, item.kind, item.officialSort, item.position])).toEqual([
+			['02.mp4', 'main', 1, 1],
+			['EXTRA.mp4', 'main', 2, 2],
+			['01.mp4', 'ova', null, 3],
+		]);
+	});
+
+	it('规则命中时忽略 AI 集类型（没有应用 AI 映射）', () => {
+		const input = localSeason(['01.mp4', '02.mp4']);
+		const aiKinds = new Map([['01.mp4', 'ova']]);
+		const preview = buildSeasonPreview(input, official, void 0, void 0, void 0, aiKinds);
+		expect(preview.alignment).toBe('rule');
+		expect(preview.episodes[0]!.kind).toBe('main');
+		expect(preview.episodes[0]!.officialSort).toBe(1);
+	});
 });
 
 describe('季标题规范化', () => {

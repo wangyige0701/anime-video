@@ -482,6 +482,7 @@ export function buildSeasonPreview(
 	aiAlign?: Map<string, OfficialEpisode | null>,
 	aiMerged?: Map<string, OfficialEpisode[]>,
 	aiTitles?: Map<string, string>,
+	aiKinds?: Map<string, EpisodeKind>,
 ): Omit<PreviewSeason, 'profile' | 'subjectIds' | 'seriesId' | 'seriesTitle' | 'seriesPath' | 'seriesMainSeasonId'> {
 	const byFileName = new Map(season.episodes.map((episode) => [episode.fileName, episode.id]));
 	const files = season.episodes.map((episode) => episode.fileName);
@@ -540,18 +541,25 @@ export function buildSeasonPreview(
 		}
 		const merged = coveredTitles.length > 1;
 		const fallback = episode.title || fileName.replace(/\.[^.]+$/, '');
+		/*
+		 * 集类型可由补充说明交给模型改写（`kinds`），不改变官方顺序依据。
+		 * 只有正片才写集数数字：特别篇 / OVA / 剧场版等各有自己的编号体系（常从 0/1
+		 * 重数），把它们的 `sort` 落库会与正片集号撞车，`episodeNumber` 留空清掉旧值。
+		 */
+		const kind = (aiApplied ? aiKinds?.get(fileName) : void 0) ?? episode.kind;
+		const isMain = kind === 'main';
 		return {
 			episodeId,
 			fileName,
 			position: index + 1,
-			officialSort: episode.sort,
-			kind: episode.kind,
+			officialSort: isMain ? episode.sort : null,
+			kind,
 			// 合并标题由模型给出；没给时用首集标题，留给人工在预览里确认
 			title: merged ? (titlesMap?.get(fileName) ?? fallback) : fallback,
 			officialTitle: merged ? coveredTitles.join(' / ') : episode.title,
 			coveredCount: merged ? coveredTitles.length : 0,
 			coveredTitles: merged ? coveredTitles : [],
-			episodeNumberEnd: merged ? mergedNumberEnd(covered, episode.sort) : null,
+			episodeNumberEnd: merged && isMain ? mergedNumberEnd(covered, episode.sort) : null,
 		};
 	});
 	// 官方统一顺序按文件名反查：未匹配的文件不在表里，排在最后
@@ -562,9 +570,10 @@ export function buildSeasonPreview(
 	/*
 	 * 有集号的靠前、没有任何匹配的靠后。
 	 *
-	 * 对上官方集的按官方统一顺序（`order`，正片条目在前、OVA/剧场版等独立条目在后）排列，
-	 * 不再只按 `sort`：OVA 独立条目的集号自成体系，按 `sort` 会插进正片中间。
-	 * 对不上的（NCOP、花絮、文件名带噪点的额外视频）排在最后，保持文件名顺序。
+	 * 对上官方集的按官方统一顺序（`order`，正片条目在前、特别篇与 OVA/剧场版等独立条目
+	 * 在后）排列，不再只按 `sort`：特别篇与 OVA 各有自己的编号体系，按 `sort` 会插进
+	 * 正片中间。模型把正片集改标成特别篇 / OVA 时也按有效类型归到非正片区，顺序仍取自
+	 * 官方 `order`。对不上的（NCOP、花絮、文件名带噪点的额外视频）排在最后，保持文件名顺序。
 	 *
 	 * 这里不按 `insertEpisodeNumbers()` 算位置：那套规则会把「本地原有的集号」
 	 * 一起排进来，对不上的文件如果之前被写过数字，就会插在正片中间。
@@ -575,7 +584,8 @@ export function buildSeasonPreview(
 		if (left === void 0 || right === void 0) {
 			return Number(left === void 0) - Number(right === void 0);
 		}
-		return left - right;
+		const kindDiff = Number(a.kind !== 'main') - Number(b.kind !== 'main');
+		return kindDiff || left - right;
 	});
 	episodes.forEach((episode, index) => {
 		episode.position = index + 1;
@@ -1131,6 +1141,7 @@ export async function runPreview(
 		let aiAlign: Map<string, OfficialEpisode | null> | undefined;
 		let aiMerged: Map<string, OfficialEpisode[]> | undefined;
 		let aiTitles: Map<string, string> | undefined;
+		let aiKinds: Map<string, EpisodeKind> | undefined;
 		/** 模型对齐失败的原因；有补充说明时要让用户看到「说明没生效」，不能静默退回规则 */
 		let alignFailure = '';
 
@@ -1153,6 +1164,7 @@ export async function runPreview(
 				aiAlign = parsed.map;
 				aiMerged = parsed.merged;
 				aiTitles = parsed.titles;
+				aiKinds = parsed.kinds;
 				seasonWarnings.push(...parsed.warnings.map((warning) => `${season.path}：${warning}`));
 				if (parsed.reason) {
 					seasonWarnings.push(`${season.path}：AI 备注 ${parsed.reason}`);
@@ -1165,7 +1177,7 @@ export async function runPreview(
 			}
 		}
 
-		const preview = buildSeasonPreview(season, official, aiAlign, aiMerged, aiTitles);
+		const preview = buildSeasonPreview(season, official, aiAlign, aiMerged, aiTitles, aiKinds);
 		// 写在季级 warnings 上：只有这里会被预览界面渲染，顶层 warnings 前端不消费
 		if (hint) {
 			preview.warnings.push(

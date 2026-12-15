@@ -99,12 +99,18 @@ function extraKindOf(platform?: string): EpisodeKind {
  * （同样可能是 sort=0）必须排除，否则会与第 0 话抢同一个位置。
  *
  * **正片条目与额外条目分开**：OVA / 剧场版等独立条目是另一套编号体系，
- * 统一排在所有正片条目之后，并把各自的 `kind` 标成 OVA / OAD / 剧场版等。
- * 这样即使用户把 OVA 与正片放进同一季、映射同时绑定了两个条目，
- * 预览也不会按 OVA 自己的集号把它插进正片中间。
+ * 统一排在所有正片条目之后，并把各自的 `kind` 标成 OVA / OAD / 剧场版等（条目内
+ * `type=1` 的剧集也归条目平台，不落回特别篇）。正片条目的特别篇 `type=1` 同样
+ * 自成编号体系（常从 0/1 重新数），单独排在正片本篇之后——按 `sort` 混排会与正片
+ * 第 N 话交错，把映射到特别篇的文件插进正片中间。
+ *
+ * 季内统一顺序：正片条目的本篇（按 partIndex、sort）→ 正片条目的特别篇（按
+ * partIndex、sort）→ 独立条目（按 partIndex、sort）。这样即使用户把 OVA 与正片放进
+ * 同一季、映射同时绑定了两个条目，预览也不会按 OVA 自己的集号把它插进正片中间。
  */
 export function collectOfficialEpisodes(parts: OfficialPart[]): OfficialEpisode[] {
 	const mainRows: OfficialEpisode[] = [];
+	const specialRows: OfficialEpisode[] = [];
 	const extraRows: OfficialEpisode[] = [];
 	for (const part of [...parts].sort((a, b) => a.partIndex - b.partIndex)) {
 		const fromMainSubject = isMainSubjectPlatform(part.platform);
@@ -113,16 +119,12 @@ export function collectOfficialEpisodes(parts: OfficialPart[]): OfficialEpisode[
 			.slice()
 			.sort((a, b) => a.sort - b.sort || a.id - b.id);
 		for (const episode of rows) {
+			const isSpecial = episode.type === EPISODE_TYPE.SPECIAL;
 			const item: OfficialEpisode = {
 				episodeId: episode.id,
 				subjectId: part.subjectId,
 				partIndex: part.partIndex,
-				kind:
-					episode.type === EPISODE_TYPE.SPECIAL
-						? 'special'
-						: fromMainSubject
-							? 'main'
-							: extraKindOf(part.platform),
+				kind: fromMainSubject ? (isSpecial ? 'special' : 'main') : extraKindOf(part.platform),
 				fromMainSubject,
 				sort: episode.sort,
 				order: 0,
@@ -131,10 +133,16 @@ export function collectOfficialEpisodes(parts: OfficialPart[]): OfficialEpisode[
 				title: titleOf(episode),
 				airdate: episode.airdate ?? '',
 			};
-			(fromMainSubject ? mainRows : extraRows).push(item);
+			if (!fromMainSubject) {
+				extraRows.push(item);
+			} else if (isSpecial) {
+				specialRows.push(item);
+			} else {
+				mainRows.push(item);
+			}
 		}
 	}
-	const result = [...mainRows, ...extraRows];
+	const result = [...mainRows, ...specialRows, ...extraRows];
 	result.forEach((item, index) => {
 		item.order = index;
 	});

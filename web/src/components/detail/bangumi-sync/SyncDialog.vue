@@ -453,23 +453,27 @@ watchEffect(() => {
 /**
  * 右侧请求数据面板：与主流程同级并排，不遮挡对话框内容。
  *
- * 自身是 flex 列，高度由 `.sync-dialog` 的 `align-items: stretch` 拉到与主流程同高
- * （左边框作为分割线撑满整行）；面板内容在内部 `el-scrollbar` 滚动，滚动区由下面的
- * `--panel-scroll-max` 限高，不会反过来把行撑得比主流程更高。
+ * 自身高度由 `.sync-dialog` 的 `align-items: stretch` 拉到与主流程同高
+ * （左边框作为分割线撑满整行）。面板内容绝对定位填满这一列：不参与行高计算
+ * （数据再多也不会把对话框撑高），同时底边贴住主流程底边，不留空档。
+ * 面板内部由 `el-scrollbar` 吃掉头部之外的全部高度，滚动区不再另写高度公式。
  */
 .sync-inspector {
-	display: flex;
-	flex-direction: column;
+	position: relative;
 	flex: 0 0 360px;
 	min-height: 0;
 	padding-left: 14px;
 	border-left: 1px solid map.get(token.$theme, 'l-3');
 	overflow: hidden;
-	/**
-	 * 不限自身高度：由 align-items: stretch 撑到与主流程同高，
-	 * 内部滚动区由 --panel-scroll-max 限高，面板再高也不会把行撑得超过主流程。
-	 */
-	--panel-scroll-max: calc(80vh - 168px);
+
+	/* 绝对定位的包含块是 padding box，left 要加上 padding-left 才落在内容区左沿 */
+	:deep(.data-panel) {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		left: 14px;
+	}
 }
 
 /** 窄窗口下把请求数据面板堆到主流程下方，避免把主流程挤得过窄 */
@@ -482,12 +486,16 @@ watchEffect(() => {
 	.sync-inspector {
 		flex: none;
 		width: 100%;
-		max-height: 38vh;
+		height: 38vh;
 		padding-top: 10px;
 		padding-left: 0;
 		border-top: 1px solid map.get(token.$theme, 'l-3');
 		border-left: 0;
-		--panel-scroll-max: calc(38vh - 48px);
+
+		/* 堆叠时不在同一行里 stretch：回到文档流由固定高度给出面板高度 */
+		:deep(.data-panel) {
+			position: static;
+		}
 	}
 }
 

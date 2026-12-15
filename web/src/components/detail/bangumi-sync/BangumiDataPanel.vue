@@ -9,7 +9,7 @@
 			</el-tooltip>
 		</header>
 
-		<el-scrollbar class="panel-scroll" max-height="var(--panel-scroll-max)">
+		<el-scrollbar class="panel-scroll">
 			<p class="panel-tip">
 				本次已请求的 Bangumi
 				原始数据（只读）：含未选中的候选、跨页重复与失败请求，可对照着写补充说明或调整条目。
@@ -180,6 +180,8 @@ import { DArrowLeft } from '@element-plus/icons-vue';
  * 未过滤、含失败请求），以及每个被请求条目的详情与全部原始剧集。不按当前勾选或对齐结果裁剪，
  * 用户可据此检查模型拿到了什么、为什么某个归属不对。
  * 面板挂在同步对话框内部的右侧列，与主流程同级并排；头部固定，仅内容区滚动。
+ * 滚动区占满列的剩余高度（`flex: 1 1 auto; min-height: 0`），高度由父级（stretch 到与
+ * 主流程等高）给出，不再写死 `max-height` 公式，底边与主流程对齐不留空档。
  */
 const props = defineProps<{
 	match: BangumiMatchResult | null;
@@ -338,14 +340,16 @@ const subjectCards = computed(() =>
  * 请求数据面板：头部固定，只有 `el-scrollbar` 内容区滚动。
  *
  * 用 `el-scrollbar` 而不是 `overflow-y: auto`：原生滚动条不受主题控制，
- * Windows 上是带箭头的灰轨道。滚动区上限由 `.sync-inspector` 的 `--panel-scroll-max` 给出，
- * 窄屏堆叠时也跟着切换。
+ * Windows 上是带箭头的灰轨道。面板自身高度由 `SyncDialog` 的 `.sync-inspector`
+ * 决定（桌面绝对定位填满与主流程等高的右列，窄屏给固定高度），故这里不写
+ * `max-height`：滚动区用 flex 吃掉头部之外的全部高度，内容不足时容器也撑到底。
  */
 .data-panel {
 	display: flex;
 	flex-direction: column;
 	flex: 1 1 auto;
 	min-height: 0;
+	height: 100%;
 }
 
 .panel-head {

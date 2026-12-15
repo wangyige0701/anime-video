@@ -518,6 +518,7 @@ export function buildSeasonPreview(
 	aiMerged?: Map<string, OfficialEpisode[]>,
 	aiTitles?: Map<string, string>,
 	aiKinds?: Map<string, EpisodeKind>,
+	aiNumbers?: Map<string, number>,
 ): Omit<PreviewSeason, 'profile' | 'subjectIds' | 'seriesId' | 'seriesTitle' | 'seriesPath' | 'seriesMainSeasonId'> {
 	const byFileName = new Map(season.episodes.map((episode) => [episode.fileName, episode.id]));
 	const files = season.episodes.map((episode) => episode.fileName);
@@ -576,21 +577,29 @@ export function buildSeasonPreview(
 		 * 集类型可由补充说明交给模型改写（`kinds`），不改变官方顺序依据。
 		 * 只有正片才写集数数字：特别篇 / OVA / 剧场版等各有自己的编号体系（常从 0/1
 		 * 重数），把它们的 `sort` 落库会与正片集号撞车，`episodeNumber` 留空清掉旧值。
+		 *
+		 * 补充说明明确要求指定集数（如「序章集数标为第0集」）时，模型用 `numbers`
+		 * 返回覆盖值：它是用户对默认口径的显式覆盖，可让非正片写 0 等数字；只在 AI
+		 * 生效时应用，未对应的文件在解析阶段已丢弃。
 		 */
 		const kind = (aiApplied ? aiKinds?.get(fileName) : void 0) ?? episode.kind;
 		const isMain = kind === 'main';
+		const numberOverride = aiApplied ? aiNumbers?.get(fileName) : void 0;
+		const officialSort = !isUndefined(numberOverride) ? numberOverride : isMain ? episode.sort : null;
 		return {
 			episodeId,
 			fileName,
 			position: index + 1,
-			officialSort: isMain ? episode.sort : null,
+			officialSort,
 			kind,
 			// 合并标题由模型给出；没给时用首集标题，留给人工在预览里确认
 			title: merged ? (titlesMap?.get(fileName) ?? fallback) : fallback,
 			officialTitle: merged ? coveredTitles.join(' / ') : episode.title,
 			coveredCount: merged ? coveredTitles.length : 0,
 			coveredTitles: merged ? coveredTitles : [],
-			episodeNumberEnd: merged && isMain ? mergedNumberEnd(covered, episode.sort) : null,
+			// 显式指定的集号不推断区间：起点由说明决定，不能按官方 sort 拼出错误区间
+			episodeNumberEnd:
+				merged && isMain && isUndefined(numberOverride) ? mergedNumberEnd(covered, episode.sort) : null,
 		};
 	});
 	// 官方统一顺序按文件名反查：未匹配的文件不在表里，排在最后
@@ -1221,6 +1230,7 @@ export async function runPreview(
 		let aiMerged: Map<string, OfficialEpisode[]> | undefined;
 		let aiTitles: Map<string, string> | undefined;
 		let aiKinds: Map<string, EpisodeKind> | undefined;
+		let aiNumbers: Map<string, number> | undefined;
 		/** 模型对齐失败的原因；有补充说明时要让用户看到「说明没生效」，不能静默退回规则 */
 		let alignFailure = '';
 
@@ -1243,6 +1253,7 @@ export async function runPreview(
 					aiMerged = parsed.merged;
 					aiTitles = parsed.titles;
 					aiKinds = parsed.kinds;
+					aiNumbers = parsed.numbers;
 				} else {
 					seasonWarnings.push(`${season.path}：AI 未返回有效对齐结果，已退回规则对齐`);
 				}
@@ -1254,7 +1265,7 @@ export async function runPreview(
 			}
 		}
 
-		const preview = buildSeasonPreview(season, official, aiAlign, aiMerged, aiTitles, aiKinds);
+		const preview = buildSeasonPreview(season, official, aiAlign, aiMerged, aiTitles, aiKinds, aiNumbers);
 		// 写在季级 warnings 上：只有这里会被预览界面渲染，顶层 warnings 前端不消费
 		if (seasonWarnings.length) {
 			preview.warnings.unshift(...seasonWarnings);

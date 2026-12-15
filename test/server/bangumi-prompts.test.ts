@@ -250,6 +250,7 @@ describe('集对齐提示词与结果校验', () => {
 		);
 		expect(hinted[0]!.content).toContain('用户补充说明：第 5 个文件是把第 5、6 集合在一起');
 		expect(hinted[0]!.content).toContain('"kinds"');
+		expect(hinted[0]!.content).toContain('"numbers"');
 		expect(JSON.parse(hinted[1]!.content)).toEqual(JSON.parse(plain[1]!.content));
 	});
 
@@ -294,6 +295,35 @@ describe('集对齐提示词与结果校验', () => {
 	it('空 kinds 值被忽略', () => {
 		const result = parseAlignResult({ map: { f1: 'k1' }, kinds: { f1: '   ' } }, files, official);
 		expect(result.kinds.size).toBe(0);
+	});
+
+	it('解析 numbers 指定集数，接受 0 与小数且可作用于非正片', () => {
+		const result = parseAlignResult(
+			{
+				map: { f1: 'k1', f2: 'k2', f3: 'k3' },
+				numbers: { f1: 0, f2: 1.5, f3: 2 },
+			},
+			files,
+			official,
+		);
+		expect(result.numbers.get('00-特别篇.mp4')).toBe(0);
+		expect(result.numbers.get('01.mp4')).toBe(1.5);
+		expect(result.numbers.get('SP.mp4')).toBe(2);
+		expect(result.warnings).toEqual([]);
+	});
+
+	it('numbers 忽略负数、非数字、未知编号与未匹配官方集的文件', () => {
+		const result = parseAlignResult(
+			{
+				map: { f1: 'k1', f2: null, f3: 'k3' },
+				numbers: { f1: -1, f2: 0, f3: '0', f9: 0 },
+			},
+			files,
+			official,
+		);
+		expect(result.numbers.size).toBe(0);
+		expect(result.warnings.filter((warning) => warning.includes('不是非负数字'))).toHaveLength(2);
+		expect(result.warnings.some((warning) => warning.includes('numbers 指向未知文件编号 f9'))).toBe(true);
 	});
 
 	it('官方集被重复分配时后来的文件视为无对应', () => {

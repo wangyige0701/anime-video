@@ -123,14 +123,19 @@
 						>
 							<button
 								class="number-button"
-								:class="{ 'number-button--index': !row.episode.episodeNumber }"
+								:class="{ 'number-button--index': isUndefined(row.episode.episodeNumber) }"
 								type="button"
 								@click.stop="beginNumberEdit(row.episode)"
 							>
 								{{ rowNumberLabel(row) }}
 							</button>
 						</el-tooltip>
-						<span v-else :class="{ 'number-index': row.kind === 'episode' && !row.episode.episodeNumber }">
+						<span
+							v-else
+							:class="{
+								'number-index': row.kind === 'episode' && isUndefined(row.episode.episodeNumber),
+							}"
+						>
 							{{ rowNumberLabel(row) }}</span
 						>
 						<!--

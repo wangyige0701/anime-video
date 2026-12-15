@@ -104,6 +104,33 @@ describe('runPreview 的模型对齐', () => {
 		expect(result.seasons[0]!.warnings).toContain('已按补充说明重新对齐');
 	});
 
+	it('补充说明经模型 numbers 指定集数时写入预览，非正片也可写第 0 集', async () => {
+		getSubjectEpisodes.mockResolvedValue([
+			...episodes,
+			{ id: 3, subject_id: 111, type: 1, sort: 0, ep: 0, name: '', name_cn: '序章', airdate: '2024-01-01' },
+		]);
+		chatJson.mockResolvedValue({
+			content: JSON.stringify({
+				map: { f1: 'k3', f2: 'k1', f3: 'k2' },
+				numbers: { f1: 0 },
+				reason: '',
+			}),
+			usage: { total_tokens: 12 },
+		});
+
+		const result = await runPreview(
+			[{ seasonId: 'season-1', subjectIds: [111] }],
+			[local(['00.mp4', '01.mp4', '02.mp4'])],
+			'第一季序章集数标为第0集',
+		);
+		const season = result.seasons[0]!;
+		const prologue = season.episodes.find((item) => item.fileName === '00.mp4')!;
+
+		expect(prologue.kind).toBe('special');
+		expect(prologue.officialSort).toBe(0);
+		expect(season.episodes.map((item) => item.fileName)).toEqual(['01.mp4', '02.mp4', '00.mp4']);
+	});
+
 	it('模型调用失败时退回规则对齐，并把失败原因写到季级告警', async () => {
 		chatJson.mockRejectedValue(new Error('模型不可用'));
 

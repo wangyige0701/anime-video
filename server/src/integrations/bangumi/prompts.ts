@@ -80,7 +80,7 @@ ${JSON_ONLY}{"map":{"f1":"k1"},"titles":{"f1":"..."},"reason":""}`;
  */
 const MATCH_HINT_RULES = `补充说明修正「本地季→Bangumi条目」对应关系：优先照办，但只能用candidates中的条目id；说明提及候选外的条目时忽略该说法、保持原判断、不编造；不得改变输入事实（文件数、话数、首播日），冲突以事实为准。`;
 
-const ALIGN_HINT_RULES = `补充说明修正「本地文件→官方剧集」归属：优先照办，但只能用o中出现过的集；不得改变播放顺序（由本地文件名决定）或输入事实（文件名、集号、官方标题），冲突以事实为准；要求给文件标记集类型（特别篇/OVA/OAD/自定义短文案）时，在JSON加"kinds":{"f8":"ova"}，键须为输入文件编号，未要求不输出该字段，kinds不影响map归属；「不要取集号/不要写集数数字」不是改归属：非正片（特别篇/OVA/OAD/剧场版等）本就不写集数数字，给出正确归属与kinds即可。`;
+const ALIGN_HINT_RULES = `补充说明修正「本地文件→官方剧集」归属：优先照办，但只能用o中出现过的集；不得改变播放顺序（由本地文件名决定）或输入事实（文件名、集号、官方标题），冲突以事实为准；要求给文件标记集类型（特别篇/OVA/OAD/自定义短文案）时，在JSON加"kinds":{"f8":"ova"}，键须为输入文件编号，未要求不输出该字段，kinds不影响map归属；说明明确要求指定某文件的集数数字（如「序章集数标为第0集」）时，加"numbers":{"f8":0}，键须为输入文件编号、值为非负数字，未明确要求不输出；默认正片写官方集号、非正片不写，numbers按说明覆盖该默认，不影响map归属；「不要取集号/不要写集数数字」不是改归属：非正片（特别篇/OVA/OAD/剧场版等）本就不写集数数字，给出正确归属与kinds即可。`;
 
 /** 追加在 system 末尾；`hint` 已由调用方 trim 过，必然非空 */
 function appendHint(system: string, rules: string, hint: string) {
@@ -245,6 +245,8 @@ export interface AlignResult {
 	titles: Map<string, string>;
 	/** 文件名 → 模型按补充说明指定的集类型；只含非 main 的有效值 */
 	kinds: Map<string, EpisodeKind>;
+	/** 文件名 → 模型按补充说明显式指定的集数数字（可为 0 或小数）；未指定时不在表中 */
+	numbers: Map<string, number>;
 	reason: string;
 	warnings: string[];
 }
@@ -264,9 +266,10 @@ export function parseAlignResult(content: unknown, files: string[], official: Of
 	const merged = new Map<string, OfficialEpisode[]>();
 	const titles = new Map<string, string>();
 	const kinds = new Map<string, EpisodeKind>();
+	const numbers = new Map<string, number>();
 	const raw = (content as { map?: unknown })?.map;
 	if (!raw || typeof raw !== 'object') {
-		return { map, merged, titles, kinds, reason: '', warnings: ['AI 未返回 map 对象'] };
+		return { map, merged, titles, kinds, numbers, reason: '', warnings: ['AI 未返回 map 对象'] };
 	}
 	// 模型回传的是 k1..kN，这里先建索引，避免按 id 反查时退化成 O(n²)
 	const byEpisodeKey = new Map<string, OfficialEpisode>();
@@ -341,10 +344,10 @@ export function parseAlignResult(content: unknown, files: string[], official: Of
 			}
 		}
 	}
+	const fileByKey = new Map(files.map((fileName, index) => [`f${index + 1}`, fileName]));
 	// 集类型标记只认输入里出现过的文件编号，且只对已对应到官方集的文件生效
 	const rawKinds = (content as { kinds?: unknown })?.kinds;
 	if (rawKinds && typeof rawKinds === 'object' && !Array.isArray(rawKinds)) {
-		const fileByKey = new Map(files.map((fileName, index) => [`f${index + 1}`, fileName]));
 		for (const [fileId, value] of Object.entries(rawKinds as Record<string, unknown>)) {
 			const fileName = fileByKey.get(fileId);
 			if (!fileName) {
@@ -366,9 +369,28 @@ export function parseAlignResult(content: unknown, files: string[], official: Of
 			kinds.set(fileName, kind);
 		}
 	}
+	// 集数数字只采纳说明明确指定的非负数字（含 0）；未对应到官方集的文件不写集号
+	const rawNumbers = (content as { numbers?: unknown })?.numbers;
+	if (rawNumbers && typeof rawNumbers === 'object' && !Array.isArray(rawNumbers)) {
+		for (const [fileId, value] of Object.entries(rawNumbers as Record<string, unknown>)) {
+			const fileName = fileByKey.get(fileId);
+			if (!fileName) {
+				warnings.push(`numbers 指向未知文件编号 ${fileId}，已忽略`);
+				continue;
+			}
+			if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+				warnings.push(`${fileId} 的集数数字不是非负数字，已忽略`);
+				continue;
+			}
+			if (!map.get(fileName)) {
+				continue;
+			}
+			numbers.set(fileName, value);
+		}
+	}
 	const reason =
 		typeof (content as { reason?: unknown })?.reason === 'string'
 			? (content as { reason: string }).reason.trim()
 			: '';
-	return { map, merged, titles, kinds, reason, warnings };
+	return { map, merged, titles, kinds, numbers, reason, warnings };
 }

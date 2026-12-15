@@ -313,6 +313,39 @@ describe('buildApplyInput', () => {
 		expect(diffPreview(data, ranged).seasons[0]!.episodes.e1).toBe(true);
 	});
 
+	it('显式指定的第 0 集按有效集号提交，并作为变化显示', () => {
+		const data = preview([previewSeason('a', [['e1', '序章', 'special']])]);
+		data.seasons[0]!.episodes[0]!.officialSort = 0;
+		const selection = createSelection(data);
+		selection.seasons[0]!.episodes = { e1: true };
+		expect(buildApplyInput(data, selection).seasons?.[0]?.episodes).toEqual([
+			{ episodeId: 'e1', title: '序章', kind: 'special', episodeNumber: 0 },
+		]);
+
+		const local = snapshot({
+			seasons: [
+				snapshotSeason({
+					episodeIds: ['e1'],
+					episodeTitles: { e1: '序章' },
+					episodeKinds: { e1: 'special' },
+					episodeNumbers: {},
+				}),
+			],
+		});
+		expect(diffPreview(data, local).seasons[0]!.episodes.e1).toBe(false);
+		const synced = snapshot({
+			seasons: [
+				snapshotSeason({
+					episodeIds: ['e1'],
+					episodeTitles: { e1: '序章' },
+					episodeKinds: { e1: 'special' },
+					episodeNumbers: { e1: 0 },
+				}),
+			],
+		});
+		expect(diffPreview(data, synced).seasons[0]!.episodes.e1).toBe(true);
+	});
+
 	it('取消重排后不下发 order', () => {
 		const data = preview([
 			previewSeason('a', [

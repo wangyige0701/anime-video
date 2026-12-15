@@ -281,6 +281,47 @@ describe('单季预览', () => {
 		expect(preview.episodes.at(-1)!.episodeNumberEnd).toBeNull();
 	});
 
+	it('非正片默认不写集号，补充说明经 AI numbers 可显式指定集数（含 0）', () => {
+		const prologueOfficial = collectOfficialEpisodes([
+			{
+				subjectId: 111,
+				partIndex: 0,
+				platform: 'TV',
+				episodes: [
+					episode({ id: 1, sort: 1, name_cn: '第1话' }),
+					episode({ id: 2, sort: 2, name_cn: '第2话' }),
+					episode({ id: 3, type: 1, sort: 0, name_cn: '序章' }),
+				],
+			},
+		]);
+		const input = localSeason(['00.mp4', '01.mp4', '02.mp4']);
+		const aiMap = new Map([
+			['00.mp4', prologueOfficial[2]!],
+			['01.mp4', prologueOfficial[0]!],
+			['02.mp4', prologueOfficial[1]!],
+		]);
+		// 不带 numbers：特别篇不写集号
+		expect(buildSeasonPreview(input, prologueOfficial, aiMap).episodes.at(-1)!.officialSort).toBeNull();
+
+		const preview = buildSeasonPreview(
+			input,
+			prologueOfficial,
+			aiMap,
+			void 0,
+			void 0,
+			void 0,
+			new Map([['00.mp4', 0]]),
+		);
+		const prologue = preview.episodes.at(-1)!;
+		expect([
+			prologue.fileName,
+			prologue.kind,
+			prologue.officialSort,
+			prologue.episodeNumberEnd,
+			prologue.position,
+		]).toEqual(['00.mp4', 'special', 0, null, 3]);
+	});
+
 	it('AI 映射的官方集号覆盖文件名解析结果，不按文件集号自行配对', () => {
 		const input = localSeason(['01.mp4', '02.mp4']);
 		const aiMap = new Map([

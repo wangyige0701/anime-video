@@ -40,8 +40,70 @@ export interface BangumiMatchResult {
 	/** 本次实际检索的关键词与每个关键词翻页数 */
 	keywords?: string[];
 	pages?: number;
+	/** 每个关键词每一页的原始搜索响应（含重复、未选中与失败的请求） */
+	searchRequests: BangumiSearchRequest[];
 	notes: string;
 	warnings: string[];
+}
+
+/** 搜索结果 / 条目详情接口返回的条目原始行（只声明同步用到的字段） */
+export interface BangumiRawSubject {
+	id: number;
+	name: string;
+	name_cn?: string;
+	date?: string;
+	eps?: number;
+	type?: number;
+	platform?: string;
+	tags?: Array<{ name: string; count: number }>;
+	rating?: { score?: number; total?: number };
+	collection?: Record<string, number>;
+	total_episodes?: number;
+	meta_tags?: string[];
+	summary?: string;
+	images?: Record<string, string>;
+}
+
+/** 剧集接口返回的原始行（未按 type 筛选） */
+export interface BangumiRawEpisode {
+	id: number;
+	subject_id?: number;
+	/** 0 本篇 / 1 特别篇 / 2 OP / 3 ED / 4 PV / 5 MAD / 6 其他 */
+	type: number;
+	sort: number;
+	/** 条目内 1-based 序号，跨条目重复且 SP 恒为 0，界面只展示不参与判断 */
+	ep?: number;
+	name?: string;
+	name_cn?: string;
+	airdate?: string;
+	duration?: string;
+	duration_seconds?: number;
+	disc?: number;
+}
+
+/** 一次搜索分页请求的原始记录：每关键词每页一条，失败也保留 */
+export interface BangumiSearchRequest {
+	keyword: string;
+	/** 1-based 页序 */
+	page: number;
+	offset: number;
+	ok: boolean;
+	/** 上游返回的命中总数；失败时为 0 */
+	total: number;
+	error?: string;
+	/** 原始响应行，未去重、未过滤 */
+	data: BangumiRawSubject[];
+}
+
+/** 一个条目的详情与剧集请求的原始记录 */
+export interface BangumiSubjectRequest {
+	subjectId: number;
+	ok: boolean;
+	error?: string;
+	/** 详情请求失败时为 null */
+	detail: BangumiRawSubject | null;
+	/** 剧集请求失败时为空数组 */
+	episodes: BangumiRawEpisode[];
 }
 
 /** 某个关键词查到第几页；与服务端 `bangumi/progress.ts` 一一对应 */
@@ -166,6 +228,8 @@ export interface BangumiPreviewResult {
 	seasons: BangumiPreviewSeason[];
 	/** 本次涉及的全部条目，按首次出现顺序 */
 	subjects: BangumiPreviewSubject[];
+	/** 每个被请求条目的详情与全部原始剧集（含未参与当前季对齐的条目、失败请求） */
+	subjectRequests: BangumiSubjectRequest[];
 	warnings: string[];
 }
 
@@ -255,6 +319,8 @@ export interface BangumiSeasonPreviewResult {
 	season: BangumiPreviewSeason;
 	/** 这一季绑定条目的封面；季级面板只列这些 */
 	subjects: BangumiPreviewSubject[];
+	/** 每个被请求条目的详情与全部原始剧集 */
+	subjectRequests: BangumiSubjectRequest[];
 	warnings: string[];
 }
 

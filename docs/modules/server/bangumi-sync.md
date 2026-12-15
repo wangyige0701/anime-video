@@ -82,6 +82,14 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 `match` 与 `preview` 还接受一个可选的 `hint`（用户补充说明），见下节。
 
+## 原始请求记录（请求数据面板核对用）
+
+`match` 与 `preview` 仍不额外发请求，但会把本次实际发出的 Bangumi 请求原始响应一并返回，界面据此展示「所有请求的所有数据」：
+
+- `MatchResult.searchRequests: BangumiSearchRequest[]`：每个关键词每一页一条，按关键词顺序与页序排列，字段 `{ keyword, page(1-based), offset, ok, total, error?, data }`。`data` 是该页上游返回的全部行——未去重、未过滤、未按提示词预算截断；失败的页也保留一条并带 `error`。由 `collectSubjectPages()` 在请求成功/失败后回调记录、`searchCandidates()` 透传、`runMatch()` 汇总排序；`candidates` 仍是去重后的完整候选（进提示词前另走 `limitPromptCandidates()` 裁剪）。
+- `PreviewResult.subjectRequests: BangumiSubjectRequest[]`：每个被请求条目一条，按 `allSubjectIds` 顺序，字段 `{ subjectId, ok, error?, detail, episodes }`。`detail` / `episodes` 是接口原始响应，`episodes` 不过滤 `type`；`loadSubjects()` 对成功与失败都记录（失败时保留已取回的 `detail`），`runPreview()` 透传。季级 `pickSeasonPreview()` 也带出同一字段。
+- 这些字段只读展示，不参与对齐、差异对比与写入，`apply` 不消费。
+
 `match` 另接受一个可选的 `searchPages`（每个关键词查几页，见「搜索范围」一节）与 `customKeywords`（用户自输关键词）；`preview` 与 `apply` 不需要它们。
 
 **同步范围是合并组，不是单个系列。** 详情页把主系列与被合并系列的季拼在一起展示，同步必须覆盖同一范围，否则成员的季永远拿不到标题与排序：

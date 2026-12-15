@@ -7,17 +7,25 @@
 					:step="step"
 					:started="status.started"
 				/>
-				<button
-					type="button"
-					class="data-toggle"
-					:class="{ 'is-active': dataOpen }"
-					:aria-pressed="dataOpen"
-					title="查看 Bangumi 接口返回的原始数据"
-					@click="dataOpen = !dataOpen"
+				<el-tooltip
+					content="查看 Bangumi 接口返回的原始数据"
+					placement="bottom"
+					:show-after="300"
+					:hide-after="0"
+					:enterable="false"
 				>
-					<el-icon :size="14"><DataAnalysis /></el-icon>
-					<span>Bangumi 数据</span>
-				</button>
+					<button
+						type="button"
+						class="data-toggle"
+						:class="{ 'is-active': dataOpen }"
+						:aria-pressed="dataOpen"
+						aria-label="查看 Bangumi 接口返回的原始数据"
+						@click="dataOpen = !dataOpen"
+					>
+						<el-icon :size="14"><Document /></el-icon>
+						<span>Bangumi 数据</span>
+					</button>
+				</el-tooltip>
 			</div>
 
 			<!--
@@ -71,6 +79,13 @@
 							</li>
 							<li>检索与预览都不会改动数据，只有点「应用」才会写入</li>
 						</ul>
+						<div class="intro-hint">
+							<SyncHint
+								v-model="matchHint"
+								tip="首次匹配也可以附带说明：写好后点「开始同步」随检索一起发给模型"
+								placeholder="例如：第二季对应的是「第 2 部分」，第三季是分割放送"
+							/>
+						</div>
 					</div>
 					<MatchStep
 						v-else-if="step === 0"
@@ -132,12 +147,13 @@ import { openDialog } from '@/utils/dialog';
 import { isSeriesImageNode } from '@/utils/bangumiImagePick';
 import ImagePicker from './ImagePicker.vue';
 import StepBar from '@/components/common/StepBar.vue';
-import { Check, DataAnalysis, Right } from '@element-plus/icons-vue';
+import { Check, Document, Right } from '@element-plus/icons-vue';
 import BangumiDataPanel from './BangumiDataPanel.vue';
 import MatchStep from './MatchStep.vue';
 import ProfileStep from './ProfileStep.vue';
 import SearchScope from './SearchScope.vue';
 import PreviewStep from './PreviewStep.vue';
+import SyncHint from './SyncHint.vue';
 import { useBangumiSync } from './useBangumiSync';
 
 /**
@@ -434,12 +450,14 @@ watchEffect(() => {
 .sync-inspector {
 	display: flex;
 	flex-direction: column;
-	flex: 0 0 320px;
+	flex: 0 0 360px;
 	max-height: calc(80vh - 110px);
 	min-height: 0;
 	padding-left: 14px;
 	border-left: 1px solid map.get(token.$theme, 'l-3');
 	overflow: hidden;
+	/** 数据面板滚动区的上限：面板头部固定，只有内容区滚动 */
+	--panel-scroll-max: calc(80vh - 168px);
 }
 
 /** 窄窗口下把请求数据面板堆到主流程下方，避免把主流程挤得过窄 */
@@ -457,6 +475,7 @@ watchEffect(() => {
 		padding-left: 0;
 		border-top: 1px solid map.get(token.$theme, 'l-3');
 		border-left: 0;
+		--panel-scroll-max: calc(38vh - 48px);
 	}
 }
 
@@ -493,6 +512,14 @@ watchEffect(() => {
 	padding-left: 18px;
 	@include text.text(0.8125rem, 1.6, map.get(token.$theme, 'l-7'));
 }
+
+.intro-hint {
+	margin-top: 12px;
+
+	:deep(.sync-hint) {
+		margin: 0;
+	}
+}
 </style>
 
 <style lang="scss">
@@ -502,6 +529,6 @@ watchEffect(() => {
  * 老浏览器不认 `:has` 时保持原宽，右侧面板仍在内部并排显示。
  */
 body .el-dialog.bangumi-dialog:has(.sync-dialog.is-inspecting) {
-	width: min(1220px, 94vw) !important;
+	width: min(1260px, 94vw) !important;
 }
 </style>

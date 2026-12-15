@@ -53,6 +53,8 @@ const serverPreview: BangumiSeasonPreviewResult = {
 	seasonId: 'season-2',
 	seriesId: 'series-1',
 	season: seasonPreview,
+	subjects: [],
+	subjectRequests: [{ subjectId: 1, ok: true, detail: { id: 1, name: '某动画' }, episodes: [] }],
 	warnings: ['顶层告警'],
 };
 
@@ -62,6 +64,7 @@ describe('toSeriesPreviewResult', () => {
 		expect(result.seriesId).toBe('series-1');
 		expect(result.seasons).toHaveLength(1);
 		expect(result.seasons[0]).toBe(seasonPreview);
+		expect(result.subjectRequests).toBe(serverPreview.subjectRequests);
 		expect(result.warnings).toEqual(['顶层告警']);
 	});
 

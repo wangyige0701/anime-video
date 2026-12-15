@@ -2,100 +2,184 @@
 	<aside class="data-panel">
 		<header class="panel-head">
 			<span class="panel-title">Bangumi 请求数据</span>
-			<button class="panel-close" type="button" title="收起" aria-label="收起请求数据" @click="emit('close')">
-				×
-			</button>
+			<el-tooltip content="收起请求数据" placement="left" :show-after="300" :hide-after="0" :enterable="false">
+				<button class="panel-close" type="button" aria-label="收起请求数据" @click="emit('close')">
+					<el-icon><DArrowRight /></el-icon>
+				</button>
+			</el-tooltip>
 		</header>
-		<p class="panel-tip">已取回的原始数据（只读）：可对照着写补充说明或调整条目。</p>
 
-		<section v-if="props.match" class="block">
-			<h4 class="block-title">匹配请求</h4>
-			<dl class="kv">
-				<div>
-					<dt>关键词</dt>
-					<dd>{{ keywordsText }}</dd>
-				</div>
-				<div>
-					<dt>每词页数</dt>
-					<dd>{{ props.match.pages ?? '—' }}</dd>
-				</div>
-				<div>
-					<dt>候选条目</dt>
-					<dd>{{ candidates.length }} 条</dd>
-				</div>
-			</dl>
-			<ul v-if="candidates.length" class="rows">
-				<li v-for="candidate in candidates" :key="candidate.id" class="row">
-					<span class="row-id">{{ candidate.id }}</span>
-					<span v-if="candidate.platform" class="row-platform">{{ candidate.platform }}</span>
-					<span class="row-main">
-						{{ candidate.nameCn || candidate.name }}
-						<em v-if="candidate.nameCn && candidate.name && candidate.nameCn !== candidate.name">
-							{{ candidate.name }}
-						</em>
+		<el-scrollbar class="panel-scroll" max-height="var(--panel-scroll-max)">
+			<p class="panel-tip">
+				本次已请求的 Bangumi
+				原始数据（只读）：含未选中的候选、跨页重复与失败请求，可对照着写补充说明或调整条目。
+			</p>
+
+			<section v-if="props.match" class="block">
+				<div class="block-head">
+					<h4 class="block-title">搜索请求</h4>
+					<span class="block-meta">
+						{{ searchRequests.length }} 次请求 · 原始 {{ rawRowCount }} 条 · 去重后
+						{{ props.match.candidates.length }} 条
 					</span>
-					<span class="row-meta">{{ candidateMeta(candidate) }}</span>
-				</li>
-			</ul>
-		</section>
+				</div>
+				<dl class="kv">
+					<div>
+						<dt>关键词</dt>
+						<dd>{{ keywordsText }}</dd>
+					</div>
+					<div>
+						<dt>每词页数</dt>
+						<dd>{{ props.match.pages ?? '—' }}</dd>
+					</div>
+				</dl>
 
-		<section v-if="props.preview" class="block">
-			<h4 class="block-title">条目详情与剧集</h4>
-			<article v-for="subject in props.preview.subjects" :key="subject.subjectId" class="subject">
-				<header class="subject-head">
-					<span class="subject-name">{{ subject.nameCn || subject.name }}</span>
-					<span class="subject-id">#{{ subject.subjectId }}</span>
-					<span v-if="subject.platform" class="subject-platform">{{ subject.platform }}</span>
-				</header>
-				<p v-if="subject.name && subject.nameCn && subject.nameCn !== subject.name" class="subject-origin">
-					{{ subject.name }}
-				</p>
-				<p v-if="subjectMeta(subject)" class="subject-meta">{{ subjectMeta(subject) }}</p>
-				<p v-if="subject.metaTags?.length" class="subject-tags">
-					<span class="field-label">元标签</span>{{ subject.metaTags.join(' / ') }}
-				</p>
-				<details v-if="subject.tags?.length" class="subject-tags subject-user-tags">
-					<summary>用户标签 {{ subject.tags.length }} 个</summary>
-					<p class="subject-tags-text">{{ subjectTagsText(subject) }}</p>
-				</details>
-				<p v-if="subject.summary" class="subject-summary">{{ subject.summary }}</p>
-				<details v-if="subject.episodes?.length" class="subject-episodes" open>
-					<summary>原始剧集 {{ subject.episodes.length }} 条</summary>
-					<ul class="rows">
-						<li v-for="episode in subject.episodes" :key="episode.id" class="row">
-							<span class="row-sort">{{ episode.sort }}</span>
-							<span class="row-type" :class="episodeTypeClass(episode.type)">{{
-								episodeTypeLabel(episode.type)
-							}}</span>
-							<span class="row-main">{{ episodeTitle(episode) }}</span>
-							<span class="row-meta">{{ episode.airdate }}</span>
+				<p v-if="!searchRequests.length" class="note">本次响应没有返回原始搜索记录。</p>
+				<div
+					v-for="(request, requestIndex) in searchRequests"
+					:key="`${request.keyword}:${request.page}:${requestIndex}`"
+					class="request"
+				>
+					<div class="request-head">
+						<span class="request-keyword">{{ request.keyword }}</span>
+						<span class="request-meta">
+							第 {{ request.page }} 页 · offset {{ request.offset }} · total {{ request.total }}
+						</span>
+					</div>
+					<p v-if="!request.ok" class="request-error">请求失败：{{ request.error || '未知原因' }}</p>
+					<p v-else-if="!request.data.length" class="note">本页无数据</p>
+					<ul v-else class="rows">
+						<li v-for="(subject, rowIndex) in request.data" :key="`${subject.id}:${rowIndex}`" class="row">
+							<div class="row-line">
+								<span class="row-id">#{{ subject.id }}</span>
+								<span v-if="subject.platform" class="chip">{{ subject.platform }}</span>
+								<span class="row-main">{{ subject.name_cn || subject.name }}</span>
+							</div>
+							<div v-if="subjectOrigin(subject) || subjectMeta(subject)" class="row-line row-sub">
+								<span v-if="subjectOrigin(subject)" class="row-origin">{{
+									subjectOrigin(subject)
+								}}</span>
+								<span>{{ subjectMeta(subject) }}</span>
+							</div>
 						</li>
 					</ul>
-				</details>
-			</article>
-		</section>
+				</div>
+			</section>
 
-		<p v-if="!props.match && !props.preview" class="empty">
-			还没有发起请求；开始匹配后，这里会显示 Bangumi 返回的候选、条目详情与原始剧集。
-		</p>
+			<section v-if="props.preview" class="block">
+				<div class="block-head">
+					<h4 class="block-title">条目详情与剧集</h4>
+					<span class="block-meta">{{ subjectCards.length }} 个条目</span>
+				</div>
+
+				<p v-if="!subjectCards.length" class="note">本次响应没有返回原始条目请求记录。</p>
+				<article v-for="card in subjectCards" :key="card.subjectId" class="subject">
+					<header class="subject-head">
+						<span class="subject-name">{{ card.name }}</span>
+						<span class="row-id">#{{ card.subjectId }}</span>
+						<span v-if="card.platform" class="chip">{{ card.platform }}</span>
+						<span v-if="!card.ok" class="request-failed">请求失败</span>
+					</header>
+					<p v-if="!card.ok" class="request-error">{{ card.error || '未知原因' }}</p>
+
+					<dl v-if="card.hasDetail" class="kv">
+						<div>
+							<dt>原名</dt>
+							<dd>{{ card.originName || card.name }}</dd>
+						</div>
+						<div>
+							<dt>中文名</dt>
+							<dd>{{ card.nameCn || '—' }}</dd>
+						</div>
+						<div>
+							<dt>类型</dt>
+							<dd>{{ subjectTypeText(card.type) }}</dd>
+						</div>
+						<div>
+							<dt>首播</dt>
+							<dd>{{ card.date || '—' }}</dd>
+						</div>
+						<div>
+							<dt>话数</dt>
+							<dd>{{ card.counts }}</dd>
+						</div>
+						<div v-if="card.rating">
+							<dt>评分</dt>
+							<dd>{{ card.rating }}</dd>
+						</div>
+						<div v-if="card.collection">
+							<dt>收藏</dt>
+							<dd>{{ card.collection }}</dd>
+						</div>
+						<div v-if="card.metaTags.length">
+							<dt>元标签</dt>
+							<dd>{{ card.metaTags.join(' / ') }}</dd>
+						</div>
+					</dl>
+
+					<details v-if="card.tags.length" class="subject-more">
+						<summary>用户标签 {{ card.tags.length }} 个</summary>
+						<p class="subject-more-text">{{ card.tagsText }}</p>
+					</details>
+					<details v-if="card.images.length" class="subject-more">
+						<summary>封面 {{ card.images.length }} 档</summary>
+						<dl class="kv kv-wide">
+							<div v-for="image in card.images" :key="image[0]">
+								<dt>{{ image[0] }}</dt>
+								<dd class="url">{{ image[1] }}</dd>
+							</div>
+						</dl>
+					</details>
+					<p v-if="card.summary" class="subject-summary">{{ card.summary }}</p>
+
+					<details v-if="card.episodes.length" class="subject-episodes" open>
+						<summary>原始剧集 {{ card.episodes.length }} 条</summary>
+						<ul class="rows">
+							<li v-for="episode in card.episodes" :key="episode.id" class="row">
+								<div class="row-line">
+									<span class="row-sort">{{ episode.sort }}</span>
+									<span class="row-type" :class="episodeTypeClass(episode.type)">
+										{{ episodeTypeLabel(episode.type) }}
+									</span>
+									<span class="row-main">{{ episodeTitle(episode) }}</span>
+								</div>
+								<div v-if="episodeOrigin(episode) || episodeMeta(episode)" class="row-line row-sub">
+									<span v-if="episodeOrigin(episode)" class="row-origin">{{
+										episodeOrigin(episode)
+									}}</span>
+									<span>{{ episodeMeta(episode) }}</span>
+								</div>
+							</li>
+						</ul>
+					</details>
+					<p v-else-if="card.ok" class="note">该条目的剧集响应为空</p>
+				</article>
+			</section>
+
+			<p v-if="!props.match && !props.preview" class="empty">
+				还没有发起请求；开始匹配后，这里会列出所有搜索请求、条目详情与原始剧集。
+			</p>
+		</el-scrollbar>
 	</aside>
 </template>
 
 <script setup lang="ts">
 import type {
-	BangumiCandidate,
 	BangumiMatchResult,
 	BangumiPreviewResult,
-	BangumiPreviewSubject,
-	BangumiPreviewSubjectEpisode,
+	BangumiRawEpisode,
+	BangumiRawSubject,
+	BangumiSubjectRequest,
 } from '@/@types/bangumi-sync';
+import { DArrowRight } from '@element-plus/icons-vue';
 
 /**
  * Bangumi 请求数据面板。
  *
- * 展示匹配请求的检索条件与候选、预览请求拉回的条目详情与原始剧集行，
- * 给用户对照着写补充说明。只读，不参与流程状态，也不改任何数据。
- * 面板挂在同步对话框内部的右侧列，与主流程同级并排，不遮挡主内容。
+ * 展示**所有已发出的 Bangumi 请求**的原始响应（只读）：每个关键词每一页的搜索行（未去重、
+ * 未过滤、含失败请求），以及每个被请求条目的详情与全部原始剧集。不按当前勾选或对齐结果裁剪，
+ * 用户可据此检查模型拿到了什么、为什么某个归属不对。
+ * 面板挂在同步对话框内部的右侧列，与主流程同级并排；头部固定，仅内容区滚动。
  */
 const props = defineProps<{
 	match: BangumiMatchResult | null;
@@ -106,28 +190,17 @@ const emit = defineEmits<{
 	(e: 'close'): void;
 }>();
 
-const candidates = computed<BangumiCandidate[]>(() => props.match?.candidates ?? []);
+const searchRequests = computed(() => props.match?.searchRequests ?? []);
+const rawRowCount = computed(() => searchRequests.value.reduce((sum, request) => sum + request.data.length, 0));
 const keywordsText = computed(() => props.match?.keywords?.join('、') || '—');
 
-function candidateMeta(candidate: BangumiCandidate) {
-	return [candidate.date, candidate.eps ? `${candidate.eps} 话` : ''].filter(Boolean).join(' · ');
-}
-
-function subjectMeta(subject: BangumiPreviewSubject) {
-	return [
-		subject.date,
-		// 上游缺字段时服务端补 0：0 话没有展示意义，按「未提供」处理
-		subject.eps ? `本篇 ${subject.eps} 话` : '',
-		subject.totalEpisodes ? `总 ${subject.totalEpisodes} 话` : '',
-	]
-		.filter(Boolean)
-		.join(' · ');
-}
-
-/** 接口 tags 按热度排序，原样列出名称与计数，默认折叠避免面板被长标签淹没 */
-function subjectTagsText(subject: BangumiPreviewSubject) {
-	return (subject.tags ?? []).map((tag) => `${tag.name} (${tag.count})`).join(' / ');
-}
+const SUBJECT_TYPE_LABELS: Record<number, string> = {
+	1: '书籍',
+	2: '动画',
+	3: '音乐',
+	4: '游戏',
+	6: '三次元',
+};
 
 const EPISODE_TYPE_LABELS: Record<number, string> = {
 	0: '本篇',
@@ -138,6 +211,65 @@ const EPISODE_TYPE_LABELS: Record<number, string> = {
 	5: 'MAD',
 	6: '其他',
 };
+
+const COLLECTION_LABELS: Record<string, string> = {
+	wish: '想看',
+	collect: '看过',
+	doing: '在看',
+	on_hold: '搁置',
+	dropped: '抛弃',
+	completed: '看完',
+};
+
+/** 搜索行：中文名存在且与原名不同时展示原名，避免重复 */
+function subjectOrigin(subject: BangumiRawSubject) {
+	return subject.name_cn && subject.name && subject.name_cn !== subject.name ? subject.name : '';
+}
+
+function subjectMeta(subject: BangumiRawSubject) {
+	return [subject.date, subject.eps ? `${subject.eps} 话` : ''].filter(Boolean).join(' · ');
+}
+
+function subjectTypeText(type: number | null) {
+	if (type === null) {
+		return '—';
+	}
+	const label = SUBJECT_TYPE_LABELS[type];
+	return label ? `${type}（${label}）` : String(type);
+}
+
+function ratingText(detail: BangumiRawSubject) {
+	const rating = detail.rating;
+	if (!rating) {
+		return '';
+	}
+	const score = rating.score ?? '—';
+	return rating.total ? `${score}（${rating.total} 人）` : String(score);
+}
+
+function collectionText(detail: BangumiRawSubject) {
+	const entries = Object.entries(detail.collection ?? {}).filter(([, value]) => typeof value === 'number' && value);
+	if (!entries.length) {
+		return '';
+	}
+	return entries.map(([key, value]) => `${COLLECTION_LABELS[key] ?? key} ${value}`).join(' · ');
+}
+
+function countsText(detail: BangumiRawSubject) {
+	return [detail.eps ? `本篇 ${detail.eps}` : '', detail.total_episodes ? `总 ${detail.total_episodes}` : '']
+		.filter(Boolean)
+		.join(' · ');
+}
+
+function tagsText(detail: BangumiRawSubject) {
+	return (detail.tags ?? []).map((tag) => `${tag.name} (${tag.count})`).join(' / ');
+}
+
+function imageEntries(detail: BangumiRawSubject): Array<[string, string]> {
+	return Object.entries(detail.images ?? {}).filter(
+		(entry): entry is [string, string] => typeof entry[1] === 'string' && Boolean(entry[1]),
+	);
+}
 
 function episodeTypeLabel(type: number) {
 	return EPISODE_TYPE_LABELS[type] ?? `类型 ${type}`;
@@ -153,9 +285,48 @@ function episodeTypeClass(type: number) {
 	return '';
 }
 
-function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
-	return episode.nameCn || episode.name || '(无标题)';
+function episodeTitle(episode: BangumiRawEpisode) {
+	return episode.name_cn || episode.name || '(无标题)';
 }
+
+function episodeOrigin(episode: BangumiRawEpisode) {
+	return episode.name_cn && episode.name && episode.name_cn !== episode.name ? episode.name : '';
+}
+
+/** 原始剧集行里不常用的字段（id / ep / 时长）放在第二行，避免窄列里挤成一团 */
+function episodeMeta(episode: BangumiRawEpisode) {
+	return [`#${episode.id}`, `ep ${episode.ep ?? '—'}`, episode.airdate || '', episode.duration || '']
+		.filter(Boolean)
+		.join(' · ');
+}
+
+/** 把原始请求整理成卡片视图：详情可能为 null（请求失败），统一在脚本里处理空值 */
+const subjectCards = computed(() =>
+	(props.preview?.subjectRequests ?? []).map((request: BangumiSubjectRequest) => {
+		const detail = request.detail;
+		return {
+			subjectId: request.subjectId,
+			ok: request.ok,
+			error: request.error ?? '',
+			hasDetail: Boolean(detail),
+			name: detail?.name_cn || detail?.name || `#${request.subjectId}`,
+			nameCn: detail?.name_cn ?? '',
+			originName: detail?.name ?? '',
+			platform: detail?.platform ?? '',
+			type: detail?.type ?? null,
+			date: detail?.date ?? '',
+			counts: detail ? countsText(detail) || '—' : '—',
+			rating: detail ? ratingText(detail) : '',
+			collection: detail ? collectionText(detail) : '',
+			metaTags: detail?.meta_tags ?? [],
+			tags: detail?.tags ?? [],
+			tagsText: detail ? tagsText(detail) : '',
+			images: detail ? imageEntries(detail) : [],
+			summary: detail?.summary ?? '',
+			episodes: request.episodes,
+		};
+	}),
+);
 </script>
 
 <style scoped lang="scss">
@@ -163,15 +334,18 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 @use '@/scss/token.scss' as token;
 @use '@/scss/mixin/text.scss' as text;
 
+/**
+ * 请求数据面板：头部固定，只有 `el-scrollbar` 内容区滚动。
+ *
+ * 用 `el-scrollbar` 而不是 `overflow-y: auto`：原生滚动条不受主题控制，
+ * Windows 上是带箭头的灰轨道。滚动区上限由 `.sync-inspector` 的 `--panel-scroll-max` 给出，
+ * 窄屏堆叠时也跟着切换。
+ */
 .data-panel {
 	display: flex;
-	flex: 1 1 auto;
 	flex-direction: column;
-	gap: 12px;
+	flex: 1 1 auto;
 	min-height: 0;
-	overflow-y: auto;
-	padding-right: 2px;
-	scrollbar-width: thin;
 }
 
 .panel-head {
@@ -180,6 +354,7 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
+	padding-bottom: 8px;
 }
 
 .panel-title {
@@ -188,27 +363,43 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 }
 
 .panel-close {
-	flex-shrink: 0;
-	width: 22px;
-	height: 22px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 24px;
+	height: 24px;
 	padding: 0;
 	border: 0;
 	border-radius: 6px;
 	background: none;
 	color: map.get(token.$theme, 'l-6');
-	font-size: 1rem;
-	line-height: 1;
+	font-size: 0.875rem;
 	cursor: pointer;
 
-	&:hover {
+	&:hover,
+	&:focus-visible {
 		background-color: map.get(token.$theme, 'd-3');
 		color: map.get(token.$theme, 'l-9');
+		outline: none;
+	}
+}
+
+.panel-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+
+	/* 滚动条是 6px 覆盖层，内容贴右会让出 8px，避免最后几个字被压住 */
+	:deep(.el-scrollbar__view) {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding-right: 8px;
 	}
 }
 
 .panel-tip {
-	flex: none;
-	margin: -4px 0 0;
+	margin: 0;
 	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-5'));
 }
 
@@ -222,16 +413,29 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 	background-color: map.get(token.$theme, 'd-4');
 }
 
+.block-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+}
+
 .block-title {
 	margin: 0;
 	font-weight: 600;
 	@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-8'));
 }
 
+.block-meta {
+	@include text.text(0.625rem, 1.5, map.get(token.$theme, 'l-5'));
+	font-variant-numeric: tabular-nums;
+}
+
 .kv {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: 3px;
 	margin: 0;
 
 	> div {
@@ -241,22 +445,86 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 	}
 
 	dt {
-		flex-shrink: 0;
+		flex: none;
 		width: 4.5em;
-		@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-6'));
+		@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-5'));
 	}
 
 	dd {
 		margin: 0;
-		@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-8'));
+		min-width: 0;
+		@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-7'));
 		word-break: break-word;
 	}
+}
+
+.kv-wide dt {
+	width: 3.5em;
+}
+
+.url {
+	word-break: break-all;
+	color: map.get(token.$theme, 'l-6');
+}
+
+.request {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding-top: 8px;
+	border-top: 1px solid map.get(token.$theme, 'd-2');
+}
+
+.request-head {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+}
+
+.request-keyword {
+	min-width: 0;
+	color: map.get(token.$theme, 'l-8');
+	font-size: 0.6875rem;
+	font-weight: 600;
+	line-height: 1.5;
+	word-break: break-word;
+}
+
+.request-meta {
+	@include text.text(0.625rem, 1.5, map.get(token.$theme, 'l-5'));
+	font-variant-numeric: tabular-nums;
+}
+
+.request-error {
+	margin: 0;
+	padding: 4px 6px;
+	border-radius: 4px;
+	background-color: rgba(232, 178, 104, 0.12);
+	@include text.text(0.6875rem, 1.5, #e8b268);
+	word-break: break-word;
+}
+
+.request-failed {
+	flex: none;
+	padding: 0 5px;
+	border-radius: 4px;
+	background-color: rgba(232, 178, 104, 0.12);
+	color: #e8b268;
+	font-size: 0.625rem;
+	line-height: 1.5;
+	white-space: nowrap;
+}
+
+.note {
+	margin: 0;
+	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-5'));
 }
 
 .rows {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 4px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -264,31 +532,61 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 
 .row {
 	display: flex;
-	align-items: baseline;
-	gap: 6px;
-	padding: 3px 5px;
+	flex-direction: column;
+	gap: 1px;
+	padding: 4px 6px;
 	border-radius: 5px;
-	@include text.text(0.6875rem, 1.45, map.get(token.$theme, 'l-7'));
+	background-color: map.get(token.$theme, 'd-3');
 
 	&:hover {
-		background-color: map.get(token.$theme, 'd-3');
+		background-color: map.get(token.$theme, 'l-1');
 	}
+}
+
+.row-line {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	min-width: 0;
+}
+
+.row-sub {
+	flex-wrap: wrap;
+	gap: 2px 8px;
+	@include text.text(0.625rem, 1.45, map.get(token.$theme, 'l-5'));
+	font-variant-numeric: tabular-nums;
 }
 
 .row-id,
 .row-sort {
-	flex-shrink: 0;
-	min-width: 1.8em;
+	flex: none;
 	color: map.get(token.$theme, 'l-5');
+	font-size: 0.625rem;
 	font-variant-numeric: tabular-nums;
 }
 
 .row-sort {
+	min-width: 1.8em;
 	text-align: right;
 }
 
-.row-platform {
-	flex-shrink: 0;
+.row-main {
+	flex: 1 1 auto;
+	min-width: 0;
+	color: map.get(token.$theme, 'l-8');
+	font-size: 0.6875rem;
+	line-height: 1.45;
+	word-break: break-word;
+}
+
+.row-origin {
+	color: map.get(token.$theme, 'l-5');
+	word-break: break-word;
+}
+
+.chip {
+	flex: none;
+	max-width: 7em;
 	padding: 0 4px;
 	border: 1px solid map.get(token.$theme, 'l-3');
 	border-radius: 4px;
@@ -296,30 +594,12 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 	font-size: 0.625rem;
 	line-height: 1.5;
 	white-space: nowrap;
-}
-
-.row-main {
-	flex: 1 1 auto;
-	min-width: 0;
-	color: map.get(token.$theme, 'l-8');
-	word-break: break-word;
-
-	em {
-		margin-left: 4px;
-		color: map.get(token.$theme, 'l-5');
-		font-style: normal;
-	}
-}
-
-.row-meta {
-	flex-shrink: 0;
-	color: map.get(token.$theme, 'l-5');
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .row-type {
-	flex-shrink: 0;
+	flex: none;
 	padding: 0 4px;
 	border: 1px solid map.get(token.$theme, 'l-3');
 	border-radius: 4px;
@@ -342,8 +622,8 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 .subject {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	padding-top: 8px;
+	gap: 5px;
+	padding-top: 10px;
 	border-top: 1px solid map.get(token.$theme, 'd-2');
 
 	&:first-of-type {
@@ -356,48 +636,21 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 	display: flex;
 	align-items: baseline;
 	flex-wrap: wrap;
-	gap: 6px;
+	gap: 4px 6px;
 }
 
 .subject-name {
+	min-width: 0;
+	color: map.get(token.$theme, 'l-9');
+	font-size: 0.75rem;
 	font-weight: 600;
-	@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-9'));
-}
-
-.subject-id {
-	color: map.get(token.$theme, 'l-5');
-	font-size: 0.6875rem;
-	font-variant-numeric: tabular-nums;
-}
-
-.subject-platform {
-	padding: 0 5px;
-	border: 1px solid map.get(token.$theme, 'l-3');
-	border-radius: 4px;
-	color: map.get(token.$theme, 'l-7');
-	font-size: 0.625rem;
-	line-height: 1.5;
-}
-
-.subject-origin {
-	margin: 0;
-	@include text.text(0.6875rem, 1.4, map.get(token.$theme, 'l-5'));
+	line-height: 1.45;
 	word-break: break-word;
 }
 
-.subject-meta {
-	margin: 0;
-	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-6'));
-}
+.subject-more {
+	margin-top: 1px;
 
-.subject-tags,
-.subject-summary {
-	margin: 0;
-	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-6'));
-	word-break: break-word;
-}
-
-.subject-user-tags {
 	summary {
 		cursor: pointer;
 		color: map.get(token.$theme, 'l-6');
@@ -411,19 +664,17 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 	}
 }
 
-.subject-tags-text {
+.subject-more-text {
 	margin: 4px 0 0;
 	@include text.text(0.6875rem, 1.55, map.get(token.$theme, 'l-6'));
 	word-break: break-word;
 }
 
 .subject-summary {
+	margin: 0;
 	white-space: pre-wrap;
-}
-
-.field-label {
-	margin-right: 5px;
-	color: map.get(token.$theme, 'l-5');
+	@include text.text(0.6875rem, 1.55, map.get(token.$theme, 'l-6'));
+	word-break: break-word;
 }
 
 .subject-episodes {
@@ -439,6 +690,10 @@ function episodeTitle(episode: BangumiPreviewSubjectEpisode) {
 		&:hover {
 			color: map.get(token.$theme, 'l-8');
 		}
+	}
+
+	.rows {
+		margin-top: 4px;
 	}
 }
 

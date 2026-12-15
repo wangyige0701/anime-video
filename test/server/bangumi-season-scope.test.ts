@@ -151,6 +151,16 @@ describe('季级预览的返回形状', () => {
 			},
 			{ subjectId: 999, name: '别的季', nameCn: '', images: {} },
 		],
+		subjectRequests: [
+			{
+				subjectId: 12345,
+				ok: true,
+				detail: { id: 12345, name: '某动画 2', name_cn: '某动画 第二季' },
+				episodes: [
+					{ id: 1, subject_id: 12345, type: 0, sort: 1, ep: 1, name: '', name_cn: '第1话', airdate: '' },
+				],
+			},
+		],
 		warnings: ['顶层告警'],
 	};
 
@@ -163,6 +173,8 @@ describe('季级预览的返回形状', () => {
 		expect('series' in picked).toBe(false);
 		// 图片选择器只该看到这一季的条目，不能把同系列的其它条目带进来
 		expect(picked.subjects.map((subject) => subject.subjectId)).toEqual([12345]);
+		// 季级预览同样带出请求过的条目原始数据，供请求数据面板核对
+		expect(picked.subjectRequests.map((request) => request.subjectId)).toEqual([12345]);
 	});
 
 	it('季不在预览结果里时明确报错', () => {

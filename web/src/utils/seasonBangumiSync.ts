@@ -27,6 +27,7 @@ export function toSeriesPreviewResult(result: BangumiSeasonPreviewResult): Bangu
 		seriesId: result.seriesId,
 		seasons: [result.season],
 		subjects: result.subjects,
+		subjectRequests: result.subjectRequests,
 		warnings: result.warnings,
 	};
 }

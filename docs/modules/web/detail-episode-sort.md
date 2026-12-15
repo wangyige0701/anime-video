@@ -44,7 +44,7 @@ props.season.episodes ──watch（原地 splice + triggerRef）──> episode
 - `onStart` 记录顺序快照；`updateSort()` 返回布尔值表示成功与否，组件据此决定是否回滚。
 - 成功后用 `syncSort()` 把其余集的本地 `sort` 对齐到 `index + 1`，与服务端重编号结果一致。
 - 点击集号可输入 0 或正数（含小数）；清空集号恢复按 `sort` 显示。编号请求返回整季剧集列表，组件据此更新全部 `sort` 和 `episodeNumber`。**排序只看 `sort`**：`seasonTimeline.buildSeasonRows()` 不解析文件名、也不看 `episodeNumber`，真实集按 `sort` 升序；空集占位没有 `sort`，用它自己的集号当位置插进序列（同步 Bangumi 时服务端按官方顺序重写 `sort`，那时位置与集号一致）。集号只影响显示（`episodeNumber ?? sort`），标签与位置是两件事，不要为了「让标签对上」去改排序。
-- 集数输入旁只有一颗保存图标按钮：主题基色填充 + 白图标（不能用 `d-3`，编辑时代卡片正处于 hover 的 `d-3`，填充会和卡片同色）。**不再有取消按钮**——Esc 与「点卡片空白处」都能退出，再挂一个取消钮会和输入框一样宽；也正因如此打开编辑时要聚焦并全选输入框，否则 Enter / Esc 收不到（两个快捷键挂在输入框上）。集标题编辑图标在鼠标悬停卡片时显示，触屏常显。标题失焦可能先于卡片 click，指针按下时的编辑态要保留到本次 click 结束，防止编辑过程误开播放器；集数输入框没有失焦退出，点卡片空白处这一下只结束编辑、不播放。编辑态按集 id 记录，并按当前行集合过滤——集被换源或刷新掉时编辑器是直接卸载的、不会走 blur，残留 id 会把这个季的点击永久挡住。
+- 集数编辑**没有确认按钮**：输入框失焦（blur）自动保存、Enter 保存、Esc 取消；保存前先把输入与 `episode.episodeNumber`（缺省按 `null`）比较，相同则只收起编辑、不发请求。Enter 保存后输入框卸载、Esc 先清编辑态，晚到的 blur 由 `saveEpisodeNumber()` 首行的「编辑目标仍是本集且不在保存中」守卫拦掉。也正因如此打开编辑时要聚焦并全选输入框，否则 Enter / Esc 收不到（两个快捷键挂在输入框上）。集标题编辑图标在鼠标悬停卡片时显示，触屏常显。标题失焦可能先于卡片 click，指针按下时的编辑态要保留到本次 click 结束，防止编辑过程误开播放器；集数输入框失焦保存后会结束编辑，点卡片空白处这一下由 `editingPointerClick` 拦住、不播放。编辑态按集 id 记录，并按当前行集合过滤——集被换源或刷新掉时编辑器是直接卸载的、不会走 blur，残留 id 会把这个季的点击永久挡住。
 
 ### 服务端顺序一致性
 
@@ -67,7 +67,7 @@ props.season.episodes ──watch（原地 splice + triggerRef）──> episode
 - 必须传 `clone: (episode) => episode`。拖拽库默认 clone 用 JSON 深拷贝被拖拽项，`Episode` 实例持有 `Ref` 会抛 `Converting circular structure to JSON`，并让用户 `onStart` 不执行、失败快照失效。
 - 拖拽动画只用 SortableJS 的 `animation`；不要再给同一列表加 `<TransitionGroup>` 的 `move`，两套 FLIP 会叠加。
 - 本地镜像在 `watch` 中原地替换，保持数组引用不变，避免拖拽实例持有过期数组；`shallowRef` 的原地修改必须手动 `triggerRef()`。
-- 占位块仅半透明；集数编辑按钮只用主题基色与中性描边，避免使用 Element Plus 默认浅色按钮，遵循 `web/AGENTS.md` 的最小样式约定。
+- 占位块仅半透明；集数输入框直接贴在行首，不再额外挂保存图标按钮，遵循 `web/AGENTS.md` 的最小样式约定。
 
 ## 6. 扩展点与已知限制
 

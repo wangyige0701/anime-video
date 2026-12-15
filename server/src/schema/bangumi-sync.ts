@@ -9,6 +9,7 @@ import {
 } from '~shared/bangumi-search';
 import { isWritableSeriesStatus } from '~shared/series-status';
 import { seriesTypes } from '~shared/series-types';
+import { episodeKindValue } from '~server/src/schema/episode-fields';
 
 /**
  * Bangumi 同步接口参数。
@@ -82,8 +83,8 @@ const seasonApplyShape = {
 			z.object({
 				episodeId: z.string().min(1),
 				title: z.string().trim().min(1).max(300),
-				// 缺省表示不改集类型；只有正片与特别篇两种
-				kind: z.enum(['main', 'special']).optional(),
+				// 缺省表示不改集类型；正片/特别篇/OVA/OAD 与自定义文案都接受
+				kind: episodeKindValue.optional(),
 				/**
 				 * Bangumi 的 sort，可为 0 或小数；缺省表示不改集数数字。
 				 * `null` 表示清空：对不上官方剧集的额外视频不该顶着「第 6 集」。

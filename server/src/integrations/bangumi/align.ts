@@ -12,6 +12,8 @@
  * 任何一处对不上都交回给模型判定，宁可多一次请求，也不拿编号当事实。
  */
 import { isUndefined } from '@wang-yige/utils';
+import type { EpisodeKind } from '~shared/episode-kind';
+import { normalizeEpisodeKind } from '~shared/episode-kind';
 import type { BangumiEpisode } from './types';
 import { parseEpisodeNumber } from '~shared/episode-number';
 import { hasSpecialMarker, naturalCompare } from './filenames';
@@ -22,8 +24,6 @@ const EPISODE_TYPE = {
 	SPECIAL: 1,
 } as const;
 
-export type EpisodeKind = 'main' | 'special';
-
 /** 归一化后的官方剧集；`episodeId` 是 Bangumi 全局唯一的剧集 id */
 export interface OfficialEpisode {
 	episodeId: number;
@@ -31,8 +31,12 @@ export interface OfficialEpisode {
 	/** 季内第几个条目，从 0 开始（split cour 会把一个季拆成两个条目） */
 	partIndex: number;
 	kind: EpisodeKind;
+	/** 所属条目是否是正片条目（平台为 TV/Web/缺失等）；OVA/剧场版等独立条目为 false */
+	fromMainSubject: boolean;
 	/** 官方播出序号，跨条目连续；可为 0 或小数，仅用于匹配，不落库 */
 	sort: number;
+	/** 季内统一排序：正片条目的所有剧集在前，OVA/剧场版等额外条目在后 */
+	order: number;
 	name: string;
 	nameCn: string;
 	/** 展示标题，`name_cn || name` */
@@ -44,6 +48,8 @@ export interface OfficialPart {
 	subjectId: number;
 	/** 条目在季内的顺序，调用方按首播日期排好后传入 */
 	partIndex: number;
+	/** 条目的平台（TV / OVA / 剧场版…），缺失按正片条目处理 */
+	platform?: string;
 	episodes: BangumiEpisode[];
 }
 
@@ -62,34 +68,76 @@ function titleOf(episode: BangumiEpisode) {
 	return (episode.name_cn || episode.name || '').trim();
 }
 
+/** 平台关键词命中这些词的条目按「额外条目」处理，不参与正片编号与规则匹配 */
+const EXTRA_PLATFORM_KEYWORDS = ['ova', 'oad', '剧场版', '劇場版', '电影', '電影', '特别', '番外', '其他'];
+
+/**
+ * 平台是否正片条目。
+ *
+ * 缺失平台按正片处理（兼容旧数据）；TV / Web / ONA 等是正片条目；
+ * OVA / OAD / 剧场版 / 其他等独立条目单独归类，不参与正片编号与排序。
+ */
+export function isMainSubjectPlatform(platform?: string) {
+	const value = platform?.trim().toLowerCase() ?? '';
+	if (!value) {
+		return true;
+	}
+	return !EXTRA_PLATFORM_KEYWORDS.some((keyword) => value.includes(keyword));
+}
+
+/** 独立条目的集类型：平台是 OVA/OAD 时直接用预设值，其余（剧场版等）保留平台文案 */
+function extraKindOf(platform?: string): EpisodeKind {
+	const kind = normalizeEpisodeKind(platform);
+	return kind === 'main' ? 'special' : kind;
+}
+
 /**
  * 把多个条目的剧集拼成一个季。
  *
  * 只保留 type 0/1，并按 (partIndex, sort) 排序 —— 这样 `sort=0` 的第 0 话会落在
  * 所属条目最前，split cour 的两个条目也按播出顺序拼接。type=4 的 PV/CM
  * （同样可能是 sort=0）必须排除，否则会与第 0 话抢同一个位置。
+ *
+ * **正片条目与额外条目分开**：OVA / 剧场版等独立条目是另一套编号体系，
+ * 统一排在所有正片条目之后，并把各自的 `kind` 标成 OVA / OAD / 剧场版等。
+ * 这样即使用户把 OVA 与正片放进同一季、映射同时绑定了两个条目，
+ * 预览也不会按 OVA 自己的集号把它插进正片中间。
  */
 export function collectOfficialEpisodes(parts: OfficialPart[]): OfficialEpisode[] {
-	const result: OfficialEpisode[] = [];
+	const mainRows: OfficialEpisode[] = [];
+	const extraRows: OfficialEpisode[] = [];
 	for (const part of [...parts].sort((a, b) => a.partIndex - b.partIndex)) {
+		const fromMainSubject = isMainSubjectPlatform(part.platform);
 		const rows = part.episodes
 			.filter((episode) => episode.type === EPISODE_TYPE.MAIN || episode.type === EPISODE_TYPE.SPECIAL)
 			.slice()
 			.sort((a, b) => a.sort - b.sort || a.id - b.id);
 		for (const episode of rows) {
-			result.push({
+			const item: OfficialEpisode = {
 				episodeId: episode.id,
 				subjectId: part.subjectId,
 				partIndex: part.partIndex,
-				kind: episode.type === EPISODE_TYPE.SPECIAL ? 'special' : 'main',
+				kind:
+					episode.type === EPISODE_TYPE.SPECIAL
+						? 'special'
+						: fromMainSubject
+							? 'main'
+							: extraKindOf(part.platform),
+				fromMainSubject,
 				sort: episode.sort,
+				order: 0,
 				name: episode.name ?? '',
 				nameCn: episode.name_cn ?? '',
 				title: titleOf(episode),
 				airdate: episode.airdate ?? '',
-			});
+			};
+			(fromMainSubject ? mainRows : extraRows).push(item);
 		}
 	}
+	const result = [...mainRows, ...extraRows];
+	result.forEach((item, index) => {
+		item.order = index;
+	});
 	return result;
 }
 
@@ -127,9 +175,16 @@ export function alignByRules(files: string[], official: OfficialEpisode[]): Rule
 	const assignments = new Map<string, OfficialEpisode>();
 	const reasons: string[] = [];
 
-	const mainBySort = new Map<number, OfficialEpisode>();
+	// 只认正片条目的本篇；OVA/特别篇不参与规则匹配。正片集号重复（多个条目都从 1 开始）
+	// 时同样不给结论，交给模型或人工确认，不能用后一个条目覆盖前一个。
+	const mainBySort = new Map<number, OfficialEpisode | null>();
 	for (const episode of official) {
-		if (episode.kind === 'main') {
+		if (episode.kind !== 'main') {
+			continue;
+		}
+		if (mainBySort.has(episode.sort)) {
+			mainBySort.set(episode.sort, null);
+		} else {
 			mainBySort.set(episode.sort, episode);
 		}
 	}
@@ -200,6 +255,10 @@ export function alignByRules(files: string[], official: OfficialEpisode[]): Rule
 	const specialCount = official.filter((episode) => episode.kind === 'special').length;
 	if (specialCount) {
 		notes.push(`官方另有 ${specialCount} 个特别篇，未参与本次匹配`);
+	}
+	const extraCount = official.filter((episode) => episode.kind !== 'main' && episode.kind !== 'special').length;
+	if (extraCount) {
+		notes.push(`官方另有 ${extraCount} 个 OVA / OAD 等额外剧集，已排在正片之后并未参与规则匹配`);
 	}
 
 	return { resolved: reasons.length === 0, reason: reasons.join('；'), assignments, missing, notes };

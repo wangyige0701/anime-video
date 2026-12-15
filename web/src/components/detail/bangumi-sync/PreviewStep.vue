@@ -112,6 +112,7 @@ import type { BangumiPreviewDiff, BangumiCurrentSnapshot, BangumiSelection } fro
 import type { BangumiPreviewEpisode, BangumiPreviewResult } from '@/@types/bangumi-sync';
 import type { CheckboxValueType } from 'element-plus';
 import type { EpisodeKind } from '~shared/episode-kind';
+import { episodeKindLabel, normalizeEpisodeKind } from '~shared/episode-kind';
 import { formatEpisodeRange } from '~shared/episode-number';
 import { describeAlignment, episodeChangeFields, previewSeasonHeading } from '@/utils/bangumiSync';
 import SyncHint from './SyncHint.vue';
@@ -210,20 +211,25 @@ function kindLabel(seasonId: string, episode: BangumiPreviewEpisode) {
 	if (episode.kind === 'unmatched') {
 		return '未匹配';
 	}
-	if (episode.kind === localEpisodeKind(seasonId, episode.episodeId)) {
-		return episode.kind === 'special' ? '特别篇' : '';
+	const label = episodeKindLabel(episode.kind);
+	const same =
+		normalizeEpisodeKind(episode.kind) === normalizeEpisodeKind(localEpisodeKind(seasonId, episode.episodeId));
+	if (same) {
+		return label;
 	}
-	return episode.kind === 'special' ? '标为特别篇' : '改回正片';
+	return label ? `标为${label}` : '改回正片';
 }
 
 function kindClass(seasonId: string, episode: BangumiPreviewEpisode) {
 	if (episode.kind === 'unmatched') {
 		return 'chip--unmatched';
 	}
-	if (episode.kind === localEpisodeKind(seasonId, episode.episodeId)) {
+	const same =
+		normalizeEpisodeKind(episode.kind) === normalizeEpisodeKind(localEpisodeKind(seasonId, episode.episodeId));
+	if (same) {
 		return 'chip--special';
 	}
-	return episode.kind === 'special' ? 'chip--kind-add' : 'chip--kind-remove';
+	return episodeKindLabel(episode.kind) ? 'chip--kind-add' : 'chip--kind-remove';
 }
 
 /** 一个季里有多少处会变化：集标题与重排分别计数 */

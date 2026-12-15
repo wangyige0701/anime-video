@@ -1,4 +1,5 @@
 import { isUndefined } from '@wang-yige/utils';
+import { normalizeEpisodeKind } from '~shared/episode-kind';
 import type { EpisodeKind } from '~shared/episode-kind';
 import type {
 	BangumiApplyInput,
@@ -403,12 +404,13 @@ function sameText(a: string, b: string) {
  *
  * 预览的 `unmatched` 表示没对上官方集，同步不会写 kind、本地原值保持不变，
  * 所以按「一致」处理——否则这类集会被判成有变化却永远应用不掉。
+ * 预设值不区分大小写，比较前统一归一化。
  */
 function sameEpisodeKind(next: BangumiPreviewEpisode['kind'], current?: EpisodeKind) {
 	if (next === 'unmatched') {
 		return true;
 	}
-	return next === current;
+	return normalizeEpisodeKind(next) === normalizeEpisodeKind(current);
 }
 
 /** 类型是无序集合，顺序不同不算变更 */
@@ -481,9 +483,7 @@ export function buildApplyInput(preview: BangumiPreviewResult, selection: Bangum
 				episodeId: episode.episodeId,
 				title: episode.title.trim(),
 				// 未匹配到官方剧集的集没有分类可言，只写标题
-				...(episode.kind === 'unmatched'
-					? {}
-					: { kind: episode.kind === 'special' ? ('special' as const) : ('main' as const) }),
+				...(episode.kind === 'unmatched' ? {} : { kind: normalizeEpisodeKind(episode.kind) }),
 				// 对不上官方剧集的额外视频（NCOP / OVA / 合集）不该保留集号：
 				// 以前同步会把未编号的集固化成位置号，留下「第 6 集」这样的假集号
 				...(episode.officialSort === null ? { episodeNumber: null } : { episodeNumber: episode.officialSort }),

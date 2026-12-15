@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EPISODE_KIND_MAX_LENGTH } from '~shared/episode-kind';
 
 /**
  * 集字段写入参数。
@@ -19,9 +20,19 @@ export const episodeNumberSchema = z.object({
 	episodeNumber: z.number().finite().min(0).nullable(),
 });
 
-/** 集类型只有正片与特别篇两种；缺省值由数据层补 `main`，接口不接受空值 */
+/**
+ * 集类型标记：`main` 表示清空，预设（special/ova/oad）与自定义文案都接受。
+ * 空值与 `unmatched`（预览内部的未匹配占位）不是合法落库值；数据层再做一次归一化。
+ */
+export const episodeKindValue = z
+	.string()
+	.trim()
+	.min(1, '集类型标记不能为空')
+	.max(EPISODE_KIND_MAX_LENGTH, `集类型标记不能超过 ${EPISODE_KIND_MAX_LENGTH} 个字符`)
+	.refine((value) => value.toLowerCase() !== 'unmatched', '集类型标记无效');
+
 export const episodeKindSchema = z.object({
-	kind: z.enum(['main', 'special']),
+	kind: episodeKindValue,
 });
 
 /**

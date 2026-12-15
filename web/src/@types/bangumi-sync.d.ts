@@ -4,6 +4,7 @@
  * 与服务端 `server/src/integrations/bangumi/sync.ts` 的导出类型一一对应，
  * 前端只消费这些结果，不重复定义推断规则。
  */
+import type { EpisodeKind } from '~shared/episode-kind';
 
 /** 搜索命中的 Bangumi 条目 */
 export interface BangumiCandidate {
@@ -12,6 +13,8 @@ export interface BangumiCandidate {
 	nameCn: string;
 	date?: string;
 	eps?: number;
+	/** 平台：TV / OVA / 剧场版等 */
+	platform?: string;
 }
 
 /** 单个本地季的匹配建议 */
@@ -34,6 +37,9 @@ export interface BangumiMatchResult {
 	seriesName: string;
 	seasons: BangumiMatchSeason[];
 	candidates: BangumiCandidate[];
+	/** 本次实际检索的关键词与每个关键词翻页数 */
+	keywords?: string[];
+	pages?: number;
 	notes: string;
 	warnings: string[];
 }
@@ -73,7 +79,8 @@ export interface BangumiPreviewEpisode {
 	fileName: string;
 	position: number;
 	officialSort: number | null;
-	kind: 'main' | 'special' | 'unmatched';
+	/** 正片 / 特别篇 / OVA / OAD / 自定义；`unmatched` 表示未对上官方集 */
+	kind: EpisodeKind | 'unmatched';
 	title: string;
 	officialTitle: string;
 	/** 合并集覆盖的集数，0 表示普通文件 */
@@ -99,6 +106,17 @@ export interface BangumiPreviewSeasonProfile {
 /** 可下载的封面尺寸：`grid` 只用于列表缩略图，不入库 */
 export type BangumiImageSize = 'large' | 'common' | 'medium' | 'small';
 
+/** 条目剧集的原始行（未按 type 筛选） */
+export interface BangumiPreviewSubjectEpisode {
+	id: number;
+	/** 0 本篇 / 1 特别篇 / 2 OP / 3 ED / 4 PV / 5 MAD / 6 其他 */
+	type: number;
+	sort: number;
+	name: string;
+	nameCn: string;
+	airdate: string;
+}
+
 /** 预览里的一个条目及其封面（图片选择器的「Bangumi 图片」栏） */
 export interface BangumiPreviewSubject {
 	subjectId: number;
@@ -106,6 +124,16 @@ export interface BangumiPreviewSubject {
 	nameCn: string;
 	/** 上游缺失某一档时该字段为空 */
 	images: Partial<Record<BangumiImageSize, string>>;
+	/** 平台：TV / OVA / 剧场版等 */
+	platform?: string;
+	date?: string;
+	eps?: number;
+	totalEpisodes?: number;
+	tags?: Array<{ name: string; count: number }>;
+	metaTags?: string[];
+	summary?: string;
+	/** 接口返回的原始剧集行 */
+	episodes?: BangumiPreviewSubjectEpisode[];
 }
 
 export interface BangumiPreviewSeason {
@@ -197,7 +225,7 @@ export interface BangumiApplyInput {
 			episodeId: string;
 			title: string;
 			/** 缺省表示不改集类型；未匹配到官方剧集的集不带该字段 */
-			kind?: 'main' | 'special';
+			kind?: EpisodeKind;
 			/** Bangumi 的 sort，可为 0 或小数；`null` = 清空，缺省表示不改 */
 			episodeNumber?: number | null;
 			/** 合并集的结束集号；缺省表示单集，会清掉该集已有的区间 */

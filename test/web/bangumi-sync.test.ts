@@ -268,6 +268,23 @@ describe('buildApplyInput', () => {
 		]);
 	});
 
+	it('OVA 与自定义集类型原样提交，预设大小写归一', () => {
+		const data = preview([
+			previewSeason('a', [
+				['e1', 'OVA 上'],
+				['e2', '番外篇'],
+			]),
+		]);
+		data.seasons[0]!.episodes[0]!.kind = 'OVA';
+		data.seasons[0]!.episodes[1]!.kind = ' 番外  篇 ';
+		const selection = createSelection(data);
+		selection.seasons[0]!.episodes = { e1: true, e2: true };
+		expect(buildApplyInput(data, selection).seasons?.[0]?.episodes).toEqual([
+			{ episodeId: 'e1', title: 'OVA 上', kind: 'ova', episodeNumber: 1 },
+			{ episodeId: 'e2', title: '番外篇', kind: '番外 篇', episodeNumber: 2 },
+		]);
+	});
+
 	it('合并集提交时带结束集号，单集不带', () => {
 		const data = preview([
 			previewSeason('a', [

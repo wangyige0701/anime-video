@@ -1,6 +1,6 @@
 import type { Episode as IEpisode } from '~types/videos';
 import type { EpisodeKind } from '~shared/episode-kind';
-import { isEpisodeKind } from '~shared/episode-kind';
+import { normalizeEpisodeKind } from '~shared/episode-kind';
 import { ref } from 'vue';
 import { Common, patchField, serverTitle, type FieldRefs } from './common';
 import { updateEpisodeKind, updateEpisodeSort, updateEpisodeTitle } from '@/api/episode';
@@ -53,7 +53,7 @@ export class Episode extends Common implements IEpisode {
 			(this.values[key] as Ref<unknown>).value = episode[key];
 		}
 		// 历史数据没有 kind，按正片兜底，避免界面出现空白标记
-		this.values.kind.value = isEpisodeKind(episode.kind) ? episode.kind : 'main';
+		this.values.kind.value = normalizeEpisodeKind(episode.kind);
 		this.values.episodeNumber.value =
 			typeof episode.episodeNumber === 'number' && Number.isFinite(episode.episodeNumber)
 				? episode.episodeNumber
@@ -168,7 +168,7 @@ export class Episode extends Common implements IEpisode {
 	// endregion
 
 	// region 更新集类型
-	/** 切换正片 / 特别篇；只影响标注，不改变集在季内的顺序 */
+	/** 设置集类型标记（正片 / 特别篇 / OVA / OAD / 自定义）；只影响标注，不改变集在季内的顺序 */
 	public async updateKind(kind: EpisodeKind) {
 		return await patchField(
 			this.values,
@@ -176,7 +176,7 @@ export class Episode extends Common implements IEpisode {
 			'kind',
 			kind,
 			() => updateEpisodeKind(this.id, kind),
-			(result) => (isEpisodeKind(result) ? result : void 0),
+			(result) => normalizeEpisodeKind(result),
 		);
 	}
 	// endregion

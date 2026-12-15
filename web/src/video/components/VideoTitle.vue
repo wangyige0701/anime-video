@@ -20,8 +20,8 @@
 			<span v-if="playerStore.seasonTitle" class="season">{{ playerStore.seasonTitle }}</span>
 			<span v-if="playerStore.seasonTitle && playerStore.episodeTitle" class="divider" aria-hidden="true"></span>
 			<span v-if="playerStore.episodeTitle" class="episode">{{ playerStore.episodeTitle }}</span>
-			<!-- 特别篇必须标在标题区：正片与特别篇的编号常常重号，只看集号分不清在放哪一个 -->
-			<span v-if="playerStore.episodeKind === 'special'" class="kind-tag">特别篇</span>
+			<!-- 集类型标记必须标在标题区：正片与特别篇/OVA 的编号常常重号，只看集号分不清在放哪一个 -->
+			<span v-if="kindLabel" class="kind-tag">{{ kindLabel }}</span>
 		</div>
 	</div>
 </template>
@@ -30,9 +30,13 @@
 import { usePlayerStore } from '@/stores/player';
 import { useSystemStore } from '@/stores/system';
 import { formatPercentage } from '@/utils/format';
+import { episodeKindLabel } from '~shared/episode-kind';
 
 const playerStore = usePlayerStore();
 const { systemInfo } = storeToRefs(useSystemStore());
+
+/** 正片无标记返回空串；特别篇 / OVA / OAD / 自定义标记原样展示 */
+const kindLabel = computed(() => episodeKindLabel(playerStore.episodeKind));
 </script>
 
 <style scoped lang="scss">

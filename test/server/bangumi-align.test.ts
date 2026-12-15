@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { alignByRules, collectOfficialEpisodes, orderLocalFiles } from '~server/src/integrations/bangumi/align';
+import {
+	alignByRules,
+	collectOfficialEpisodes,
+	isMainSubjectPlatform,
+	orderLocalFiles,
+} from '~server/src/integrations/bangumi/align';
 import { hasSpecialMarker } from '~server/src/integrations/bangumi/filenames';
 import { parseEpisodeNumber } from '~shared/episode-number';
 import type { BangumiEpisode } from '~server/src/integrations/bangumi/types';
@@ -261,6 +266,66 @@ describe('规则对齐（只在可确证时下结论）', () => {
 		expect(result.assignments.size).toBe(23);
 		expect(result.assignments.has('24.mp4')).toBe(false);
 		expect(result.notes.some((note) => note.includes('1 个特别篇'))).toBe(true);
+	});
+});
+
+describe('OVA / 剧场版等独立条目的排序与分类', () => {
+	const parts = () => [
+		{
+			subjectId: 111,
+			partIndex: 0,
+			platform: 'TV',
+			episodes: [
+				episode({ id: 1, subject_id: 111, sort: 1, name_cn: '第1话' }),
+				episode({ id: 2, subject_id: 111, sort: 2, name_cn: '第2话' }),
+			],
+		},
+		{
+			subjectId: 222,
+			partIndex: 1,
+			platform: 'OVA',
+			episodes: [
+				episode({ id: 11, subject_id: 222, sort: 1, name_cn: 'OVA 上' }),
+				episode({ id: 12, subject_id: 222, sort: 2, name_cn: 'OVA 下' }),
+			],
+		},
+	];
+
+	it('正片条目在前，OVA 条目排在最后并带 ova 标记', () => {
+		const official = collectOfficialEpisodes(parts());
+		expect(official.map((item) => [item.kind, item.order, item.sort, item.fromMainSubject])).toEqual([
+			['main', 0, 1, true],
+			['main', 1, 2, true],
+			['ova', 2, 1, false],
+			['ova', 3, 2, false],
+		]);
+	});
+
+	it('剧场版等其它平台保留平台文案，缺失平台按正片处理', () => {
+		expect(isMainSubjectPlatform('TV')).toBe(true);
+		expect(isMainSubjectPlatform('Web')).toBe(true);
+		expect(isMainSubjectPlatform(void 0)).toBe(true);
+		expect(isMainSubjectPlatform('OVA')).toBe(false);
+		expect(isMainSubjectPlatform('剧场版')).toBe(false);
+		const movie = collectOfficialEpisodes([
+			{
+				subjectId: 333,
+				partIndex: 0,
+				platform: '剧场版',
+				episodes: [episode({ id: 21, subject_id: 333, sort: 0, name_cn: '剧场版' })],
+			},
+		]);
+		expect(movie[0]!.kind).toBe('剧场版');
+	});
+
+	it('规则只认正片条目，OVA 同号集不抢正片映射', () => {
+		const official = collectOfficialEpisodes(parts());
+		const result = alignByRules(['01.mp4', '02.mp4'], official);
+		expect(result.resolved).toBe(true);
+		expect(result.assignments.get('01.mp4')!.title).toBe('第1话');
+		expect(result.assignments.get('02.mp4')!.title).toBe('第2话');
+		expect(result.missing).toEqual([]);
+		expect(result.notes.some((note) => note.includes('2 个 OVA / OAD 等额外剧集'))).toBe(true);
 	});
 });
 

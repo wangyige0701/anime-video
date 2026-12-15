@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { isUndefined, createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
 import type { Episode as IEpisode } from '~types/videos';
 import type { EpisodeKind } from '~shared/episode-kind';
-import { isEpisodeKind } from '~shared/episode-kind';
+import { normalizeEpisodeKind } from '~shared/episode-kind';
 import { parseEpisodeNumber } from '~shared/episode-number';
 import type { Season } from './season';
 import { isDirectory, isFileExist } from '~server/src/utils/fs';
@@ -253,12 +253,12 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 	}
 
 	/**
-	 * 更新集类型（正片 / 特别篇）。
+	 * 更新集类型标记（正片 / 特别篇 / OVA / OAD / 自定义）。
 	 *
 	 * 只影响标注与同步时的分类，不参与排序：集在季里的位置始终由文件名顺序决定。
 	 */
 	public async updateKind(kind: EpisodeKind) {
-		await this.write('kind', isEpisodeKind(kind) ? kind : 'main');
+		await this.write('kind', normalizeEpisodeKind(kind));
 	}
 
 	/** 写入片源标识；换源成功后补一个追溯字段，集 id、路径、标题都不变 */
@@ -314,8 +314,8 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		config.path = baseName;
 		config.extension = extension;
 		config.title = config.title || fileName;
-		// 历史配置没有 kind，按正片补齐，避免 DTO 漏字段
-		config.kind = isEpisodeKind(config.kind) ? config.kind : 'main';
+		// 历史配置没有 kind 或存的是未知值，都归一成无标记（正片），避免 DTO 漏字段
+		config.kind = normalizeEpisodeKind(config.kind);
 		// 旧数据没有该字段；读到空串即「来源未知」，不需要迁移。
 		config.sourceId = typeof config.sourceId === 'string' ? config.sourceId : '';
 		resolve(config);

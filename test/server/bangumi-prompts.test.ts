@@ -183,6 +183,33 @@ describe('集对齐提示词与结果校验', () => {
 		expect(payload.official[2]).toEqual(['k3', 'sp', 2, 'SP']);
 	});
 
+	it('OVA 等额外条目的官方集使用 [id, 标记, 序号, 标题]，正片仍为三元组', () => {
+		const mixed = collectOfficialEpisodes([
+			{
+				subjectId: 111,
+				partIndex: 0,
+				platform: 'TV',
+				episodes: [
+					episode({ id: 1, sort: 1, name_cn: '第1话' }),
+					episode({ id: 2, type: 1, sort: 2, name_cn: 'SP' }),
+				],
+			},
+			{
+				subjectId: 222,
+				partIndex: 1,
+				platform: 'OVA',
+				episodes: [episode({ id: 3, subject_id: 222, sort: 1, name_cn: 'OVA 第1话' })],
+			},
+		]);
+		const messages = buildAlignMessages('无职转生/第2季', files, mixed, () => void 0);
+		const payload = JSON.parse(messages[1]!.content.split('\n')[0]!);
+		expect(payload.official).toEqual([
+			['k1', 1, '第1话'],
+			['k2', 'sp', 2, 'SP'],
+			['k3', 'ova', 1, 'OVA 第1话'],
+		]);
+	});
+
 	it('说明只追加在 system 末尾，对齐输入区保持原样', () => {
 		const plain = buildAlignMessages('无职转生/第2季', files, official, () => void 0);
 		expect(plain[0]!.content).toBe(ALIGN_SYSTEM);

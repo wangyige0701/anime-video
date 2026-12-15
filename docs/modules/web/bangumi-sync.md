@@ -11,7 +11,8 @@
 | `web/src/components/detail/BangumiSync.vue`                 | 系列入口：按钮、打开对话框、写入后刷新             | 面板结构、对齐规则 |
 | `web/src/components/detail/SeasonBangumiSync.vue`           | 季入口：同上，范围只一季                           | 面板结构、对齐规则 |
 | `…/bangumi-sync/scopes.ts`                                  | 两种范围的接口接线（series / season）              | 勾选规则、DOM      |
-| `web/src/components/detail/bangumi-sync/SyncDialog.vue`     | 步骤条、页脚按钮、关闭守卫                         | 差异规则、字段校验 |
+| `web/src/components/detail/bangumi-sync/SyncDialog.vue`     | 步骤条、步骤滚动位置、请求数据开关、页脚按钮与关闭守卫 | 差异规则、字段校验 |
+| `…/BangumiDataPanel.vue`                                    | 已取回的 Bangumi 请求数据（只读，与主流程同级并排） | 请求、勾选状态 |
 | `…/MatchStep.vue`、`…/ProfileStep.vue`、`…/PreviewStep.vue` | 三步各自的展示与勾选回调                           | 请求、提交结构     |
 | `…/SyncHint.vue`                                            | 三步共用的补充说明输入框                           | 发送请求、决定重算 |
 | `…/ImagePicker.vue`                                         | 图片选择面板（Bangumi / 已有 + 已选区排序）        | 下载、写库         |
@@ -92,7 +93,19 @@ BangumiSyncScope { kind: 'series' | 'season', key, snapshot, match, preview, app
 
 **系列字段与季资料都在第 2 步，集标题与顺序都在第 3 步**：同一个字段不能在两屏都能改，否则用户无法判断哪一处是最终提交值（`PreviewStep` 因此删掉了系列字段与季标题行）。
 
-**第 3 步的顺序由服务端排好**：对得上官方集的在前、按官方集号升序，对不上的额外视频（NCOP、OVA、合集）排在正片之后。预览按这个顺序显示，勾选「按预览顺序重排」后原样写入 `order`；对不上的集提交 `episodeNumber: null`，会清掉以前同步固化的假集号，行首随之只显示季内序号。
+**第 3 步的顺序由服务端排好**：对得上官方集的按 `OfficialEpisode.order` 排列——正片条目在前、按官方统一集号升序，OVA / 剧场版等独立条目整体排在正片之后（即使自己的集号从 1 开始，也不会插进正片中间），对不上的额外视频（NCOP、合集、花絮）排在最后。预览按这个顺序显示，勾选「按预览顺序重排」后原样写入 `order`；对不上的集提交 `episodeNumber: null`，会清掉以前同步固化的假集号，行首随之只显示季内序号。集类型标签支持 `特别篇` / `OVA` / `OAD` / 自定义文案（来自官方条目平台与剧集 `type`，见 `detail-episode-kind.md`）。
+
+### 步骤滚动位置
+
+三个步骤共用一块 `el-scrollbar` 滚动区，但**各自记录滚动位置**：`SyncDialog.vue` 用 `step:started` 作键把每个板块的 `scrollTop` 存进 `scrollTops`，切换步骤时先保存当前板块位置，再在 `nextTick` 后恢复目标板块的位置；**首次进入的板块从顶部开始**（没有记录时取 0），不沿用上一个板块滚到一半的位置。步骤条右侧的「Bangumi 数据」开关展开请求数据面板，面板列在对话框内部右侧（`is-inspecting` 时对话框加宽到 `min(1220px, 94vw)`），与主流程同级并排，不遮挡主内容，两边可同时滚动。
+
+### 请求数据面板
+
+`BangumiDataPanel.vue` 只读展示已经取回的原始数据，供填写补充说明时对照：
+
+- 匹配请求：本次实际检索的关键词、每词页数、候选条目总数，以及候选列表（id、平台、中文名 / 原名、首播日、话数）；数据来自 `MatchResult.keywords / pages / candidates`；
+- 条目详情与原始剧集：每个已拉取条目的平台、首播日、本篇/总话数、元标签 `meta_tags`、折叠展示的用户标签 `tags`（名称 + 计数）、简介与 `episodes` 接口返回的全部原始行（不过滤 `type`，标出本篇 / 特别篇 / OP / ED / PV / MAD / 其他与播出日）；数据来自 `PreviewSubject` 扩展字段；
+- 面板挂在 `SyncDialog` 内部（不是嵌套弹窗），主流程与面板各自独立滚动，不遮挡对话框内容；面板高度受对话框限制、内容在面板内部滚动（`.data-panel` 自身 `overflow-y: auto`，窄窗口下堆到主流程下方）。
 
 ### 补充说明与重新计算
 
@@ -149,7 +162,7 @@ AI 只读一次输入、没有上下文，结果不对时能改的只有「把�
 | 独立展示    | 快照里 `asEntry` 已为 `true`（已独立就不用再写）                |
 | 重排        | 集数小于 2（无重排可言），或预览的 episodeId 序列与当前逐位相等 |
 | 集资料      | 该集标题、类型、官方集数数字与合并区间均与当前值相同           |
-| 集类型      | 预览的 `kind` 与当前 `episodeKinds` 相等（`unmatched` 除外）    |
+| 集类型      | 预览的 `kind` 与当前 `episodeKinds` 归一化后相等（`unmatched` 除外） |
 
 **集类型必须一起比对**：`apply` 会连同 `kind` 一起写入，只比标题会让「标题已一致、但类型要从正片改成特别篇」的集被判为无变化、勾选框被禁用，这个变更就永远应用不掉。
 
@@ -175,8 +188,8 @@ AI 只读一次输入、没有上下文，结果不对时能改的只有「把�
 - 剧集行：仅标题变化时显示「原集标题」；类型或集数变化时分别明确标出，集数用区间文案（`未设置 → 1-3`）——合并文件只显示起始集号会让人以为只写入了一集。标题相同但旧数据缺少集数数字时，勾选是为了补写集号。无变化的集整行压暗（标题 `l-6`、序号 `l-4`）。
 - **集标签用「小圆角 + 实线描边 + 同色低透明底」，不用胶囊 + 深色底**：原来的胶囊铺 `d-3` 压在 `d-4` 分组上只亮一档、11px 灰字，实际截图里几乎看不出是标签。四类标签靠色相区分：
     - 「合并 N 集」用主题色（信息提示：这个文件覆盖了多集），
-    - 「特别篇」用琥珀 `#e8b268`（静态分类），
-    - 「标为特别篇 / 改回正片」比静态态更实的边框与底（表示勾选后会变），
+    - 「特别篇」用琥珀 `#e8b268`（静态分类；OVA/OAD/自定义沿用同一枚静态标记样式，文案由 `episodeKindLabel()` 给出），
+    - 「标为… / 改回正片」比静态态更实的边框与底（表示勾选后会变），
     - 「未匹配」用 `#ff8f8f`（警示）。
 - **主色的透明底不能用 SCSS 算**：`map.get(token.$theme, 'primary')` 拿到的是 `var(--theme)`，对 CSS 变量做 `color.change` 会直接编译失败（`$color: var(--theme) is not a color`），整个页面白屏。要透明主色只能用原生 `color-mix(in srgb, var(--theme) 20%, transparent)`。
 

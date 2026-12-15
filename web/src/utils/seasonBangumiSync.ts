@@ -1,3 +1,4 @@
+import type { EpisodeKind } from '~shared/episode-kind';
 import type {
 	BangumiApplyInput,
 	BangumiMatchResult,
@@ -46,7 +47,7 @@ export function buildSeasonSnapshot(season: {
 	asEntry: boolean;
 	subjectIds: number[];
 	images?: string[];
-	episodes: Array<{ id: string; title: string; kind: 'main' | 'special'; episodeNumberEnd?: number }>;
+	episodes: Array<{ id: string; title: string; kind: EpisodeKind; episodeNumberEnd?: number }>;
 }): BangumiCurrentSnapshot {
 	const source: BangumiSnapshotSource = {
 		images: [],

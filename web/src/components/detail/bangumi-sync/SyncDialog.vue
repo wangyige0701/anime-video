@@ -1,100 +1,124 @@
 <template>
-	<div class="sync-dialog">
-		<StepBar
-			:steps="[isSeries ? '匹配季与条目' : '匹配条目', '确认资料', '确认剧集']"
-			:step="step"
-			:started="status.started"
-		/>
+	<div class="sync-dialog" :class="{ 'is-inspecting': dataOpen }">
+		<div class="sync-main">
+			<div class="sync-head">
+				<StepBar
+					:steps="[isSeries ? '匹配季与条目' : '匹配条目', '确认资料', '确认剧集']"
+					:step="step"
+					:started="status.started"
+				/>
+				<button
+					type="button"
+					class="data-toggle"
+					:class="{ 'is-active': dataOpen }"
+					:aria-pressed="dataOpen"
+					title="查看 Bangumi 接口返回的原始数据"
+					@click="dataOpen = !dataOpen"
+				>
+					<el-icon :size="14"><DataAnalysis /></el-icon>
+					<span>Bangumi 数据</span>
+				</button>
+			</div>
 
-		<!--
-			检索参数单独一行、水平居中：它是「这次检索怎么查」的参数，
-			不属于下面三个步骤里的任何一步，所以摆在步骤条与内容之间居中，
-			而不是贴右侧——贴右时它和步骤条第三格、卡片右缘三者看起来都不齐。
-			季级同样要摆：不开这一步，季页只能先点「开始同步」触发一次检索，
-			之后才在匹配步骤里看到页数与关键词（想先调范围再搜就做不到）。
-		-->
-		<div v-if="step === 0 && !status.started" class="scope-row">
-			<SearchScope
-				v-model="searchPages"
-				v-model:member-keywords="memberKeywords"
-				v-model:custom-keywords="customKeywords"
-				:keyword-options="keywordOptions"
-			/>
-		</div>
-
-		<div v-loading="busy" class="body">
-			<el-scrollbar max-height="calc(80vh - 150px)">
-				<div v-if="!status.started" class="intro">
-					<p class="intro-title">
-						<template v-if="isSeries">
-							将检索 Bangumi 上与「{{ props.title || '当前系列' }}」对应的条目
-						</template>
-						<template v-else> 将检索 Bangumi 上与「{{ props.title || '这一季' }}」对应的条目 </template>
-					</p>
-					<ul class="intro-list">
-						<li v-if="isSeries">
-							本地共 {{ props.scope.snapshot.seasons.length }} 个季<template
-								v-if="props.mergedTitles.length"
-							>
-								，含合并系列 {{ props.mergedTitles.join('、') }}
-							</template>
-						</li>
-						<!-- 季级只处理这一季：说明里不出现「系列 / 合并」这些它不会碰的范围 -->
-						<li v-else>
-							只处理这一季的
-							{{ props.scope.snapshot.seasons[0]?.episodeIds.length ?? 0 }} 个文件，其它季不受影响
-						</li>
-						<li>
-							{{
-								isSeries
-									? '先搜索候选条目并按季给出建议，你可以逐个调整'
-									: '先确认这一季对应的条目，你可以随时改'
-							}}
-						</li>
-						<li>检索与预览都不会改动数据，只有点「应用」才会写入</li>
-					</ul>
-				</div>
-				<MatchStep
-					v-else-if="step === 0"
-					v-model:hint="matchHint"
-					v-model:pages="searchPages"
+			<!--
+				检索参数单独一行、水平居中：它是「这次检索怎么查」的参数，
+				不属于下面三个步骤里的任何一步，所以摆在步骤条与内容之间居中，
+				而不是贴右侧——贴右时它和步骤条第三格、卡片右缘三者看起来都不齐。
+				季级同样要摆：不开这一步，季页只能先点「开始同步」触发一次检索，
+				之后才在匹配步骤里看到页数与关键词（想先调范围再搜就做不到）。
+			-->
+			<div v-if="step === 0 && !status.started" class="scope-row">
+				<SearchScope
+					v-model="searchPages"
 					v-model:member-keywords="memberKeywords"
 					v-model:custom-keywords="customKeywords"
 					:keyword-options="keywordOptions"
-					:seasons="seasons"
-					:candidates="candidates"
-					:notes="matchNotes"
-					:matching="status.matching"
-					:progress-text="progressText"
-					@update-subjects="setSubjectIds"
 				/>
-				<ProfileStep
-					v-else-if="step === 1 && preview && diff"
-					:show-series="isSeries"
-					:tabs="profileTabs"
-					:summary-text="summaryText"
-					:image-failures="imageFailures"
-					@update-series-title="setSeriesTitle"
-					@update-main-season="setMainSeason"
-					@update-field="setSeasonProfileField"
-					@update-entry="setSeasonEntry"
-					@pick-images="pickImages"
-				/>
-				<PreviewStep
-					v-else-if="preview && diff"
-					v-model:hint="alignHint"
-					:preview="preview"
-					:diff="diff"
-					:snapshot="props.scope.snapshot"
-					:selection="selection"
-					:summary-text="summaryText"
-					:previewing="status.previewing"
-					@update-season-order="setSeasonOrder"
-					@update-episode="setEpisodeTitle"
-					@select-all="setAllEpisodes"
-				/>
-			</el-scrollbar>
+			</div>
+
+			<div v-loading="busy" class="body">
+				<!--
+					每个步骤独立记录滚动位置：切换步骤时保存当前板块的滚动高度，
+					下次回到同一板块恢复；从未进入过的板块从顶部开始，不沿用上一个板块的位置。
+				-->
+				<el-scrollbar ref="scrollRef" max-height="calc(80vh - 150px)" @scroll="onBodyScroll">
+					<div v-if="!status.started" class="intro">
+						<p class="intro-title">
+							<template v-if="isSeries">
+								将检索 Bangumi 上与「{{ props.title || '当前系列' }}」对应的条目
+							</template>
+							<template v-else> 将检索 Bangumi 上与「{{ props.title || '这一季' }}」对应的条目 </template>
+						</p>
+						<ul class="intro-list">
+							<li v-if="isSeries">
+								本地共 {{ props.scope.snapshot.seasons.length }} 个季<template
+									v-if="props.mergedTitles.length"
+								>
+									，含合并系列 {{ props.mergedTitles.join('、') }}
+								</template>
+							</li>
+							<!-- 季级只处理这一季：说明里不出现「系列 / 合并」这些它不会碰的范围 -->
+							<li v-else>
+								只处理这一季的
+								{{ props.scope.snapshot.seasons[0]?.episodeIds.length ?? 0 }} 个文件，其它季不受影响
+							</li>
+							<li>
+								{{
+									isSeries
+										? '先搜索候选条目并按季给出建议，你可以逐个调整'
+										: '先确认这一季对应的条目，你可以随时改'
+								}}
+							</li>
+							<li>检索与预览都不会改动数据，只有点「应用」才会写入</li>
+						</ul>
+					</div>
+					<MatchStep
+						v-else-if="step === 0"
+						v-model:hint="matchHint"
+						v-model:pages="searchPages"
+						v-model:member-keywords="memberKeywords"
+						v-model:custom-keywords="customKeywords"
+						:keyword-options="keywordOptions"
+						:seasons="seasons"
+						:candidates="candidates"
+						:notes="matchNotes"
+						:matching="status.matching"
+						:progress-text="progressText"
+						@update-subjects="setSubjectIds"
+					/>
+					<ProfileStep
+						v-else-if="step === 1 && preview && diff"
+						:show-series="isSeries"
+						:tabs="profileTabs"
+						:summary-text="summaryText"
+						:image-failures="imageFailures"
+						@update-series-title="setSeriesTitle"
+						@update-main-season="setMainSeason"
+						@update-field="setSeasonProfileField"
+						@update-entry="setSeasonEntry"
+						@pick-images="pickImages"
+					/>
+					<PreviewStep
+						v-else-if="preview && diff"
+						v-model:hint="alignHint"
+						:preview="preview"
+						:diff="diff"
+						:snapshot="props.scope.snapshot"
+						:selection="selection"
+						:summary-text="summaryText"
+						:previewing="status.previewing"
+						@update-season-order="setSeasonOrder"
+						@update-episode="setEpisodeTitle"
+						@select-all="setAllEpisodes"
+					/>
+				</el-scrollbar>
+			</div>
 		</div>
+
+		<!-- 请求数据与主流程同级并排：不遮挡步骤内容，两边可以同时滚动与操作 -->
+		<aside v-if="dataOpen" class="sync-inspector">
+			<BangumiDataPanel :match="match" :preview="preview" @close="dataOpen = false" />
+		</aside>
 	</div>
 </template>
 
@@ -108,7 +132,8 @@ import { openDialog } from '@/utils/dialog';
 import { isSeriesImageNode } from '@/utils/bangumiImagePick';
 import ImagePicker from './ImagePicker.vue';
 import StepBar from '@/components/common/StepBar.vue';
-import { Check, Right } from '@element-plus/icons-vue';
+import { Check, DataAnalysis, Right } from '@element-plus/icons-vue';
+import BangumiDataPanel from './BangumiDataPanel.vue';
 import MatchStep from './MatchStep.vue';
 import ProfileStep from './ProfileStep.vue';
 import SearchScope from './SearchScope.vue';
@@ -177,6 +202,7 @@ const {
 	alignHint,
 	candidates,
 	matchNotes,
+	match,
 	searchPages,
 	memberKeywords,
 	customKeywords,
@@ -209,6 +235,37 @@ const {
 	setAllEpisodes,
 	footer,
 } = useBangumiSync(props);
+
+/** 请求数据面板是否展开：挂在对话框内部右侧，不遮挡主流程 */
+const dataOpen = ref(false);
+
+/**
+ * 每个步骤的滚动位置。
+ *
+ * 对话框里的步骤共用一块滚动区；切换步骤时先把当前板块的 `scrollTop` 记到它自己的键下，
+ * 新进入的板块从未记录过就从顶部开始，回来过的板块恢复到上次停留的位置。
+ *
+ * 位置从 `@scroll` 事件载荷记录，不读 `ElScrollbar` 的内部 ref：
+ * `wrapRef` 本身是 `Ref<HTMLElement>`，按实例字段读 `.scrollTop` 会永远拿到空值。
+ */
+const scrollRef = useTemplateRef('scrollRef');
+const stepKey = computed(() => `${step.value}:${status.started}`);
+const scrollTops = new Map<string, number>();
+let scrollKey = stepKey.value;
+let currentScrollTop = 0;
+
+function onBodyScroll({ scrollTop }: { scrollTop: number }) {
+	currentScrollTop = scrollTop;
+	scrollTops.set(scrollKey, scrollTop);
+}
+
+watch(stepKey, async (next, previous) => {
+	scrollTops.set(previous, currentScrollTop);
+	scrollKey = next;
+	currentScrollTop = scrollTops.get(next) ?? 0;
+	await nextTick();
+	scrollRef.value?.setScrollTop(currentScrollTop);
+});
 
 /** 页脚按钮的行为：按钮集合由 `describeSyncFooter()` 决定，这里只按 key 接线 */
 const actions: Record<BangumiFooterKey, () => void> = {
@@ -307,6 +364,102 @@ watchEffect(() => {
 	margin-top: 8px;
 }
 
+.sync-dialog {
+	display: flex;
+	align-items: flex-start;
+	gap: 14px;
+}
+
+/** 主流程列：占满剩余宽度，最小宽度为 0 让内部标题省略号与滚动条正常收缩 */
+.sync-main {
+	flex: 1;
+	min-width: 0;
+}
+
+/**
+ * 顶部行：步骤条占满，右侧挂「Bangumi 数据」开关。
+ *
+ * 开关不占步骤条内的格子，展开后右侧面板与主流程并排，两边都能操作。
+ */
+.sync-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+
+	:deep(.steps) {
+		flex: 1;
+		min-width: 0;
+	}
+}
+
+.data-toggle {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 4px;
+	height: 32px;
+	padding: 0 9px;
+	border: 1px solid map.get(token.$theme, 'l-3');
+	border-radius: 8px;
+	background-color: transparent;
+	color: map.get(token.$theme, 'l-7');
+	font-size: 0.75rem;
+	line-height: 1;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		border-color 0.15s ease,
+		background-color 0.15s ease,
+		color 0.15s ease;
+
+	&:hover {
+		border-color: map.get(token.$theme, 'l-1');
+		background-color: map.get(token.$theme, 'd-3');
+		color: map.get(token.$theme, 'l-9');
+	}
+
+	&.is-active {
+		border-color: color-mix(in srgb, var(--theme) 60%, transparent);
+		background-color: color-mix(in srgb, var(--theme) 16%, transparent);
+		color: map.get(token.$theme, 'l-9');
+	}
+}
+
+/**
+ * 右侧请求数据面板：与主流程同级并排，不遮挡对话框内容。
+ *
+ * 自身是 flex 列并限制最大高度，面板内容在内部滚动（`.data-panel` 负责 overflow），
+ * 否则只靠子元素 `height: 100%` 在父级高度为 auto 时解析不到，长内容会被直接裁掉。
+ */
+.sync-inspector {
+	display: flex;
+	flex-direction: column;
+	flex: 0 0 320px;
+	max-height: calc(80vh - 110px);
+	min-height: 0;
+	padding-left: 14px;
+	border-left: 1px solid map.get(token.$theme, 'l-3');
+	overflow: hidden;
+}
+
+/** 窄窗口下把请求数据面板堆到主流程下方，避免把主流程挤得过窄 */
+@media (max-width: 900px) {
+	.sync-dialog {
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.sync-inspector {
+		flex: none;
+		width: 100%;
+		max-height: 38vh;
+		padding-top: 10px;
+		padding-left: 0;
+		border-top: 1px solid map.get(token.$theme, 'l-3');
+		border-left: 0;
+	}
+}
+
 .body {
 	// 步骤条与内容之间必须有间隙：两者都是卡片，贴死会读成一块。
 	// 有检索参数行时由那一行自己撑开（见 `.scope-row + .body`），这里只管季级
@@ -339,5 +492,16 @@ watchEffect(() => {
 	margin: 0;
 	padding-left: 18px;
 	@include text.text(0.8125rem, 1.6, map.get(token.$theme, 'l-7'));
+}
+</style>
+
+<style lang="scss">
+/**
+ * 展开请求数据面板时把同步对话框加宽，给主流程留出足够宽度。
+ * 面板挂在对话框内部（不是嵌套弹窗），用 `:has` 让外框跟着一起变宽；
+ * 老浏览器不认 `:has` 时保持原宽，右侧面板仍在内部并排显示。
+ */
+body .el-dialog.bangumi-dialog:has(.sync-dialog.is-inspecting) {
+	width: min(1220px, 94vw) !important;
 }
 </style>

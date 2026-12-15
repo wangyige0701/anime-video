@@ -111,18 +111,8 @@
 								@click.stop
 								@keydown.enter.prevent="saveEpisodeNumber(row.episode)"
 								@keydown.esc.prevent="cancelNumberEdit"
+								@blur="saveEpisodeNumber(row.episode)"
 							/>
-							<!-- 只有保存按钮：取消交给 Esc 与「点卡片空白处」，两个按钮并排反而比输入框还宽 -->
-							<el-tooltip content="保存集数" :show-after="300" :hide-after="0" :enterable="false">
-								<button
-									class="number-action"
-									type="button"
-									aria-label="保存集数"
-									@click.stop="saveEpisodeNumber(row.episode)"
-								>
-									<el-icon :size="14"><Check /></el-icon>
-								</button>
-							</el-tooltip>
 						</template>
 						<el-tooltip
 							v-else-if="row.kind === 'episode' && editable"
@@ -149,30 +139,79 @@
 						-->
 						<span v-if="row.kind === 'slot'" class="slot-tag">待补</span>
 						<!--
-							集类型切换：特别篇常驻显示，正片只在悬停时露出提示，
-							避免每张卡片都挂一个「标为特别篇」显得吵。
+							集类型标记：正片只露「+ 标记」的虚线提示，已标记时常驻。
+							点击打开选择面板：特别篇 / OVA / OAD、自定义输入与取消设置。
 							集类型标记是写操作，手机与只读设备不提供。
 						-->
-						<el-tooltip
+						<el-popover
 							v-if="row.kind === 'episode' && editable"
-							:content="row.episode.kind === 'special' ? '点击标为正片' : '点击标为特别篇'"
-							placement="top"
-							:show-after="300"
-							:hide-after="0"
-							:enterable="false"
-							:disabled="row.episode.kindRef"
+							:visible="kindEditingId === row.episode.id"
+							trigger="click"
+							placement="top-start"
+							:width="216"
+							popper-class="episode-kind-popper"
+							@update:visible="setKindOpen(row.episode, $event)"
 						>
-							<span
-								class="kind"
-								:class="{
-									'kind--special': row.episode.kind === 'special',
-									'kind--busy': row.episode.kindRef,
-								}"
-								@click.stop="toggleEpisodeKind(row.episode)"
-							>
-								{{ row.episode.kind === 'special' ? '特别篇' : '+ 特别篇' }}
-							</span>
-						</el-tooltip>
+							<template #reference>
+								<span
+									class="kind"
+									:class="{
+										'kind--marked': isMarkedKind(row.episode.kind),
+										'kind--busy': row.episode.kindRef,
+									}"
+									:title="
+										kindButtonLabel(row.episode.kind) === '+ 标记'
+											? '设置集类型标记'
+											: '修改集类型标记'
+									"
+									@click.stop
+								>
+									{{ kindButtonLabel(row.episode.kind) }}
+								</span>
+							</template>
+							<div class="kind-panel" @click.stop @keydown.esc.stop="closeKindMenu">
+								<p class="kind-panel__title">集类型标记</p>
+								<div class="kind-panel__options">
+									<button
+										v-for="option in episodeKinds"
+										:key="option.value"
+										type="button"
+										class="kind-option"
+										:class="{ 'is-active': normalizedKind(row.episode.kind) === option.value }"
+										:disabled="row.episode.kindRef"
+										@click="setEpisodeKind(row.episode, option.value)"
+									>
+										{{ option.label }}
+									</button>
+								</div>
+								<div class="kind-panel__custom">
+									<input
+										v-model="kindDraft"
+										type="text"
+										:maxlength="EPISODE_KIND_MAX_LENGTH"
+										placeholder="自定义标记"
+										:disabled="row.episode.kindRef"
+										@keydown.enter.prevent="applyCustomKind(row.episode)"
+									/>
+									<button
+										type="button"
+										:disabled="row.episode.kindRef || customKindValue === EPISODE_KIND_MAIN"
+										@click="applyCustomKind(row.episode)"
+									>
+										设置
+									</button>
+								</div>
+								<button
+									v-if="normalizedKind(row.episode.kind) !== 'main'"
+									type="button"
+									class="kind-panel__clear"
+									:disabled="row.episode.kindRef"
+									@click="setEpisodeKind(row.episode, 'main')"
+								>
+									取消设置
+								</button>
+							</div>
+						</el-popover>
 						<!--
 							最后观看标记跟在集类型标签之后：类型标签是常驻的，
 							绝对定位到卡片右上角会和「特别篇」重叠。
@@ -225,40 +264,32 @@
 						<!--
 							更多操作：更换片源这类「改动这一集」的动作都收在这里，
 							P9 的「复制磁力 / 交给下载器」也挂同一个菜单，不再往集号行堆按钮。
+							入口提示用原生 title：图标按钮的说明一句话就够，不需要挂 tooltip 浮层。
 						-->
-						<el-tooltip
+						<el-dropdown
 							v-if="row.kind === 'episode' && editable"
-							content="更多操作"
-							placement="top"
-							:show-after="300"
-							:hide-after="0"
-							:enterable="false"
-							:disabled="status.menuOpen"
+							class="episode-more"
+							trigger="click"
+							placement="bottom-end"
+							@command="runEpisodeCommand($event, row.episode)"
+							@visible-change="setMenuOpen"
+							@click.stop
 						>
-							<el-dropdown
-								class="episode-more"
-								trigger="click"
-								placement="bottom-end"
-								@command="runEpisodeCommand($event, row.episode)"
-								@visible-change="setMenuOpen"
-								@click.stop
-							>
-								<button class="more" type="button" aria-label="更多操作" @click.stop>
-									<el-icon :size="14"><MoreFilled /></el-icon>
-								</button>
-								<template #dropdown>
-									<el-dropdown-menu>
-										<el-dropdown-item command="replace">更换片源（上传文件）</el-dropdown-item>
-										<!--
-											迅雷这类外部下载器下完的文件只会「多出一集」：
-											这个入口直接把它指定成这一集的片源，不必再上传一遍
-										-->
-										<el-dropdown-item command="replace-local">用本季已有文件换源</el-dropdown-item>
-										<el-dropdown-item command="replace-network">从蜜柑更换片源</el-dropdown-item>
-									</el-dropdown-menu>
-								</template>
-							</el-dropdown>
-						</el-tooltip>
+							<button class="more" type="button" title="更多操作" aria-label="更多操作" @click.stop>
+								<el-icon :size="14"><MoreFilled /></el-icon>
+							</button>
+							<template #dropdown>
+								<el-dropdown-menu>
+									<el-dropdown-item command="replace">更换片源（上传文件）</el-dropdown-item>
+									<!--
+										迅雷这类外部下载器下完的文件只会「多出一集」：
+										这个入口直接把它指定成这一集的片源，不必再上传一遍
+									-->
+									<el-dropdown-item command="replace-local">用本季已有文件换源</el-dropdown-item>
+									<el-dropdown-item command="replace-network">从蜜柑更换片源</el-dropdown-item>
+								</el-dropdown-menu>
+							</template>
+						</el-dropdown>
 					</span>
 					<div v-if="row.kind === 'episode'" class="episode-title" @click="stopEditClick">
 						<TextEditor
@@ -284,10 +315,18 @@
 import { isUndefined } from '@wang-yige/utils';
 import { updateEpisodeNumber as saveEpisodeNumberRequest } from '@/api/episode';
 import { formatEpisodeRange } from '~shared/episode-number';
+import {
+	EPISODE_KIND_MAIN,
+	EPISODE_KIND_MAX_LENGTH,
+	episodeKindLabel,
+	episodeKinds,
+	normalizeEpisodeKind,
+} from '~shared/episode-kind';
+import type { EpisodeKind } from '~shared/episode-kind';
 import type { SeasonSlot } from '~types/videos';
 import type { Episode } from '@/data/episode';
 import type { Season } from '@/data/season';
-import { Check, MoreFilled, Plus, Rank, Upload } from '@element-plus/icons-vue';
+import { MoreFilled, Plus, Rank, Upload } from '@element-plus/icons-vue';
 import type { FinalizeVideoResult, ReplaceVideoInfo } from '@/@types/upload';
 import type { DownloadTaskView } from '@/api/download';
 import UploadVideoDialog from '@/components/library/UploadVideoDialog.vue';
@@ -349,10 +388,10 @@ const desktopEditable = computed(() => editable.value && !useCompactLayout().val
 /**
  * 下拉菜单是否展开。
  *
- * 三个动作入口（「新增」「补文件」「更多」）都包了 `el-tooltip`。**tooltip 必须在
+ * 「新增」「补文件」两个动作入口包了 `el-tooltip`。**tooltip 必须在
  * `el-dropdown` 外层**：Dropdown 的默认插槽会被 `ElOnlyChild` 收成唯一触发器，
  * 里面再塞 tooltip（根是 Fragment）就拿不到触发元素、点击也失效。菜单展开时禁用
- * tooltip，否则「更多操作」的提示会浮在菜单上方。
+ * tooltip，否则提示会浮在菜单上方；集卡片的「更多操作」是图标按钮，只挂原生 `title`。
  */
 
 const emit = defineEmits<{
@@ -438,8 +477,8 @@ async function removeSlot(slot: SeasonSlot) {
 /**
  * 点击行：正常态播放；编辑集数或集标题时不播放。
  *
- * 集数输入框没有失焦退出（改的是数字，不是焦点），点卡片空白处要先把它关掉，
- * 否则界面表现为「点了没反应」，用户只能去找 Esc。标题失焦会先于 click 结束编辑，
+ * 集数输入框失焦会自动保存，点卡片空白处同样先触发 blur；若这一下发生在编辑中，
+ * 先结束编辑、不播放，否则表现为「点了没反应」。标题失焦会先于 click 结束编辑，
  * 这一下靠按下时记住的 `editingPointerClick` 拦住，不会顺带把视频放起来。
  */
 function playRow(row: SeasonRow) {
@@ -722,6 +761,9 @@ const episodes = shallowRef<Episode[]>([]);
 const editingNumberId = ref('');
 const editingTitleId = ref('');
 const numberDraft = ref('');
+/** 正在选择集类型标记的集 id 与自定义输入草稿 */
+const kindEditingId = ref('');
+const kindDraft = ref('');
 /**
  * 当前仍留在列表里的集 id。
  *
@@ -791,8 +833,8 @@ async function updateEpisodeTitle(episode: Episode, value: string) {
 /**
  * 进入集数编辑。
  *
- * 打开后立刻聚焦并全选：Enter / Esc 两个快捷键都挂在输入框上，不聚焦就收不到，
- * 取消按钮去掉之后「点空白处」会是唯一出口。`preventScroll` 避免聚焦把卡片顶进视口中央。
+ * 打开后立刻聚焦并全选：Enter 保存、Esc 取消、失焦自动保存，三个出口都挂在输入框上，
+ * 不聚焦就收不到。`preventScroll` 避免聚焦把卡片顶进视口中央。
  */
 async function beginNumberEdit(episode: Episode) {
 	editingNumberId.value = episode.id;
@@ -817,7 +859,8 @@ function cancelNumberEdit() {
 }
 
 async function saveEpisodeNumber(episode: Episode) {
-	if (status.sorting) {
+	// Enter 保存后输入框随即卸载、Esc 先清编辑态：晚到的 blur 不能再发一次请求
+	if (status.sorting || editingNumberId.value !== episode.id) {
 		return;
 	}
 	const value = numberDraft.value.trim();
@@ -854,17 +897,68 @@ async function saveEpisodeNumber(episode: Episode) {
 }
 
 /**
- * 切换正片 / 特别篇。
+ * 集类型标记入口文案与面板状态。
  *
- * 卡片整体点击是播放，标签必须独立拦截点击；请求期间按 `kindRef` 禁点，
+ * 正片只显示「+ 标记」的虚线提示（悬停才露），已标记时显示实际文案并常驻；
+ * 面板打开时把自定义输入预填成当前自定义标记，预设或正片则留空。
+ */
+function kindButtonLabel(kind: EpisodeKind) {
+	return episodeKindLabel(kind) || '+ 标记';
+}
+
+function normalizedKind(kind: EpisodeKind) {
+	return normalizeEpisodeKind(kind);
+}
+
+function isMarkedKind(kind: EpisodeKind) {
+	return normalizedKind(kind) !== EPISODE_KIND_MAIN;
+}
+
+function setKindOpen(episode: Episode, visible: boolean) {
+	if (!visible) {
+		closeKindMenu();
+		return;
+	}
+	kindEditingId.value = episode.id;
+	const current = normalizedKind(episode.kind);
+	const custom = current !== EPISODE_KIND_MAIN && !episodeKinds.some((item) => item.value === current);
+	kindDraft.value = custom ? current : '';
+}
+
+function closeKindMenu() {
+	kindEditingId.value = '';
+	kindDraft.value = '';
+}
+
+/**
+ * 设置集类型标记。
+ *
+ * 选中预设、自定义或取消设置后立即写回并收起面板；请求期间按 `kindRef` 防重，
  * 失败时数据层已回滚，界面不需要额外提示。
  */
-async function toggleEpisodeKind(episode: Episode) {
+async function setEpisodeKind(episode: Episode, kind: EpisodeKind) {
 	if (episode.kindRef) {
 		return;
 	}
-	await episode.updateKind(episode.kind === 'special' ? 'main' : 'special');
+	const next = normalizeEpisodeKind(kind);
+	if (next === normalizedKind(episode.kind)) {
+		closeKindMenu();
+		return;
+	}
+	await episode.updateKind(next);
+	closeKindMenu();
 }
+
+function applyCustomKind(episode: Episode) {
+	const next = normalizeEpisodeKind(kindDraft.value);
+	// 空输入或「正片 / main」不是自定义标记：交给预设与「取消设置」，不当作自定义提交
+	if (next === EPISODE_KIND_MAIN) {
+		return;
+	}
+	void setEpisodeKind(episode, next);
+}
+
+const customKindValue = computed(() => normalizeEpisodeKind(kindDraft.value));
 
 /**
  * 编辑态下阻止点击冒泡。
@@ -912,6 +1006,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 
 <style scoped lang="scss">
 @use '@/scss/mixin/device.scss' as device;
+@use '@/scss/mixin/text.scss' as text;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -1147,31 +1242,6 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	.number-input {
 		width: 75px;
 	}
-	/**
-	 * 集数编辑的保存。
-	 *
-	 * 只有一个按钮：取消走 Esc 与「点卡片空白处」，再挂一个取消钮会跟输入框一样宽。
-	 * 底不能用 `d-3`：正在编辑时代集卡片本身就处于 hover（`d-3`），填充色会和卡片
-	 * 完全同色，只剩一圈描边。保存是这一行的主操作，用主题基色 + 白图标。
-	 */
-	.number-action {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		flex: none;
-		width: 25px;
-		height: 24px;
-		padding: 0;
-		border: 1px solid map.get(token.$theme, 'primary');
-		border-radius: 5px;
-		background: map.get(token.$theme, 'primary');
-		color: token.$text-color-primary;
-		cursor: pointer;
-		&:hover,
-		&:focus-visible {
-			border-color: map.get(token.$theme, 'l-7');
-		}
-	}
 
 	/**
 	 * 集类型标签。
@@ -1225,7 +1295,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		color: map.get(token.$theme, 'l-9');
 	}
 
-	.kind--special {
+	.kind--marked {
 		opacity: 1;
 		border-style: solid;
 		border-color: map.get(token.$theme, 'l-3');
@@ -1233,8 +1303,8 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		color: map.get(token.$theme, 'l-9');
 	}
 
-	// 已经标了特别篇，悬停表示「点了会改回去」，所以反而压暗，和新增态区分开
-	.kind--special:hover {
+	// 已经标了集类型，悬停表示「点了可以改或取消」，所以反而压暗，和未标记态区分开
+	.kind--marked:hover {
 		border-color: map.get(token.$theme, 'l-2');
 		color: map.get(token.$theme, 'l-7');
 	}
@@ -1242,6 +1312,127 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	.kind--busy {
 		pointer-events: none;
 		opacity: 0.6;
+	}
+
+	/**
+	 * 集类型选择面板（el-popover 内容，由 Element 渲染到 body）。
+	 *
+	 * 三个预设横排一次点完，自定义放同一块内输入回车或点「设置」生效，
+	 * 「取消设置」只在非正片时出现；选中态用主题色描边 + 低透明底，和卡片上的
+	 * `.kind--marked` 同一套语言，不额外引入语义色。
+	 */
+	.kind-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.kind-panel__title {
+		margin: 0;
+		@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-6'));
+	}
+
+	.kind-panel__options {
+		display: flex;
+		gap: 6px;
+	}
+
+	.kind-option {
+		flex: 1;
+		height: 28px;
+		padding: 0 4px;
+		border: 1px solid map.get(token.$theme, 'l-3');
+		border-radius: 6px;
+		background-color: transparent;
+		color: map.get(token.$theme, 'l-8');
+		font-size: 0.75rem;
+		line-height: 1;
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			border-color 0.15s ease,
+			background-color 0.15s ease,
+			color 0.15s ease;
+
+		&:hover:not(:disabled) {
+			border-color: map.get(token.$theme, 'l-1');
+			background-color: map.get(token.$theme, 'd-3');
+		}
+
+		&.is-active {
+			border-color: color-mix(in srgb, var(--theme) 65%, transparent);
+			background-color: color-mix(in srgb, var(--theme) 18%, transparent);
+			color: map.get(token.$theme, 'l-9');
+			font-weight: 600;
+		}
+
+		&:disabled {
+			opacity: 0.5;
+			cursor: default;
+		}
+	}
+
+	.kind-panel__custom {
+		display: flex;
+		gap: 6px;
+
+		input {
+			flex: 1;
+			min-width: 0;
+			height: 28px;
+			padding: 0 8px;
+			border: 1px solid map.get(token.$theme, 'l-3');
+			border-radius: 6px;
+			background-color: rgba(255, 255, 255, 0.06);
+			color: map.get(token.$theme, 'l-9');
+			font-size: 0.75rem;
+			outline: none;
+
+			&:focus {
+				border-color: color-mix(in srgb, var(--theme) 65%, transparent);
+			}
+
+			&::placeholder {
+				color: map.get(token.$theme, 'l-5');
+			}
+		}
+
+		button {
+			flex-shrink: 0;
+			height: 28px;
+			padding: 0 10px;
+			border: 0;
+			border-radius: 6px;
+			background-color: map.get(token.$theme, 'd-3');
+			color: map.get(token.$theme, 'l-8');
+			font-size: 0.75rem;
+			cursor: pointer;
+
+			&:hover:not(:disabled) {
+				background-color: map.get(token.$theme, 'd-2');
+				color: map.get(token.$theme, 'l-9');
+			}
+
+			&:disabled {
+				opacity: 0.45;
+				cursor: default;
+			}
+		}
+	}
+
+	.kind-panel__clear {
+		align-self: flex-start;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: map.get(token.$theme, 'l-6');
+		font-size: 0.75rem;
+		line-height: 1.5;
+		cursor: pointer;
+
+		&:hover:not(:disabled) {
+			color: map.get(token.$theme, 'l-9');
+		}
 	}
 
 	/**
@@ -1469,5 +1660,25 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 		padding: 0 6px;
 		font-size: 0.6875rem;
 	}
+}
+</style>
+
+<style lang="scss">
+@use 'sass:map';
+@use '@/scss/token.scss' as token;
+
+/**
+ * 集类型选择浮层根节点由 Element 渲染，没有 scoped 属性，主题变量只能在这里覆盖。
+ * 默认按亮色主题取白底，不换会在深色卡片上弹出一个白块。
+ */
+body .el-popper.episode-kind-popper {
+	--el-bg-color-overlay: #{map.get(token.$theme, 'd-5')};
+	--el-popper-bg-color-light: #{map.get(token.$theme, 'd-5')};
+	--el-border-color-light: #{map.get(token.$theme, 'l-3')};
+	--el-popover-bg-color: #{map.get(token.$theme, 'd-5')};
+	--el-popover-border-color: #{map.get(token.$theme, 'l-3')};
+	--el-popover-border-radius: 10px;
+	--el-popover-padding: 12px;
+	--el-box-shadow-light: 0 10px 26px rgba(0, 0, 0, 0.42);
 }
 </style>

@@ -31,6 +31,8 @@ export interface MatchCandidate {
 	nameCn: string;
 	date?: string;
 	eps?: number;
+	/** 平台：TV / OVA / 剧场版等，供查看请求数据时区分额外条目 */
+	platform?: string;
 }
 
 export const MATCH_SYSTEM = `你是动画季目录与 Bangumi 条目的匹配助手。
@@ -54,17 +56,18 @@ export const ALIGN_SYSTEM = `你是动画文件校对助手。把本地季目录
 
 输入（紧凑数组）：
 - f：本地文件 [id, 文件名, 集号(-1=解析不出)]，顺序为播放顺序。集号由文件名解析得出，**只是提示**，不保证等于官方集号。
-- o：官方剧集 [id, 集号, 标题]；特别篇 [id,"sp",序号,标题]，顺序即播出顺序。
+- o：官方剧集，正片 [id, 集号, 标题]；其余 [id, 标记, 序号, 标题]，标记为 "sp"（特别篇）或 ova/oad/剧场版等；顺序即播出顺序（正片在前，独立条目在后）。
 
 判定规则：
 1. 你只决定「文件 → 官方集」，不决定播放顺序。
 2. 文件名常是发布组原名（[组名] 作品名 - 05 [1080p]）：数字属于发布组习惯，官方无此集号时不要硬套，按标题语义与其他文件的相对位置判断。
-3. 文件名含「特别篇/SP/OVA/OAD/番外」时不要仅凭编号判成正片：先找该集号的正片集，再找特别篇；冲突时以官方分类为准。
-4. 文件数与正片数不等可能是缺集，也可能有文件装了多集：只有文件名写着连续区间（01-03、S01E01-E03）才用数组，其余按单集。
-5. f 的每个 id 都要出现在 map：单个 o 的 id、id 数组，或 null。每个 o 的 id 最多用一次。
-6. 不要按位置平移：缺失处留空，后续文件保留真实集号。
-7. 拿不准返回 null，并在 reason 指出哪些文件不确定。
-8. 数组文件要在 titles 给合并标题：保留各集要点、重复作品名只留一次、用「／」连接、不编造，≤80 字。
+3. 文件名含「特别篇/SP/OVA/OAD/番外」或独立条目（ova/oad/剧场版等）时不要仅凭编号判成正片：按文件名语义找对应标记的官方集，找不到就给 null，不要塞给正片。
+4. 标记不是正片的官方集各有自己的编号体系（常从 0/1 开始）：不得仅因序号相同把它们配给正片文件；本地文件数少于正片数时优先视为缺集，不要拿额外集补位。
+5. 文件数与正片数不等可能是缺集，也可能有文件装了多集：只有文件名写着连续区间（01-03、S01E01-E03）才用数组，其余按单集。
+6. f 的每个 id 都要出现在 map：单个 o 的 id、id 数组，或 null。每个 o 的 id 最多用一次。
+7. 不要按位置平移：缺失处留空，后续文件保留真实集号。
+8. 拿不准返回 null，并在 reason 指出哪些文件不确定。
+9. 数组文件要在 titles 给合并标题：保留各集要点、重复作品名只留一次、用「／」连接、不编造，≤80 字。
 
 只输出 JSON，不要解释、不要代码块：{"map":{"f1":"k1"},"titles":{"f1":"..."},"reason":""}`;
 
@@ -336,11 +339,12 @@ export function buildAlignMessages(
 	const payload = {
 		season: seasonPath,
 		localFiles: files.map((fileName, index) => [`f${index + 1}`, fileName, episodeNumber(fileName) ?? -1]),
-		official: official.map((item, index) =>
-			item.kind === 'main'
-				? [`k${index + 1}`, item.sort, item.title]
-				: [`k${index + 1}`, 'sp', item.sort, item.title],
-		),
+		official: official.map((item, index) => {
+			if (item.kind === 'main') {
+				return [`k${index + 1}`, item.sort, item.title];
+			}
+			return [`k${index + 1}`, item.kind === 'special' ? 'sp' : item.kind, item.sort, item.title];
+		}),
 	};
 	return [
 		// 同 `buildMatchMessages`：没有说明时不改动 system，保持既有对齐行为

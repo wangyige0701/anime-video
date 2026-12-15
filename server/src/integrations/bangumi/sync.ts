@@ -91,6 +91,9 @@ export interface MatchResult {
 	seriesName: string;
 	seasons: MatchSeasonResult[];
 	candidates: MatchCandidate[];
+	/** 本次实际检索的关键词与每个关键词翻页数，供界面核对请求数据 */
+	keywords: string[];
+	pages: number;
 	notes: string;
 	warnings: string[];
 }
@@ -102,7 +105,7 @@ export interface PreviewEpisode {
 	position: number;
 	/** 官方播出序号；勾选该集后写为独立集数数字 */
 	officialSort: number | null;
-	kind: 'main' | 'special' | 'unmatched';
+	kind: EpisodeKind | 'unmatched';
 	/** 写入的标题；未匹配时为文件名去扩展名；合并集为 AI 合并后的标题 */
 	title: string;
 	/** 官方标题，未匹配时为空；合并集为各集标题的拼接 */
@@ -177,12 +180,35 @@ export interface PreviewSeason {
  * 只保留尺寸与名字：确认页选中后只记录 `subjectId + size`，真正的下载在
  * 用户点「开始同步」时由 `/images/download` 完成，预览阶段不产生任何写操作。
  */
+/** 条目剧集的原始行（未按 type 筛选），供同步时查看请求数据与填写补充说明 */
+export interface PreviewSubjectEpisode {
+	id: number;
+	/** 0 本篇 / 1 特别篇 / 2 OP / 3 ED / 4 PV / 5 MAD / 6 其他 */
+	type: number;
+	sort: number;
+	name: string;
+	nameCn: string;
+	airdate: string;
+}
+
+/** 预览里可下载封面的条目；同时带回接口返回的原文摘要与原始剧集行 */
 export interface PreviewSubject {
 	subjectId: number;
 	name: string;
 	nameCn: string;
 	/** 各尺寸的图片地址；上游缺失某一档时该字段为空 */
 	images: Partial<Record<'large' | 'common' | 'medium' | 'small', string>>;
+	/** 平台（TV / OVA / 剧场版…），决定条目是否作为正片参与排序 */
+	platform: string;
+	date: string;
+	/** 本篇话数 */
+	eps: number;
+	/** 官方总话数 */
+	totalEpisodes: number;
+	tags: Array<{ name: string; count: number }>;
+	metaTags: string[];
+	summary: string;
+	episodes: PreviewSubjectEpisode[];
 }
 
 export interface PreviewResult {
@@ -528,21 +554,28 @@ export function buildSeasonPreview(
 			episodeNumberEnd: merged ? mergedNumberEnd(covered, episode.sort) : null,
 		};
 	});
+	// 官方统一顺序按文件名反查：未匹配的文件不在表里，排在最后
+	const orderByFile = new Map<string, number>();
+	for (const [fileName, episode] of assignments) {
+		orderByFile.set(fileName, episode.order);
+	}
 	/*
 	 * 有集号的靠前、没有任何匹配的靠后。
 	 *
-	 * 对上官方集的按官方集号升序——一个文件装了三集时用它覆盖的起始集号，
-	 * 与集号列显示的顺序一致；对不上的（NCOP、OVA、花絮、文件名带噪点的额外视频）
-	 * 排在正片之后，保持文件名顺序。
+	 * 对上官方集的按官方统一顺序（`order`，正片条目在前、OVA/剧场版等独立条目在后）排列，
+	 * 不再只按 `sort`：OVA 独立条目的集号自成体系，按 `sort` 会插进正片中间。
+	 * 对不上的（NCOP、花絮、文件名带噪点的额外视频）排在最后，保持文件名顺序。
 	 *
 	 * 这里不按 `insertEpisodeNumbers()` 算位置：那套规则会把「本地原有的集号」
 	 * 一起排进来，对不上的文件如果之前被写过数字，就会插在正片中间。
 	 */
 	episodes.sort((a, b) => {
-		if (a.officialSort === null || b.officialSort === null) {
-			return Number(a.officialSort === null) - Number(b.officialSort === null);
+		const left = orderByFile.get(a.fileName);
+		const right = orderByFile.get(b.fileName);
+		if (left === void 0 || right === void 0) {
+			return Number(left === void 0) - Number(right === void 0);
 		}
-		return a.officialSort - b.officialSort;
+		return left - right;
 	});
 	episodes.forEach((episode, index) => {
 		episode.position = index + 1;
@@ -557,7 +590,7 @@ export function buildSeasonPreview(
 	const usedIds = new Set([...assignments.values()].map((episode) => episode.episodeId));
 	const missing = official
 		.filter((episode) => episode.kind === 'main' && !usedIds.has(episode.episodeId))
-		.map((episode) => ({ kind: episode.kind, sort: episode.sort, title: episode.title }));
+		.map((episode) => ({ kind: 'main' as const, sort: episode.sort, title: episode.title }));
 
 	return {
 		seasonId: season.seasonId,
@@ -587,6 +620,7 @@ export function normalizeCandidates(rows: BangumiSubjectSummary[]): MatchCandida
 			nameCn: row.name_cn,
 			date: row.date,
 			eps: row.eps,
+			platform: row.platform,
 		});
 	}
 	return result.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '') || a.id - b.id);
@@ -665,11 +699,16 @@ export function orderSubjects(subjectIds: number[], details: Map<number, Bangumi
 	});
 }
 
-/** 把多个条目的剧集拼成官方序列 */
-export function buildOfficial(orderedIds: number[], episodesBySubject: Map<number, BangumiEpisode[]>): OfficialPart[] {
+/** 把多个条目的剧集拼成官方序列；条目平台用于区分正片条目与 OVA/剧场版等独立条目 */
+export function buildOfficial(
+	orderedIds: number[],
+	episodesBySubject: Map<number, BangumiEpisode[]>,
+	details?: Map<number, BangumiSubjectSummary>,
+): OfficialPart[] {
 	return orderedIds.map((subjectId, index) => ({
 		subjectId,
 		partIndex: index,
+		platform: details?.get(subjectId)?.platform,
 		episodes: episodesBySubject.get(subjectId) ?? [],
 	}));
 }
@@ -736,7 +775,7 @@ export function numberOfficialSlots(official: OfficialEpisode[]): SeasonSlotInpu
 export async function buildSeasonSlotRows(subjectIds: number[]): Promise<SeasonSlotInput[]> {
 	const { details, episodes } = await loadSubjects(subjectIds);
 	const ordered = orderSubjects(subjectIds, details);
-	return numberOfficialSlots(collectOfficialEpisodes(buildOfficial(ordered, episodes)));
+	return numberOfficialSlots(collectOfficialEpisodes(buildOfficial(ordered, episodes, details)));
 }
 
 /**
@@ -963,6 +1002,8 @@ export async function runMatch(
 			};
 		}),
 		candidates,
+		keywords,
+		pages,
 		notes: parsed.notes,
 		warnings: [
 			...(hint ? ['已按补充说明重新匹配'] : []),
@@ -1086,7 +1127,7 @@ export async function runPreview(
 		const season = seasonById.get(item.seasonId)!;
 		const seasonWarnings: string[] = [];
 		const orderedIds = orderSubjects(item.subjectIds, details);
-		const official = collectOfficialEpisodes(buildOfficial(orderedIds, episodes));
+		const official = collectOfficialEpisodes(buildOfficial(orderedIds, episodes, details));
 		let aiAlign: Map<string, OfficialEpisode | null> | undefined;
 		let aiMerged: Map<string, OfficialEpisode[]> | undefined;
 		let aiTitles: Map<string, string> | undefined;
@@ -1174,6 +1215,21 @@ export async function runPreview(
 				name: detail?.name ?? '',
 				nameCn: detail?.name_cn ?? '',
 				images: pickImageSizes(detail?.images),
+				platform: detail?.platform ?? '',
+				date: detail?.date ?? '',
+				eps: detail?.eps ?? 0,
+				totalEpisodes: detail?.total_episodes ?? 0,
+				tags: (detail?.tags ?? []).map((tag) => ({ name: tag.name, count: tag.count })),
+				metaTags: [...(detail?.meta_tags ?? [])],
+				summary: stripSummary(detail?.summary),
+				episodes: (episodes.get(id) ?? []).map((episode) => ({
+					id: episode.id,
+					type: episode.type,
+					sort: episode.sort,
+					name: episode.name ?? '',
+					nameCn: episode.name_cn ?? '',
+					airdate: episode.airdate ?? '',
+				})),
 			};
 		}),
 		seasons: previewSeasons,

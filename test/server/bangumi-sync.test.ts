@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	buildKeywords,
+	buildOfficial,
 	buildSeasonPreview,
 	deriveStatus,
 	normalizeCandidates,
@@ -214,6 +215,43 @@ describe('单季预览', () => {
 		expect(preview.alignment).toBe('partial');
 		expect(preview.notes.some((note) => note.includes('请手动确认'))).toBe(true);
 	});
+
+	it('OVA 独立条目匹配后排在正片之后，不按自己的集号插进正片中间', () => {
+		const mixed = collectOfficialEpisodes([
+			{
+				subjectId: 111,
+				partIndex: 0,
+				platform: 'TV',
+				episodes: [
+					episode({ id: 1, sort: 1, name_cn: '第1话' }),
+					episode({ id: 2, sort: 2, name_cn: '第2话' }),
+				],
+			},
+			{
+				subjectId: 222,
+				partIndex: 1,
+				platform: 'OVA',
+				episodes: [
+					episode({ id: 11, subject_id: 222, sort: 1, name_cn: 'OVA 上' }),
+					episode({ id: 12, subject_id: 222, sort: 2, name_cn: 'OVA 下' }),
+				],
+			},
+		]);
+		const input = localSeason(['01.mp4', '02.mp4', 'OVA1.mp4', 'OVA2.mp4']);
+		const aiMap = new Map([
+			['01.mp4', mixed[0]!],
+			['02.mp4', mixed[1]!],
+			['OVA1.mp4', mixed[2]!],
+			['OVA2.mp4', mixed[3]!],
+		]);
+		const preview = buildSeasonPreview(input, mixed, aiMap);
+		expect(preview.episodes.map((item) => [item.fileName, item.kind, item.position])).toEqual([
+			['01.mp4', 'main', 1],
+			['02.mp4', 'main', 2],
+			['OVA1.mp4', 'ova', 3],
+			['OVA2.mp4', 'ova', 4],
+		]);
+	});
 });
 
 describe('季标题规范化', () => {
@@ -245,11 +283,31 @@ describe('季标题规范化', () => {
 describe('候选与条目排序', () => {
 	it('候选去重并按首播日期排序', () => {
 		const candidates = normalizeCandidates([
-			{ id: 2, name: 'B', name_cn: '乙', date: '2024-01-01' },
+			{ id: 2, name: 'B', name_cn: '乙', date: '2024-01-01', platform: 'OVA' },
 			{ id: 1, name: 'A', name_cn: '甲', date: '2021-01-01' },
 			{ id: 2, name: 'B', name_cn: '乙', date: '2024-01-01' },
 		]);
 		expect(candidates.map((item) => item.id)).toEqual([1, 2]);
+		// 平台随候选一起带回：请求数据面板据此区分正片与 OVA/剧场版
+		expect(candidates[1]!.platform).toBe('OVA');
+	});
+
+	it('buildOfficial 把条目平台带到官方条目上', () => {
+		const parts = buildOfficial(
+			[1, 2],
+			new Map([
+				[1, []],
+				[2, []],
+			]),
+			new Map([
+				[1, { id: 1, name: 'A', name_cn: '', platform: 'TV' }],
+				[2, { id: 2, name: 'B', name_cn: '', platform: 'OVA' }],
+			]),
+		);
+		expect(parts.map((part) => [part.subjectId, part.platform])).toEqual([
+			[1, 'TV'],
+			[2, 'OVA'],
+		]);
 	});
 
 	it('条目按首播日期决定 partIndex', () => {

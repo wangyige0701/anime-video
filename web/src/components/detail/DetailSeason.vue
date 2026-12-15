@@ -148,7 +148,7 @@
 							:visible="kindEditingId === row.episode.id"
 							trigger="click"
 							placement="top-start"
-							:width="216"
+							:width="240"
 							popper-class="episode-kind-popper"
 							@update:visible="setKindOpen(row.episode, $event)"
 						>
@@ -169,7 +169,13 @@
 									{{ kindButtonLabel(row.episode.kind) }}
 								</span>
 							</template>
-							<div class="kind-panel" @click.stop @keydown.esc.stop="closeKindMenu">
+							<div
+								class="kind-panel"
+								role="group"
+								aria-label="集类型标记"
+								@click.stop
+								@keydown.esc.stop="closeKindMenu"
+							>
 								<p class="kind-panel__title">集类型标记</p>
 								<div class="kind-panel__options">
 									<button
@@ -178,6 +184,7 @@
 										type="button"
 										class="kind-option"
 										:class="{ 'is-active': normalizedKind(row.episode.kind) === option.value }"
+										:aria-pressed="normalizedKind(row.episode.kind) === option.value"
 										:disabled="row.episode.kindRef"
 										@click="setEpisodeKind(row.episode, option.value)"
 									>
@@ -188,6 +195,8 @@
 									<input
 										v-model="kindDraft"
 										type="text"
+										aria-label="自定义集类型标记"
+										autocomplete="off"
 										:maxlength="EPISODE_KIND_MAX_LENGTH"
 										placeholder="自定义标记"
 										:disabled="row.episode.kindRef"
@@ -195,6 +204,7 @@
 									/>
 									<button
 										type="button"
+										class="kind-panel__apply"
 										:disabled="row.episode.kindRef || customKindValue === EPISODE_KIND_MAIN"
 										@click="applyCustomKind(row.episode)"
 									>
@@ -1006,7 +1016,6 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 
 <style scoped lang="scss">
 @use '@/scss/mixin/device.scss' as device;
-@use '@/scss/mixin/text.scss' as text;
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
 
@@ -1315,127 +1324,6 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 	}
 
 	/**
-	 * 集类型选择面板（el-popover 内容，由 Element 渲染到 body）。
-	 *
-	 * 三个预设横排一次点完，自定义放同一块内输入回车或点「设置」生效，
-	 * 「取消设置」只在非正片时出现；选中态用主题色描边 + 低透明底，和卡片上的
-	 * `.kind--marked` 同一套语言，不额外引入语义色。
-	 */
-	.kind-panel {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.kind-panel__title {
-		margin: 0;
-		@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-6'));
-	}
-
-	.kind-panel__options {
-		display: flex;
-		gap: 6px;
-	}
-
-	.kind-option {
-		flex: 1;
-		height: 28px;
-		padding: 0 4px;
-		border: 1px solid map.get(token.$theme, 'l-3');
-		border-radius: 6px;
-		background-color: transparent;
-		color: map.get(token.$theme, 'l-8');
-		font-size: 0.75rem;
-		line-height: 1;
-		white-space: nowrap;
-		cursor: pointer;
-		transition:
-			border-color 0.15s ease,
-			background-color 0.15s ease,
-			color 0.15s ease;
-
-		&:hover:not(:disabled) {
-			border-color: map.get(token.$theme, 'l-1');
-			background-color: map.get(token.$theme, 'd-3');
-		}
-
-		&.is-active {
-			border-color: color-mix(in srgb, var(--theme) 65%, transparent);
-			background-color: color-mix(in srgb, var(--theme) 18%, transparent);
-			color: map.get(token.$theme, 'l-9');
-			font-weight: 600;
-		}
-
-		&:disabled {
-			opacity: 0.5;
-			cursor: default;
-		}
-	}
-
-	.kind-panel__custom {
-		display: flex;
-		gap: 6px;
-
-		input {
-			flex: 1;
-			min-width: 0;
-			height: 28px;
-			padding: 0 8px;
-			border: 1px solid map.get(token.$theme, 'l-3');
-			border-radius: 6px;
-			background-color: rgba(255, 255, 255, 0.06);
-			color: map.get(token.$theme, 'l-9');
-			font-size: 0.75rem;
-			outline: none;
-
-			&:focus {
-				border-color: color-mix(in srgb, var(--theme) 65%, transparent);
-			}
-
-			&::placeholder {
-				color: map.get(token.$theme, 'l-5');
-			}
-		}
-
-		button {
-			flex-shrink: 0;
-			height: 28px;
-			padding: 0 10px;
-			border: 0;
-			border-radius: 6px;
-			background-color: map.get(token.$theme, 'd-3');
-			color: map.get(token.$theme, 'l-8');
-			font-size: 0.75rem;
-			cursor: pointer;
-
-			&:hover:not(:disabled) {
-				background-color: map.get(token.$theme, 'd-2');
-				color: map.get(token.$theme, 'l-9');
-			}
-
-			&:disabled {
-				opacity: 0.45;
-				cursor: default;
-			}
-		}
-	}
-
-	.kind-panel__clear {
-		align-self: flex-start;
-		padding: 0;
-		border: 0;
-		background: none;
-		color: map.get(token.$theme, 'l-6');
-		font-size: 0.75rem;
-		line-height: 1.5;
-		cursor: pointer;
-
-		&:hover:not(:disabled) {
-			color: map.get(token.$theme, 'l-9');
-		}
-	}
-
-	/**
 	 * 更多操作入口。
 	 *
 	 * 与集类型标签同一档：默认透明，悬停或激活才露出——集卡片的主角是标题，
@@ -1666,6 +1554,7 @@ async function commitSort(oldIndex?: number, newIndex?: number) {
 <style lang="scss">
 @use 'sass:map';
 @use '@/scss/token.scss' as token;
+@use '@/scss/mixin/text.scss' as text;
 
 /**
  * 集类型选择浮层根节点由 Element 渲染，没有 scoped 属性，主题变量只能在这里覆盖。
@@ -1677,8 +1566,189 @@ body .el-popper.episode-kind-popper {
 	--el-border-color-light: #{map.get(token.$theme, 'l-3')};
 	--el-popover-bg-color: #{map.get(token.$theme, 'd-5')};
 	--el-popover-border-color: #{map.get(token.$theme, 'l-3')};
-	--el-popover-border-radius: 10px;
-	--el-popover-padding: 12px;
-	--el-box-shadow-light: 0 10px 26px rgba(0, 0, 0, 0.42);
+	--el-popover-border-radius: 12px;
+	--el-popover-padding: 14px;
+	--el-box-shadow-light: 0 14px 34px rgba(0, 0, 0, 0.46);
+	color: map.get(token.$theme, 'l-9');
+
+	.el-popper__arrow::before {
+		background-color: map.get(token.$theme, 'd-5');
+		border-color: map.get(token.$theme, 'l-3');
+	}
+
+	/**
+	 * 集类型选择面板：Element 把浮层渲染到 body，原 scoped 样式嵌在 `.season`
+	 * 选择器下匹配不到弹层内容，这里改为挂在 popper 根节点下的全局样式。
+	 *
+	 * 三个预设等分一行点完，自定义输入与「设置」同一行，底部只在非正片时露出
+	 * 「取消设置」；选中态用主题色实底 + 粗体，和卡片上常驻的 `.kind--marked`
+	 * 标签形成从「入口」到「当前值」的同一套主题色语言。
+	 */
+	.kind-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		min-width: 0;
+		font-family: inherit;
+	}
+
+	.kind-panel__title {
+		margin: 0;
+		@include text.text(0.75rem, 1.5, map.get(token.$theme, 'l-6'));
+		letter-spacing: 0.04em;
+	}
+
+	.kind-panel__options {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 6px;
+	}
+
+	.kind-option {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		height: 30px;
+		padding: 0 6px;
+		border: 1px solid map.get(token.$theme, 'l-3');
+		border-radius: 8px;
+		background-color: map.get(token.$theme, 'd-4');
+		color: map.get(token.$theme, 'l-8');
+		font: inherit;
+		font-size: 0.75rem;
+		line-height: 1;
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			border-color 0.15s ease,
+			background-color 0.15s ease,
+			color 0.15s ease;
+
+		&:hover:not(:disabled) {
+			border-color: map.get(token.$theme, 'l-2');
+			background-color: map.get(token.$theme, 'd-2');
+			color: map.get(token.$theme, 'l-9');
+		}
+
+		&:focus-visible {
+			outline: 2px solid color-mix(in srgb, var(--theme) 72%, transparent);
+			outline-offset: 1px;
+		}
+
+		&.is-active {
+			border-color: map.get(token.$theme, 'primary');
+			background-color: map.get(token.$theme, 'primary');
+			color: map.get(token.$theme, 'l-9');
+			font-weight: 600;
+		}
+
+		&:disabled {
+			opacity: 0.5;
+			cursor: default;
+		}
+	}
+
+	.kind-panel__custom {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 6px;
+
+		input {
+			width: 100%;
+			min-width: 0;
+			height: 30px;
+			padding: 0 9px;
+			border: 1px solid map.get(token.$theme, 'l-3');
+			border-radius: 8px;
+			background-color: rgba(0, 0, 0, 0.24);
+			color: map.get(token.$theme, 'l-9');
+			font: inherit;
+			font-size: 0.75rem;
+			outline: none;
+			transition:
+				border-color 0.15s ease,
+				background-color 0.15s ease,
+				box-shadow 0.15s ease;
+
+			&:hover:not(:disabled) {
+				border-color: map.get(token.$theme, 'l-2');
+			}
+
+			&:focus {
+				border-color: color-mix(in srgb, var(--theme) 72%, transparent);
+				box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme) 22%, transparent);
+			}
+
+			&::placeholder {
+				color: map.get(token.$theme, 'l-5');
+			}
+
+			&:disabled {
+				opacity: 0.5;
+				cursor: default;
+			}
+		}
+	}
+
+	.kind-panel__apply {
+		flex-shrink: 0;
+		height: 30px;
+		padding: 0 12px;
+		border: 1px solid map.get(token.$theme, 'l-3');
+		border-radius: 8px;
+		background-color: map.get(token.$theme, 'd-3');
+		color: map.get(token.$theme, 'l-9');
+		font: inherit;
+		font-size: 0.75rem;
+		line-height: 1;
+		cursor: pointer;
+		transition:
+			border-color 0.15s ease,
+			background-color 0.15s ease,
+			color 0.15s ease;
+
+		&:hover:not(:disabled) {
+			border-color: map.get(token.$theme, 'l-2');
+			background-color: map.get(token.$theme, 'd-2');
+		}
+
+		&:focus-visible {
+			outline: 2px solid color-mix(in srgb, var(--theme) 72%, transparent);
+			outline-offset: 1px;
+		}
+
+		&:disabled {
+			opacity: 0.45;
+			cursor: default;
+		}
+	}
+
+	.kind-panel__clear {
+		align-self: flex-start;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: map.get(token.$theme, 'l-6');
+		font: inherit;
+		font-size: 0.75rem;
+		line-height: 1.5;
+		cursor: pointer;
+		transition: color 0.15s ease;
+
+		&:hover:not(:disabled) {
+			color: map.get(token.$theme, 'l-9');
+		}
+
+		&:focus-visible {
+			outline: 2px solid color-mix(in srgb, var(--theme) 72%, transparent);
+			outline-offset: 2px;
+			border-radius: 4px;
+		}
+
+		&:disabled {
+			opacity: 0.5;
+			cursor: default;
+		}
+	}
 }
 </style>

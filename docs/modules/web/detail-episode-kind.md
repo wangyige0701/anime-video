@@ -47,7 +47,8 @@
 
 - 标签文字用 `l-9`（最亮一级），底色 `d-2`（比卡片默认的 `d-4`、悬停的 `d-3` 更亮），实线边框 `l-3`；正片态虚线边框 + `l-7` 灰字，靠「实线 / 虚线」区分状态，而不是靠颜色；
 - 字号 `0.625rem`、内边距 `0 5px`、`line-height: 1.6`，胶囊只比文字高一点，避免在集号行里占出按钮的分量；
-- 选择面板主题适配：`.kind-option.is-active` 用 `color-mix(in srgb, var(--theme) 65%, transparent)` 描边与 18% 透明底；`body .el-popper.episode-kind-popper` 覆盖 Element 弹层变量（`d-5` 底、`l-3` 描边），与 `bangumi-scope-popper` 同一套写法，避免深色主题下弹白块。
+- 选择面板样式必须写在**非 scoped** 的 `body .el-popper.episode-kind-popper` 下（Element 把 popover 内容 teleport 到 `body`，原先嵌在 `.season` 的 scoped 选择器匹配不到弹层，页面呈现原生按钮/输入框）。弹层变量覆盖 Element 的 `d-5` 底与 `l-3` 描边，箭头底色同步；面板宽 240px、内边距 14px。
+- 面板内部：三等分预设按钮（高度 30px、圆角 8px、`d-4` 底），选中态用主题色实底 + `l-9` 字 + 600 字重；自定义输入为近黑半透明底 + `l-3` 描边，聚焦时主题色描边加 2px 透明环；「设置」按钮 `d-3` 底带描边，所有可点控件都有 `:focus-visible` 主题色轮廓与禁用降透明；「取消设置」是底部左对齐的文字按钮，悬停提亮。
 
 ## 5. 同步时的写入规则
 

@@ -255,11 +255,13 @@ export function useBangumiSync(props: BangumiSyncInput) {
 			memberKeywords: memberKeywords.value,
 			customKeywords: customKeywords.value,
 			matchHint: matchHint.value,
+			alignHint: alignHint.value,
 		});
 	}
 
 	// 用户编辑检索条件就保存，下一次打开同一范围的对话框直接恢复；不参与服务端设置。
-	watch([searchPages, memberKeywords, customKeywords, matchHint], () => {
+	// 两份补充说明都存：第 3 步的对齐说明只留在内存时，第二次进入就丢了。
+	watch([searchPages, memberKeywords, customKeywords, matchHint, alignHint], () => {
 		if (applyingPreferences) {
 			return;
 		}
@@ -276,6 +278,7 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		if (!preferencesTouched) {
 			applyingPreferences = true;
 			matchHint.value = saved.matchHint;
+			alignHint.value = saved.alignHint;
 			searchPages.value = saved.searchPages;
 			memberKeywords.value = saved.memberKeywords;
 			customKeywords.value = saved.customKeywords;

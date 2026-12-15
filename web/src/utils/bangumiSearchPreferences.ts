@@ -27,7 +27,10 @@ export interface BangumiSearchPreferences {
 	/** 只对系列级有意义：季级检索接口没有这个参数，读取与写入都固定为空 */
 	memberKeywords: string[];
 	customKeywords: string[];
+	/** 匹配步骤（第 1 步）的补充说明 */
 	matchHint: string;
+	/** 对齐步骤（第 3 步）的补充说明 */
+	alignHint: string;
 }
 
 interface BangumiSearchRow extends StorageRow {
@@ -37,6 +40,7 @@ interface BangumiSearchRow extends StorageRow {
 	memberKeywords: string[];
 	customKeywords: string[];
 	matchHint: string;
+	alignHint: string;
 }
 
 const defaults = (): BangumiSearchPreferences => ({
@@ -44,6 +48,7 @@ const defaults = (): BangumiSearchPreferences => ({
 	memberKeywords: [],
 	customKeywords: [],
 	matchHint: '',
+	alignHint: '',
 });
 
 /** 主键带 `kind`：系列 id 与季 id 都是目录哈希，不能靠「长得不像」来区分 */
@@ -80,8 +85,14 @@ function normalize(row: BangumiSearchRow | undefined, kind: BangumiSearchScope['
 		memberKeywords:
 			kind === 'series' ? strings(row.memberKeywords, BANGUMI_MEMBER_KEYWORDS_MAX, HINT_MAX_LENGTH) : [],
 		customKeywords: strings(row.customKeywords, BANGUMI_CUSTOM_KEYWORDS_MAX, BANGUMI_KEYWORD_MAX_LENGTH),
-		matchHint: typeof row.matchHint === 'string' ? row.matchHint.slice(0, HINT_MAX_LENGTH) : '',
+		matchHint: hintText(row.matchHint),
+		alignHint: hintText(row.alignHint),
 	};
+}
+
+/** 落盘值可能是旧版本没有该列、或人工改坏的非字符串：一律按未填写处理，超长截断 */
+function hintText(value: unknown) {
+	return typeof value === 'string' ? value.slice(0, HINT_MAX_LENGTH) : '';
 }
 
 /**
@@ -114,6 +125,7 @@ export async function saveBangumiSearchPreferences(
 		memberKeywords: scope.kind === 'series' ? [...value.memberKeywords] : [],
 		customKeywords: [...value.customKeywords],
 		matchHint: value.matchHint,
+		alignHint: value.alignHint,
 	};
 	try {
 		const database = await getStorageDatabase();

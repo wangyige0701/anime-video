@@ -125,3 +125,31 @@ function sqlType(type: StorageValueType) {
 			return 'TEXT';
 	}
 }
+
+/**
+ * 给已有表补一列的 SQLite 语句（`ALTER TABLE ... ADD COLUMN`）。
+ *
+ * 原生 SQLite 的 `CREATE TABLE IF NOT EXISTS` 只建新表：老库上的表不会因为 schema
+ * 多了一列就自动变化，之后带新列的写入会整条失败。非空列必须给默认值，否则老表里
+ * 已有的行无法满足 `NOT NULL`；默认值按类型取「空值」——字符串与 JSON 给空串、
+ * 数字与布尔给 0（JSON 空串在读取端按解析失败处理，等价于未设置）。
+ */
+export function buildAddColumnSql(table: string, column: ParsedStorageColumn) {
+	const parts = [`"${column.name}"`, sqlType(column.type)];
+	if (!column.optional) {
+		parts.push('NOT NULL', `DEFAULT ${columnDefaultSql(column.type)}`);
+	}
+	return `ALTER TABLE "${table}" ADD COLUMN ${parts.join(' ')};`;
+}
+
+function columnDefaultSql(type: StorageValueType) {
+	switch (type) {
+		case 'number':
+		case 'boolean':
+			return '0';
+		case 'json':
+		case 'string':
+		default:
+			return "''";
+	}
+}

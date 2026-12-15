@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER_STORAGE_SCHEMA, STORAGE_TABLE } from '../../web/src/storage/schema';
-import { parseStorageSchema } from '../../web/src/storage/schema-parser';
+import { buildAddColumnSql, parseStorageSchema } from '../../web/src/storage/schema-parser';
 import type { StorageSchema } from '../../web/src/storage/types';
 
 describe('parseStorageSchema', () => {
@@ -24,6 +24,7 @@ describe('parseStorageSchema', () => {
 			'memberKeywords',
 			'customKeywords',
 			'matchHint',
+			'alignHint',
 		]);
 	});
 
@@ -55,6 +56,25 @@ describe('parseStorageSchema', () => {
 		expect(sql).toContain('"updatedAt" INTEGER NOT NULL');
 		expect(sql).toContain('CREATE INDEX IF NOT EXISTS "idx_episode_state_seriesId"');
 		expect(sql).toContain('CREATE INDEX IF NOT EXISTS "idx_episode_state_updatedAt"');
+	});
+
+	it('给老表补列的 ALTER 语句带类型与非空默认值', () => {
+		const parsed = parseStorageSchema(PLAYER_STORAGE_SCHEMA);
+		const table = parsed.tableMap.get(STORAGE_TABLE.bangumiSearch)!;
+		const alignHint = table.columns.find((column) => column.name === 'alignHint')!;
+		expect(buildAddColumnSql(table.name, alignHint)).toBe(
+			'ALTER TABLE "bangumi_search" ADD COLUMN "alignHint" TEXT NOT NULL DEFAULT \'\';',
+		);
+		// 可选列不加非空约束：老行补出来就是 NULL，读端按未设置处理
+		expect(
+			buildAddColumnSql('season_state', {
+				name: 'subtitleTrack',
+				type: 'number',
+				primary: false,
+				index: false,
+				optional: true,
+			}),
+		).toBe('ALTER TABLE "season_state" ADD COLUMN "subtitleTrack" REAL;');
 	});
 
 	it('缺少主键、主键非字符串或表名重复时抛错', () => {

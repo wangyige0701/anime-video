@@ -19,7 +19,13 @@ type Call = {
  *
  * 真实桥是同步返回字符串，这里保持一致——异步化会掩盖引擎里本该同步处理的错误。
  */
-function createBridgeStub(options: { rows?: Record<string, unknown>[]; ok?: boolean } = {}) {
+function createBridgeStub(
+	options: {
+		rows?: Record<string, unknown>[];
+		ok?: boolean;
+		rowsFor?: (payload: { sql?: string }) => Record<string, unknown>[];
+	} = {},
+) {
 	const calls: Call[] = [];
 	let rows = options.rows ?? [];
 	const bridge = {
@@ -28,8 +34,9 @@ function createBridgeStub(options: { rows?: Record<string, unknown>[]; ok?: bool
 			return JSON.stringify({ ok: options.ok ?? true });
 		},
 		dbQuery(payload: string) {
-			calls.push({ kind: 'query', payload: JSON.parse(payload) });
-			return JSON.stringify({ ok: options.ok ?? true, rows });
+			const parsed = JSON.parse(payload);
+			calls.push({ kind: 'query', payload: parsed });
+			return JSON.stringify({ ok: options.ok ?? true, rows: options.rowsFor ? options.rowsFor(parsed) : rows });
 		},
 	};
 	return {
@@ -106,16 +113,51 @@ describe('原生桥判定', () => {
 });
 
 describe('原生 SQLite 引擎', () => {
-	it('open 执行 schema 生成的全部 DDL', async () => {
+	it('open 执行 schema 生成的全部 DDL，并在列信息为空时不补列', async () => {
 		const { stub, engine } = createEngine();
 		await engine.open(schema);
 
-		expect(stub.calls).toHaveLength(1);
-		const statements = stub.calls[0]!.payload.statements ?? [];
+		const execCalls = stub.calls.filter((call) => call.kind === 'exec');
+		expect(execCalls).toHaveLength(1);
+		const statements = execCalls[0]!.payload.statements ?? [];
 		// 每张表各有一条 CREATE TABLE，加上索引语句
 		expect(statements.filter((item) => item.sql.startsWith('CREATE TABLE'))).toHaveLength(7);
 		expect(statements.some((item) => item.sql.includes('CREATE TABLE IF NOT EXISTS "episode_state"'))).toBe(true);
 		expect(statements.some((item) => item.sql.includes('CREATE TABLE IF NOT EXISTS "collect_state"'))).toBe(true);
+		// 每张表查一次列信息；桩没返回行时跳过补列，不把已有列都当成缺列
+		expect(stub.calls.filter((call) => call.kind === 'query')).toHaveLength(7);
+		expect(statements.some((item) => item.sql.startsWith('ALTER TABLE'))).toBe(false);
+	});
+
+	it('旧库缺列时用 ALTER TABLE 补列，已有列不动', async () => {
+		const tableColumns = new Map(
+			schema.tables.map((table) => [table.name, table.columns.map((column) => column.name)]),
+		);
+		const stub = createBridgeStub({
+			rowsFor: (payload) => {
+				const table = /PRAGMA table_info\("(.+)"\)/.exec(payload.sql ?? '')?.[1];
+				const existing = table ? (tableColumns.get(table) ?? []) : [];
+				return existing
+					.filter((name) => !(table === STORAGE_TABLE.bangumiSearch && name === 'alignHint'))
+					.map((name) => ({ name }));
+			},
+		});
+		stubWindow({
+			keepScreenOn: () => '{"ok":true}',
+			saveImage: () => '{"ok":true}',
+			dbExec: stub.bridge.dbExec,
+			dbQuery: stub.bridge.dbQuery,
+		} as NativeShellBridge);
+		const engine = new NativeSqliteStorageEngine(stub.bridge);
+		await engine.open(schema);
+
+		const alters = stub.calls
+			.filter((call) => call.kind === 'exec')
+			.flatMap((call) => call.payload.statements ?? [])
+			.filter((item) => item.sql.startsWith('ALTER TABLE'));
+		expect(alters).toEqual([
+			{ sql: 'ALTER TABLE "bangumi_search" ADD COLUMN "alignHint" TEXT NOT NULL DEFAULT \'\';' },
+		]);
 	});
 
 	it('写入用 INSERT OR REPLACE 并补 updatedAt', async () => {

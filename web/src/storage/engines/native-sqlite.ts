@@ -1,6 +1,11 @@
 import { isUndefined } from '@wang-yige/utils';
 import { StorageEngine } from '@/storage/engine';
-import type { ParsedStorageColumn, ParsedStorageSchema, ParsedStorageTable } from '@/storage/schema-parser';
+import {
+	buildAddColumnSql,
+	type ParsedStorageColumn,
+	type ParsedStorageSchema,
+	type ParsedStorageTable,
+} from '@/storage/schema-parser';
 import type { StorageRow } from '@/storage/types';
 import { callNative, type NativeShellBridge } from '@/native/bridge';
 
@@ -37,6 +42,33 @@ export class NativeSqliteStorageEngine extends StorageEngine {
 	async open(schema: ParsedStorageSchema) {
 		this.schema = schema;
 		this.exec(schema.sql.map((sql) => ({ sql })));
+		this.ensureColumns(schema);
+	}
+
+	/**
+	 * 给既有表补上 schema 新增的列。
+	 *
+	 * `CREATE TABLE IF NOT EXISTS` 只建新表：老库的表不会因为 schema 多了一列就自动
+	 * 变化，之后带新列的写入会整条失败（同步偏好的 `alignHint` 就是踩了这个）。这里
+	 * 逐表读 `PRAGMA table_info` 比对列名，缺的列用 `ALTER TABLE ... ADD COLUMN` 补上。
+	 * 只加不删改：删列需要重建表，不在启动路径里做。
+	 *
+	 * 查不到任何列信息时直接跳过：建表语句刚执行过，真实表至少会有主键列；返回空行
+	 * 只可能是桥不支持 PRAGMA 或桩环境，此时盲目补列反而会把所有列都当成缺列。
+	 */
+	private ensureColumns(schema: ParsedStorageSchema) {
+		for (const table of schema.tables) {
+			const existing = this.query(`PRAGMA table_info(${quote(table.name)})`);
+			if (!existing.length) {
+				continue;
+			}
+			const names = new Set(existing.map((row) => String(row.name)));
+			for (const column of table.columns) {
+				if (!names.has(column.name)) {
+					this.exec([{ sql: buildAddColumnSql(table.name, column) }]);
+				}
+			}
+		}
 	}
 
 	async get<T extends StorageRow>(table: string, key: string) {

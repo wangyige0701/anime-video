@@ -37,11 +37,11 @@ web/src/storage/
 | `episode_state`  | `seriesId:seasonId:episodeId` | `seriesId`、`seasonId`、`episodeId`、`currentTime`                 | 集进度                                |
 | `collect_state`  | `seriesId`                    | `seriesId`、`position`                                             | persistent，收藏顺序                  |
 | `history_state`  | `seriesId`                    | `seriesId`、`viewedAt`                                             | 最近一次浏览                          |
-| `bangumi_search` | `kind:id`                     | `kind`、`scopeId`、`searchPages`、`memberKeywords`、`customKeywords`、`matchHint` | persistent，Bangumi 检索偏好 |
+| `bangumi_search` | `kind:id`                     | `kind`、`scopeId`、`searchPages`、`memberKeywords`、`customKeywords`、`matchHint`、`alignHint` | persistent，Bangumi 检索偏好 |
 
 ## Bangumi 检索偏好表
 
-`bangumi_search` 存 Bangumi 同步面板的检索参数，主键是 `kind:id`（`series:<id>` / `season:<id>`）：**系列页与季页各一行**，同一个系列下的季不会读写系列那一行。季级的 `memberKeywords` 固定空数组（季级检索接口不接受该参数）。表标记 `persistent`，容量淘汰时保留。
+`bangumi_search` 存 Bangumi 同步面板的检索参数，主键是 `kind:id`（`series:<id>` / `season:<id>`）：**系列页与季页各一行**，同一个系列下的季不会读写系列那一行。季级的 `memberKeywords` 固定空数组（季级检索接口不接受该参数）。`matchHint` 是匹配步骤（第 1 步）的补充说明，`alignHint` 是对齐步骤（第 3 步）的补充说明，两步各存各的，不共用一列。表标记 `persistent`，容量淘汰时保留。
 
 引擎自动维护 `updatedAt`（写入时间），只用于 localStorage 容量淘汰，不是过期时间。
 
@@ -56,8 +56,8 @@ web/src/storage/
 4. 打开失败（隐私模式、被阻塞、浏览器不支持）则关闭连接，改用 `LocalStorageStorageEngine`；
 5. 全部不可用时，表缓存仍可在内存工作，只是不持久化。
 
-原生 SQLite 的两个约束：写语句用 `INSERT OR REPLACE` 而不是 UPSERT（Android 内置 SQLite 在 API 30 以下低于
-3.24），所以每次都写全列；批量写入合并在一次跨桥调用里由壳开事务，逐条跨桥会把 JS 线程拖住。
+原生 SQLite 的三个约束：写语句用 `INSERT OR REPLACE` 而不是 UPSERT（Android 内置 SQLite 在 API 30 以下低于
+3.24），所以每次都写全列；批量写入合并在一次跨桥调用里由壳开事务，逐条跨桥会把 JS 线程拖住；新增列不生效于老表——`CREATE TABLE IF NOT EXISTS` 不会给已有表补列，`NativeSqliteStorageEngine.open()` 建表后会逐表读 `PRAGMA table_info` 比对 schema，缺的列用 `schema-parser` 的 `buildAddColumnSql()`（`ALTER TABLE ... ADD COLUMN`，非空列带空值默认值）补上，只加不删改。新增列不需要升 `schema.version`（IndexedDB 对象仓库不校验列，旧行缺字段按未设置处理）。
 
 `setStorageDatabase()` 用于测试或框架注入（例如原生 SQLite），必须在业务首次读写前调用。数据库实例与表缓存一一对应，不能中途替换引擎。
 

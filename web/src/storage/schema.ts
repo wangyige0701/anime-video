@@ -30,9 +30,10 @@ const KEY_COLUMN = { name: 'key', type: 'string', primary: true } as const;
  * 频率低的设置写入延迟 100ms；播放进度写入 500ms，避免 timeupdate 期间频繁落盘。
  *
  * `version` 决定 IndexedDB 的库版本：只有版本号变化才会触发 `onupgradeneeded`，
- * 新增表必须同时把它 +1，否则老库里根本没有新对象仓库，读写会直接抛事务错误。
- * （localStorage 与原生 SQLite 不受影响：前者按表序列化，后者每次打开都执行
- * `CREATE TABLE IF NOT EXISTS`。）
+ * 新增表或索引必须同时把它 +1，否则老库里没有新对象仓库 / 索引，读写会直接抛事务错误。
+ * 新增列不用升版本：对象仓库不校验列，旧行读到缺省字段按未设置处理。原生 SQLite 的
+ * `CREATE TABLE IF NOT EXISTS` 不会给老表补列，由 `NativeSqliteStorageEngine` 打开时
+ * 按 schema 逐表比对并用 `ALTER TABLE ADD COLUMN` 补齐。
  */
 export const PLAYER_STORAGE_SCHEMA: StorageSchema = {
 	version: 3,
@@ -111,6 +112,7 @@ export const PLAYER_STORAGE_SCHEMA: StorageSchema = {
 				{ name: 'memberKeywords', type: 'json' },
 				{ name: 'customKeywords', type: 'json' },
 				{ name: 'matchHint', type: 'string' },
+				{ name: 'alignHint', type: 'string' },
 			],
 		},
 	],

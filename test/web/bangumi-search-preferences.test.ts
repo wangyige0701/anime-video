@@ -20,6 +20,7 @@ const defaults = {
 	memberKeywords: [],
 	customKeywords: [],
 	matchHint: '',
+	alignHint: '',
 };
 
 let database: StorageDatabase;
@@ -53,11 +54,23 @@ describe('Bangumi 检索偏好（表存储）', () => {
 	it('系列页与季页各存一份，即使季归属同一个系列', async () => {
 		await saveBangumiSearchPreferences(
 			{ kind: 'series', id: 's1' },
-			{ searchPages: 3, memberKeywords: ['续作'], customKeywords: ['剧场版'], matchHint: '第二季' },
+			{
+				searchPages: 3,
+				memberKeywords: ['续作'],
+				customKeywords: ['剧场版'],
+				matchHint: '第二季',
+				alignHint: '第 5 个文件合并了第 5、6 集',
+			},
 		);
 		await saveBangumiSearchPreferences(
 			{ kind: 'season', id: 's1' },
-			{ searchPages: 5, memberKeywords: [], customKeywords: ['OVA'], matchHint: '只这一季' },
+			{
+				searchPages: 5,
+				memberKeywords: [],
+				customKeywords: ['OVA'],
+				matchHint: '只这一季',
+				alignHint: 'SP 是官方第 3 话的特别篇',
+			},
 		);
 
 		expect(await readBangumiSearchPreferences({ kind: 'series', id: 's1' })).toEqual({
@@ -65,19 +78,21 @@ describe('Bangumi 检索偏好（表存储）', () => {
 			memberKeywords: ['续作'],
 			customKeywords: ['剧场版'],
 			matchHint: '第二季',
+			alignHint: '第 5 个文件合并了第 5、6 集',
 		});
 		expect(await readBangumiSearchPreferences({ kind: 'season', id: 's1' })).toEqual({
 			searchPages: 5,
 			memberKeywords: [],
 			customKeywords: ['OVA'],
 			matchHint: '只这一季',
+			alignHint: 'SP 是官方第 3 话的特别篇',
 		});
 	});
 
 	it('不同系列、不同季互不影响，没有记录时给默认值', async () => {
 		await saveBangumiSearchPreferences(
 			{ kind: 'series', id: 's1' },
-			{ searchPages: 4, memberKeywords: [], customKeywords: [], matchHint: '' },
+			{ searchPages: 4, memberKeywords: [], customKeywords: [], matchHint: '', alignHint: '' },
 		);
 		expect(await readBangumiSearchPreferences({ kind: 'series', id: 's2' })).toEqual(defaults);
 		expect(await readBangumiSearchPreferences({ kind: 'season', id: 'season-1' })).toEqual(defaults);
@@ -86,7 +101,7 @@ describe('Bangumi 检索偏好（表存储）', () => {
 	it('季级写入的成员关键词被丢弃：季级检索接口不接受它', async () => {
 		await saveBangumiSearchPreferences(
 			{ kind: 'season', id: 'season-1' },
-			{ searchPages: 2, memberKeywords: ['第二季'], customKeywords: [], matchHint: '' },
+			{ searchPages: 2, memberKeywords: ['第二季'], customKeywords: [], matchHint: '', alignHint: '' },
 		);
 		const row = await database.table<StorageRow>(STORAGE_TABLE.bangumiSearch).get('season:season-1');
 		expect(row?.memberKeywords).toEqual([]);
@@ -102,7 +117,25 @@ describe('Bangumi 检索偏好（表存储）', () => {
 			memberKeywords: false,
 			customKeywords: [1],
 			matchHint: 3,
+			alignHint: false,
 		});
 		expect(await readBangumiSearchPreferences({ kind: 'series', id: 'broken' })).toEqual(defaults);
+	});
+
+	it('旧行没有 alignHint 列时按未填写处理', async () => {
+		await writeRaw({
+			key: 'series:legacy',
+			kind: 'series',
+			scopeId: 'legacy',
+			searchPages: 2,
+			memberKeywords: [],
+			customKeywords: [],
+			matchHint: '旧说明',
+		});
+		expect(await readBangumiSearchPreferences({ kind: 'series', id: 'legacy' })).toEqual({
+			...defaults,
+			searchPages: 2,
+			matchHint: '旧说明',
+		});
 	});
 });

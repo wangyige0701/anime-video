@@ -105,7 +105,7 @@ BangumiSyncScope { kind: 'series' | 'season', key, snapshot, match, preview, app
 
 - 搜索请求：本次实际检索的关键词、每词页数、去重后候选数，以及 `MatchResult.searchRequests` 里每个关键词每一页的请求记录（词、页序、offset、上游 `total`、成功/失败与错误原因）：成功页原样列出该页返回的全部条目（id、平台、中文名 / 原名、首播日、话数），保留跨页重复、未选中条目与空页，不做去重或截断；
 - 条目详情与原始剧集：`PreviewResult.subjectRequests` 里每个被请求条目（含未参与当前季对齐或请求失败的条目）的完整原始详情（原名、中文名、类型、平台、首播、本篇/总话数、评分、收藏、`meta_tags`、折叠的全部 `tags`、折叠的各档封面 URL、简介）与 `episodes` 接口返回的全部原始行（不过滤 `type`，标出本篇 / 特别篇 / OP / ED / PV / MAD / 其他，第二行列出 id、`ep`、播出日与时长）；请求失败的条目展示错误原因与已取回的详情；
-- 面板挂在 `SyncDialog` 内部（不是嵌套弹窗），主流程与面板各自独立滚动，不遮挡对话框内容；面板本身是 flex 列，**头部（标题 + `DArrowRight` 收起按钮）固定在滚动区外**，只有内容区用 `el-scrollbar` 滚动（上限由 `.sync-inspector` 的 `--panel-scroll-max` 给出，窄窗口堆到主流程下方时同步切换），不再使用原生 `overflow-y: auto` / `scrollbar-width: thin`；面板宽 360px，展开时对话框加宽到 `min(1260px, 94vw)`。
+- 面板挂在 `SyncDialog` 内部（不是嵌套弹窗），主流程与面板各自独立滚动，不遮挡对话框内容；面板本身是 flex 列，**头部（标题 + `DArrowLeft` 收起按钮，箭头朝左表示收起右侧面板）固定在滚动区外**，只有内容区用 `el-scrollbar` 滚动（上限由 `.sync-inspector` 的 `--panel-scroll-max` 给出，窄窗口堆到主流程下方时同步切换），不再使用原生 `overflow-y: auto` / `scrollbar-width: thin`；面板宽 360px，展开时对话框加宽到 `min(1260px, 94vw)`；`.sync-dialog` 为 `align-items: stretch`，右侧面板与主流程等高，`border-left` 分割线默认撑满整行。步骤条右侧的「Bangumi 数据」开关展开时带 `is-active`（主色实底 + 粗体）并设置 `aria-expanded`，与收起态描边样式区分。
 
 ### 补充说明与重新计算
 

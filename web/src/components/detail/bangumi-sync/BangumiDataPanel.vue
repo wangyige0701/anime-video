@@ -4,7 +4,7 @@
 			<span class="panel-title">Bangumi 请求数据</span>
 			<el-tooltip content="收起请求数据" placement="left" :show-after="300" :hide-after="0" :enterable="false">
 				<button class="panel-close" type="button" aria-label="收起请求数据" @click="emit('close')">
-					<el-icon><DArrowRight /></el-icon>
+					<el-icon><DArrowLeft /></el-icon>
 				</button>
 			</el-tooltip>
 		</header>
@@ -171,7 +171,7 @@ import type {
 	BangumiRawSubject,
 	BangumiSubjectRequest,
 } from '@/@types/bangumi-sync';
-import { DArrowRight } from '@element-plus/icons-vue';
+import { DArrowLeft } from '@element-plus/icons-vue';
 
 /**
  * Bangumi 请求数据面板。

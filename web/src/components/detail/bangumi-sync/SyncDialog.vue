@@ -18,7 +18,7 @@
 						type="button"
 						class="data-toggle"
 						:class="{ 'is-active': dataOpen }"
-						:aria-pressed="dataOpen"
+						:aria-expanded="dataOpen"
 						aria-label="查看 Bangumi 接口返回的原始数据"
 						@click="dataOpen = !dataOpen"
 					>
@@ -382,7 +382,8 @@ watchEffect(() => {
 
 .sync-dialog {
 	display: flex;
-	align-items: flex-start;
+	/** 两列等高：右侧面板的左边框作为分割线时要撑满整行，不能随内容提前结束 */
+	align-items: stretch;
 	gap: 14px;
 }
 
@@ -434,29 +435,40 @@ watchEffect(() => {
 		color: map.get(token.$theme, 'l-9');
 	}
 
+	/** 展开态用主题色实底 + 粗体：和收起时的描边态明确区分，一眼能看出面板已开启 */
 	&.is-active {
-		border-color: color-mix(in srgb, var(--theme) 60%, transparent);
-		background-color: color-mix(in srgb, var(--theme) 16%, transparent);
+		border-color: map.get(token.$theme, 'primary');
+		background-color: map.get(token.$theme, 'primary');
 		color: map.get(token.$theme, 'l-9');
+		font-weight: 600;
+
+		&:hover {
+			border-color: color-mix(in srgb, var(--theme) 86%, #000);
+			background-color: color-mix(in srgb, var(--theme) 86%, #000);
+			color: map.get(token.$theme, 'l-9');
+		}
 	}
 }
 
 /**
  * 右侧请求数据面板：与主流程同级并排，不遮挡对话框内容。
  *
- * 自身是 flex 列并限制最大高度，面板内容在内部滚动（`.data-panel` 负责 overflow），
- * 否则只靠子元素 `height: 100%` 在父级高度为 auto 时解析不到，长内容会被直接裁掉。
+ * 自身是 flex 列，高度由 `.sync-dialog` 的 `align-items: stretch` 拉到与主流程同高
+ * （左边框作为分割线撑满整行）；面板内容在内部 `el-scrollbar` 滚动，滚动区由下面的
+ * `--panel-scroll-max` 限高，不会反过来把行撑得比主流程更高。
  */
 .sync-inspector {
 	display: flex;
 	flex-direction: column;
 	flex: 0 0 360px;
-	max-height: calc(80vh - 110px);
 	min-height: 0;
 	padding-left: 14px;
 	border-left: 1px solid map.get(token.$theme, 'l-3');
 	overflow: hidden;
-	/** 数据面板滚动区的上限：面板头部固定，只有内容区滚动 */
+	/**
+	 * 不限自身高度：由 align-items: stretch 撑到与主流程同高，
+	 * 内部滚动区由 --panel-scroll-max 限高，面板再高也不会把行撑得超过主流程。
+	 */
 	--panel-scroll-max: calc(80vh - 168px);
 }
 

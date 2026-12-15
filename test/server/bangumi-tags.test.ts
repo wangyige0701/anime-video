@@ -35,11 +35,15 @@ describe('标签规则匹配', () => {
 });
 
 describe('标签映射提示词', () => {
-	it('把标签与类型表一起传给模型', () => {
+	it('把标签与类型表一起传给模型，输出格式只在 system 声明一次', () => {
 		const messages = buildTagMessages(['异世界', 'StudioBind'], types);
-		const payload = JSON.parse(messages[1]!.content.split('\n')[0]!);
+		const payload = JSON.parse(messages[1]!.content);
 		expect(payload.tags).toEqual(['异世界', 'StudioBind']);
 		expect(payload.types[0]).toEqual([types[0]!.id, types[0]!.name]);
+		expect(messages[0]!.content.match(/只输出JSON/g)).toHaveLength(1);
+		expect(messages[0]!.content).toContain('"ignored"');
+		expect(messages[1]!.content.startsWith('{')).toBe(true);
+		expect(messages[1]!.content).not.toContain('只输出');
 	});
 });
 

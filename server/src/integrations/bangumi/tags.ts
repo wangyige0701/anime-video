@@ -43,20 +43,17 @@ export function matchTagsByRules(tags: string[], types: SeriesTypeOption[]): Tag
 	};
 }
 
-export const TAG_SYSTEM = `你是动画标签归类助手。把 Bangumi 的标签映射到给定类型列表中已有的类型。
+export const TAG_SYSTEM = `动画标签归类：把Bangumi标签映射到types已有类型。
 
-输入：
-- tags：待判断的标签
-- types：项目支持的类型 [id, 名称]
+输入：tags=待判断标签；types=[[id,名称]]。
 
 规则：
-1. 只能从 types 里选择 id，不要编造。
-2. 语义等价或包含关系才映射：例如「异世界」可以映射到「奇幻」，「轻小说改」可以映射到「轻改」，「TV动画」可以映射到「TV」。
-3. 制作公司、年份季度、声优、评分、播放平台代号这类不是类型，直接忽略。
-4. 一个标签最多映射到一个 id；多个标签可以映射到同一个 id。
-5. 没有把握就不映射，不要为了凑数硬塞。
+1. id只能取自types，不编造。
+2. 仅语义等价/包含才映射，如「异世界→奇幻」「轻小说改→轻改」「TV动画→TV」。
+3. 制作公司、年份季度、声优、评分、播放平台代号等不是类型，忽略。
+4. 每标签≤1个id，多标签可映射同一id；没把握不映射，不硬凑。
 
-只输出 JSON，不要解释、不要代码块：{"map":[{"tag":"异世界","id":6}],"ignored":["StudioBind"]}`;
+只输出JSON，无解释/代码块：{"map":[{"tag":"异世界","id":6}],"ignored":["StudioBind"]}`;
 
 export function buildTagMessages(tags: string[], types: SeriesTypeOption[]): ChatMessage[] {
 	const payload = {
@@ -64,8 +61,9 @@ export function buildTagMessages(tags: string[], types: SeriesTypeOption[]): Cha
 		types: types.map((type) => [type.id, type.name]),
 	};
 	return [
+		// 输出格式只在 system 写一次，user 只放数据
 		{ role: 'system', content: TAG_SYSTEM },
-		{ role: 'user', content: `${JSON.stringify(payload)}\n只输出 {"map":[...],"ignored":[...]}` },
+		{ role: 'user', content: JSON.stringify(payload) },
 	];
 }
 

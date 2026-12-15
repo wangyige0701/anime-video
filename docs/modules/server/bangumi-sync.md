@@ -136,7 +136,7 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 模型只有一次输入、没有上下文，结果不符合预期时唯一的修正手段是「把说明带过去重算」。为此 `match` 与 `preview` 各接受一个可选 `hint` 字段（≤ `HINT_MAX_LENGTH`，见 `shared/bangumi-hint.ts`）。
 
-- **不带说明时提示词逐字不变。** 附加规则只在 `hint` 非空时拼到 system 末尾（`buildMatchMessages()` / `buildAlignMessages()`），payload 结构也保持原样。把「这里可能有人类干预」写进固定提示词，等于让首轮匹配也被这段规则影响，与加这个功能之前的准确率不再等价。
+- **不带说明时不追加任何规则**（system 即固定提示词本身）。附加规则只在 `hint` 非空时拼到 system 末尾（`buildMatchMessages()` / `buildAlignMessages()`），payload 与不带说明时完全一致。把「这里可能有人类干预」写进固定提示词，等于让首轮匹配也被这段规则影响。
 - **附加规则是「遵守但不得越界」**：说明只修正对应关系，不能改写输入事实（文件数、话数、首播日、文件名），也不能突破候选条目 / 官方集的取值范围——否则一次笔误就能让模型编出不存在的 id。
 - **`preview` 每一季都走模型**：规则「能确证」只代表集号碰巧对得上，不代表归属正确（OVA / 特别篇 / 发布组编号 / 少集补位都可能同号不同集），所以不再等规则失败才调模型；规则仅在模型调用失败或没返回有效映射时兜底。有 `hint` 时再把附加规则拼进 system，并计入下面的限额。
 - **限额**：`hint-limit.ts` 是进程内滑动窗口，同一系列 `HINT_MAX_ATTEMPTS`（5）次 / `HINT_WINDOW_MS`（10 分钟），`match` 与 `preview` 合并计数；只在 `hint` 非空时 `consume()`，超限抛 400 并给出「请 N 秒后再试」。不带说明的重新匹配不计次、不受限。
@@ -171,6 +171,7 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 - 规则 3 / 4：文件名含特别篇 / SP / OVA / OAD / 番外，或归属的是独立条目（ova / oad / 剧场版等）时不得仅凭编号塞给正片，按文件名语义找对应标记的官方集、找不到返回 `null`；非正片标记各有自己的编号体系，不得仅因序号相同配给正片文件，本地文件数少于正片数时优先视为缺集，不拿额外集补位。
 - **结果可带 `kinds`**（仅 `hint` 非空时提示词里追加 `ALIGN_HINT_RULES`）：说明要求给某些文件标记集类型（特别篇 / OVA / OAD 或自定义短文案）时，模型在 JSON 里加 `kinds: {"f8":"ova"}`，键必须是输入中的文件编号；未要求时不要输出该字段，kinds 不影响 `map` 的归属判定。说明里「不要取集号 / 不要写集数数字」只是让非正片文件按类型显示，不改归属。`parseAlignResult()` 只采纳指向输入文件、值是非空字符串且已对应到官方集、非 `main` 的项（`sp` 与中文预设文案归一成预设值，其余过 `normalizeEpisodeKind()`）；未知文件编号告警后忽略。`buildSeasonPreview()` 仅在 AI 生效时应用 `aiKinds`，改类型后 `kind` 以说明为准，且按新类型归到非正片区。
 - 不带 `hint` 时不追加附加规则（`buildAlignMessages()` 返回的 system 即 `ALIGN_SYSTEM` 本身，payload 结构不变）。`MatchCandidate.platform` 只随匹配结果返回供界面查看，`buildMatchMessages()` 的候选行仍保持 5 项，不增加提示词体积。
+- **三套提示词共用紧凑结构**（`MATCH_SYSTEM` / `ALIGN_SYSTEM` / `TAG_SYSTEM`）：system 末尾只写一份输出协议（`只输出JSON，无解释/代码块：` + JSON 示例），user 只传 `JSON.stringify(payload)`，不重复输出指令；payload 行保持位置数组与空值占位（`date ?? ''` / `eps ?? 0` / 缺失集号 `-1`）。正文用短句与 `1..N` / `≤3` / `≤80` 等记号压缩，但必须保留全部输入字段含义、取值范围与兜底规则；`MATCH_SYSTEM` / `ALIGN_SYSTEM` 本身不含 `补充说明` / `kinds` 字样，这些只由 `*_HINT_RULES` 在 `hint` 非空时追加。改文案时同步更新校验逻辑与 `test/server/bangumi-{prompts,tags}.test.ts`，新增键名或 payload 字段前先确认 `parse*Result()` 与输出示例一致。
 
 `runPreview()` 对每个有文件的季都会调用一次模型（不再只在 `hint` 存在或规则失败时调用），且只传该季的文件与官方集。模型返回的映射要经过双射校验（每个文件一条、每条官方集最多用一次）；**只要返回了有效 `map` 就以模型为准**，哪怕整季都判无对应也不再用规则补配对。模型调用失败或没返回 `map` 对象时不影响整季：捕获后把原因写入季级 `warnings`，退回规则已确证的部分（`alignment: 'rule'` / `'partial'`）。
 

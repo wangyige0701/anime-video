@@ -37,62 +37,50 @@ export interface MatchCandidate {
 	platform?: string;
 }
 
-export const MATCH_SYSTEM = `你是动画季目录与 Bangumi 条目的匹配助手。
+/** 输出协议只在 system 末尾出现一次；user 只放输入数据，不重复指令 */
+const JSON_ONLY = '只输出JSON，无解释/代码块：';
 
-输入（紧凑数组）：
-- series：本地系列标题
-- seasons：每项 [季别名, 目录路径, 视频文件数, 特别篇数, 3 个样例文件名]
-- candidates：每项 [条目id, 原名, 中文名, 首播日, 本篇话数]
+export const MATCH_SYSTEM = `季目录→Bangumi条目匹配：每季定order与subjectIds。
 
-任务：为每个季给出 order 与 subjectIds。
-- order 是该季在整部作品中的时间顺序，从 1 开始，必须覆盖 1..N 且不重复。
-- subjectIds 按播出顺序列出该季对应的全部条目：单一条目长度为 1；该季由分割放送的多部分拼成时列出全部（最多 3 个）。
-- 只能使用 candidates 中出现的 id，不要编造。
-- 判定依据：话数是否吻合（本地文件数 ≈ 各条目话数之和）、目录名含义、条目名与首播日先后。话数差异过大时不要强行对应。
-- 同一部作品的不同季可能共享作品名前缀，注意区分「第2部分」这类同一季的分割放送。
-- 无法确定时 subjectIds 返回空数组。
+输入：series=系列标题；seasons=[[季别名,目录路径,文件数,特别篇数,[3样例文件名]]]；candidates=[[条目id,原名,中文名,首播日,本篇话数]]。
 
-只输出 JSON，不要解释、不要代码块：{"seasons":[{"alias":"s1","order":1,"subjectIds":[123]}],"notes":""}`;
+规则：
+- order：该季在作品内的时间顺序，从1起，覆盖1..N且不重复。
+- subjectIds：该季条目id（按播出顺序）；单条目1个，分割放送多部分全列（≤3）；仅用candidates中id，不编造。
+- 依据：文件数≈条目话数之和、目录名含义、条目名与首播日先后；话数差过大不强行对应；不同季可共用前缀，区分「第2部分」等分割放送。
+- 不确定则subjectIds为空数组。
 
-export const ALIGN_SYSTEM = `你是动画文件校对助手。把本地季目录里的每个视频文件对应到官方剧集（或判定为无对应）；一个文件装了连续几集时，为它合并这几集的标题。
+${JSON_ONLY}{"seasons":[{"alias":"s1","order":1,"subjectIds":[123]}],"notes":""}`;
 
-输入（紧凑数组）：
-- f：本地文件 [id, 文件名, 集号(-1=解析不出)]，顺序为播放顺序。集号由文件名解析得出，**只是提示**，不保证等于官方集号。
-- o：官方剧集，正片 [id, 集号, 标题]；其余 [id, 标记, 序号, 标题]，标记为 "sp"（特别篇）或 ova/oad/剧场版等；顺序即播出顺序（正片在前，独立条目在后）。
+export const ALIGN_SYSTEM = `本地文件→官方剧集（或null）；一文件含连续多集时合并标题。
 
-判定规则：
-1. 你只决定「文件 → 官方集」，不决定播放顺序。
-2. 文件名常是发布组原名（[组名] 作品名 - 05 [1080p]）：数字属于发布组习惯，官方无此集号时不要硬套，按标题语义与其他文件的相对位置判断。
-3. 文件名含「特别篇/SP/OVA/OAD/番外」或独立条目（ova/oad/剧场版等）时不要仅凭编号判成正片：按文件名语义找对应标记的官方集，找不到就给 null，不要塞给正片。
-4. 标记不是正片的官方集各有自己的编号体系（常从 0/1 开始）：不得仅因序号相同把它们配给正片文件；本地文件数少于正片数时优先视为缺集，不要拿额外集补位。
-5. 文件数与正片数不等可能是缺集，也可能有文件装了多集：只有文件名写着连续区间（01-03、S01E01-E03）才用数组，其余按单集。
-6. f 的每个 id 都要出现在 map：单个 o 的 id、id 数组，或 null。每个 o 的 id 最多用一次。
-7. 不要按位置平移：缺失处留空，后续文件保留真实集号。
-8. 拿不准返回 null，并在 reason 指出哪些文件不确定。
-9. 数组文件要在 titles 给合并标题：保留各集要点、重复作品名只留一次、用「／」连接、不编造，≤80 字。
+输入：f=[[id,文件名,集号(-1=解析不出)]]（播放顺序；集号由文件名解析，仅提示、非官方集号）；o=官方集：正片[id,集号,标题]，其余[id,标记,序号,标题]（标记sp=特别篇/ova/oad/剧场版等），顺序即播出顺序（正片在前、独立条目在后）。
 
-只输出 JSON，不要解释、不要代码块：{"map":{"f1":"k1"},"titles":{"f1":"..."},"reason":""}`;
+规则：
+1. 只定「文件→官方集」，不定播放顺序。
+2. 文件名常为发布组原名，数字是其编号习惯；官方无此集号勿硬套，按标题语义与其他文件相对位置判断。
+3. 文件名含 特别篇/SP/OVA/OAD/番外 或属独立条目（ova/oad/剧场版等）时，勿仅凭编号判正片：按语义找对应标记官方集，无则null，不塞给正片。
+4. 非正片官方集各有编号（常从0/1起）：勿因同序号配给正片；本地文件少于正片数时优先视为缺集，不拿额外集补位。
+5. 文件数≠正片数可能是缺集或一文件多集：仅文件名写明连续区间（01-03、S01E01-E03）才用数组，否则单集。
+6. f每个id都须在map：单个o的id、id数组或null；每个o的id最多用一次。
+7. 不按位置平移：缺失留空，后续保留真实集号。
+8. 拿不准给null，并在reason指出哪些不确定。
+9. 数组文件在titles给合并标题：保留各集要点、作品名重复只留一次、用「／」连接、不编造、≤80字。
+
+${JSON_ONLY}{"map":{"f1":"k1"},"titles":{"f1":"..."},"reason":""}`;
 
 /**
  * 用户补充说明的附加规则，**只在真的填了说明时拼进 system**。
  *
  * 不能写进上面的固定提示词：那等于告诉每一次请求「这里可能有人类干预」，
- * 没有说明的首轮匹配也会被这段规则影响，而它本该与加这个功能之前逐字一致。
+ * 没有说明的首轮匹配也会被这段规则影响。
  *
  * 规则本身是「遵守但不得越界」：说明只修正对应关系，不能改写输入事实，
  * 也不能突破候选条目 / 官方集的取值范围——否则一次笔误就能让模型编出不存在的条目。
  */
-const MATCH_HINT_RULES = `本条输入带有用户补充说明（hint），它修正的是「本地季 → Bangumi 条目」的对应关系：
-- 优先按说明判定，但仍只能使用 candidates 中出现的条目 id；
-- 说明里提到的条目不在候选中时忽略该说法，保持原有判断，不要编造；
-- 说明不能改变输入事实（文件数、话数、首播日），与事实冲突时以事实为准。`;
+const MATCH_HINT_RULES = `补充说明修正「本地季→Bangumi条目」对应关系：优先照办，但只能用candidates中的条目id；说明提及候选外的条目时忽略该说法、保持原判断、不编造；不得改变输入事实（文件数、话数、首播日），冲突以事实为准。`;
 
-const ALIGN_HINT_RULES = `本条输入带有用户补充说明（hint），它修正的是「本地文件 → 官方剧集」的归属：
-- 优先按说明判定，但仍只能使用 o 中出现过的集；
-- 说明不能改变播放顺序（顺序由本地文件名决定，不由你决定）；
-- 说明不能改变输入事实（文件名、集号、官方标题），与事实冲突时以事实为准；
-- 说明要求给某些文件标记集类型（特别篇 / OVA / OAD 或自定义短文案）时，在输出 JSON 里加 "kinds"：{"f8":"ova"}，键必须是输入中的文件编号；未要求时不要输出该字段；kinds 不影响 map 的归属判定；
-- 说明里「不要取集号 / 不要写集数数字」不是让你改归属：非正片（特别篇 / OVA / OAD / 剧场版等）文件本来就不写集数数字，给出正确归属与 kinds 即可。`;
+const ALIGN_HINT_RULES = `补充说明修正「本地文件→官方剧集」归属：优先照办，但只能用o中出现过的集；不得改变播放顺序（由本地文件名决定）或输入事实（文件名、集号、官方标题），冲突以事实为准；要求给文件标记集类型（特别篇/OVA/OAD/自定义短文案）时，在JSON加"kinds":{"f8":"ova"}，键须为输入文件编号，未要求不输出该字段，kinds不影响map归属；「不要取集号/不要写集数数字」不是改归属：非正片（特别篇/OVA/OAD/剧场版等）本就不写集数数字，给出正确归属与kinds即可。`;
 
 /** 追加在 system 末尾；`hint` 已由调用方 trim 过，必然非空 */
 function appendHint(system: string, rules: string, hint: string) {
@@ -118,9 +106,34 @@ export function buildMatchMessages(
 		candidates: candidates.map((item) => [item.id, item.name, item.nameCn, item.date ?? '', item.eps ?? 0]),
 	};
 	return [
-		// 没有说明时就是原样输出，一个字节都不多——这是「不影响既有准确性」的硬要求
+		// 没有说明时不追加任何规则；输出格式只在 system 写一次，user 只放数据
 		{ role: 'system', content: hint ? appendHint(MATCH_SYSTEM, MATCH_HINT_RULES, hint) : MATCH_SYSTEM },
-		{ role: 'user', content: `${JSON.stringify(payload)}\n只输出 {"seasons":[...],"notes":""}` },
+		{ role: 'user', content: JSON.stringify(payload) },
+	];
+}
+
+/** 构造集对齐输入：文件名与截图顺序一致，模型用 f1..fN 回传 */
+export function buildAlignMessages(
+	seasonPath: string,
+	files: string[],
+	official: OfficialEpisode[],
+	episodeNumber: (fileName: string) => number | undefined,
+	hint?: string,
+): ChatMessage[] {
+	const payload = {
+		season: seasonPath,
+		localFiles: files.map((fileName, index) => [`f${index + 1}`, fileName, episodeNumber(fileName) ?? -1]),
+		official: official.map((item, index) => {
+			if (item.kind === 'main') {
+				return [`k${index + 1}`, item.sort, item.title];
+			}
+			return [`k${index + 1}`, item.kind === 'special' ? 'sp' : item.kind, item.sort, item.title];
+		}),
+	};
+	return [
+		// 同 `buildMatchMessages`：没有说明时不追加规则，输出格式只在 system 写一次
+		{ role: 'system', content: hint ? appendHint(ALIGN_SYSTEM, ALIGN_HINT_RULES, hint) : ALIGN_SYSTEM },
+		{ role: 'user', content: JSON.stringify(payload) },
 	];
 }
 
@@ -358,29 +371,4 @@ export function parseAlignResult(content: unknown, files: string[], official: Of
 			? (content as { reason: string }).reason.trim()
 			: '';
 	return { map, merged, titles, kinds, reason, warnings };
-}
-
-/** 构造集对齐输入：文件名与截图顺序一致，模型用 f1..fN 回传 */
-export function buildAlignMessages(
-	seasonPath: string,
-	files: string[],
-	official: OfficialEpisode[],
-	episodeNumber: (fileName: string) => number | undefined,
-	hint?: string,
-): ChatMessage[] {
-	const payload = {
-		season: seasonPath,
-		localFiles: files.map((fileName, index) => [`f${index + 1}`, fileName, episodeNumber(fileName) ?? -1]),
-		official: official.map((item, index) => {
-			if (item.kind === 'main') {
-				return [`k${index + 1}`, item.sort, item.title];
-			}
-			return [`k${index + 1}`, item.kind === 'special' ? 'sp' : item.kind, item.sort, item.title];
-		}),
-	};
-	return [
-		// 同 `buildMatchMessages`：没有说明时不改动 system，保持既有对齐行为
-		{ role: 'system', content: hint ? appendHint(ALIGN_SYSTEM, ALIGN_HINT_RULES, hint) : ALIGN_SYSTEM },
-		{ role: 'user', content: `${JSON.stringify(payload)}\n只输出 {"map":{...},"titles":{...},"reason":""}` },
-	];
 }

@@ -697,8 +697,11 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		}
 		status.onPreviewing();
 		try {
-			// 说明随请求发出：服务端在有说明时会跳过规则、让模型按说明重新对齐
-			const result = await props.scope.preview(mapping, compactHint(alignHint.value));
+			// 对齐说明优先用本步骤的 `alignHint`；没单独填写时沿用匹配步骤的 `matchHint`，
+			// 用户只在前一处写过说明（例如「这两部是 OVA，不要取集号」）也能影响对齐。
+			// 服务端预览每季都会交给模型分析文件与官方集的对应关系，说明一并随请求发出。
+			const hint = compactHint(alignHint.value) ?? compactHint(matchHint.value);
+			const result = await props.scope.preview(mapping, hint);
 			const next = diffPreview(result, props.scope.snapshot);
 			diff.value = next;
 			preview.value = result;

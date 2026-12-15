@@ -281,6 +281,20 @@ describe('单季预览', () => {
 		expect(preview.episodes.at(-1)!.episodeNumberEnd).toBeNull();
 	});
 
+	it('AI 映射的官方集号覆盖文件名解析结果，不按文件集号自行配对', () => {
+		const input = localSeason(['01.mp4', '02.mp4']);
+		const aiMap = new Map([
+			['01.mp4', official[2]!],
+			['02.mp4', official[1]!],
+		]);
+		const preview = buildSeasonPreview(input, official, aiMap);
+		expect(preview.alignment).toBe('ai');
+		expect(preview.episodes.map((item) => [item.fileName, item.officialSort, item.title])).toEqual([
+			['02.mp4', 1, '第1话'],
+			['01.mp4', 2, '第2话'],
+		]);
+	});
+
 	it('AI 按说明改写集类型后归到非正片区，不取官方集号', () => {
 		const input = localSeason(['01.mp4', '02.mp4', 'EXTRA.mp4']);
 		const aiMap = new Map([

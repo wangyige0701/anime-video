@@ -110,7 +110,7 @@ describe('合并集的预览', () => {
 		expect(preview.episodes[0]!.coveredCount).toBe(3);
 	});
 
-	it('模型整季都判无对应时退回规则结果', () => {
+	it('模型整季都判无对应时尊重模型结果，不再用规则补配对', () => {
 		const preview = buildSeasonPreview(
 			base,
 			official,
@@ -121,8 +121,10 @@ describe('合并集的预览', () => {
 			aiMerged,
 			aiTitles,
 		);
-		expect(preview.alignment).toBe('rule');
-		expect(preview.episodes[0]!.title).toBe('第1话');
+		expect(preview.alignment).toBe('partial');
+		expect(preview.episodes.map((item) => item.kind)).toEqual(['unmatched', 'unmatched']);
+		expect(preview.episodes[0]!.title).toBe('01-03');
+		expect(preview.episodes[0]!.officialSort).toBeNull();
 		expect(preview.episodes[0]!.coveredCount).toBe(0);
 	});
 

@@ -505,9 +505,9 @@ function mergedNumberEnd(covered: OfficialEpisode[], start: number): number | nu
 /**
  * 生成单季预览。
  *
- * 顺序始终取自本地文件名。规则只在能确证时生效（见 `alignByRules`）；否则用 AI 的
- * 对应关系——特别篇归属与合并集都只可能来自 AI，由模型判断哪个文件对应哪条官方集。
- * 未匹配的文件保留在列表末尾并带原文件名标题，不会被静默丢弃。
+ * 文件与官方剧集的对应关系以 AI 分析结果为准（`aiAlign`）；只有模型调用失败、
+ * 没返回有效映射时 `runPreview()` 才不传 `aiAlign`，退回规则能确证的部分
+ * （见 `alignByRules`）。未匹配的文件保留在列表末尾并带原文件名标题，不会被静默丢弃。
  *
  * 不含 `profile`：季资料要读条目详情，由 `runPreview()` 补齐。
  */
@@ -523,14 +523,14 @@ export function buildSeasonPreview(
 	const files = season.episodes.map((episode) => episode.fileName);
 	const ordered = orderLocalFiles(files);
 	const ruled = alignByRules(ordered, official);
-	// 模型可能整季都判无对应，这种结果没有信息量，退回规则结果
-	const aiApplied = Boolean(aiAlign && [...aiAlign.values()].some(Boolean));
+	// 有有效 map 就完全采用模型结论，连「整季都判无对应」也不再用规则补配对
+	const aiApplied = Boolean(aiAlign && aiAlign.size);
 	const mergedMap = aiApplied ? aiMerged : void 0;
 	const titlesMap = aiApplied ? aiTitles : void 0;
 
 	let assignments = ruled.assignments;
 	let alignment: PreviewSeason['alignment'] = 'rule';
-	const notes = [...ruled.notes];
+	const notes = aiApplied ? [] : [...ruled.notes];
 	const warnings: string[] = [];
 
 	if (aiApplied) {
@@ -541,11 +541,7 @@ export function buildSeasonPreview(
 			}
 		}
 		alignment = 'ai';
-		notes.push(
-			ruled.resolved
-				? '本地文件数与官方集数不一致，对应关系由 AI 确认'
-				: `规则无法对齐：${ruled.reason}；改用 AI 的对应关系`,
-		);
+		notes.push('文件与官方剧集的对应关系由 AI 分析确认');
 	} else if (!ruled.resolved) {
 		notes.push(`规则只确证了 ${ruled.assignments.size} 个文件：${ruled.reason}；其余请手动确认`);
 		alignment = 'partial';
@@ -1228,29 +1224,27 @@ export async function runPreview(
 		/** 模型对齐失败的原因；有补充说明时要让用户看到「说明没生效」，不能静默退回规则 */
 		let alignFailure = '';
 
-		// 规则优先：能形成唯一归属就不调模型
-		const ruled = alignByRules(
-			season.episodes.map((episode) => episode.fileName),
-			official,
-		);
-		// 规则只在能确证时 resolved（见 alignByRules），false 一律交给模型；另外合并集会减少
-		// 文件数，规则看不出一个文件覆盖了几集，所以「文件数少于官方正片数」也要额外确认。
-		// 带补充说明时无条件交给模型：规则确证的是集号，用户否定的是归属，两者不是一回事。
-		const mainCount = official.filter((episode) => episode.kind === 'main').length;
-		if (hint || !ruled.resolved || season.episodes.length < mainCount) {
+		// 始终交给模型分析「文件 → 官方剧集」：规则能确证的只是文件集号碰巧等于官方 sort，
+		// 不代表归属正确——OVA / 特别篇 / 发布组编号 / 少集补位都会让同号指向另一集。
+		// 规则只在模型调用失败或没返回有效 map 时兜底，保证预览仍能生成。
+		if (season.episodes.length) {
 			const files = orderLocalFiles(season.episodes.map((episode) => episode.fileName));
 			try {
 				const { content } = await chatJson(
 					buildAlignMessages(season.path, files, official, parseEpisodeNumber, hint),
 				);
 				const parsed = parseAlignResult(extractJsonObject(content), files, official);
-				aiAlign = parsed.map;
-				aiMerged = parsed.merged;
-				aiTitles = parsed.titles;
-				aiKinds = parsed.kinds;
 				seasonWarnings.push(...parsed.warnings.map((warning) => `${season.path}：${warning}`));
 				if (parsed.reason) {
 					seasonWarnings.push(`${season.path}：AI 备注 ${parsed.reason}`);
+				}
+				if (parsed.map.size) {
+					aiAlign = parsed.map;
+					aiMerged = parsed.merged;
+					aiTitles = parsed.titles;
+					aiKinds = parsed.kinds;
+				} else {
+					seasonWarnings.push(`${season.path}：AI 未返回有效对齐结果，已退回规则对齐`);
 				}
 			} catch (error) {
 				// 模型不可用不该让整季作废：保留规则已确证的部分，其余留空等人工确认
@@ -1262,6 +1256,9 @@ export async function runPreview(
 
 		const preview = buildSeasonPreview(season, official, aiAlign, aiMerged, aiTitles, aiKinds);
 		// 写在季级 warnings 上：只有这里会被预览界面渲染，顶层 warnings 前端不消费
+		if (seasonWarnings.length) {
+			preview.warnings.unshift(...seasonWarnings);
+		}
 		if (hint) {
 			preview.warnings.push(
 				alignFailure
@@ -1292,7 +1289,7 @@ export async function runPreview(
 				typesUnmatched: seasonTypes.unmatched,
 			},
 		};
-		return { preview: withProfile, warnings: [...seasonWarnings, ...preview.warnings, ...preview.notes] };
+		return { preview: withProfile, warnings: [...preview.warnings, ...preview.notes] };
 	});
 
 	const previewSeasons: PreviewSeason[] = aligned.map((item) => item.preview);

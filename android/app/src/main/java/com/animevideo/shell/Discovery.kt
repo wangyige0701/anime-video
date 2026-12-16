@@ -57,7 +57,13 @@ object Discovery {
                 } catch (_: SocketTimeoutException) {
                     break
                 }
-                parse(packet)?.let { found[it.address] = it }
+                parse(packet)?.let { server ->
+                    // 同一台机器上可能同时跑正式服务与开发服务：它们共用来源 IP，
+                    // 只按 IP 去重会把其中一个覆盖掉（哪台最后应答就只剩哪台），
+                    // 于是客户端永远只能看到开发态端口。按「IP + 两个端口」区分实例。
+                    val key = "${server.address}:${server.announcement.webPort}:${server.announcement.apiPort}"
+                    found[key] = server
+                }
             }
         }
         return found.values.toList()

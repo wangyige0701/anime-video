@@ -38,6 +38,23 @@
 
 		<!-- 首次全量数据请求与路由分包下载共用同一层遮罩，只换提示文案 -->
 		<GlobalLoading :visible="!!loadingTip" :tip="loadingTip" />
+
+		<!--
+			移动端没有浏览器刷新按钮：首屏数据或页面分包加载失败后必须给出恢复入口，
+			否则用户只能看到空列表/旧页面。未配对时由 PairingGate 自己接管界面，不再叠一层。
+		-->
+		<LoadFailure
+			v-if="!pairingGate && loadFailed"
+			title="视频数据加载失败"
+			message="无法从服务端读取片库数据。请确认服务端已启动、手机与电脑在同一局域网，然后重试。"
+			@retry="retryLoad"
+		/>
+		<LoadFailure
+			v-else-if="!pairingGate && routeLoadFailed"
+			title="页面加载失败"
+			message="页面资源没有下载完成，可能是网络中断或服务端正在重启。重新加载即可恢复。"
+			@retry="reloadPage"
+		/>
 	</el-config-provider>
 </template>
 
@@ -53,11 +70,12 @@ import { endReachedEmitter } from './events/end-reached';
 import { useThemeStore } from './stores/theme';
 import { useImageSettingsStore } from './stores/imageSettings';
 import { useSystemStore } from './stores/system';
-import { routeLoading } from './router/loading';
+import { routeLoadFailed, routeLoading } from './router/loading';
 import { setScrollTarget } from './router/scroll';
 import { scrollHeightGap } from './utils/scroll';
 import { ensurePermission, usePairingGate } from './utils/permission';
 import FloatingTools from './components/common/FloatingTools.vue';
+import LoadFailure from './components/common/LoadFailure.vue';
 import PairingGate from './components/common/PairingGate.vue';
 
 useThemeStore().initialize();
@@ -151,6 +169,22 @@ const loadingTip = computed(() => {
 	}
 	return '';
 });
+
+/**
+ * 只有「请求已结束且仍未初始化」才算失败；加载过程中由居中的遮罩负责提示，
+ * 避免错误层与加载层同时出现闪一下。
+ */
+const loadFailed = computed(() => videoStore.loadFailed && !videoStore.initialized && !videoStore.loading);
+
+/** 首屏数据失败后重试：数据层保留 initialized=false，再次 initialize 会重新请求 */
+async function retryLoad() {
+	await videoStore.initialize();
+}
+
+/** 路由分包失败或需要彻底复位时重载整个页面；WebView 里同样等价于浏览器刷新 */
+function reloadPage() {
+	window.location.reload();
+}
 
 /**
  * 触底判定的距离：离底部还有这么多像素就当作到底。

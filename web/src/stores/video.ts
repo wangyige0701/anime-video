@@ -6,6 +6,8 @@ export const useVideoStore = defineStore('video', () => {
 	const loading = computed(() => Series.isLoading);
 	/** 全量系列数据是否已经完成初始化 */
 	const initialized = computed(() => Series.isInitialized);
+	/** 上一次全量初始化是否失败（失败后 initialized 仍为 false，可再次 initialize 重试） */
+	const loadFailed = computed(() => Series.hasInitError);
 
 	/**
 	 * 当前详情页声明的刷新目标系列。
@@ -56,6 +58,7 @@ export const useVideoStore = defineStore('video', () => {
 	return {
 		loading,
 		initialized,
+		loadFailed,
 		refreshTargetId,
 		setRefreshTarget,
 		initialize,

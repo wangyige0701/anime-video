@@ -16,6 +16,14 @@ export const ROUTE_LOADING_DELAY = 120;
 export const routeLoading = ref(false);
 
 /**
+ * 路由切换是否因为分包下载失败等原因出错。
+ *
+ * 仅收起遮罩不够：下载失败的页面不会自动重试，移动端又没有浏览器刷新按钮，
+ * 用户会停在旧页面上以为点击没反应。这里把失败暴露出来，由全局错误层给出重载入口。
+ */
+export const routeLoadFailed = ref(false);
+
+/**
  * 创建导航状态跟踪器。
  *
  * 拆成工厂函数是为了能脱离 vue-router 单测「延迟显示 / 立即收起」的行为。
@@ -60,13 +68,16 @@ export function createRouteLoadingTracker(delay = ROUTE_LOADING_DELAY) {
 export function loadingGuard(router: Router) {
 	const tracker = createRouteLoadingTracker();
 	router.beforeEach(() => {
+		routeLoadFailed.value = false;
 		tracker.start();
 	});
 	router.afterEach(() => {
+		routeLoadFailed.value = false;
 		tracker.finish();
 	});
 	router.onError(() => {
 		tracker.finish();
+		routeLoadFailed.value = true;
 	});
 	return tracker;
 }

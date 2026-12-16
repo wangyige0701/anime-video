@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ROUTE_LOADING_DELAY, createRouteLoadingTracker, routeLoading } from '../../web/src/router/loading';
+import {
+	ROUTE_LOADING_DELAY,
+	createRouteLoadingTracker,
+	loadingGuard,
+	routeLoadFailed,
+	routeLoading,
+} from '../../web/src/router/loading';
 
 describe('createRouteLoadingTracker', () => {
 	beforeEach(() => {
@@ -69,5 +75,64 @@ describe('createRouteLoadingTracker', () => {
 
 	it('默认延迟为 120ms', () => {
 		expect(ROUTE_LOADING_DELAY).toBe(120);
+	});
+});
+
+describe('loadingGuard 的失败状态', () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+		routeLoading.value = false;
+		routeLoadFailed.value = false;
+	});
+
+	afterEach(() => {
+		routeLoading.value = false;
+		routeLoadFailed.value = false;
+		vi.useRealTimers();
+	});
+
+	function stubRouter() {
+		let before: (() => void) | undefined;
+		let after: (() => void) | undefined;
+		let onError: (() => void) | undefined;
+		return {
+			router: {
+				beforeEach: (handler: () => void) => {
+					before = handler;
+				},
+				afterEach: (handler: () => void) => {
+					after = handler;
+				},
+				onError: (handler: () => void) => {
+					onError = handler;
+				},
+			} as Parameters<typeof loadingGuard>[0],
+			runBefore: () => before?.(),
+			runAfter: () => after?.(),
+			runError: () => onError?.(),
+		};
+	}
+
+	it('分包加载失败时收起遮罩并标记失败，下一次导航开始即清掉', () => {
+		const stub = stubRouter();
+		loadingGuard(stub.router);
+		stub.runBefore();
+		vi.advanceTimersByTime(200);
+		expect(routeLoading.value).toBe(true);
+
+		stub.runError();
+		expect(routeLoading.value).toBe(false);
+		expect(routeLoadFailed.value).toBe(true);
+
+		stub.runBefore();
+		expect(routeLoadFailed.value).toBe(false);
+	});
+
+	it('正常导航完成不保留失败标记', () => {
+		const stub = stubRouter();
+		loadingGuard(stub.router);
+		stub.runBefore();
+		stub.runAfter();
+		expect(routeLoadFailed.value).toBe(false);
 	});
 });

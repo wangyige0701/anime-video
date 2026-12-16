@@ -249,6 +249,41 @@ class MainActivity : ComponentActivity() {
         finish()
     }
 
+    /** 页面上的「切换服务端 / 重新配对」入口：打开连接页并结束当前播放器界面 */
+    fun openConnectFromPage(): Boolean {
+        if (isFinishing || isDestroyed) {
+            return false
+        }
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                goToConnect(force = true)
+            }
+        }
+        return true
+    }
+
+    /** 当前保存的服务端配置，供页面「连接」设置展示；从未配对过返回 null */
+    fun currentServerInfo(): ServerConfig? =
+        DeviceStore.loadConfig(this) ?: if (::config.isInitialized) config else null
+
+    /**
+     * 网页内重新配对后同步 token。
+     *
+     * token 来自服务端响应，必须原样保存；这里只拒绝空串、过长或含空白/控制字符的异常值，
+     * 防止页面被注入脚本后把任意内容写进加密存储。同步落盘并立刻重写 WebView cookie，
+     * 保证下次启动不会用旧 token 把新 cookie 顶掉。
+     */
+    fun updateTokenFromPage(token: String): Boolean {
+        if (token.isBlank() || token.length > 512 || token.any { it.isWhitespace() || it.code < 0x20 }) {
+            return false
+        }
+        if (!DeviceStore.updateToken(this, token)) {
+            return false
+        }
+        runOnUiThread { writeCookie(token) }
+        return true
+    }
+
     private fun openExternally(uri: Uri) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -302,10 +337,11 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            // 主文档被拒只可能是服务端配置或配对状态出了问题，直接回连接页；
-            // 带上 expired 让连接页提示「重新配对」并收起「继续连接」，否则会来回弹
-            if (request.isForMainFrame && response.statusCode in 400..403) {
-                goToConnect(force = true, expired = true)
+            // 主文档 4xx 多半是 Host 校验拒绝（换了访问地址/端口）或路径不对，
+            // 不能当成配对失效：Web 静态服务不校验 token，误判会把已配对用户踢去重新配对。
+            // 留在兜底页说明状态，重试与重新发现服务入口都还在。
+            if (request.isForMainFrame && response.statusCode in 400..499) {
+                showOfflinePage("服务端返回 HTTP ${response.statusCode}，请确认访问地址与服务状态后重试。")
             }
         }
     }

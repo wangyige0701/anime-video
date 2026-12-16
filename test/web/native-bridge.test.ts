@@ -110,6 +110,45 @@ describe('原生桥判定', () => {
 		} as NativeShellBridge);
 		expect(callNative((bridge) => bridge.keepScreenOn(true))).toBeNull();
 	});
+
+	it('配对回写、切回连接页与服务端信息桥方法按原样传参并解析结果', () => {
+		const updateToken = vi.fn((token: string) => JSON.stringify({ ok: token === 'fresh-token' }));
+		const openConnect = vi.fn(() => '{"ok":true}');
+		const serverInfo = vi.fn(
+			() => '{"ok":true,"host":"192.168.1.20","webPort":47823,"apiPort":47824,"secure":true}',
+		);
+		stubWindow({
+			keepScreenOn: () => '{"ok":true}',
+			saveImage: () => '{"ok":true}',
+			updateToken,
+			openConnect,
+			serverInfo,
+		} as NativeShellBridge);
+
+		expect(callNative((bridge) => bridge.updateToken?.('fresh-token') ?? '')).toEqual({ ok: true });
+		expect(updateToken).toHaveBeenCalledWith('fresh-token');
+		expect(callNative((bridge) => bridge.openConnect?.() ?? '')).toEqual({ ok: true });
+		expect(callNative((bridge) => bridge.serverInfo?.() ?? '')).toMatchObject({
+			ok: true,
+			host: '192.168.1.20',
+			webPort: 47823,
+			apiPort: 47824,
+			secure: true,
+		});
+	});
+
+	it('配对回写失败时保留壳返回的原因', () => {
+		stubWindow({
+			keepScreenOn: () => '{"ok":true}',
+			saveImage: () => '{"ok":true}',
+			updateToken: () => '{"ok":false,"message":"无法保存配对凭据"}',
+		} as NativeShellBridge);
+
+		expect(callNative((bridge) => bridge.updateToken?.('fresh-token') ?? '')).toEqual({
+			ok: false,
+			message: '无法保存配对凭据',
+		});
+	});
 });
 
 describe('原生 SQLite 引擎', () => {

@@ -145,4 +145,18 @@ describe('配对拦截', () => {
 		await ensurePermission();
 		expect(gate.value).toBe(false);
 	});
+
+	it('业务请求 401 后立刻切到配对页，不必等刷新', async () => {
+		const { getPairingStatus } = await import('@/api/pairing');
+		vi.mocked(getPairingStatus).mockResolvedValueOnce({ required: true, paired: true, scope: 'admin' } as never);
+
+		const { ensurePermission, usePairingGate } = await import('@/utils/permission');
+		const gate = usePairingGate();
+		await ensurePermission();
+		expect(gate.value).toBe(false);
+
+		const { markUnpaired } = await import('@/utils/pairingState');
+		markUnpaired();
+		expect(gate.value).toBe(true);
+	});
 });

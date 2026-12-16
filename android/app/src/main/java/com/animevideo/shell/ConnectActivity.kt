@@ -46,19 +46,26 @@ class ConnectActivity : ComponentActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
     /** 由主界面因 401/403 踢回来：token 失效，此时不能再提供「继续连接」入口，否则来回弹 */
     private var pairingExpired = false
+    /** 本机已保存的服务端与 token；连接页的一切自动选择都要先尊重这份已配对身份 */
+    private var savedConfig: ServerConfig? = null
+    private var savedToken: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val force = intent.getBooleanExtra(EXTRA_RECONNECT, false)
         pairingExpired = intent.getBooleanExtra(EXTRA_PAIRING_EXPIRED, false)
+        savedConfig = DeviceStore.loadConfig(this)
+        savedToken = DeviceStore.loadToken(this)
         // 配置与 token 都在才算「配对过」：只有配置没有 token 时进主界面也会被立刻踢回来
-        if (!force && DeviceStore.loadConfig(this) != null && DeviceStore.loadToken(this) != null) {
+        if (!force && savedConfig != null && savedToken != null) {
             openPlayer()
             return
         }
         setContentView(buildContentView())
         if (pairingExpired) {
             setStatus(getString(R.string.pair_expired), error = true)
+            // token 失效时还记得上次的服务端：直接把配对卡片摆好，不必等发现才知道往哪连
+            savedConfig?.let { showPairing(it) }
         }
         // 进页面自动搜一次：多数场景服务端就在同一个局域网里，
         // 不该让用户先点一下才知道能不能连上
@@ -94,8 +101,8 @@ class ConnectActivity : ComponentActivity() {
          * token 还留着，回去不需要重新输入配对码——这正是二次进入不该再要码的地方。
          */
         if (!pairingExpired) {
-            DeviceStore.loadConfig(this)
-                ?.takeIf { DeviceStore.loadToken(this) != null }
+            savedConfig
+                ?.takeIf { savedToken != null }
                 ?.let { saved ->
                     root.addView(
                         secondaryButton(getString(R.string.continue_label, saved.host)) { openPlayer() },
@@ -312,15 +319,61 @@ class ConnectActivity : ComponentActivity() {
             }
             return
         }
-        for (server in found) {
+        val saved = savedConfig
+        // 已配对过的服务端排最前：正式服务与开发服务同时在线时，不让开发端口排在前面误导用户
+        val ordered = if (saved == null) found else found.sortedByDescending { matchesSaved(it, saved) }
+        for (server in ordered) {
             val announcement = server.announcement
-            val title = "${announcement.name} · ${server.address}:${announcement.webPort}"
+            val matched = saved != null && matchesSaved(server, saved)
+            val title = "${announcement.name} · ${server.address}:${announcement.webPort}" +
+                if (matched) " · 已配对" else ""
             resultsContainer.addView(actionButton(title) { chooseServer(server) }, matchWrap(top = 8, height = dp(48)))
         }
-        // 只发现一台时直接选中：局域网里通常就一台，自动匹配不该还要求再点一次
-        if (found.size == 1) {
-            chooseServer(found.first())
+        // 只在这是全新配对（本机没有保存任何服务端）且只发现一台时自动选中；
+        // 已经配对过的设备绝不自动跳到另一台服务端的配对卡片上，那是「重启又要配对码」的来源
+        if (savedConfig == null && savedToken == null && ordered.size == 1) {
+            chooseServer(ordered.first())
         }
+    }
+
+    /**
+     * 发现结果与已保存的服务端是否是同一台。
+     *
+     * 按 host + 两个端口 + scheme 比较：正式服务与开发服务通常就在同一台电脑、同一个 IP 上，
+     * 只比 IP 会把 3020/3021 误认成 47824/47823。指纹仅在双方都有值时比较（广播可能不带指纹）。
+     */
+    private fun matchesSaved(server: DiscoveredServer, saved: ServerConfig): Boolean {
+        val announcement = server.announcement
+        val secure = if (BuildConfig.DEBUG) announcement.secure else true
+        if (!saved.host.equals(server.address, ignoreCase = true)) {
+            return false
+        }
+        if (saved.webPort != announcement.webPort || saved.apiPort != announcement.apiPort) {
+            return false
+        }
+        if (saved.secure != secure) {
+            return false
+        }
+        val broadcastFingerprint = announcement.fingerprint.orEmpty()
+        if (secure && broadcastFingerprint.isNotBlank() && !CertTrust.matches(saved.fingerprint, broadcastFingerprint)) {
+            return false
+        }
+        return true
+    }
+
+    /** 目标配置与已保存身份一致且 token 仍有效时，可直接回播放器，不再问配对码 */
+    private fun canReuseSaved(config: ServerConfig): Boolean {
+        val saved = savedConfig ?: return false
+        if (pairingExpired || savedToken == null) {
+            return false
+        }
+        if (!saved.host.equals(config.host, ignoreCase = true)) {
+            return false
+        }
+        if (saved.webPort != config.webPort || saved.apiPort != config.apiPort || saved.secure != config.secure) {
+            return false
+        }
+        return !config.secure || CertTrust.matches(saved.fingerprint, config.fingerprint)
     }
 
     private fun chooseServer(server: DiscoveredServer) {
@@ -333,16 +386,19 @@ class ConnectActivity : ComponentActivity() {
             probeAndPrepare(server.address, announcement.apiPort, announcement.name, announcement.webPort, secure = true)
             return
         }
-        showPairing(
-            ServerConfig(
-                name = announcement.name,
-                host = server.address,
-                webPort = announcement.webPort,
-                apiPort = announcement.apiPort,
-                fingerprint = fingerprint,
-                secure = secure,
-            ),
+        val config = ServerConfig(
+            name = announcement.name,
+            host = server.address,
+            webPort = announcement.webPort,
+            apiPort = announcement.apiPort,
+            fingerprint = fingerprint,
+            secure = secure,
         )
+        if (canReuseSaved(config)) {
+            openPlayer()
+            return
+        }
+        showPairing(config)
     }
 
     private fun connectManually() {
@@ -382,7 +438,12 @@ class ConnectActivity : ComponentActivity() {
             postUi {
                 busy = false
                 result.onSuccess { fingerprint ->
-                    showPairing(ServerConfig(name, host, webPort, apiPort, fingerprint, secure))
+                    val config = ServerConfig(name, host, webPort, apiPort, fingerprint, secure)
+                    if (canReuseSaved(config)) {
+                        openPlayer()
+                    } else {
+                        showPairing(config)
+                    }
                 }.onFailure { error ->
                     setStatus("连接失败：${error.message ?: "未知错误"}", error = true)
                 }
@@ -431,7 +492,10 @@ class ConnectActivity : ComponentActivity() {
                 busy = false
                 pairingButton.isEnabled = true
                 result.onSuccess { token ->
-                    DeviceStore.save(this, config, token)
+                    if (!DeviceStore.save(this, config, token)) {
+                        setStatus("配对成功但保存凭据失败，请重试", error = true)
+                        return@onSuccess
+                    }
                     writeCookie(config, token)
                     openPlayer()
                 }.onFailure { error ->

@@ -34,10 +34,12 @@ import {
 	Connection,
 	Delete,
 	Download,
+	Link,
 	MagicStick,
 	Picture,
 	VideoPlay,
 } from '@element-plus/icons-vue';
+import { getNativeBridge } from '@/native/bridge';
 import { useEditable } from '@/utils/permission';
 
 definePage({
@@ -62,6 +64,7 @@ type SettingRouteName =
 	| 'SettingPlayer'
 	| 'SettingImage'
 	| 'SettingClient'
+	| 'SettingConnection'
 	| 'SettingTrash'
 	| 'SettingAi'
 	| 'SettingBangumi'
@@ -69,7 +72,7 @@ type SettingRouteName =
 
 interface SettingGroup {
 	label: string;
-	items: Array<{ label: string; name: SettingRouteName; icon: Component }>;
+	items: Array<{ label: string; name: SettingRouteName; icon: Component; nativeOnly?: boolean }>;
 }
 
 const groups: SettingGroup[] = [
@@ -80,6 +83,7 @@ const groups: SettingGroup[] = [
 			{ label: '播放器', name: 'SettingPlayer', icon: VideoPlay },
 			{ label: '图片', name: 'SettingImage', icon: Picture },
 			{ label: '客户端', name: 'SettingClient', icon: Cellphone },
+			{ label: '连接', name: 'SettingConnection', icon: Link, nativeOnly: true },
 			{ label: '回收站', name: 'SettingTrash', icon: Delete },
 		],
 	},
@@ -112,22 +116,27 @@ const PC_ONLY_ROUTES: SettingRouteName[] = [
 const editable = useEditable();
 const router = useRouter();
 const route = useRoute();
+/** 「连接」分组只对安卓壳有意义：浏览器里没有原生连接页可切换 */
+const inNativeShell = !!getNativeBridge();
 
-const visibleGroups = computed(() => {
-	if (editable.value) {
-		return groups;
-	}
-	return groups
-		.map((group) => ({ ...group, items: group.items.filter((item) => !PC_ONLY_ROUTES.includes(item.name)) }))
-		.filter((group) => group.items.length > 0);
-});
+const visibleGroups = computed(() =>
+	groups
+		.map((group) => ({
+			...group,
+			items: group.items.filter(
+				(item) =>
+					(!PC_ONLY_ROUTES.includes(item.name) || editable.value) && (!item.nativeOnly || inNativeShell),
+			),
+		}))
+		.filter((group) => group.items.length > 0),
+);
 
 // 直接输入地址进到被收掉的分组时退回外观，否则会停在空白页
 watchEffect(() => {
-	if (editable.value) {
-		return;
-	}
-	if (PC_ONLY_ROUTES.includes(String(route.name ?? '') as SettingRouteName)) {
+	const current = String(route.name ?? '') as SettingRouteName;
+	const hiddenByPermission = PC_ONLY_ROUTES.includes(current) && !editable.value;
+	const hiddenInBrowser = current === 'SettingConnection' && !inNativeShell;
+	if (hiddenByPermission || hiddenInBrowser) {
 		void router.replace({ name: 'SettingAppearance' });
 	}
 });

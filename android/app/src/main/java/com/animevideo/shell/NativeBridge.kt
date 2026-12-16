@@ -85,6 +85,34 @@ class NativeBridge(
     fun dbQuery(payload: String): String = database.query(payload)
 
     /**
+     * 网页内重新配对成功后回写 token。
+     *
+     * 网页配对只更新了 WebView cookie，壳自己的加密存储还留着旧 token；不同步的话
+     * 下次启动会用旧 token 覆盖 cookie，又回到配对页。
+     */
+    @JavascriptInterface
+    fun updateToken(token: String): String =
+        if (activity.updateTokenFromPage(token)) ok() else fail("无法保存配对凭据")
+
+    /** 打开连接页切换服务端 / 重新配对 */
+    @JavascriptInterface
+    fun openConnect(): String =
+        if (activity.openConnectFromPage()) ok() else fail("页面已经关闭")
+
+    /** 当前保存的服务端信息，供设置页「连接」展示 */
+    @JavascriptInterface
+    fun serverInfo(): String {
+        val info = activity.currentServerInfo() ?: return fail("还没有保存服务端配置")
+        return JSONObject()
+            .put("ok", true)
+            .put("host", info.host)
+            .put("webPort", info.webPort)
+            .put("apiPort", info.apiPort)
+            .put("secure", info.secure)
+            .toString()
+    }
+
+    /**
      * 读当前亮度（0..1）。
      *
      * 页面左半屏上下滑用它做起点；没改过亮度时给系统亮度，避免第一次滑动把画面压黑。

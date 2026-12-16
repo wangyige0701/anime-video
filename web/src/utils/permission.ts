@@ -1,7 +1,8 @@
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import type { PairingScope } from '~shared/pairing';
 import { getPairingStatus, type PairingStatusView } from '@/api/pairing';
 import { usePcOnly } from './device';
+import { pairPaired, pairRequired, pairScope } from './pairingState';
 
 /**
  * 当前设备的管理权限。
@@ -15,21 +16,12 @@ import { usePcOnly } from './device';
  */
 
 /**
- * `null` 表示还没拿到（请求未返回或失败）。
+ * 权限状态放在 `pairingState.ts`，这里只负责读取与通过状态接口刷新。
  *
- * 未知按「可管理」处理：本机访问恒为管理员，一次状态请求失败不该让电脑上的用户
- * 失去编辑入口；真没权限时服务端会拒绝，最多多一次 403 提示。
+ * `scope === null` 表示还没拿到（请求未返回或失败）。未知按「可管理」处理：
+ * 本机访问恒为管理员，一次状态请求失败不该让电脑上的用户失去编辑入口；
+ * 真没权限时服务端会拒绝，最多多一次 403 提示。
  */
-const scope = ref<PairingScope | null>(null);
-
-/**
- * 这台设备是否还没配对。
- *
- * `required` 来自服务端配置（是否开启配对校验），`paired` 是「本设备有没有有效 token」。
- * 两者任一未知都不拦截：请求失败时把用户挡在门外，比让他多看一次 403 糟糕得多。
- */
-const required = ref(false);
-const paired = ref<boolean | null>(null);
 
 /** 该权限档位是否允许修改数据：只有明确拿到只读才拒绝 */
 export function allowsManage(value: PairingScope | null) {
@@ -38,7 +30,7 @@ export function allowsManage(value: PairingScope | null) {
 
 /** 由状态接口或测试更新当前权限 */
 export function setPermissionScope(value: PairingScope | null) {
-	scope.value = value;
+	pairScope.value = value;
 }
 
 /**
@@ -49,7 +41,7 @@ export function setPermissionScope(value: PairingScope | null) {
  * 要先拿到安装包才能配对，网页端必须自己把这条路走通。
  */
 export function usePairingGate() {
-	return computed(() => required.value && paired.value === false);
+	return computed(() => pairRequired.value && pairPaired.value === false);
 }
 
 let pending: Promise<void> | null = null;
@@ -57,8 +49,8 @@ let pending: Promise<void> | null = null;
 function load() {
 	return getPairingStatus()
 		.then((view: PairingStatusView) => {
-			required.value = view.required;
-			paired.value = view.paired;
+			pairRequired.value = view.required;
+			pairPaired.value = view.paired;
 			// 关闭配对时局域网设备读到的是 `null`，但它们的业务请求本来就会被拒；
 			// 本机读到的恒为 `admin`
 			setPermissionScope(view.scope);
@@ -84,7 +76,7 @@ export function ensurePermission() {
 
 /** 是否有管理权限（不含设备形态判断） */
 export function useCanManage() {
-	return computed(() => allowsManage(scope.value));
+	return computed(() => allowsManage(pairScope.value));
 }
 
 /**
@@ -96,5 +88,5 @@ export function useCanManage() {
  */
 export function useEditable() {
 	const pcOnly = usePcOnly();
-	return computed(() => pcOnly.value && allowsManage(scope.value));
+	return computed(() => pcOnly.value && allowsManage(pairScope.value));
 }

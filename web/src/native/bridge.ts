@@ -31,6 +31,18 @@ export interface NativeShellBridge {
 	dbExec?(payload: string): string;
 	/** 执行查询，`payload` 为 `{ sql, args }`，返回 `{ rows: [] }` */
 	dbQuery?(payload: string): string;
+	/**
+	 * 网页内配对成功后回写新的配对 token。
+	 *
+	 * 网页配对（`PairingGate`）拿到的 token 只种在 WebView cookie 里，壳的
+	 * SharedPreferences 还留着旧值；下次启动 `MainActivity` 会用旧 token 覆盖
+	 * cookie，用户又被弹回配对页。配对成功后必须把它同步回原生存储。
+	 */
+	updateToken?(token: string): string;
+	/** 打开连接页以切换服务端或重新配对；壳会结束当前播放器界面 */
+	openConnect?(): string;
+	/** 读取壳当前保存的服务端信息，返回 `{ ok, host, webPort, apiPort, secure }` */
+	serverInfo?(): string;
 }
 
 export interface NativeResult {

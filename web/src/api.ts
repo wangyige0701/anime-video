@@ -4,6 +4,7 @@ import { CSRF_HEADER } from '~shared/csrf';
 import { AxiosRequest, axios } from 'axios-useful';
 import { isBoolean, isNumber } from '@wang-yige/utils';
 import { getApiErrorMessage } from '@/utils/apiError';
+import { markUnpaired } from '@/utils/pairingState';
 import { getCsrfToken, isSafeMethod } from '@/utils/csrf';
 
 /**
@@ -61,11 +62,19 @@ API.interceptors.response.use(
 		if (error instanceof axios.CanceledError) {
 			throw error;
 		}
+		// 服务端返回 401 表示本机 token 已失效（撤销、重置或 cookie 丢失）。直接把设备
+		// 标记为未配对，配对页会接管界面；不必等用户刷新或重启应用才看到配对入口。
+		// 文案也不再逐个弹：配对页本身已经说明了原因，继续弹只会盖住输入框。
+		const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+		const unauthorized = status === 401;
+		if (unauthorized) {
+			markUnpaired();
+		}
 		// 文案统一在 utils/apiError 里决定，避免把 axios 的英文原文弹给用户。
 		// `silentError` 留给「错误由调用方就地展示」的请求（如配对页的内联提示），
 		// 否则同一条原因会弹两次：一次浮层、一次表单里。
 		const silent = (error as { config?: { silentError?: boolean } } | null)?.config?.silentError;
-		const message = silent ? '' : getApiErrorMessage(error);
+		const message = silent || unauthorized ? '' : getApiErrorMessage(error);
 		if (message) {
 			ElMessage.error(message);
 		}

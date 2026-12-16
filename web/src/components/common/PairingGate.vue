@@ -40,6 +40,7 @@
 import { Download } from '@element-plus/icons-vue';
 import { PAIRING_CODE_LENGTH } from '~shared/pairing';
 import { pairDevice } from '@/api/pairing';
+import { callNative } from '@/native/bridge';
 import { getApiErrorMessage } from '@/utils/apiError';
 
 /**
@@ -69,7 +70,12 @@ async function submit() {
 	status.onSubmitting();
 	error.value = '';
 	try {
-		await pairDevice(code.value);
+		const result = await pairDevice(code.value);
+		// 安卓壳里必须把新 token 同步回原生存储：否则下次启动壳会拿旧 token 覆盖
+		// WebView 刚种下的 cookie，又会回到这个配对页，表现成「每次进入都要输配对码」。
+		if (result?.token) {
+			callNative((bridge) => bridge.updateToken?.(result.token) ?? '');
+		}
 		// 配对成功后服务端已种下 cookie：整页重载才能把首屏数据与权限一起拉回来
 		location.reload();
 	} catch (cause) {

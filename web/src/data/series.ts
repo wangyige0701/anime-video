@@ -33,6 +33,9 @@ type SeriesValue = Omit<ISeries, 'seasons'>;
 
 const initialize = useVueStatusRef('loading', 'initialized');
 
+/** 最近一次全量初始化是否失败；成功后一清，供首屏错误页决定是否给出重试入口 */
+const initFailed = ref(false);
+
 export class Series extends Common implements SeriesValue {
 	protected static cache: Map<string, Series> = new Map();
 	private static globalWaitPromise: Promise<Series[]> | null = null;
@@ -54,6 +57,7 @@ export class Series extends Common implements SeriesValue {
 		this.globalWaitPromise = promise;
 		const result = [] as Series[];
 		initialize.onLoading();
+		initFailed.value = false;
 		try {
 			const series = await getSeries();
 			const compareController = new Intl.Collator('zh-CN-u-co-pinyin', {
@@ -67,6 +71,7 @@ export class Series extends Common implements SeriesValue {
 			}
 			initialize.onInitialized();
 		} catch (error: any) {
+			initFailed.value = true;
 			ElMessage.error('初始化系列数据失败' + (error?.message || ''));
 		}
 		initialize.offLoading();
@@ -102,6 +107,11 @@ export class Series extends Common implements SeriesValue {
 	 */
 	public static get isLoading() {
 		return initialize.loading;
+	}
+
+	/** 全量初始化是否失败：首屏据此给出重试入口，避免失败后只剩空列表 */
+	public static get hasInitError() {
+		return initFailed.value;
 	}
 
 	/**

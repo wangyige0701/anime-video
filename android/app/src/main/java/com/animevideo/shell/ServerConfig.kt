@@ -47,17 +47,38 @@ object DeviceStore {
     private const val KEY_SECURE = "server.secure"
     private const val KEY_TOKEN = "pairing.token"
 
-    fun save(context: Context, config: ServerConfig, token: String) {
+    /**
+     * 保存配对结果；token 加密失败或落盘失败时返回 false，调用方不能当作已配对继续。
+     *
+     * 必须用 `commit()` 同步落盘而不是 `apply()`：保存后立刻进入主界面，如果进程在
+     * 异步写盘完成前被回收，下次启动就会变成「配置在、token 没了」，又要重新配对。
+     */
+    fun save(context: Context, config: ServerConfig, token: String): Boolean {
+        val encrypted = TokenCipher.encrypt(token) ?: return false
         val prefs = prefs(context)
-        prefs.edit()
+        return prefs.edit()
             .putString(KEY_NAME, config.name)
             .putString(KEY_HOST, config.host)
             .putInt(KEY_WEB_PORT, config.webPort)
             .putInt(KEY_API_PORT, config.apiPort)
             .putString(KEY_FINGERPRINT, config.fingerprint)
             .putBoolean(KEY_SECURE, config.secure)
-            .putString(KEY_TOKEN, TokenCipher.encrypt(token))
-            .apply()
+            .putString(KEY_TOKEN, encrypted)
+            .commit()
+    }
+
+    /**
+     * 仅更新 token（网页内重新配对成功后由桥调用）。
+     *
+     * 配置保持不变：页面就是从当前已保存的服务端地址加载的。没有配置时拒绝，
+     * 避免存下一份无法使用的 token；同样同步提交。
+     */
+    fun updateToken(context: Context, token: String): Boolean {
+        if (loadConfig(context) == null) {
+            return false
+        }
+        val encrypted = TokenCipher.encrypt(token) ?: return false
+        return prefs(context).edit().putString(KEY_TOKEN, encrypted).commit()
     }
 
     fun loadConfig(context: Context): ServerConfig? {

@@ -2,7 +2,8 @@
 	<div class="image-container">
 		<div
 			class="image-wrap"
-			:class="{ 'more-margin': props.images.length <= 1 }"
+			:class="{ 'more-margin': props.images.length <= 1, 'is-shimmering': showPlaceholder }"
+			:style="shimmerStyle"
 			@mouseover.stop="onInside"
 			@mouseleave.stop="offInside"
 		>
@@ -38,7 +39,7 @@
 					/>
 				</template>
 				<!-- 空图集也要有明确说明：否则这里只是一个看不出是什么的灰块 -->
-				<span v-if="!props.images.length" class="empty">暂无图片</span>
+				<span v-if="!props.images.length && !showPlaceholder" class="empty">暂无图片</span>
 			</div>
 			<!--
 				图片管理入口贴在海报右上角：只要可编辑就出现（不限于多图），
@@ -46,7 +47,7 @@
 				必须 stop 掉 click，否则会同时触发图片组件的大图预览。
 			-->
 			<el-tooltip
-				v-if="editable"
+				v-if="editable && !showPlaceholder"
 				content="管理图片（上传 / 排序）"
 				placement="top"
 				:show-after="300"
@@ -80,13 +81,17 @@ import { useEditable } from '@/utils/permission';
 import { getSeriesPath } from '@/utils/series';
 import { getImageUrl } from '~shared/server-route-config';
 import { visibleImageDots } from '@/utils/imageDots';
+import { shimmerPhase } from '@/utils/shimmer';
 
 const props = withDefaults(
 	defineProps<{
 		images?: string[];
+		/** 详情数据还在加载：用同一套流光占位撑住海报区，别闪「暂无图片」 */
+		loading?: boolean;
 	}>(),
 	{
 		images: () => [],
+		loading: false,
 	},
 );
 /** 图片排序是写操作：手机与只读设备上不提供 */
@@ -96,6 +101,10 @@ defineEmits<{
 	/** 请求打开图片管理面板（上传 + 排序），由详情页负责 */
 	(e: 'manage'): void;
 }>();
+
+const showPlaceholder = computed(() => props.loading && !props.images.length);
+/** 与 `AppImage` 的加载占位共用全局时钟：骨架直接接上图片自己的流光，不各走各的 */
+const shimmerStyle = computed(() => (showPlaceholder.value ? { '--shimmer-phase': shimmerPhase() } : {}));
 
 let autoChangeIntervalId: number | null = null;
 const status = useVueStatusRef('inside', 'click', 'transition').onTransition();

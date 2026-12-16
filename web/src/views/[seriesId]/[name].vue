@@ -15,7 +15,7 @@
 		</div>
 
 		<div class="top">
-			<DetailImage :images="displayImages" @manage="openImageManage" />
+			<DetailImage :images="displayImages" :loading="status.waiting" @manage="openImageManage" />
 			<div class="info">
 				<div v-if="!isMobile" class="title-row">
 					<TextEditor

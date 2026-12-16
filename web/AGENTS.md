@@ -618,7 +618,7 @@ tooltip 使用实现 `Measurable` 的 `virtualTrigger`，位置来源于鼠标�
 - **观察器的 `root` 必须是滚动容器**：`rootMargin` 只扩 `root`，默认视口会被中间那层 `overflow: auto` 裁掉，提前量等于没写（实测视口下方 329px 的卡片在 `root: null` 下判不相交，快滚/跳转会停在占位）。`useAppImage` 的 `nearestScrollParent()` 负责找。
 - **同一张原图只压一次**：目标宽度 = `220 × 倍数`、与容器无关（2.5x → 550），列表与详情共用同一份 blob；`peekDisplayImage()` 让再挂载的图跳过占位动画。**不要**改回按容器宽度算，也不要再加「宽度阶梯」——前者会给同一张封面留两份 blob，后者只会把 550 抬到 560。
 - **不做视口外卸载**：压缩图只有几十 KB，卸载换来的是滚回来时重新解码，收益为负（已评估）。
-- **占位配色在主题里**（`themes.scss` 的 `shimmer-*`，白色蒙版，不要掺黑或掺主题色——前者是脏块、后者在亮背景主题上糊成一片）；节奏 `--shimmer-duration` 在 `assets/root.scss`；相位由 `utils/shimmer.ts` 按全局时钟计算，保证后出现的占位与正在跑的同相位。占位最少展示 300ms，避免一闪而过。
+- **占位配色在主题里**（`themes.scss` 的 `shimmer-*`，白色蒙版，不要掺黑或掺主题色——前者是脏块、后者在亮背景主题上糊成一片）；节奏 `--shimmer-duration` 在 `assets/root.scss`；相位由 `utils/shimmer.ts` 按全局时钟计算，保证后出现的占位与正在跑的同相位。占位最少展示 300ms，避免一闪而过。**`.is-shimmering::after` 是全局类（`assets/root.scss`）**，`AppImage` 图片加载期与详情页 `DetailImage` 数据等待期共用，不要挪回组件 scoped 样式；详情页两页给 `DetailImage` 传 `:loading="status.waiting"`，加载中不显示「暂无图片」。
 - 纯逻辑（要不要压、压到多大、阈值归一化）在 `planImageCompression()` / `normalizeImageMinBytes()`，用例在 `test/web/image-compress.test.ts`、`test/web/image-settings.test.ts`；改预算或阈值范围必须同步改用例。
 
 实现细节、竞态与已知限制见 [docs/modules/web/image-render.md](../docs/modules/web/image-render.md)。

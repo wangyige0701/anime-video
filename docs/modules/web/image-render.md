@@ -4,7 +4,7 @@
 
 `components/common/AppImage.vue` 是列表与详情页共用的图片渲染件，替代直接使用 `el-image`：
 
-- **负责**：进入视口后才加载；把原图缩到「海报基准宽 × 清晰度倍数」再显示；加载期给出流光占位；点击预览时给出原图。
+- **负责**：进入视口后才加载；把原图缩到「海报基准宽 × 清晰度倍数」再显示；加载期给出流光占位；点击预览时给出原图。详情页图集（`DetailImage`）在页面数据未到位时也复用同一套 `.is-shimmering` 占位，不闪「暂无图片」。
 - **不负责**：不改原图文件、不做服务端缩略图、不缓存到磁盘、不处理视频预览图（那是 `VideoPlayer` 的轨道）。
 
 `utils/imageCompress.ts` 负责「要不要压、压到多大」与画布重编码；`utils/shimmer.ts` 只负责占位动画的相位；组件与 hook 只决定「什么时候开始」。
@@ -81,7 +81,7 @@ begin(src)
 - **目标宽度与容器无关**：`displayTargetWidth()` = `220 × 倍数`（夹在 240–2048），全站唯一来源。以前按「容器实测宽 × 倍数」算，列表 183px 与详情 220px 在 3x 下是 549 / 660，同一张原图要被编码两次；固定基准后任何位置都是同一个值（2.5x → 550），不存在第二份。
 - **不做「档位对齐」**：目标来自设置而不是容器，同一档设置下本来就是唯一值，再套一层阶梯只会把 550 抬到 560（多像素、多体积，换不来一致性）。
 - **缓存键 `src|阈值|倍数`**：键相同就只压一次——缓存存的是 Promise，并发请求共用同一次任务；改设置要让旧结果失效，所以阈值与倍数都进键。
-- **`peekDisplayImage()`**：同步取已就绪的结果。同一张图再次挂载（列表点进详情）时直接挂上 blob，不再走 300ms 占位动画——否则明明有缓存，却要闪一下流光。
+- **`peekDisplayImage()`**：同步取已就绪的结果。同一张图再次挂载（列表点进详情）时直接挂上 blob，不再走 300ms 占位动画——否则明明有缓存，却要闪一下流光。详情页的加载过渡由 `DetailImage` 自己的 `loading` 占位承担（数据还没回来时挂同一全局 `.is-shimmering` 类到 `.image-wrap` 上），数据到位后缓存图直接显示，不在 `<img>` 层再叠假动画。
 - **原图的 objectURL 按 `src` 去重**：`sourceUrls` 只保留一份。同一张封面在列表、详情之间共用同一个 URL，**不会给同一份资源建第二次 objectURL**。
 - **不做淘汰、不做释放**（明确决策）：压缩图几十 KB、原图几百 KB，全部加起来几 MB 量级；淘汰与 `revokeObjectURL` 换来的是重新解码、重新请求，甚至可能打断正在显示的 `<img>`。真要回收，等它实际影响功能再说。
 - **也不做「远离视口就卸载」**：同理，卸载换不来收益。
@@ -90,7 +90,7 @@ begin(src)
 
 用的成熟骨架屏范式（Material / Spotify 一脉）：**半透明玻璃块 + 斜向柔光扫过**。不是窄白条（在深块上像一道激光），也不是黑块（彩色页面上是一块脏斑）。
 
-- **结构**：伪元素盖在 el-image 根上（不额外加 DOM、不改使用方布局），`inset: 0`。
+- **结构**：全局类 `.is-shimmering::after`（定义在 `assets/root.scss`，`AppImage` 与 `DetailImage` 共用）——伪元素盖在宿主容器上（不额外加 DOM、不改使用方布局），`inset: 0`；宿主自己保证 `position: relative` 与尺寸。
 - **底色**：`rgba(#fff, 0.1)`（`shimmer-bg`）——页面底色的白色提亮，五个主题下都表现为「同色、稍亮」，不发黑。
 - **扫光**：`linear-gradient(100deg, …)`——**10° 倾角**，水平扫光看起来像一块板在平移，带角度才有光掠过表面的感觉。三段 `mid → highlight → mid`（0.13 / 0.17）让光带边缘柔和，没有硬边。
 - **尺寸**：`background-size: 250%`，光带约覆盖 85% 容器宽，行经时是一整段柔光而非一条线。
@@ -99,14 +99,14 @@ begin(src)
 - **最短展示 300ms**：本地图几十毫秒就加载完，不托底会闪一下就没——比没有动画更难受。
 - **相位一致**：CSS 拿不到「已经流逝的时间」，`utils/shimmer.ts` 用全局零点算出负 `animation-delay` 写到 `--shimmer-phase`，所有占位对齐到同一条时间轴；五主题实测同一屏 13 个占位相位差 < 5ms。
 - **轮廓**：1px 内描边 `rgba(#fff, 0.07)`。底色是白蒙版，深海蓝这类亮背景主题上块面很淡，没有描边看不出图片位。
-- 类名是 `is-shimmering`，不能叫 `is-loading`：el-image 自己也用 `is-loading` 标记内部加载态，同名会让占位在未进入视口时就冒出来。
+- 类名是 `is-shimmering`，不能叫 `is-loading`：el-image 自己也用 `is-loading` 标记内部加载态，同名会让占位在未进入视口时就冒出来。规则放在全局 `root.scss`，不要挪回组件 scoped 样式（详情页骨架不在 `AppImage` 子树里，命中不到）。
 
 配色变量 `shimmer-bg` / `shimmer-mid` / `shimmer-highlight` 定义在 `themes.scss`（虽然五套主题当前取同一组白蒙版，但按规范放在主题里，将来做主题专属调色只改一处）。
 
 ## 6. 扩展点与已知限制
 
 - 新页面统一用 `<AppImage :src="…" fit="cover" />`；图标、远程图等不需要压缩的场景 `:compress="false"`。
-- 多图轮播传 `preview` + `:preview-list` + `:initial-index`（见 `DetailImage.vue`）；详情页把 `:lazy` 关掉，否则轮播切到视口外的图会先空一下。
+- 多图轮播传 `preview` + `:preview-list` + `:initial-index`（见 `DetailImage.vue`）；详情页把 `:lazy` 关掉，否则轮播切到视口外的图会先空一下。两个详情页给 `DetailImage` 传 `:loading="status.waiting"`：`loading` 且还没有图时 `.image-wrap` 挂 `.is-shimmering` 流光占位，同时不渲染「暂无图片」与管理按钮；数据到位后占位让位给图集（真正的空图集才显示「暂无图片」）。`shimmerStyle` 用 `shimmerPhase()` 与 `AppImage` 共用全局时钟，骨架到图片的流光不重新起跑。
 - **改倍数后已显示的图按「回到页面」生效**：首页被 `keep-alive` 缓存，组件在 `onActivated` 时发现设置变了就按新倍数重压，不需要刷新；设置页里没有图片，所以不存在「拖滑块时画面跳动」。
 - `DetailImageManage` 的缩略图仍是原生 `<img>`，不参与预览，未接入。
 - SVG 会走一遍 fetch 与解码；动图（GIF）压缩后只剩首帧，片库里两类都少见。

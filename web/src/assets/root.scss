@@ -57,6 +57,41 @@ html:root {
 	}
 }
 
+/**
+ * 流光占位块。
+ *
+ * 全局类而不是组件内 scoped：`AppImage` 在图片加载期挂在根节点上，详情页图集在
+ * 数据未到位时挂在 `.image-wrap` 上（两者共用同一套白玻璃底与扫光）。只负责盖在
+ * 宿主容器上的 `::after`，宿主自己保证 `position: relative` 与尺寸。
+ *
+ * 走的是成熟骨架屏那套：**半透明玻璃块 + 斜向柔光扫过**。块是页面底色的白色提亮
+ * （不掺黑，掺黑在彩色页面上就是一块脏斑）；渐变带 10° 倾角（`100deg`），扫光比容器
+ * 宽 2.5 倍，行经时是一整段柔光掠过，而不是一条硬白线。
+ *
+ * `--shimmer-phase` 由 `utils/shimmer.ts` 按全局时钟算成负延迟，滚动中新出现的占位
+ * 与正在跑的那几块同相位，不会各走各的。
+ */
+.is-shimmering::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background-color: map.get(token.$theme, 'shimmer-bg');
+	// 细描边勾出图片位的轮廓：白蒙版在亮背景主题上很淡，没有它看不出边界
+	box-shadow: inset 0 0 0 1px rgba(#fff, 0.07);
+	background-image: linear-gradient(
+		100deg,
+		transparent 33%,
+		map.get(token.$theme, 'shimmer-mid') 43%,
+		map.get(token.$theme, 'shimmer-highlight') 50%,
+		map.get(token.$theme, 'shimmer-mid') 57%,
+		transparent 67%
+	);
+	background-size: 250% 100%;
+	animation: image-shimmer var(--shimmer-duration) linear infinite;
+	animation-delay: var(--shimmer-phase, 0ms);
+}
+
 ::selection {
 	background: map.get(token.$theme, 'l-6');
 	color: map.get(token.$theme, 'd-3');

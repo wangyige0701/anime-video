@@ -147,7 +147,7 @@ import { openDialog } from '@/utils/dialog';
 import { isSeriesImageNode } from '@/utils/bangumiImagePick';
 import ImagePicker from './ImagePicker.vue';
 import StepBar from '@/components/common/StepBar.vue';
-import { Check, Document, Right } from '@element-plus/icons-vue';
+import { Document } from '@element-plus/icons-vue';
 import BangumiDataPanel from './BangumiDataPanel.vue';
 import MatchStep from './MatchStep.vue';
 import ProfileStep from './ProfileStep.vue';
@@ -228,7 +228,6 @@ const {
 	selection,
 	setSeriesTitle,
 	setMainSeason,
-	profileRows,
 	profileTabs,
 	summaryText,
 	imagePicks,

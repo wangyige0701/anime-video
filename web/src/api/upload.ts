@@ -6,7 +6,6 @@ import type {
 	UploadSessionCreated,
 	UploadSessionView,
 } from '@/@types/upload';
-import { AxiosRequest } from 'axios-useful';
 import { ServerRoot } from '~shared/server-route-config';
 import { API } from '@/api';
 

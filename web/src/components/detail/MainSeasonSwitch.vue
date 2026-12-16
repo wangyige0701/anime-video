@@ -52,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { ArrowDown, Check } from '@element-plus/icons-vue';
 import type { MainSeasonSource } from '@/utils/seasonProfile';
 import { mainSeasonOptions } from '@/utils/seasonProfile';

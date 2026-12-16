@@ -35,7 +35,6 @@ import {
 	splitDownloadGroups,
 	countChangedImagePicks,
 	imageSubjectsForNode,
-	isSeriesImageNode,
 	mapDownloadResults,
 	prefillImagePicks,
 	SERIES_IMAGE_NODE,

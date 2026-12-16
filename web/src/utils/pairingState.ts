@@ -28,10 +28,3 @@ export function markUnpaired() {
 	pairPaired.value = false;
 	pairScope.value = null;
 }
-
-/** 仅测试与状态初始化使用：重置成「未知」，不拦截界面 */
-export function resetPairingState() {
-	pairRequired.value = false;
-	pairPaired.value = null;
-	pairScope.value = null;
-}

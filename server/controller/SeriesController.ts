@@ -3,7 +3,6 @@ import type { SeriesMergeResult } from '~types/videos';
 import type Koa from 'koa';
 import { Context, Controller, HttpMethod, Inject, Singleton } from 'koa-use-decorator-router';
 import { ServerRoot } from '~shared/server-route-config';
-import type { Season } from '~server/data/season';
 import { Series } from '~server/data/series';
 import { AdminOnly } from '~server/decorators/admin-only';
 import { Validate } from '~server/decorators/validate';

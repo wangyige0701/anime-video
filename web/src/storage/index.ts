@@ -90,7 +90,7 @@ async function createNativeDatabase(): Promise<StorageDatabase | null> {
 	if (!bridge || !isNativeDatabaseSupported()) {
 		return null;
 	}
-	const database = new StorageDatabase(new NativeSqliteStorageEngine(bridge));
+	const database = new StorageDatabase(new NativeSqliteStorageEngine());
 	try {
 		await database.open();
 		return database;

@@ -63,7 +63,7 @@ function createEngine(options: { rows?: Record<string, unknown>[]; ok?: boolean 
 		dbExec: stub.bridge.dbExec,
 		dbQuery: stub.bridge.dbQuery,
 	} as NativeShellBridge);
-	return { stub, engine: new NativeSqliteStorageEngine(stub.bridge) };
+	return { stub, engine: new NativeSqliteStorageEngine() };
 }
 
 afterEach(() => {
@@ -187,7 +187,7 @@ describe('原生 SQLite 引擎', () => {
 			dbExec: stub.bridge.dbExec,
 			dbQuery: stub.bridge.dbQuery,
 		} as NativeShellBridge);
-		const engine = new NativeSqliteStorageEngine(stub.bridge);
+		const engine = new NativeSqliteStorageEngine();
 		await engine.open(schema);
 
 		const alters = stub.calls

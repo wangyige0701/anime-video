@@ -443,6 +443,7 @@ describe('Video Data Config', () => {
 				'id',
 				'sort',
 				'episodeNumber',
+				'episodeNumberEnd',
 				'path',
 				'extension',
 				'title',
@@ -472,6 +473,7 @@ describe('Video Data Config', () => {
 				'id',
 				'sort',
 				'episodeNumber',
+				'episodeNumberEnd',
 				'path',
 				'extension',
 				'title',
@@ -568,15 +570,15 @@ describe('Video Data Config', () => {
 			expect(await episode1.sort).toBe(1);
 			expect(await episode2.sort).toBe(2);
 			expect(await episode3.sort).toBe(3);
-			// 新集数插入旧顺序；旧数据先固化原来的展示数字，避免插入后显示成新位置。
+			// 新集数插入旧顺序：只有被设置的那一集拿到数字，其余集不补数字，只按位置显示季内序号。
 			await season.updateEpisodeNumbers(new Map([[await episode3.id, 1.5]]));
 			expect(await Promise.all((await season.episodes).map((item) => item.id))).toEqual([
 				await episode1.id,
 				await episode3.id,
 				await episode2.id,
 			]);
-			expect(await episode1.episodeNumber).toBe(1);
-			expect(await episode2.episodeNumber).toBe(2);
+			expect(await episode1.episodeNumber).toBeUndefined();
+			expect(await episode2.episodeNumber).toBeUndefined();
 			expect(await episode3.episodeNumber).toBe(1.5);
 			await series.waitDataSave();
 			const numberedData = await getJsonFIle();

@@ -1,6 +1,6 @@
 import { Status } from '~shared/http-status';
 import { ApiError } from '~server/src/error';
-import { checkEntryName, MAX_ENTRY_NAME_LENGTH } from '~shared/entry-name';
+import { checkEntryName } from '~shared/entry-name';
 
 /**
  * 目录名策略（新建系列 / 新建季 / 上传文件名的唯一校验入口）。

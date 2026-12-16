@@ -25,7 +25,7 @@ import {
 	pickSeriesTypes,
 	type MainSeasonSource,
 } from './main-season';
-import { holdMainSeason, notifyMainSeasonHolders, releaseAllMainSeasons, releaseMainSeason } from './main-season-hold';
+import { holdMainSeason, releaseAllMainSeasons, releaseMainSeason } from './main-season-hold';
 import { Episode } from './episode';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
 import { LibraryRoot } from './library';

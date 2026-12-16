@@ -78,7 +78,7 @@
 		<div class="episode-panel" v-loading="status.sorting">
 			<div ref="episodesRef" class="episodes">
 				<div
-					v-for="(row, index) in rows"
+					v-for="row in rows"
 					:key="seasonRowKey(row)"
 					class="episode"
 					:class="{

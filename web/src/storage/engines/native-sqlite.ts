@@ -35,10 +35,6 @@ export class NativeSqliteStorageEngine extends StorageEngine {
 	readonly kind = 'sqlite' as const;
 	private schema: ParsedStorageSchema | null = null;
 
-	constructor(private readonly bridge: NativeShellBridge) {
-		super();
-	}
-
 	async open(schema: ParsedStorageSchema) {
 		this.schema = schema;
 		this.exec(schema.sql.map((sql) => ({ sql })));

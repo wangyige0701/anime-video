@@ -15,7 +15,6 @@ import { isUndefined } from '@wang-yige/utils';
 import { reactive } from 'vue';
 import { BANGUMI_SEARCH_PAGE_SIZE, normalizeBangumiSearchPages } from '~shared/bangumi-search';
 import type {
-	BangumiRawEpisode,
 	BangumiRawSubject,
 	BangumiSearchPageCache,
 	BangumiSearchRequest,

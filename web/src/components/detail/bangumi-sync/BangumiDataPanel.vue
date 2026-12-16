@@ -12,8 +12,24 @@
 		<el-scrollbar class="panel-scroll">
 			<p class="panel-tip">
 				本次已请求的 Bangumi
-				原始数据（只读）：含未选中的候选、跨页重复与失败请求，可对照着写补充说明或调整条目。
+				原始数据（只读）：含未选中的候选、跨页重复与失败请求，可对照着写补充说明或调整条目。标记「缓存」的记录沿用此前已取回的数据，本次没有重新请求
+				Bangumi；清除会话缓存或刷新页面后会重新请求。
 			</p>
+
+			<div v-if="cacheHits > 0" class="cache-row">
+				<span class="cache-meta">{{ cacheSummary }}</span>
+				<el-tooltip
+					:content="cacheClearTip"
+					placement="bottom"
+					:show-after="300"
+					:hide-after="0"
+					:enterable="false"
+				>
+					<span class="cache-action">
+						<button type="button" class="cache-clear" @click="clearCache">清除缓存</button>
+					</span>
+				</el-tooltip>
+			</div>
 
 			<section v-if="props.match" class="block">
 				<div class="block-head">
@@ -45,6 +61,7 @@
 						<span class="request-meta">
 							第 {{ request.page }} 页 · offset {{ request.offset }} · total {{ request.total }}
 						</span>
+						<span v-if="request.cached" class="chip is-cached">缓存</span>
 					</div>
 					<p v-if="!request.ok" class="request-error">请求失败：{{ request.error || '未知原因' }}</p>
 					<p v-else-if="!request.data.length" class="note">本页无数据</p>
@@ -78,6 +95,7 @@
 						<span class="subject-name">{{ card.name }}</span>
 						<span class="row-id">#{{ card.subjectId }}</span>
 						<span v-if="card.platform" class="chip">{{ card.platform }}</span>
+						<span v-if="card.cached" class="chip is-cached">缓存</span>
 						<span v-if="!card.ok" class="request-failed">请求失败</span>
 					</header>
 					<p v-if="!card.ok" class="request-error">{{ card.error || '未知原因' }}</p>
@@ -171,6 +189,12 @@ import type {
 	BangumiRawSubject,
 	BangumiSubjectRequest,
 } from '@/@types/bangumi-sync';
+import {
+	bangumiRequestCacheStats,
+	clearBangumiRequestCache,
+	countSearchCacheHits,
+	countSubjectCacheHits,
+} from '@/utils/bangumiRequestCache';
 import { DArrowLeft } from '@element-plus/icons-vue';
 
 /**
@@ -195,6 +219,47 @@ const emit = defineEmits<{
 const searchRequests = computed(() => props.match?.searchRequests ?? []);
 const rawRowCount = computed(() => searchRequests.value.reduce((sum, request) => sum + request.data.length, 0));
 const keywordsText = computed(() => props.match?.keywords?.join('、') || '—');
+
+// 清除入口只在本面板展示的请求能实际命中至少一项缓存时出现（分页请求命中任意一页即可）；
+// 读 revision 是为了在缓存被写入 / 淘汰 / 清空后重新计算只读命中数
+const searchCacheHits = computed(() => {
+	void bangumiRequestCacheStats.revision;
+	const match = props.match;
+	if (!match) {
+		return 0;
+	}
+	const keywords = match.keywords?.length
+		? match.keywords
+		: [...new Set(match.searchRequests.map((request) => request.keyword))];
+	return countSearchCacheHits(keywords, match.pages);
+});
+const subjectCacheHits = computed(() => {
+	void bangumiRequestCacheStats.revision;
+	const preview = props.preview;
+	if (!preview) {
+		return 0;
+	}
+	return countSubjectCacheHits(preview.subjectRequests.map((request) => request.subjectId));
+});
+const cacheHits = computed(() => searchCacheHits.value + subjectCacheHits.value);
+const cacheSummary = computed(() => {
+	const parts: string[] = [];
+	if (searchCacheHits.value) {
+		parts.push(`搜索 ${searchCacheHits.value} 页`);
+	}
+	if (subjectCacheHits.value) {
+		parts.push(`条目 ${subjectCacheHits.value} 个`);
+	}
+	return `本次请求可命中缓存：${parts.join(' · ')}`;
+});
+const cacheClearTip = computed(
+	() =>
+		`清空当前页面的 Bangumi 会话缓存（共搜索 ${bangumiRequestCacheStats.searchPages} 页 · 条目 ${bangumiRequestCacheStats.subjects} 个），之后重新匹配 / 重新对齐会重新请求`,
+);
+
+function clearCache() {
+	clearBangumiRequestCache();
+}
 
 const SUBJECT_TYPE_LABELS: Record<number, string> = {
 	1: '书籍',
@@ -309,6 +374,7 @@ const subjectCards = computed(() =>
 		return {
 			subjectId: request.subjectId,
 			ok: request.ok,
+			cached: Boolean(request.cached),
 			error: request.error ?? '',
 			hasDetail: Boolean(detail),
 			name: detail?.name_cn || detail?.name || `#${request.subjectId}`,
@@ -405,6 +471,42 @@ const subjectCards = computed(() =>
 .panel-tip {
 	margin: 0;
 	@include text.text(0.6875rem, 1.5, map.get(token.$theme, 'l-5'));
+}
+
+.cache-row {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+}
+
+.cache-meta {
+	@include text.text(0.625rem, 1.5, map.get(token.$theme, 'l-5'));
+	font-variant-numeric: tabular-nums;
+}
+
+.cache-action {
+	display: inline-flex;
+	flex: none;
+}
+
+.cache-clear {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: map.get(token.$theme, 'primary');
+	font-size: 0.625rem;
+	line-height: 1.5;
+	cursor: pointer;
+
+	&:hover,
+	&:focus-visible {
+		color: map.get(token.$theme, 'l-9');
+		text-decoration: underline;
+		outline: none;
+	}
 }
 
 .block {
@@ -600,6 +702,11 @@ const subjectCards = computed(() =>
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+
+	&.is-cached {
+		border-style: dashed;
+		color: map.get(token.$theme, 'l-7');
+	}
 }
 
 .row-type {

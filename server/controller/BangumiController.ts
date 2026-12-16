@@ -25,7 +25,12 @@ import {
 import { normalizeBangumiSearchPages } from '~shared/bangumi-search';
 import { hintLimiter } from '~server/src/integrations/bangumi/hint-limit';
 import { clearSearchProgress, recordSearchProgress } from '~server/src/integrations/bangumi/progress';
-import type { ApplyInput, SeasonMappingInput } from '~server/src/integrations/bangumi/sync';
+import type {
+	ApplyInput,
+	BangumiSearchCachePage,
+	BangumiSubjectCacheEntry,
+	SeasonMappingInput,
+} from '~server/src/integrations/bangumi/sync';
 
 /**
  * Bangumi 数据同步。
@@ -47,11 +52,12 @@ export class BangumiController {
 	@HttpMethod.Post('/series/:seriesId/bangumi/match')
 	@Validate(() => bangumiMatchSchema)
 	public async match(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
-		const { hint, searchPages, memberKeywords, customKeywords } = (ctx.request.body ?? {}) as {
+		const { hint, searchPages, memberKeywords, customKeywords, searchCache } = (ctx.request.body ?? {}) as {
 			hint?: string;
 			searchPages?: number;
 			memberKeywords?: string[];
 			customKeywords?: string[];
+			searchCache?: BangumiSearchCachePage[];
 		};
 		const instruction = normalizeHint(hint);
 		const pages = normalizeBangumiSearchPages(searchPages);
@@ -84,6 +90,8 @@ export class BangumiController {
 				pages,
 				memberKeywords: selectedMembers,
 				customKeywords,
+				// 前端回传的已取回搜索页：命中关键词页不再请求 Bangumi，只重走模型分析
+				searchCache,
 				onProgress: (event) => recordSearchProgress(seriesId, event),
 			}),
 		);
@@ -109,9 +117,14 @@ export class BangumiController {
 	@HttpMethod.Post('/series/:seriesId/bangumi/preview')
 	@Validate(() => bangumiPreviewSchema)
 	public async preview(@Context() ctx: Koa.Context, @Inject('seriesId') seriesId: string) {
-		const { seasons: mapping, hint } = ctx.request.body as unknown as {
+		const {
+			seasons: mapping,
+			hint,
+			subjectCache,
+		} = ctx.request.body as unknown as {
 			seasons: SeasonMappingInput[];
 			hint?: string;
+			subjectCache?: BangumiSubjectCacheEntry[];
 		};
 		const instruction = normalizeHint(hint);
 		// 带说明的预览会跳过规则、每季都调一次模型，同样计入额度
@@ -120,7 +133,8 @@ export class BangumiController {
 		}
 		const group = await this.mergeGroup(await Series.getSeriesById(seriesId));
 		const seasons = await readLocalSeasons(group);
-		const result = await runPreview(mapping, seasons, instruction);
+		// 重新对齐复用前端已取回的条目详情与剧集；只有新增条目缺失时才请求 Bangumi
+		const result = await runPreview(mapping, seasons, instruction, subjectCache);
 		ctx.log.info(
 			{
 				event: 'series.bangumi.previewed',
@@ -163,10 +177,11 @@ export class BangumiController {
 	@HttpMethod.Post('/season/:seasonId/bangumi/match')
 	@Validate(() => seasonBangumiMatchSchema)
 	public async seasonMatch(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
-		const { hint, searchPages, customKeywords } = (ctx.request.body ?? {}) as {
+		const { hint, searchPages, customKeywords, searchCache } = (ctx.request.body ?? {}) as {
 			hint?: string;
 			searchPages?: number;
 			customKeywords?: string[];
+			searchCache?: BangumiSearchCachePage[];
 		};
 		const instruction = normalizeHint(hint);
 		const pages = normalizeBangumiSearchPages(searchPages);
@@ -186,6 +201,7 @@ export class BangumiController {
 				hint: instruction,
 				pages,
 				customKeywords,
+				searchCache,
 				onProgress: (event) => recordSearchProgress(seasonId, event),
 			}),
 		);
@@ -213,14 +229,18 @@ export class BangumiController {
 	@HttpMethod.Post('/season/:seasonId/bangumi/preview')
 	@Validate(() => seasonBangumiPreviewSchema)
 	public async seasonPreview(@Context() ctx: Koa.Context, @Inject('seasonId') seasonId: string) {
-		const { subjectIds, hint } = ctx.request.body as unknown as { subjectIds: number[]; hint?: string };
+		const { subjectIds, hint, subjectCache } = ctx.request.body as unknown as {
+			subjectIds: number[];
+			hint?: string;
+			subjectCache?: BangumiSubjectCacheEntry[];
+		};
 		const instruction = normalizeHint(hint);
 		if (instruction) {
 			hintLimiter.consume(seasonId);
 		}
 		const season = await Series.getSeasonById(seasonId);
 		const local = await readSeasonInput(season);
-		const result = await runPreview([{ seasonId, subjectIds }], [local], instruction);
+		const result = await runPreview([{ seasonId, subjectIds }], [local], instruction, subjectCache);
 		const picked = pickSeasonPreview(result, seasonId);
 		ctx.log.info(
 			{

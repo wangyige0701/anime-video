@@ -4,6 +4,7 @@ import {
 	BANGUMI_CUSTOM_KEYWORDS_MAX,
 	BANGUMI_KEYWORD_MAX_LENGTH,
 	BANGUMI_MEMBER_KEYWORDS_MAX,
+	BANGUMI_SEARCH_OFFSET_MAX,
 	BANGUMI_SEARCH_PAGES_MAX,
 	BANGUMI_SEARCH_PAGES_MIN,
 } from '~shared/bangumi-search';
@@ -38,6 +39,71 @@ const searchPagesField = z
 	.int('搜索页数必须是整数')
 	.min(BANGUMI_SEARCH_PAGES_MIN, `搜索页数不能小于 ${BANGUMI_SEARCH_PAGES_MIN}`)
 	.max(BANGUMI_SEARCH_PAGES_MAX, `搜索页数不能大于 ${BANGUMI_SEARCH_PAGES_MAX}`)
+	.optional();
+
+/**
+ * 前端回传的搜索页缓存。
+ *
+ * 同步面板把上次匹配响应里的搜索页原样带回，服务端命中同关键词同 offset 就跳过
+ * Bangumi 请求、只重走模型分析。`passthrough()` 保留行里的原始字段：面板要展示
+ * 这些行，且字段不齐会让用户核对时看不出请求真实返回了什么。
+ */
+const searchCacheField = z
+	.array(
+		z.object({
+			keyword: z.string().trim().min(1).max(HINT_MAX_LENGTH),
+			offset: z.number().int().min(0).max(BANGUMI_SEARCH_OFFSET_MAX),
+			total: z.number().int().min(0),
+			data: z
+				.array(
+					z
+						.object({
+							id: z.number().int().positive(),
+							name: z.string(),
+							name_cn: z.string().optional(),
+							date: z.string().optional(),
+							eps: z.number().optional(),
+							platform: z.string().optional(),
+						})
+						.passthrough(),
+				)
+				.max(100),
+		}),
+	)
+	.max(200)
+	.optional();
+
+/**
+ * 前端回传的条目详情与全部原始剧集缓存。
+ *
+ * 只做最小字段校验（`id`、`name`、剧集 `id/type/sort`），其余详情字段原样保留；
+ * 归属是否匹配、是否动画、剧集是否完整由编排层 `normalizeSubjectCache()` 再校验，
+ * 不合格的条目会重新请求而不是整次 400。
+ */
+const subjectCacheField = z
+	.array(
+		z.object({
+			subjectId: z.number().int().positive(),
+			detail: z
+				.object({
+					id: z.number().int().positive(),
+					name: z.string(),
+					name_cn: z.string().optional(),
+					type: z.number().optional(),
+				})
+				.passthrough(),
+			episodes: z.array(
+				z
+					.object({
+						id: z.number(),
+						type: z.number(),
+						sort: z.number(),
+					})
+					.passthrough(),
+			),
+		}),
+	)
+	.max(300)
 	.optional();
 
 /**
@@ -117,6 +183,7 @@ export const bangumiMatchSchema = z
 			.max(BANGUMI_CUSTOM_KEYWORDS_MAX)
 			.optional(),
 		searchPages: searchPagesField,
+		searchCache: searchCacheField,
 	})
 	.nullish();
 
@@ -134,6 +201,7 @@ export const seasonBangumiMatchSchema = z
 			.max(BANGUMI_CUSTOM_KEYWORDS_MAX)
 			.optional(),
 		searchPages: searchPagesField,
+		searchCache: searchCacheField,
 	})
 	.nullish();
 
@@ -148,6 +216,7 @@ export const bangumiPreviewSchema = z.object({
 		)
 		.min(1),
 	hint: hintField,
+	subjectCache: subjectCacheField,
 });
 
 /** 季级 `preview`：季 id 在路径上，体里只有这一季的条目列表与补充说明 */
@@ -155,6 +224,7 @@ export const seasonBangumiPreviewSchema = z.object({
 	// 一个季最多由三个条目拼成（split cour），与提示词的上限一致
 	subjectIds: z.array(z.number().int().positive()).max(3),
 	hint: hintField,
+	subjectCache: subjectCacheField,
 });
 
 export const bangumiApplySchema = z.object({

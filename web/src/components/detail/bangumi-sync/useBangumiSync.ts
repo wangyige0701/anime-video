@@ -2,8 +2,10 @@ import type {
 	BangumiMatchResult,
 	BangumiMatchSeason,
 	BangumiPreviewResult,
+	BangumiSearchPageCache,
 	BangumiSearchProgress,
 	BangumiSearchProgressEvent,
+	BangumiSubjectCache,
 } from '@/@types/bangumi-sync';
 import type { BangumiCurrentSnapshot, BangumiPreviewDiff, BangumiSelection } from '@/utils/bangumiSync';
 import type { ImagePick } from '@/utils/bangumiImagePick';
@@ -14,6 +16,12 @@ import {
 	saveBangumiSearchPreferences,
 	type BangumiSearchScope,
 } from '@/utils/bangumiSearchPreferences';
+import {
+	rememberSearchRequests,
+	rememberSubjectRequests,
+	searchCacheFor,
+	subjectCacheFor,
+} from '@/utils/bangumiRequestCache';
 import { DEFAULT_BANGUMI_SEARCH_PAGES } from '~shared/bangumi-search';
 import { getSeriesStatusName } from '~shared/series-status';
 import { getSeriesTypeName } from '~shared/series-types';
@@ -86,8 +94,20 @@ export interface BangumiSyncScope {
 		searchPages?: number;
 		memberKeywords?: string[];
 		customKeywords?: string[];
+		/** 前端会话缓存里上次取回的搜索页：命中时服务端跳过 Bangumi 请求 */
+		searchCache?: BangumiSearchPageCache[];
 	}): Promise<BangumiMatchResult>;
-	preview(mapping: Array<{ seasonId: string; subjectIds: number[] }>, hint?: string): Promise<BangumiPreviewResult>;
+	/**
+	 * 生成预览。
+	 *
+	 * `subjectCache` 是前端已取回的条目详情与全部原始剧集：重新对齐 / 重新预览时带回去，
+	 * 服务端命中的条目不再请求 Bangumi，只有新增条目才补请求。
+	 */
+	preview(
+		mapping: Array<{ seasonId: string; subjectIds: number[] }>,
+		hint?: string,
+		subjectCache?: BangumiSubjectCache[],
+	): Promise<BangumiPreviewResult>;
 	apply(input: BangumiApplyInput): Promise<unknown>;
 	/** 批量下载封面：只落文件，引用由随后的 `apply` 一起写入。`seriesId` 是目标目录所属系列（成员季传自己的） */
 	downloadImages(
@@ -663,13 +683,17 @@ export function useBangumiSync(props: BangumiSyncInput) {
 		status.onMatching();
 		watchProgress();
 		try {
+			// 重新匹配（例如只改了补充说明）时带上前端已有的成功搜索页：同关键词同页命中就不再请求 Bangumi
+			const keywords = [props.title ?? '', ...memberKeywords.value, ...customKeywords.value];
 			const result = await props.scope.match({
 				hint: compactHint(matchHint.value),
 				searchPages: searchPages.value,
 				memberKeywords: memberKeywords.value,
 				customKeywords: customKeywords.value,
+				searchCache: searchCacheFor(keywords, searchPages.value),
 			});
 			match.value = result;
+			rememberSearchRequests(result.searchRequests);
 			// 复制一份可编辑的镜像：候选条目要能被用户改写，不能直接改接口返回值
 			seasons.value = result.seasons.map((season) => ({ ...season, subjectIds: [...season.subjectIds] }));
 		} catch {
@@ -704,7 +728,11 @@ export function useBangumiSync(props: BangumiSyncInput) {
 			// 用户只在前一处写过说明（例如「这两部是 OVA，不要取集号」）也能影响对齐。
 			// 服务端预览每季都会交给模型分析文件与官方集的对应关系，说明一并随请求发出。
 			const hint = compactHint(alignHint.value) ?? compactHint(matchHint.value);
-			const result = await props.scope.preview(mapping, hint);
+			// 把此前预览已取回的条目详情与原始剧集带回：重新对齐只重走模型分析，
+			// 只有回到第一步新增的条目不在缓存里，才由服务端请求 Bangumi
+			const subjectCache = subjectCacheFor(mapping.flatMap((item) => item.subjectIds));
+			const result = await props.scope.preview(mapping, hint, subjectCache);
+			rememberSubjectRequests(result.subjectRequests);
 			const next = diffPreview(result, props.scope.snapshot);
 			diff.value = next;
 			preview.value = result;

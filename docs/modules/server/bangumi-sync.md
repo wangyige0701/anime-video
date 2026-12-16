@@ -86,9 +86,10 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 `match` 与 `preview` 仍不额外发请求，但会把本次实际发出的 Bangumi 请求原始响应一并返回，界面据此展示「所有请求的所有数据」：
 
-- `MatchResult.searchRequests: BangumiSearchRequest[]`：每个关键词每一页一条，按关键词顺序与页序排列，字段 `{ keyword, page(1-based), offset, ok, total, error?, data }`。`data` 是该页上游返回的全部行——未去重、未过滤、未按提示词预算截断；失败的页也保留一条并带 `error`。由 `collectSubjectPages()` 在请求成功/失败后回调记录、`searchCandidates()` 透传、`runMatch()` 汇总排序；`candidates` 仍是去重后的完整候选（进提示词前另走 `limitPromptCandidates()` 裁剪）。
-- `PreviewResult.subjectRequests: BangumiSubjectRequest[]`：每个被请求条目一条，按 `allSubjectIds` 顺序，字段 `{ subjectId, ok, error?, detail, episodes }`。`detail` / `episodes` 是接口原始响应，`episodes` 不过滤 `type`；`loadSubjects()` 对成功与失败都记录（失败时保留已取回的 `detail`），`runPreview()` 透传。季级 `pickSeasonPreview()` 也带出同一字段。
+- `MatchResult.searchRequests: BangumiSearchRequest[]`：每个关键词每一页一条，按关键词顺序与页序排列，字段 `{ keyword, page(1-based), offset, ok, total, error?, data, cached? }`。`data` 是该页上游返回的全部行——未去重、未过滤、未按提示词预算截断；失败的页也保留一条并带 `error`；`cached: true` 表示这一页沿用前端回传的缓存、本次没有请求上游。由 `collectSubjectPages()` 在请求成功/失败后回调记录、`searchCandidates()` 透传、`runMatch()` 汇总排序；`candidates` 仍是去重后的完整候选（进提示词前另走 `limitPromptCandidates()` 裁剪）。
+- `PreviewResult.subjectRequests: BangumiSubjectRequest[]`：每个被请求条目一条，按 `allSubjectIds` 顺序，字段 `{ subjectId, ok, error?, detail, episodes, cached? }`。`detail` / `episodes` 是接口原始响应，`episodes` 不过滤 `type`；`loadSubjects()` 对成功与失败都记录（失败时保留已取回的 `detail`），`runPreview()` 透传；`cached: true` 表示该条目沿用前端回传的缓存。季级 `pickSeasonPreview()` 也带出同一字段。
 - 这些字段只读展示，不参与对齐、差异对比与写入，`apply` 不消费。
+- **前端缓存回传只用于本次请求**：`match` 可选 `searchCache: BangumiSearchCachePage[]`、`preview` 可选 `subjectCache: BangumiSubjectCacheEntry[]`（系列级与季级 schema 都接收，字段见 `src/schema/bangumi-sync.ts`）。服务端用 `normalizeSearchCache()` / `normalizeSubjectCache()` 逐项校验：搜索页需关键词非空、`offset` / `total` 为合法非负数、行至少有 `id` 与 `name`；条目需 `detail.id === subjectId`、`detail.type === 2`（动画）、剧集 `id / type / sort` 齐全。非法项直接丢弃并按正常流程请求上游，不拦截整次匹配 / 预览。搜索页命中复用缓存页、条命中复用详情与剧集，分别不调用 `searchSubjects()` / `getSubject()` / `getSubjectEpisodes()`；缺失的页或新增条目照常真实请求。服务端不保存跨请求缓存。
 
 `match` 另接受一个可选的 `searchPages`（每个关键词查几页，见「搜索范围」一节）与 `customKeywords`（用户自输关键词）；`preview` 与 `apply` 不需要它们。
 

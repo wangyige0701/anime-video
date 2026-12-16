@@ -34,7 +34,7 @@ export function createSeriesScope(
 		seriesPath,
 		snapshot,
 		match: (options) => matchBangumi(seriesId, options),
-		preview: (mapping, hint) => previewBangumi(seriesId, mapping, hint),
+		preview: (mapping, hint, subjectCache) => previewBangumi(seriesId, mapping, hint, subjectCache),
 		apply: (input) => applyBangumi(seriesId, input),
 		// 封面落到「这一季所属系列」的 `.img`：合并组里成员季有自己的目录，
 		// 季图集引用相对它自己的系列，统一放主系列会被服务端整次拒绝
@@ -65,10 +65,11 @@ export function createSeasonScope(
 				hint: options.hint,
 				searchPages: options.searchPages,
 				customKeywords: options.customKeywords,
+				searchCache: options.searchCache,
 			}),
-		preview: async (mapping, hint) => {
+		preview: async (mapping, hint, subjectCache) => {
 			const subjectIds = mapping.find((item) => item.seasonId === seasonId)?.subjectIds ?? [];
-			const result = await previewSeasonBangumi(seasonId, subjectIds, hint);
+			const result = await previewSeasonBangumi(seasonId, subjectIds, hint, subjectCache);
 			return toSeriesPreviewResult(result);
 		},
 		downloadImages: (targetSeriesId, subjectIds, sizes) => downloadSeriesImages(targetSeriesId, subjectIds, sizes),

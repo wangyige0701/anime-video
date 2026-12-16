@@ -93,6 +93,8 @@ export interface BangumiSearchRequest {
 	error?: string;
 	/** 原始响应行，未去重、未过滤 */
 	data: BangumiRawSubject[];
+	/** 本次未请求 Bangumi、沿用前端回传的缓存页 */
+	cached?: boolean;
 }
 
 /** 一个条目的详情与剧集请求的原始记录 */
@@ -103,6 +105,23 @@ export interface BangumiSubjectRequest {
 	/** 详情请求失败时为 null */
 	detail: BangumiRawSubject | null;
 	/** 剧集请求失败时为空数组 */
+	episodes: BangumiRawEpisode[];
+	/** 本次未请求 Bangumi、沿用前端缓存的条目数据 */
+	cached?: boolean;
+}
+
+/** `match` 入参回传的搜索页缓存：仅成功页，供服务端跳过重复搜索 */
+export interface BangumiSearchPageCache {
+	keyword: string;
+	offset: number;
+	total: number;
+	data: BangumiRawSubject[];
+}
+
+/** `preview` 入参回传的条目缓存：仅成功请求的详情与全部原始剧集 */
+export interface BangumiSubjectCache {
+	subjectId: number;
+	detail: BangumiRawSubject;
 	episodes: BangumiRawEpisode[];
 }
 

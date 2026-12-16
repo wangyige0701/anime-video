@@ -107,6 +107,15 @@ BangumiSyncScope { kind: 'series' | 'season', key, snapshot, match, preview, app
 - 条目详情与原始剧集：`PreviewResult.subjectRequests` 里每个被请求条目（含未参与当前季对齐或请求失败的条目）的完整原始详情（原名、中文名、类型、平台、首播、本篇/总话数、评分、收藏、`meta_tags`、折叠的全部 `tags`、折叠的各档封面 URL、简介）与 `episodes` 接口返回的全部原始行（不过滤 `type`，标出本篇 / 特别篇 / OP / ED / PV / MAD / 其他，第二行列出 id、`ep`、播出日与时长）；请求失败的条目展示错误原因与已取回的详情；
 - 面板挂在 `SyncDialog` 内部（不是嵌套弹窗），主流程与面板各自独立滚动，不遮挡对话框内容；面板本身是 flex 列，**头部（标题 + `DArrowLeft` 收起按钮，箭头朝左表示收起右侧面板）固定在滚动区外**，只有内容区用 `el-scrollbar` 滚动，不再使用原生 `overflow-y: auto` / `scrollbar-width: thin`；面板宽 360px，展开时对话框加宽到 `min(1260px, 94vw)`；`.sync-dialog` 为 `align-items: stretch`，右侧面板与主流程等高，`border-left` 分割线默认撑满整行。**面板高度取满整列**：`.data-panel` 绝对定位填满 `.sync-inspector`（不参与行高计算），`el-scrollbar` 用 `flex: 1 1 auto; min-height: 0` 吃掉头部之外的全部高度，底边与主流程底边对齐，不写 `max-height` 公式（原 `--panel-scroll-max` 与并排列实高对不上，底部会空一截）；窄窗口堆到主流程下方时面板回到文档流，由 `.sync-inspector` 固定 `height: 38vh` 给出高度。步骤条右侧的「Bangumi 数据」开关展开时带 `is-active`（主色实底 + 粗体）并设置 `aria-expanded`，与收起态描边样式区分。
 
+### 前端请求缓存（重新匹配 / 重新对齐不重复请求 Bangumi）
+
+重新匹配或重新对齐只是把补充说明带过去重走模型分析，Bangumi 原始数据沿用本页面此前已取回的一份。缓存在前端、只在当前 CSR 页面生命周期内常驻（`web/src/utils/bangumiRequestCache.ts`），并随请求体回传给服务端决定是否命中：
+
+- **两类缓存与键**：搜索页按 `keyword|offset` 存成功页，行经 `compactSearchRow()` 只保留 id / 名称 / 日期 / 话数 / 平台，避免回传体积随关键词数量膨胀；条目按 `subjectId` 存成功请求的完整详情与全部原始剧集。失败请求不缓存；条目只有 `ok` 且详情 `id` 与 `subjectId` 一致才记。
+- **常驻与 LRU**：模块级 Map 不落库、不写 localStorage / IndexedDB，刷新页面即清空，关闭对话框或切到其它系列再回来仍保留。上限为搜索页 200、条目 100（`BANGUMI_REQUEST_CACHE_LIMITS`）；每次写入或命中都把该项移到最近使用端，超过上限才淘汰最久未用的一项。命中发生在 `searchCacheFor()` / `subjectCacheFor()` 取缓存回传时；`searchCacheFor(keywords, pages)` 还会按 `pages × 单页条数` 过滤，用户调小页数后不会把用不到的后页带进请求。
+- **回传与命中标记**：`useBangumiSync` 的 `loadMatch()` 把 `searchCacheFor(keywords, searchPages.value)` 放进 `match` 的 `searchCache`，`loadPreview()` 把 `subjectCacheFor(mapping 展开的 subjectIds)` 放进 `preview` 的 `subjectCache`（为空不带字段）；服务端命中即跳过 Bangumi 请求并在响应记录上标 `cached: true`，响应回来后 `rememberSearchRequests()` / `rememberSubjectRequests()` 再写回缓存。只有新增关键词、加大页数或回到第 1 步新增条目时，缺失部分才由服务端真实请求。
+- **手动清除**：请求数据面板只在「本次面板所展示的请求能实际命中至少一项缓存」时才显示缓存栏与「清除缓存」按钮——按当前匹配的关键词与页数（`MatchResult.keywords` / `pages`）或当前预览的条目 id（`PreviewResult.subjectRequests`） 用 `countSearchCacheHits()` / `countSubjectCacheHits()` 只读判断，不提升 LRU；分页请求只要任意一页在缓存里（即使其余页缺失）就显示，其它关键词或别的系列的缓存不算。缓存栏展示本次可命中的搜索页数 / 条目数，点击「清除缓存」调用 `clearBangumiRequestCache()` 清空全部会话缓存并同步 `bangumiRequestCacheStats`（含 `revision`，供面板计算重新求值）；清空后缓存栏隐藏，重新匹配 / 对齐会重新请求。面板里 `cached: true` 的搜索页与条目带虚线「缓存」标记，说明沿用旧数据、本次未请求 Bangumi。
+
 ### 补充说明与重新计算
 
 AI 只读一次输入、没有上下文，结果不对时能改的只有「把说明带过去再算一遍」。两步各有一个 `SyncHint`，值分别存在 `matchHint` / `alignHint`，两者都按范围随检索偏好写入 `bangumi_search`（`alignHint` 是后加的列，旧行缺列按未填写处理），再次打开同一范围的对话框会恢复，不再只留在内存：

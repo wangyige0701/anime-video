@@ -7,6 +7,8 @@ import type {
 	BangumiPreviewResult,
 	BangumiSeasonApplyResult,
 	BangumiSeasonPreviewResult,
+	BangumiSearchPageCache,
+	BangumiSubjectCache,
 } from '@/@types/bangumi-sync';
 import type {
 	BangumiDiscoverSearchInput,
@@ -40,6 +42,8 @@ export interface BangumiMatchOptions {
 	memberKeywords?: string[];
 	/** 用户自己输入的关键词：每个都会独立检索一轮，用于正片与剧场版标题不一致的情况 */
 	customKeywords?: string[];
+	/** 前端缓存的上次搜索页原始数据：同关键词同 offset 命中时服务端不再请求 Bangumi */
+	searchCache?: BangumiSearchPageCache[];
 }
 
 export function matchBangumi(seriesId: string, options: BangumiMatchOptions = {}) {
@@ -49,6 +53,8 @@ export function matchBangumi(seriesId: string, options: BangumiMatchOptions = {}
 		// 只在真的选了成员时才带：默认值由服务端决定，前端不重复表达「空」
 		...(options.memberKeywords?.length ? { memberKeywords: options.memberKeywords } : {}),
 		...(options.customKeywords?.length ? { customKeywords: options.customKeywords } : {}),
+		// 缓存按需回传：重新匹配只带已取回的成功页，缺失部分仍由服务端请求
+		...(options.searchCache?.length ? { searchCache: options.searchCache } : {}),
 	};
 	return API.post<any, BangumiMatchResult>(
 		`${ServerRoot.DATA}/series/${seriesId}/bangumi/match`,
@@ -57,15 +63,22 @@ export function matchBangumi(seriesId: string, options: BangumiMatchOptions = {}
 	);
 }
 
-/** 按确认的季映射拉取详情，生成待确认的变更；`hint` 用于重新对齐文件与官方集 */
+/**
+ * 按确认的季映射拉取详情，生成待确认的变更；`hint` 用于重新对齐文件与官方集。
+ *
+ * `subjectCache` 是前端已取回的条目详情与全部原始剧集：重新对齐 / 重新预览时带回去，
+ * 服务端命中的条目不再请求 Bangumi，只有新增条目缺失时才补请求。
+ */
 export function previewBangumi(
 	seriesId: string,
 	seasons: Array<{ seasonId: string; subjectIds: number[] }>,
 	hint?: string,
+	subjectCache?: BangumiSubjectCache[],
 ) {
 	return API.post<any, BangumiPreviewResult>(`${ServerRoot.DATA}/series/${seriesId}/bangumi/preview`, {
 		seasons,
 		...(hint ? { hint } : {}),
+		...(subjectCache?.length ? { subjectCache } : {}),
 	});
 }
 
@@ -86,12 +99,13 @@ export function applyBangumi(seriesId: string, input: BangumiApplyInput) {
  */
 export function matchSeasonBangumi(
 	seasonId: string,
-	options: Pick<BangumiMatchOptions, 'hint' | 'searchPages' | 'customKeywords'> = {},
+	options: Pick<BangumiMatchOptions, 'hint' | 'searchPages' | 'customKeywords' | 'searchCache'> = {},
 ) {
 	const body = {
 		...(options.hint ? { hint: options.hint } : {}),
 		...(options.searchPages ? { searchPages: options.searchPages } : {}),
 		...(options.customKeywords?.length ? { customKeywords: options.customKeywords } : {}),
+		...(options.searchCache?.length ? { searchCache: options.searchCache } : {}),
 	};
 	return API.post<any, BangumiMatchResult>(
 		`${ServerRoot.DATA}/season/${seasonId}/bangumi/match`,
@@ -100,11 +114,17 @@ export function matchSeasonBangumi(
 	);
 }
 
-/** 只生成这一季的资料与集标题 diff；返回里没有系列段 */
-export function previewSeasonBangumi(seasonId: string, subjectIds: number[], hint?: string) {
+/** 只生成这一季的资料与集标题 diff；返回里没有系列段。`subjectCache` 同系列级预览复用规则 */
+export function previewSeasonBangumi(
+	seasonId: string,
+	subjectIds: number[],
+	hint?: string,
+	subjectCache?: BangumiSubjectCache[],
+) {
 	return API.post<any, BangumiSeasonPreviewResult>(`${ServerRoot.DATA}/season/${seasonId}/bangumi/preview`, {
 		subjectIds,
 		...(hint ? { hint } : {}),
+		...(subjectCache?.length ? { subjectCache } : {}),
 	});
 }
 

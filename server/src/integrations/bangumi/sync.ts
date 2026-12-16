@@ -100,6 +100,8 @@ export interface BangumiSearchRequest {
 	error?: string;
 	/** 原始响应行，顺序与上游一致 */
 	data: BangumiSubjectSummary[];
+	/** 本次未请求上游、沿用前端回传的缓存页 */
+	cached?: boolean;
 }
 
 /** 一个条目的详情与剧集请求的原始记录 */
@@ -111,6 +113,28 @@ export interface BangumiSubjectRequest {
 	/** 原始详情响应；详情请求失败时为 null */
 	detail: BangumiSubjectSummary | null;
 	/** 原始剧集响应（未按 type 筛选）；请求失败时为空数组 */
+	episodes: BangumiEpisode[];
+	/** 本次未请求上游、沿用前端缓存的条目数据 */
+	cached?: boolean;
+}
+
+/**
+ * 前端回传的搜索页缓存。
+ *
+ * 重新匹配 / 重新对齐只需要带补充说明重走模型分析，Bangumi 数据沿用此前已经取回的那一份：
+ * 同一关键词同一偏移命中缓存就不再请求上游，只有新增关键词、增加页数等缺失页才真正发请求。
+ */
+export interface BangumiSearchCachePage {
+	keyword: string;
+	offset: number;
+	total: number;
+	data: BangumiSubjectSummary[];
+}
+
+/** 前端回传的条目缓存：命中后跳过详情与剧集请求 */
+export interface BangumiSubjectCacheEntry {
+	subjectId: number;
+	detail: BangumiSubjectSummary;
 	episodes: BangumiEpisode[];
 }
 
@@ -763,12 +787,158 @@ export function buildOfficial(
 	}));
 }
 
+/**
+ * 搜索页缓存的键：关键词 + offset。
+ *
+ * 页大小是项目固定常量（请求的 `limit` 不变），offset 唯一决定页序；换关键词或改页大小
+ * 都会落到不同键上，不会读到旧尺寸或别的词的页。
+ */
+export function searchPageCacheKey(keyword: string, offset: number) {
+	return `${keyword}|${offset}`;
+}
+
+/**
+ * 归一化前端回传的搜索页缓存。
+ *
+ * 只认形状完整的成功页：关键词非空、offset 为非负整数、total 为非负数、data 里每行
+ * 至少有 id 与 name。非法项丢弃而不是整次报错——那一页会按正常流程重新请求上游，
+ * 不能因为前端缓存脏了一条就拦下整次匹配。
+ */
+export function normalizeSearchCache(value: unknown): Map<string, BangumiSearchCachePage> {
+	const map = new Map<string, BangumiSearchCachePage>();
+	if (!Array.isArray(value)) {
+		return map;
+	}
+	for (const raw of value) {
+		if (!raw || typeof raw !== 'object') {
+			continue;
+		}
+		const item = raw as Partial<BangumiSearchCachePage>;
+		if (typeof item.keyword !== 'string') {
+			continue;
+		}
+		const keyword = item.keyword.trim();
+		if (!keyword) {
+			continue;
+		}
+		const { offset, total } = item;
+		if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) {
+			continue;
+		}
+		if (typeof total !== 'number' || !Number.isFinite(total) || total < 0) {
+			continue;
+		}
+		if (!Array.isArray(item.data)) {
+			continue;
+		}
+		const data: BangumiSubjectSummary[] = [];
+		let valid = true;
+		for (const row of item.data) {
+			if (!row || typeof row !== 'object') {
+				valid = false;
+				break;
+			}
+			const candidate = row as Partial<BangumiSubjectSummary>;
+			if (
+				typeof candidate.id !== 'number' ||
+				!Number.isInteger(candidate.id) ||
+				candidate.id <= 0 ||
+				typeof candidate.name !== 'string'
+			) {
+				valid = false;
+				break;
+			}
+			data.push({
+				...(row as BangumiSubjectSummary),
+				name_cn: typeof candidate.name_cn === 'string' ? candidate.name_cn : '',
+			});
+		}
+		if (!valid) {
+			continue;
+		}
+		map.set(searchPageCacheKey(keyword, offset), { keyword, offset, total, data });
+	}
+	return map;
+}
+
+/**
+ * 归一化前端回传的条目缓存。
+ *
+ * 只复用之前确实成功的条目（非动画、详情不对应、剧集字段残缺的项都忽略并重新请求）；
+ * 非法项不会让整次预览失败。`subjectId` 是键，一条只保留最后出现的版本。
+ */
+export function normalizeSubjectCache(value: unknown): Map<number, BangumiSubjectCacheEntry> {
+	const map = new Map<number, BangumiSubjectCacheEntry>();
+	if (!Array.isArray(value)) {
+		return map;
+	}
+	for (const raw of value) {
+		if (!raw || typeof raw !== 'object') {
+			continue;
+		}
+		const item = raw as { subjectId?: unknown; detail?: unknown; episodes?: unknown };
+		const subjectId = item.subjectId;
+		if (typeof subjectId !== 'number' || !Number.isInteger(subjectId) || subjectId <= 0) {
+			continue;
+		}
+		if (!item.detail || typeof item.detail !== 'object') {
+			continue;
+		}
+		const detailSource = item.detail as Partial<BangumiSubjectSummary>;
+		// 只复用动画条目：非动画在 `loadSubjects()` 里本来就会失败，不该被缓存带过校验
+		if (detailSource.id !== subjectId || typeof detailSource.name !== 'string' || detailSource.type !== 2) {
+			continue;
+		}
+		if (!Array.isArray(item.episodes)) {
+			continue;
+		}
+		const episodes: BangumiEpisode[] = [];
+		let valid = true;
+		for (const rawEpisode of item.episodes) {
+			if (!rawEpisode || typeof rawEpisode !== 'object') {
+				valid = false;
+				break;
+			}
+			const episode = rawEpisode as Partial<BangumiEpisode>;
+			if (
+				typeof episode.id !== 'number' ||
+				typeof episode.type !== 'number' ||
+				typeof episode.sort !== 'number' ||
+				!Number.isFinite(episode.sort)
+			) {
+				valid = false;
+				break;
+			}
+			episodes.push(rawEpisode as BangumiEpisode);
+		}
+		if (!valid) {
+			continue;
+		}
+		const detail: BangumiSubjectSummary = {
+			...(item.detail as BangumiSubjectSummary),
+			name_cn: typeof detailSource.name_cn === 'string' ? detailSource.name_cn : '',
+		};
+		map.set(subjectId, { subjectId, detail, episodes });
+	}
+	return map;
+}
+
 /** 拉取条目详情与剧集；任一条目失败时明确报错，不生成半套映射 */
-export async function loadSubjects(subjectIds: number[], onRequest?: (request: BangumiSubjectRequest) => void) {
+export async function loadSubjects(
+	subjectIds: number[],
+	onRequest?: (request: BangumiSubjectRequest) => void,
+	cached?: Map<number, BangumiSubjectCacheEntry>,
+) {
 	const { concurrency } = await getBangumiConfig();
 	// 条目之间并行：一个系列常映射到多季，每季又是「详情 + 剧集（可能翻页）」两次以上请求，
 	// 串行时总耗时是条目数 × 单次延迟。单个条目内部仍串行——剧集分页依赖 offset，并行无意义。
 	const entries = await mapWithConcurrency(subjectIds, concurrency, async (id) => {
+		// 前端已经持有该条目的详情与全部剧集时直接复用，不重复请求 Bangumi
+		const hit = cached?.get(id);
+		if (hit) {
+			onRequest?.({ subjectId: id, ok: true, detail: hit.detail, episodes: hit.episodes, cached: true });
+			return { id, detail: hit.detail, episodes: hit.episodes };
+		}
 		let detail: BangumiSubjectSummary | null = null;
 		try {
 			detail = await getSubject(id);
@@ -903,28 +1073,43 @@ export async function collectSubjectPages(
 	fetchPage: typeof searchSubjects = searchSubjects,
 	onPage?: (donePages: number, rows: number, done: boolean) => void,
 	onRequest?: (request: BangumiSearchRequest) => void,
+	readCache?: (offset: number) => BangumiSearchCachePage | undefined,
 ) {
 	const rows: Awaited<ReturnType<typeof searchSubjects>>['data'] = [];
 	const pageCount = normalizeBangumiSearchPages(pages);
 	for (let page = 0; page < pageCount; page++) {
 		const offset = page * BANGUMI_SEARCH_PAGE_SIZE;
+		// 前端已取回这一页时直接复用（只在同关键词同 offset 命中）；缺失页才请求上游
+		const cached = readCache?.(offset);
 		let result: Awaited<ReturnType<typeof fetchPage>>;
-		try {
-			result = await fetchPage(keyword, offset);
-		} catch (error) {
-			onRequest?.({
-				keyword,
-				page: page + 1,
-				offset,
-				ok: false,
-				total: 0,
-				error: describeFailure(error),
-				data: [],
-			});
-			throw error;
+		if (cached) {
+			result = cached;
+		} else {
+			try {
+				result = await fetchPage(keyword, offset);
+			} catch (error) {
+				onRequest?.({
+					keyword,
+					page: page + 1,
+					offset,
+					ok: false,
+					total: 0,
+					error: describeFailure(error),
+					data: [],
+				});
+				throw error;
+			}
 		}
 		const { data, total } = result;
-		onRequest?.({ keyword, page: page + 1, offset, ok: true, total, data: [...data] });
+		onRequest?.({
+			keyword,
+			page: page + 1,
+			offset,
+			ok: true,
+			total,
+			data: [...data],
+			...(cached ? { cached: true } : {}),
+		});
 		rows.push(...data);
 		// total 已知以它为准；上游不报总数时，不足一页即末页
 		if (!data.length || (total > 0 ? rows.length >= total : data.length < BANGUMI_SEARCH_PAGE_SIZE)) {
@@ -957,6 +1142,7 @@ export async function searchCandidates(
 	onPage?: (keyword: string, donePages: number, rows: number, done: boolean) => void,
 	onFailure?: (keyword: string, error: unknown) => void,
 	onRequest?: (request: BangumiSearchRequest) => void,
+	readCache?: (keyword: string, offset: number) => BangumiSearchCachePage | undefined,
 ) {
 	const { concurrency } = await getBangumiConfig();
 	// 结果按关键词顺序拼接：`normalizeCandidates()` 依赖「先搜到的排在前面」
@@ -968,6 +1154,7 @@ export async function searchCandidates(
 				fetchPage,
 				(donePages, rows, done) => onPage?.(keyword, donePages, rows, done),
 				onRequest,
+				readCache ? (offset) => readCache(keyword, offset) : void 0,
 			);
 		} catch (error) {
 			onFailure?.(keyword, error);
@@ -1008,6 +1195,8 @@ export interface MatchOptions {
 	memberKeywords?: string[];
 	/** 用户自己输入的关键词：每个都会独立检索一轮，用于正片与剧场版标题不一致的情况 */
 	customKeywords?: string[];
+	/** 前端回传的搜索页缓存：命中的关键词页不再请求 Bangumi */
+	searchCache?: BangumiSearchCachePage[];
 	/** 检索进度回调，由控制器接到进度表与广播上 */
 	onProgress?: (event: SearchProgressEvent) => void;
 }
@@ -1033,6 +1222,7 @@ export async function runMatch(
 	onProgress?.({ type: 'begin', pages, keywords });
 	const failures: Array<{ keyword: string; message: string }> = [];
 	const searchRequests: BangumiSearchRequest[] = [];
+	const searchCache = normalizeSearchCache(options.searchCache);
 	const candidates = await searchCandidates(
 		keywords,
 		pages,
@@ -1040,6 +1230,7 @@ export async function runMatch(
 		(keyword, donePages, rows, done) => onProgress?.({ type: 'page', keyword, donePages, rows, done }),
 		(keyword, error) => failures.push({ keyword, message: describeFailure(error) }),
 		(request) => searchRequests.push(request),
+		searchCache.size ? (keyword, offset) => searchCache.get(searchPageCacheKey(keyword, offset)) : void 0,
 	);
 	// 关键词并行检索，回调顺序不稳定：按关键词顺序与页序整理后再返回
 	const keywordOrder = new Map(keywords.map((keyword, index) => [keyword, index]));
@@ -1163,6 +1354,7 @@ export async function runPreview(
 	mapping: SeasonMappingInput[],
 	seasons: LocalSeasonInput[],
 	rawHint?: string | null,
+	subjectCache?: unknown,
 ): Promise<PreviewResult> {
 	const hint = normalizeHint(rawHint);
 	const seasonById = new Map(seasons.map((season) => [season.seasonId, season]));
@@ -1180,7 +1372,13 @@ export async function runPreview(
 
 	const allSubjectIds = [...new Set(matchedSeasons.flatMap((item) => item.subjectIds))];
 	const subjectRequests: BangumiSubjectRequest[] = [];
-	const { details, episodes } = await loadSubjects(allSubjectIds, (request) => subjectRequests.push(request));
+	// 前端已有该条目的详情与全部剧集时直接复用；只有回到第一步新增的条目才真正请求 Bangumi
+	const cachedSubjects = normalizeSubjectCache(subjectCache);
+	const { details, episodes } = await loadSubjects(
+		allSubjectIds,
+		(request) => subjectRequests.push(request),
+		cachedSubjects,
+	);
 	const subjectOrder = new Map(allSubjectIds.map((id, index) => [id, index]));
 	subjectRequests.sort(
 		(left, right) =>

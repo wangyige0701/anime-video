@@ -312,14 +312,63 @@ describe('单季预览', () => {
 			void 0,
 			new Map([['00.mp4', 0]]),
 		);
-		const prologue = preview.episodes.at(-1)!;
+		const prologue = preview.episodes.find((item) => item.fileName === '00.mp4')!;
 		expect([
 			prologue.fileName,
 			prologue.kind,
 			prologue.officialSort,
 			prologue.episodeNumberEnd,
 			prologue.position,
-		]).toEqual(['00.mp4', 'special', 0, null, 3]);
+		]).toEqual(['00.mp4', 'special', 0, null, 1]);
+		expect(preview.episodes.map((item) => item.fileName)).toEqual(['00.mp4', '01.mp4', '02.mp4']);
+	});
+
+	it('有集数的排前面并按集数升序，无集数的特别篇 / OVA / 未匹配依次排后', () => {
+		const grouped = collectOfficialEpisodes([
+			{
+				subjectId: 111,
+				partIndex: 0,
+				platform: 'TV',
+				episodes: [
+					episode({ id: 1, sort: 1, name_cn: '第1话' }),
+					episode({ id: 2, sort: 2, name_cn: '第2话' }),
+					episode({ id: 3, type: 1, sort: 0, name_cn: '序章' }),
+				],
+			},
+			{
+				subjectId: 222,
+				partIndex: 1,
+				platform: 'OVA',
+				episodes: [episode({ id: 4, subject_id: 222, sort: 1, name_cn: 'OVA 上' })],
+			},
+		]);
+		const input = localSeason(['第2话.mp4', '序章.mp4', 'OVA.mp4', '01.mp4', 'EXTRA.mp4']);
+		const aiMap = new Map([
+			['第2话.mp4', grouped[1]!],
+			['序章.mp4', grouped[2]!],
+			['OVA.mp4', grouped[3]!],
+			['01.mp4', grouped[0]!],
+			['EXTRA.mp4', null],
+		]);
+		// 序章官方 sort=0 但未指定集数（非正片不写集号）：没有集数，排在正片之后
+		const preview = buildSeasonPreview(input, grouped, aiMap);
+		expect(preview.episodes.map((item) => [item.fileName, item.kind, item.officialSort])).toEqual([
+			['01.mp4', 'main', 1],
+			['第2话.mp4', 'main', 2],
+			['序章.mp4', 'special', null],
+			['OVA.mp4', 'ova', null],
+			['EXTRA.mp4', 'unmatched', null],
+		]);
+		// 指定集数 0 后成为有效集数，排到正片第 1 话之前
+		const numbered = buildSeasonPreview(input, grouped, aiMap, void 0, void 0, void 0, new Map([['序章.mp4', 0]]));
+		expect(numbered.episodes.map((item) => item.fileName)).toEqual([
+			'序章.mp4',
+			'01.mp4',
+			'第2话.mp4',
+			'OVA.mp4',
+			'EXTRA.mp4',
+		]);
+		expect(numbered.episodes.map((item) => item.position)).toEqual([1, 2, 3, 4, 5]);
 	});
 
 	it('AI 映射的官方集号覆盖文件名解析结果，不按文件集号自行配对', () => {

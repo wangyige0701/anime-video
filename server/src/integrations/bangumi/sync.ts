@@ -626,30 +626,34 @@ export function buildSeasonPreview(
 				merged && isMain && isUndefined(numberOverride) ? mergedNumberEnd(covered, episode.sort) : null,
 		};
 	});
-	// 官方统一顺序按文件名反查：未匹配的文件不在表里，排在最后
+	// 官方统一顺序按文件名反查：未匹配的文件不在表里
 	const orderByFile = new Map<string, number>();
 	for (const [fileName, episode] of assignments) {
 		orderByFile.set(fileName, episode.order);
 	}
 	/*
-	 * 有集号的靠前、没有任何匹配的靠后。
+	 * 先按「有效集数」分组：有集数的在前并按集数升序，没有集数的排后依次排列。
 	 *
-	 * 对上官方集的按官方统一顺序（`order`，正片条目在前、特别篇与 OVA/剧场版等独立条目
-	 * 在后）排列，不再只按 `sort`：特别篇与 OVA 各有自己的编号体系，按 `sort` 会插进
-	 * 正片中间。模型把正片集改标成特别篇 / OVA 时也按有效类型归到非正片区，顺序仍取自
-	 * 官方 `order`。对不上的（NCOP、花絮、文件名带噪点的额外视频）排在最后，保持文件名顺序。
+	 * 有效集数是本季实际会写出的集号（`officialSort`：正片官方 `sort`，或补充说明经
+	 * `numbers` 指定的数字）。序章等被指定为第 0 集的特别篇因此排到正片之前；没有集数
+	 * 的特别篇 / OVA / 剧场版等按官方统一顺序（`order`：正片特别篇 → 独立条目）依次排，
+	 * 未匹配的文件（NCOP、花絮、文件名带噪点的额外视频）没有 `order`，排在最后并保持
+	 * 文件名顺序。同集数时按官方 `order` 保序，避免 split cour 或重复指定时顺序不稳定。
 	 *
 	 * 这里不按 `insertEpisodeNumbers()` 算位置：那套规则会把「本地原有的集号」
 	 * 一起排进来，对不上的文件如果之前被写过数字，就会插在正片中间。
 	 */
+	const orderOf = (fileName: string) => orderByFile.get(fileName) ?? Number.MAX_SAFE_INTEGER;
 	episodes.sort((a, b) => {
-		const left = orderByFile.get(a.fileName);
-		const right = orderByFile.get(b.fileName);
-		if (left === void 0 || right === void 0) {
-			return Number(left === void 0) - Number(right === void 0);
+		const aMissing = a.officialSort === null;
+		const bMissing = b.officialSort === null;
+		if (aMissing !== bMissing) {
+			return Number(aMissing) - Number(bMissing);
 		}
-		const kindDiff = Number(a.kind !== 'main') - Number(b.kind !== 'main');
-		return kindDiff || left - right;
+		if (!aMissing && !bMissing) {
+			return a.officialSort! - b.officialSort! || orderOf(a.fileName) - orderOf(b.fileName);
+		}
+		return orderOf(a.fileName) - orderOf(b.fileName);
 	});
 	episodes.forEach((episode, index) => {
 		episode.position = index + 1;

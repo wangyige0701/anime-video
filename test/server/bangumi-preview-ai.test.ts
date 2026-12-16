@@ -128,7 +128,8 @@ describe('runPreview 的模型对齐', () => {
 
 		expect(prologue.kind).toBe('special');
 		expect(prologue.officialSort).toBe(0);
-		expect(season.episodes.map((item) => item.fileName)).toEqual(['01.mp4', '02.mp4', '00.mp4']);
+		// 有集数（这里显式指定 0）的排在最前，优先于正片
+		expect(season.episodes.map((item) => item.fileName)).toEqual(['00.mp4', '01.mp4', '02.mp4']);
 	});
 
 	it('模型调用失败时退回规则对齐，并把失败原因写到季级告警', async () => {

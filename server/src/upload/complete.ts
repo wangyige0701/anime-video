@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Status } from '~shared/http-status';
 import { Episode } from '~server/data/episode';
-import { Season } from '~server/data/season';
 import { Series } from '~server/data/series';
 import { ApiError } from '~server/src/error';
 import { assertUserWritablePath, assertWritableDirectory } from '~server/src/library/paths';
@@ -143,8 +142,10 @@ export async function finalizeVideoUpload(session: UploadSession): Promise<Final
 	await Series.updateSeries(session.seriesId);
 
 	const series = await Series.getSeriesById(session.seriesId);
-	for (const season of await Season.getAllSeasons(series)) {
-		for (const episode of await Episode.getAllEpisodes(season)) {
+	// updateSeries 已重扫该系列并等待每个季的集扫描完成：直接读同一轮结果，
+	// 不再调用 `Season.getAllSeasons()` / `Episode.getAllEpisodes()` 重复扫描。
+	for (const season of await series.seasons) {
+		for (const episode of await season.episodes) {
 			if (path.resolve(episode.getDirectory()) === path.resolve(target)) {
 				// 本地上传的片源标识固定为 `upload`：与网络片源一样留着追溯，也让「换源会不会重复」
 				// 这类判断有据可依。扫描给的默认值只是空串（来源未知）。

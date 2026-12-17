@@ -83,8 +83,9 @@ export class Data<T extends object> {
 			},
 			set: (target, prop, value, receiver) => {
 				const oldValue = Reflect.get(target, prop, receiver);
-				// 值没有实际变化时不增加版本号，也不会触发无意义的磁盘写入。
-				if (isEqual(oldValue, value)) {
+				// 值没有实际变化时不增加版本号，也不会触发无意义的磁盘写入；
+				// 同引用直接跳过深比较（原地改写后把同一个数组/对象再写回很常见）。
+				if (oldValue === value || isEqual(oldValue, value)) {
 					return true;
 				}
 				const result = Reflect.set(target, prop, value, receiver);

@@ -6,7 +6,6 @@ import type { EpisodeKind } from '~shared/episode-kind';
 import { normalizeEpisodeKind } from '~shared/episode-kind';
 import { parseEpisodeNumber } from '~shared/episode-number';
 import type { Season } from './season';
-import { isDirectory, isFileExist } from '~server/src/utils/fs';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
 
 const SERVER = __APP_CONFIG__.server;
@@ -43,6 +42,8 @@ async function withEpisodeScanSlot<T>(task: () => Promise<T>): Promise<T> {
 
 export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromise<IEpisode> {
 	protected static cache: Map<string, Episode> = new Map();
+	// 按季记录登记过的集 id：扫描回收只遍历本季的 key，不再每季都扫一遍全局 Episode.cache。
+	private static readonly cacheIdsBySeason: WeakMap<Season, Set<string>> = new WeakMap();
 
 	/** 对外 DTO 字段，顺序与 `getValue()` 的键顺序一致 */
 	private static readonly VALUE_FIELDS = [
@@ -138,9 +139,13 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		}
 		await season.getSeries().waitDataSave();
 		// 删除文件后同步回收对应的内存实例，避免旧 ID 命中已失效缓存。
-		for (const [id, cached] of this.cache) {
-			if (cached.getSeason() === season && !ids.has(id)) {
-				await this.deleteCache(id);
+		// 只遍历本季登记过的 id，不再为每一季都扫一遍全局 Episode.cache。
+		const cachedIds = Episode.cacheIdsBySeason.get(season);
+		if (cachedIds) {
+			for (const id of [...cachedIds]) {
+				if (!ids.has(id)) {
+					await this.deleteCache(id);
+				}
 			}
 		}
 
@@ -173,6 +178,12 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		super();
 
 		Episode.cache.set(id, this);
+		let cachedIds = Episode.cacheIdsBySeason.get(season);
+		if (!cachedIds) {
+			cachedIds = new Set();
+			Episode.cacheIdsBySeason.set(season, cachedIds);
+		}
+		cachedIds.add(id);
 
 		this.episodeName = episodeName;
 		this.directory = directory;
@@ -313,13 +324,18 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 	// endregion
 
 	private async initialize(resolve: PromiseResolve<IEpisode>, reject: PromiseReject) {
-		if (!(await isFileExist(this.directory))) {
+		// 一次 stat 同时判断存在与类型，授权复核并行执行，避免三次串行文件系统调用
+		const [stats, fileAllowed] = await Promise.all([
+			fs.stat(this.directory).catch(() => null),
+			Episode.isAllowedDirectory(this.directory),
+		]);
+		if (!stats) {
 			return reject(new Error(`集文件 ${this.directory} 不存在`));
 		}
-		if (await isDirectory(this.directory)) {
+		if (stats.isDirectory()) {
 			return reject(new Error(`集文件 ${this.directory} 不是一个文件`));
 		}
-		if (!(await Episode.isAllowedDirectory(this.directory))) {
+		if (!fileAllowed) {
 			return reject(new Error(`集文件 ${this.directory} 不被允许访问`));
 		}
 

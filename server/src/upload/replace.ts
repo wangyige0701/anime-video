@@ -352,9 +352,14 @@ function formatStamp(date: Date) {
 	);
 }
 
-/** 在季里按绝对路径找集；扫描刚写完，逐集比对是最稳的定位方式（id 已经变了） */
+/**
+ * 在季里按绝对路径找集。
+ *
+ * 调用方刚执行过 `Series.updateSeries()`：季重扫已重建 `episodePromise` 并扫描完本季，
+ * 直接读当前季的 `episodes` 即可，不再触发一次 `Episode.getAllEpisodes()` 重复枚举。
+ */
 export async function findEpisodeByPath(season: Season, target: string) {
-	for (const episode of await Episode.getAllEpisodes(season)) {
+	for (const episode of await season.episodes) {
 		if (path.resolve(episode.getDirectory()) === path.resolve(target)) {
 			return episode;
 		}

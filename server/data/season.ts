@@ -9,7 +9,7 @@ import { normalizeHostSeasonId, normalizeSubjectIds } from '~shared/season-entry
 import type { SeriesImagesStoreStruct } from '~types/videos';
 import type { Series } from './series';
 import { notifyMainSeasonHolders } from './main-season-hold';
-import { isDirectory, isFileExist } from '~server/src/utils/fs';
+import { isDirectory } from '~server/src/utils/fs';
 import { Episode } from './episode';
 import { insertEpisodeNumbers } from './episode-number-order';
 import { Entity, type FieldReaders, type ServerToPromise } from './entity';
@@ -40,6 +40,8 @@ export interface SeasonSlotInput {
 
 export class Season extends Entity<SeasonStore, SeasonValue> implements ServerToPromise<SeasonValue> {
 	protected static cache: Map<string, Season> = new Map();
+	// 按系列记录登记过的季 id：扫描回收只遍历本系列的 key，不再每个系列都扫一遍全局 Season.cache。
+	private static readonly cacheIdsBySeries: WeakMap<Series, Set<string>> = new WeakMap();
 
 	/** 对外 DTO 字段，顺序与 `getValue()` 的键顺序一致（`episodes` 由 `getValue()` 追加在末尾） */
 	private static readonly VALUE_FIELDS = [
@@ -137,10 +139,14 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 			}
 		}
 		await series.waitDataSave();
-		// 刷新后回收已删除目录的季及其剧集缓存。
-		for (const [id, cached] of this.cache) {
-			if (cached.getSeries() === series && !ids.has(id)) {
-				await this.deleteCache(id);
+		// 刷新后回收已删除目录的季及其剧集缓存：只遍历本系列登记过的 id，
+		// 不再为每个系列都扫一遍全局 Season.cache。
+		const cachedIds = Season.cacheIdsBySeries.get(series);
+		if (cachedIds) {
+			for (const id of [...cachedIds]) {
+				if (!ids.has(id)) {
+					await this.deleteCache(id);
+				}
 			}
 		}
 
@@ -188,6 +194,12 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		super();
 
 		Season.cache.set(id, this);
+		let cachedIds = Season.cacheIdsBySeries.get(series);
+		if (!cachedIds) {
+			cachedIds = new Set();
+			Season.cacheIdsBySeries.set(series, cachedIds);
+		}
+		cachedIds.add(id);
 
 		this.seasonName = seasonName;
 		this.directory = directory;
@@ -750,13 +762,18 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	// endregion
 
 	private async initialize(resolve: PromiseResolve<SeasonStore>, reject: PromiseReject) {
-		if (!(await isFileExist(this.directory))) {
+		// 一次 stat 同时判断存在与类型，授权复核并行执行，避免三次串行文件系统调用
+		const [stats, directoryAllowed] = await Promise.all([
+			fs.stat(this.directory).catch(() => null),
+			Season.isAllowedDirectory(this.directory),
+		]);
+		if (!stats) {
 			return reject(new Error(`季目录 ${this.directory} 不存在`));
 		}
-		if (!(await isDirectory(this.directory))) {
+		if (!stats.isDirectory()) {
 			return reject(new Error(`季目录 ${this.directory} 不是一个文件夹`));
 		}
-		if (!(await Season.isAllowedDirectory(this.directory))) {
+		if (!directoryAllowed) {
 			return reject(new Error(`季目录 ${this.directory} 不被允许访问`));
 		}
 

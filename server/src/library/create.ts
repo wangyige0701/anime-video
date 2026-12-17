@@ -476,9 +476,10 @@ export async function createSeason(
 
 		await Series.updateSeries(seriesId);
 		const seasonName = path.basename(seasonTarget);
-		const target = (await Season.getAllSeasons(await Series.getSeriesById(seriesId))).find(
-			(item) => item.getSeasonName() === seasonName,
-		);
+		const owner = await Series.getSeriesById(seriesId);
+		// updateSeries 已重扫本系列的季并等待集扫描完成，直接读同一轮结果；
+		// 再调用 `Season.getAllSeasons()` 会重建所有季的集关系并重复扫描。
+		const target = (await owner.seasons).find((item) => item.getSeasonName() === seasonName);
 		if (!target) {
 			throw new ApiError(Status.InternalServerError, '新建目录后未能扫描到季', '新建目录后未能扫描到季');
 		}
@@ -487,10 +488,9 @@ export async function createSeason(
 		// 没有绑定条目时不存在「独立展示」这回事：默认并入（不独立）而不是留一个空壳卡片
 		const entry = input.entry ?? { asEntry: input.subjectIds.length > 0, hostSeasonId: '' };
 		await target.updateEntry(entry.asEntry, entry.hostSeasonId ?? '');
-		await applyImages(await Series.getSeriesById(seriesId), target, input, warnings, reusedRefs);
+		await applyImages(owner, target, input, warnings, reusedRefs);
 		// 与同步流程同一规则：系列还没有主季时，第一个绑上条目的季自动成为主季。
 		// 系列资料是主季的投影，没有这条就会「新建季成功了但详情页没变化」。
-		const owner = await Series.getSeriesById(seriesId);
 		if (input.subjectIds.length && !(await owner.mainSeasonId)) {
 			await owner.setMainSeason(await target.id);
 		}

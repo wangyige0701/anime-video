@@ -37,7 +37,7 @@ id 派生与合并关系规范化。接口放在 `LibraryController`（`/data` �
 4. `resolveCreateTarget(root, directoryName)` 建系列目录；`resolveCreateTarget(系列目录, 季名)` 建季目录；
    再 `mkdir` 系列下的 `.img`（同一事务里，只建目录不建文件）。
 5. 图集：下载的条目封面按 `imageSizes` 顺序在前（首图即季封面），`imageRefs` 按数组顺序追加、去重；下载失败只 warning，复用图片照常写入。
-6. `Series.getAllSeries(true)` / `Series.updateSeries()` 重扫，按「目录名 + 父目录」取实体。
+6. `Series.getAllSeries(true)` / `Series.updateSeries()` 重扫，按「目录名 + 父目录」取实体。新建季在 `updateSeries()` 后直接读 `series.seasons` 取目标季，不再重复 `Season.getAllSeasons()`。
    **名称一律用 `path.basename(建出来的路径)`**：`resolveCreateTarget()` 内部做了 NFKC 与首尾空格处理，
    拿原始输入比对会找不到实体。
 7. 写季资料（`updateProfile`：`title/description/date/types/status/subjectIds`）→ 归属（`updateEntry`）

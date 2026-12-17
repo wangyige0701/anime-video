@@ -82,7 +82,7 @@
 4. **同名冲突**：目标已存在返回 **409**，不自动加 `-1`（静默改名会让人找不到刚传的东西）。**保留 `.part`**，用户删掉同名文件后可原样重试。
 5. **路径复核**：`path.dirname(目标)` 必须仍是目标目录，且目录再过一次 `assertWritableDirectory()`。
 6. **rename**：`.part` → 季目录下的正式文件名。
-7. **装配**：`Series.updateSeries(seriesId)` 只刷新这个系列；随后按绝对路径从扫描结果里取回该集并返回 `episodeId`。新集的 `sourceId` 写 `upload`——本地文件也有来源可追溯，空串留给「来源未知」的历史数据。
+7. **装配**：`Series.updateSeries(seriesId)` 只刷新这个系列；随后按绝对路径从**同一轮扫描结果**（`series.seasons` → `season.episodes`）取回该集并返回 `episodeId`，不再调用 `Season.getAllSeasons()` / `Episode.getAllEpisodes()` 重复扫描。新集的 `sourceId` 写 `upload`——本地文件也有来源可追溯，空串留给「来源未知」的历史数据。
 
 改名之后若扫描没登记成集（理论不会发生，除非库配置被改），返回 500 并提示刷新——**不回滚删文件**：删掉一个已经完整传完的视频，比让用户点一次刷新糟得多。
 
@@ -136,7 +136,7 @@
 3. **目标名**：季内已有文件（含旧文件）重名时加 `-2`/`-3` 后缀。**绝不覆盖别的集，也绝不覆盖旧文件**。
 4. **rename**：`.replace-<集 id>.part` → 新文件名。
 5. **旧文件入库根 `.trash/episodes/<yyyyMMddHHmmss>-<原文件名>`**：不自动清理；移动失败**不阻断换源**，只记 `upload.replace.partial` 并让旧文件留在原位。符号链接不动：移走链接不会带走目标文件。目录与 `.data` / `.img` 一样带 Windows 隐藏属性（`ensureTrashDir()`，老库在第一次读列表时补），清理走 `GET/DELETE /data/library/trash`（见下）。
-6. **扫描装配**：`Series.updateSeries()` 删掉旧行（文件已不在）、插入新行。
+6. **扫描装配**：`Series.updateSeries()` 删掉旧行（文件已不在）、插入新行；随后 `findEpisodeByPath()` 直接读本轮 `season.episodes` 定位新集，不重复枚举季目录。
 7. **搬旧行资料**：`title` / `kind` / `sourceId` 写到新行；`sort` 用 `updateEpisodeSort()` 搬回旧位置——扫描默认把新集排在末尾，不搬就成了「多了一集」。
 8. **写 id 映射**：`appendIdMap()` 向 `<库根>/.data/idmap.json` 追加 `old→new` 并更新 `generatedAt`（**严格递增**，同一毫秒内连续换源也要保证前端能判定为更新）。
 9. **清 HLS 实例缓存**：旧路径与新路径都 `HlsManage.drop()`，否则播放器继续放旧分片（原生模块缺失时只记日志）。

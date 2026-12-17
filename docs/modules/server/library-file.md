@@ -41,7 +41,7 @@
 
 根目录不存在时 `load` 抛 `missing`；`loadAll` 会跳过（配置里的已删除根目录不算错误，与扫描一致）。
 
-`loadAll` 先对每个根做一次 `inspectLibrary()` 收集库前缀并判断 `missing`，再把这份结果传给 `LibraryRoot.load(root, knownPrefixes, inspection)` 复用；两轮之间不写盘，省去对大库文件的重复读取与逐条 id 校验。
+`loadAll` 先对每个根做一次 `inspectLibrary()` 收集库前缀并判断 `missing`，再把这份结果传给 `LibraryRoot.load(root, knownPrefixes, inspection)` 复用；两轮之间不写盘，省去对大库文件的重复读取与逐条 id 校验。`inspectLibrary()` 的 v2 结果带 `hasVersion`：`load()` 只在缺 `version` 的罕见旧文件上重读并补写，正常库不再在装载前为查 `version` 二次读盘（装载本身仍由 `Data.read()` 读一次）。
 
 **加载只在两个时机发生**：服务启动与 `dir add|set|del`。扫描路径**不补 `loadAll`**，但也不能对未加载的根抛错：配置里可能存在「目录还在、库没加载」的根（盘符离线、旧格式库登记后等待迁移），`GET /data/series` 直接 500 会让整个片库不可用。扫描用 `LibraryRoot.isLoaded()` 跳过这类根，并把它们记入 `unavailableRoots`。
 

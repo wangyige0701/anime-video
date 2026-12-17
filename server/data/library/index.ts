@@ -75,6 +75,8 @@ export interface LibraryInspection {
 	/** 库文件位置：`.data/library.json`、根旧格式文件、两代并存或都没有 */
 	fileLocation: 'data' | 'legacy' | 'both' | 'none';
 	version?: number;
+	/** 原始库文件里是否已有 `version` 字段（缺失的旧开发版文件由 `load()` 补写一次） */
+	hasVersion?: boolean;
 	idPrefix?: string;
 	seriesCount?: number;
 	legacySeriesCount?: number;
@@ -144,6 +146,7 @@ export async function inspectLibrary(root: string): Promise<LibraryInspection> {
 				filePath,
 				fileLocation,
 				version: (raw as { version?: number })?.version ?? LIBRARY_VERSION,
+				hasVersion: !isUndefined((raw as { version?: unknown })?.version),
 				idPrefix: file.idPrefix,
 				seriesCount: file.series.length,
 			};
@@ -335,9 +338,10 @@ export class LibraryRoot {
 		let idPrefix: string;
 		if (inspection.state === 'v2') {
 			idPrefix = inspection.idPrefix!;
-			// 「有合法前缀、缺 version」等价 v2，启动时补写一次，之后文件里始终有世代号。
-			const raw = await tryReadJson(filePath).catch(() => null);
-			if (!(raw as { version?: unknown } | null)?.version) {
+			// 「有合法前缀、缺 version」等价 v2，启动时补写一次。诊断结果已解析过原始文件，
+			// 正常带 version 的库不再为判断它重读一遍整库。
+			if (inspection.hasVersion === false) {
+				const raw = await tryReadJson(filePath);
 				await writeLibraryFile(filePath, decodeLibrary(raw));
 			}
 		} else {

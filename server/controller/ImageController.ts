@@ -18,20 +18,25 @@ const SERVER = __APP_CONFIG__.server;
 @ResponseHeader('X-Content-Type-Options', 'nosniff')
 export class ImageController {
 	@HttpMethod.Get('/:path')
-	public async getImage(@Context() ctx: Koa.Context, @Inject('path', checkDirectory) imagePath: string) {
-		const extension = path.extname(imagePath).toLowerCase();
-		const stats = await fs.stat(imagePath);
+	public async getImage(@Context() ctx: Koa.Context, @Inject('path', checkDirectory) imageFile: ImageFile) {
+		const extension = path.extname(imageFile.path).toLowerCase();
 
 		// 由 Koa 的 mime 映射生成标准 MIME，例如 .jpg 会得到 image/jpeg。
 		ctx.type = extension;
-		ctx.set('Content-Length', stats.size.toString());
+		ctx.set('Content-Length', imageFile.size.toString());
 
 		// 文件内容不再整体驻留内存，大图和并发请求会按流的背压逐段发送。
-		return createReadStream(imagePath);
+		return createReadStream(imageFile.path);
 	}
 }
 
-async function checkDirectory(pathName: string): Promise<string> {
+/** `checkDirectory` 一次调用返回的文件信息，避免 `getImage()` 再对同一路径 `stat` */
+interface ImageFile {
+	path: string;
+	size: number;
+}
+
+async function checkDirectory(pathName: string): Promise<ImageFile> {
 	let decodedPath: string;
 	try {
 		decodedPath = decodeURIComponent(pathName);
@@ -50,11 +55,12 @@ async function checkDirectory(pathName: string): Promise<string> {
 		throw new ImageNotFoundError('文件扩展名无效', imagePath);
 	}
 	try {
-		if (!(await fs.stat(imagePath)).isFile()) {
+		const stats = await fs.stat(imagePath);
+		if (!stats.isFile()) {
 			throw new ImageNotFoundError('文件不存在', imagePath);
 		}
+		return { path: imagePath, size: stats.size };
 	} catch (error) {
 		throw new ImageNotFoundError('文件不存在', imagePath);
 	}
-	return imagePath;
 }

@@ -244,8 +244,10 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			}
 			await series.refreshConfig();
 			libraries.add(series.getLibrary());
-			for (const season of await Season.getAllSeasons(series)) {
-				await Episode.getAllEpisodes(season);
+			for (const season of await series.refreshSeasons()) {
+				// 季重扫已为缓存季重启集扫描、新季构造时也已启动，等同一轮结果即可；
+				// 再显式调用 `Episode.getAllEpisodes()` 会对同一季并发重复扫描。
+				await season.episodes;
 			}
 		}
 		await Promise.all([...libraries].map((library) => library.save()));
@@ -320,8 +322,7 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		for (const series of allSeries) {
 			const seasons = await Season.getAllSeasons(series);
 			for (const season of seasons) {
-				const episodes = await Episode.getAllEpisodes(season);
-				for (const episode of episodes) {
+				for (const episode of await season.episodes) {
 					if ((await episode.id) === episodeId) {
 						return episode;
 					}
@@ -1423,16 +1424,15 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 * 系列数据初始化，包括检测目录，读取配置文件，解析目录信息
 	 */
 	private async initialize(resolve: PromiseResolve<SeriesStore>, reject: PromiseReject) {
-		// 三个校验都是独立的文件系统调用，并行执行可少掉两次串行等待
-		const [directoryExists, directoryIsDirectory, directoryAllowed] = await Promise.all([
-			isFileExist(this.directory),
-			isDirectory(this.directory),
+		// 一次 stat 同时判断存在与类型，授权复核并行执行，避免三次串行文件系统调用
+		const [stats, directoryAllowed] = await Promise.all([
+			fs.stat(this.directory).catch(() => null),
 			Series.isAllowedDirectory(this.directory),
 		]);
-		if (!directoryExists) {
+		if (!stats) {
 			return reject(new Error(`系列目录 ${this.directory} 不存在`));
 		}
-		if (!directoryIsDirectory) {
+		if (!stats.isDirectory()) {
 			return reject(new Error(`系列目录 ${this.directory} 不是一个文件夹`));
 		}
 		if (!directoryAllowed) {
@@ -1449,10 +1449,29 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 			});
 	}
 
+	/**
+	 * 重新读取库配置并刷新系列字段。
+	 *
+	 * 只失效字段与主季资料源，不调用 `invalidate()`：后者会立即另起一轮后台
+	 * `Season.getAllSeasons()`，与调用方随后的 `refreshSeasons()` 并发重复扫描全部季和集。
+	 */
 	private async refreshConfig() {
 		const configs = await this.library.read();
 		await this.resolveSeriesConfig(configs);
-		this.invalidate();
+		this.mainSourcePromise = void 0;
+		super.invalidate();
+	}
+
+	/**
+	 * 显式重扫季目录并把结果作为新的 `seasons` 缓存。
+	 *
+	 * 重扫过程已为缓存季重建 `episodePromise`、新季构造时也会启动集扫描，
+	 * 调用方读取 `season.episodes` 即可等待同一轮扫描，不要再用显式 `getAllEpisodes()` 重扫。
+	 */
+	private refreshSeasons() {
+		const seasons = Season.getAllSeasons(this);
+		this.seasonPromise = seasons;
+		return seasons;
 	}
 
 	private async resolveSeriesConfig(configs: SeriesStore[]) {

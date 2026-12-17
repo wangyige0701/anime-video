@@ -161,6 +161,8 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	private episodePromise?: Promise<Episode[]>;
 	// 自动集扫描是否已有结果（成功或失败）；详情读取只对未完成的扫描提权。
 	private episodeScanSettled = false;
+	// 当前有效的自动集扫描轮次：旧扫描被 invalidate 替换后完成时不能改写新一轮的状态。
+	private episodeScanGeneration = 0;
 
 	/**
 	 * 配置中的 `path` 只是季目录名，对外必须是绝对路径。
@@ -369,16 +371,23 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	 */
 	private startEpisodeScan(store: Promise<SeasonStore>) {
 		this.episodeScanSettled = false;
-		return store.then(() => Episode.queueAutomaticScan(this)).then(
-			(episodes) => {
-				this.episodeScanSettled = true;
-				return episodes;
-			},
-			(error: unknown) => {
-				this.episodeScanSettled = true;
-				throw error;
-			},
-		);
+		const generation = ++this.episodeScanGeneration;
+		return store
+			.then(() => Episode.queueAutomaticScan(this))
+			.then(
+				(episodes) => {
+					if (this.episodeScanGeneration === generation) {
+						this.episodeScanSettled = true;
+					}
+					return episodes;
+				},
+				(error: unknown) => {
+					if (this.episodeScanGeneration === generation) {
+						this.episodeScanSettled = true;
+					}
+					throw error;
+				},
+			);
 	}
 
 	/** 空集占位（DTO 字段，按集号升序） */

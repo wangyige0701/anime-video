@@ -18,9 +18,9 @@
 			<el-main class="main">
 				<el-scrollbar ref="scrollbar" class="main-scroll" view-class="main-container" @scroll="onScroll">
 					<div class="scroll-container">
+						<!-- 详情页/季页换资源 id 时重建实例，避免复用旧页面数据（见 viewKeyOf） -->
 						<router-view v-slot="{ Component, route: viewRoute }">
 							<keep-alive :include="[WebRoute.INDEX]">
-								<!-- 详情页/季页换资源 id 时重建实例，避免复用旧页面数据（见 viewKeyOf） -->
 								<component :is="Component" :key="viewKeyOf(viewRoute)"></component>
 							</keep-alive>
 						</router-view>

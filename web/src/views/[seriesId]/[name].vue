@@ -1067,10 +1067,13 @@ onBeforeUnmount(() => {
 		margin-bottom: 18px;
 	}
 
-	// 顶部右侧是标题区，窄屏没地方放，移到底部标签栏上方
+	// 顶部右侧是标题区，窄屏没地方放，移到底部标签栏上方。
+	// 与右下角悬浮工具（`right: 16px`）同列对齐，并在其下方留出间隔：
+	// 悬浮工具栏在首页挂起时会撤回 `--filter-sheet-h`，回到顶部按钮回到移动端默认档位，
+	// 位于本按钮上方而不会与它叠在同一高度。
 	.collapse-all {
 		top: auto;
-		right: 12px;
+		right: 16px;
 		bottom: calc(#{token.$tabbar-height} + env(safe-area-inset-bottom, 0px) + 12px);
 	}
 }

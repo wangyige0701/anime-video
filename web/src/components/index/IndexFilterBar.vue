@@ -151,6 +151,7 @@
 </template>
 
 <script setup lang="ts">
+import { onActivated, onBeforeUnmount, onDeactivated, onMounted } from 'vue';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from '@element-plus/icons-vue';
 import type { SeriesFilterMode, SeriesSortMode } from '@/utils/seriesQuery';
 import type { IndexDisplayMode } from '@/utils/entries';
@@ -274,22 +275,39 @@ onBeforeUnmount(() => {
  */
 let sheetObserver: ResizeObserver | undefined;
 
-onMounted(() => {
-	const publish = () => {
-		document.documentElement.style.setProperty('--filter-sheet-h', `${root.value?.offsetHeight ?? 0}px`);
-	};
-	sheetObserver = new ResizeObserver(publish);
+function publishSheetHeight() {
+	document.documentElement.style.setProperty('--filter-sheet-h', `${root.value?.offsetHeight ?? 0}px`);
+}
+
+/** 只在首页处于激活态时测量并发布：挂起态的 DOM 已移出文档，继续观察会量出 0px */
+function startSheetPublish() {
+	sheetObserver?.disconnect();
+	sheetObserver = new ResizeObserver(publishSheetHeight);
 	if (root.value) {
 		sheetObserver.observe(root.value);
 	}
-	publish();
-});
+	publishSheetHeight();
+}
 
-onBeforeUnmount(() => {
+function stopSheetPublish() {
 	sheetObserver?.disconnect();
 	sheetObserver = void 0;
+	// 首页被 keep-alive 挂起后 DOM 移出文档，height 会变成 0；变量留在 :root 上会把
+	// 详情页等其它页面的悬浮工具拖到底部，与页面自己的「全部关闭」按钮重叠。
 	document.documentElement.style.removeProperty('--filter-sheet-h');
+}
+
+onMounted(startSheetPublish);
+// 首次挂载两者都会触发：观察器已存在时只重新测一次高度
+onActivated(() => {
+	if (!sheetObserver) {
+		startSheetPublish();
+		return;
+	}
+	publishSheetHeight();
 });
+onDeactivated(stopSheetPublish);
+onBeforeUnmount(stopSheetPublish);
 
 const modeOptions: Array<{ label: string; value: SeriesFilterMode }> = [
 	{ label: '标签', value: 'types' },

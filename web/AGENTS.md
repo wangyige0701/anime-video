@@ -86,7 +86,7 @@
 
 标题栏与内容区必须用**同一个不透明底色**：半透明会让滚过的集卡片从标题下面透出来，而两块区域颜色不一致会直接看出分层。底色取 `d-2`，保留与中段背景的明暗关系。**整块季面板的轮廓只画一次，画在根节点 `.el-collapse-item.season` 上，而且必须用 `box-shadow: 0 0 0 1px` 而不是 `border`**：边框进盒模型，而 Element 的折叠动画按 `scrollHeight` 量高度，切换瞬间多出/少掉这 1px 就会看到底边「闪一下」；阴影不占布局、也不参与动画测量，收起态和展开态共用同一条轮廓，不会在标题栏下面再冒出一条线。同理标题栏与内容区都不再单独画边框（Element 给 `__wrap` 的默认 1px 底边必须显式清零——它的高度就是动画高度，那条边会贴着动画边缘一路扫下去）。颜色写在 `--ring` 上，**自定义属性不会求值 Sass 函数，必须插值**（`0 0 0 1px #{map.get(token.$theme, 'l-4')}`）：原样写 `map.get(...)` 会当成字面量输出，`var(--ring)` 整条失效且不报错。层次感用标题栏底部 10px 的向下渐变，只在吸顶时显示——CSS 没有「已粘住」伪类，用 `getBoundingClientRect().top` 与 sticky 阈值比较（滚动回调经 rAF 合并）驱动 `is-stuck` 类。那个渐变不要用 `box-shadow` 做，它会在标题左右两侧发灰。收起态（`.season:not(.is-active)`）要给标题栏四角圆角，避免方角盖住根节点的圆角轮廓。
 
-「全部关闭」是详情页层面的悬浮按钮（`views/[seriesId]/[name].vue`），复用「回到顶部」的圆形样式，`position: fixed` 在右侧留白区、header 下方，只在 `activeSeasonId` 有值时出现。不要把它塞进每个季标题里，也不要做「全部展开」——面板是 accordion，一次只会打开一个。
+「全部关闭」是详情页层面的悬浮按钮（`views/[seriesId]/[name].vue`），复用「回到顶部」的圆形样式，`position: fixed` 在右侧留白区、header 下方，只在 `activeSeasonId` 有值时出现。不要把它塞进每个季标题里，也不要做「全部展开」——面板是 accordion，一次只会打开一个。窄屏时它移到标签栏上方并靠右 `16px`，与右下角 `FloatingTools`（移动端也 `right: 16px`）同一竖列；首页被 keep-alive 挂起时 `IndexFilterBar` 必须撤回 `--filter-sheet-h`（挂起态 DOM 移出文档会量出 `0px`，否则详情页的「回到顶部」会掉到与它重叠的高度），回到首页由 `onActivated` 重新测量发布。
 
 动作提示统一用 `el-tooltip`（`show-after=300`、`hide-after=0`、`enterable=false`），不要再写原生 `title`：系统提示的延迟与样式和旁边的浮层不是一个观感。详情页按钮与首页卡片右下角的收藏/移除按钮都按这条来；卡片上的按钮贴在海报下沿，`placement` 用 `top`（`bottom` 会压到标题），tooltip 的根是 Fragment，不影响 `.card-action` 的绝对定位。**例外只有三类**：① `Transition` 的直接子节点（「全部关闭」「回到顶部」等）必须是元素，而 `ElTooltip` 的根是 Fragment，包上去会让进出场动画失效；② `el-popover` / `el-dropdown` 的 `#reference` 或默认插槽会被 `ElOnlyChild` 收成**唯一**触发元素，控件外面不能再套 tooltip（日期重置、状态删除、主季切换都属此类）；③ 纯文本省略（集标题、文件名、长季名）保留原生 `title`，它本来就不是动作。另外 `DetailSeason.vue` 集卡片上的集类型标签（点开选择面板）与「更多操作」纯图标按钮只挂原生 `title`，不再套 tooltip：前者本身是 `el-popover` 触发元素，后者只有一个图标，悬浮提示没有必要。给 `el-dropdown` 整个入口加提示时，把 `el-tooltip` 包在 **Dropdown 外层**（不能放进默认插槽），并用 `@visible-change` 在菜单展开时 `:disabled`，否则提示会浮在菜单上方。
 
@@ -602,7 +602,7 @@ tooltip 使用实现 `Measurable` 的 `virtualTrigger`，位置来源于鼠标�
 - 回到顶部并入了 `components/common/FloatingTools.vue`（不再有独立的 `BackToTop.vue`）：有「添加」时排在添加按钮下方，没有时自己就是主按钮。位置是 `bottom: max(88px, calc(var(--filter-sheet-h, 0px) + 28px))`——28px = 工具栏离底 12px + 16px 呼吸；首页那条工具条的高度是量出来的（桌面 87px、展开标签后 150px+），写死数字必然被它压住。**12px 必须与 `views/index.vue` 的 `--filter-float-gap` 一致**，这条变量挂在 `.filter` 上，浮动件读不到，只能各写一份。显示阈值 400px 在 `App.vue` 的 `BACK_TO_TOP_THRESHOLD`，滚动量由 `el-scrollbar` 的 `scroll` 事件提供。
 - 容器由 `App.vue` 挂载后经 `setScrollTarget()` 注入，直接写原生 `wrap.scrollTop`：同步生效并照常派发 `scroll` 事件；实例的 `setScrollTop` 是异步的，逐帧重试会读不到刚设进去的值。
 - **首页必须被缓存**：`<keep-alive :include="[WebRoute.INDEX]">` 按组件名严格比较，而 `<script setup>` 默认用文件名推断出 `index`，因此 `views/index.vue` 显式 `defineOptions({ name: WebRoute.INDEX })`。不匹配时后退会重建列表、分页回到第一页，翻到第 N 页的位置就再也恢复不了。
-- **详情页 / 季页按资源 id 重建**：`App.vue` 用 `router/view-key.ts` 的 `viewKeyOf()` 给视图绑定 `:key`（系列 `seriesId`、季 `seasonId`）。这两个页面各自只有一个路由记录，从搜索页 `replace` 进入另一部作品再物理返回时只有路径参数变化，不设 key 会复用旧组件实例、`setup`/`onMounted` 不重跑，页面停在刚离开那部作品的数据上。只改末段标题名时 id 不变，不重建也不重复请求；其他页面保持无 key。
+- **详情页 / 季页按资源 id 重建**：`App.vue` 用 `router/view-key.ts` 的 `viewKeyOf()` 给视图绑定 `:key`（系列 `seriesId`、季 `seasonId`）。这两个页面各自只有一个路由记录，从搜索页 `replace` 进入另一部作品再物理返回时只有路径参数变化，不设 key 会复用旧组件实例、`setup`/`onMounted` 不重跑，页面停在刚离开那部作品的数据上。只改末段标题名时 id 不变，不重建也不重复请求；其他页面保持无 key。**`<keep-alive>` 的直接子节点只能是唯一组件**，相关说明注释要放在 `<router-view>` 外层，放进 `<keep-alive>` 内会多出注释节点并让 Vite 报 `<KeepAlive> expects exactly one child component`。
 
 ## 图片渲染
 

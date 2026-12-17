@@ -71,8 +71,11 @@ export interface ServerCredentials {
  *
  * 只读文件与证书本身，不写任何标记位：用户手动删掉 ca.crt 或从存储里移除后，
  * 状态必须立刻反映现实，而不是相信上一次留下的记录。
+ *
+ * @param options.skipTrustCheck 启动前只需判断文件是否齐全可解析时传 true，跳过
+ *                               `certutil` 子进程查询系统根存储（证书可用性不受影响）
  */
-export async function readCertificateStatus(): Promise<CertificateStatus> {
+export async function readCertificateStatus(options: { skipTrustCheck?: boolean } = {}): Promise<CertificateStatus> {
 	const files = getCertificateFiles();
 	const problems: string[] = [];
 	const [caPem, caKeyPem, serverPem, serverKeyPem] = await Promise.all([
@@ -88,7 +91,7 @@ export async function readCertificateStatus(): Promise<CertificateStatus> {
 	const caThumbprint = caCertificate ? getThumbprint(caCertificate) : null;
 
 	let trusted: boolean | null = null;
-	if (caThumbprint && trustSupported) {
+	if (!options.skipTrustCheck && caThumbprint && trustSupported) {
 		const result = await isCertificateTrusted(caThumbprint);
 		trusted = result.supported ? result.ok : null;
 	}
@@ -297,9 +300,8 @@ async function writeSecret(filePath: string, content: string, mode: number) {
  */
 export async function restrictCertificateKeys(): Promise<void> {
 	const files = getCertificateFiles();
-	for (const filePath of [files.caPrivateKey, files.serverPrivateKey]) {
-		await restrictFileToOwner(filePath);
-	}
+	// 两个私钥互相独立：并行收紧，少等一次 icacls 子进程
+	await Promise.all([files.caPrivateKey, files.serverPrivateKey].map((filePath) => restrictFileToOwner(filePath)));
 }
 
 function daysUntil(date: Date) {

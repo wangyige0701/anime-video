@@ -75,7 +75,7 @@ TS 缓存按分片索引保存 `Promise<Buffer>`，同索引请求共享正在�
 - `cli.ts`：Commander 命令入口，无参数时向 stdout 输出帮助并正常退出；CLI 的 `start/stop/restart/status` 通过 `cli/manager` 控制跨进程服务，`config --json` 输出当前生效配置，并注册目录管理、证书管理（`cert`）与配对管理（`pair`）子命令。
 - `cli-launcher.mjs`：pnpm 开发入口，还原 Windows `pnpm run` 产生的一层参数反斜杠转义，并预加载 `cli-userinfo-fallback.cjs` 处理 Windows `uv_os_get_passwd` 的 `ENOMEM` 系统故障，再通过 Node 的 `--import tsx` 在同一进程启动 `cli.ts`；manager/worker 继承加载参数，发布产物不使用该启动器。
 - `cli/directories.ts`：目录管理 CLI 子命令，负责目录参数校验、真实路径规范化、索引解析和目录排序；通过 `Series` 读写目录配置并在变更后刷新系列缓存。
-- `cli/cert.ts`：证书管理 CLI 子命令，签发与信任注册只由显式命令触发，不在启动或构建阶段自动执行。
+- `cli/cert.ts`：证书管理 CLI 子命令，签发与信任注册只由显式命令触发，不在启动或构建阶段自动执行。启动前 `ensureDesktopCertificates()` 只用 `readCertificateStatus({ skipTrustCheck: true })` 判四文件齐全可解析，省去 `certutil` 查信任；`cert status` 等命令保持完整检查。`restrictCertificateKeys()` 两个私钥的 `icacls` 并行执行。
 - `cli/listen.ts`：按 `server.protocol` / `web.protocol` 创建 `http` 或 `https` 监听，并把 `EADDRINUSE` 转成带端口号的结论；不自动换端口。
 - `cli/pair.ts`：配对管理命令（`pair code|status|reset`），直接读写数据目录里的配对状态，不经过 manager，服务未启动时也能用。
 - `src/discovery/`：`protocol.ts` 定义探测包与应答结构，`identity.ts` 组装应答（含证书 SHA-256 指纹），`service.ts` 是 UDP socket 的生命周期与限流。发现挂在 API 进程内，不单独起进程。
@@ -143,6 +143,8 @@ Series 只扫描允许根目录的直接子目录；Season 只扫描 series 的�
 
 目录配置由 `DirectoryController` 接收：Zod 先校验非空字符串，`normalizeDirectories()` 再执行 `path.resolve()`、目录存在检查、`fs.realpath()` 和真实路径去重。`Common.setDirectories()` 只写入根目录列表，本身不会刷新实体；现有接口随后调用 `Series.updateSeries()` 完成扫描和缓存对账。
 
+`Common.ensureDataDirectory()` 按解析后的数据目录在进程内缓存首次 `mkdir` Promise（失败不缓存，后续可重试），`getDirectories()` 仍被权限检查与 `Data.read()` 频繁调用时不会重复创建目录。
+
 ### 库文件、前缀与 ID
 
 - `data/library/` 是唯一门面：`index.ts`（`LibraryRoot`：缓存、`loadAll`、前缀唯一性、`makeId`、图序编解码）、`file.ts`（v2 编解码与写前规范化）、`ids.ts`（md5 与相对路径归一化）。业务层只调用门面，不出现格式判断；旧格式知识只允许存在于一次性迁移脚本。
@@ -152,7 +154,8 @@ Series 只扫描允许根目录的直接子目录；Season 只扫描 series 的�
 - 库文件**不存绝对路径**：`series[].path` 在 v2 删除，DTO 的 `path` 由 `readers` 用「库根 + 系列目录名」派生；`mergedImageOrder` 存图序键 `"<idPrefix>/<系列名>/<图片引用名>"`，读取时由门面解码成绝对路径。
 - **加载时机只有两处**：服务启动（`server/cli/server.ts`，监听端口之前）与 `dir add|set|del`（改完白名单后调 `LibraryRoot.loadAll`）。扫描路径（`Series.getAllSeries()`）只读已加载实例，**不再 loadAll**：不要为了「新根没加载」重新解析全部库文件；但也不能对未加载的根抛错——用 `LibraryRoot.isLoaded()` 跳过，否则「目录还在、库没加载」（盘符离线、旧格式库等待迁移）会让 `GET /data/series` 直接 500。
 - 有不可用根（未加载或目录不存在）时**跳过 `normalizeMergeRelations()`**：本次没扫到不等于已删除，规范化会把指向离线库的 `mergedIds` / `hostSeasonId` 清掉并落盘，盘符恢复后无法找回；悬空值交给读取层兜底。
-- 启动同时给每个根 `markHidden(.data)`（幂等，失败只告警）。诊断入口 `pnpm server cli library status|scope`；整库复制导致前缀冲突时用 `library reset-prefix --root <副本>`（默认 dry-run，写入需 `--apply --yes` 且要求服务已停）。
+- 启动同时给每个根 `markHidden(.data)`（幂等，失败只告警）；各根互不依赖，启动时用 `Promise.all` 并行设置，避免串行 `attrib` 子进程拖慢启动。诊断入口 `pnpm server cli library status|scope`；整库复制导致前缀冲突时用 `library reset-prefix --root <副本>`（默认 dry-run，写入需 `--apply --yes` 且要求服务已停）。
+- `LibraryRoot.loadAll()` 第一轮 `inspectLibrary()` 的结果可在第二轮加载时传给 `LibraryRoot.load(root, knownPrefixes, inspection)` 复用，避免对同一份大库文件重复读取与校验；两轮之间没有写盘，复用与重新检查等价。
 
 细节（加载判定表、图序键、前缀冲突修复、开发隔离）见 `docs/modules/server/library-file.md`。
 
@@ -207,6 +210,8 @@ cache 删除必须级联：删除 Series 时删除其 Season/Episode，删除 Se
 5. 用当前扫描 ID 删除根目录配置中已不存在的 series，并级联回收同一根目录下的失效实例 cache。
 6. 等待配置保存完成，最后设置 `isIndexed = true`。
 
+同一时刻只允许一轮全量扫描在途（静态 `Series.scanning`）：扫描未完成且 `isIndexed` 仍为 false 时，普通 `getAllSeries()` 共享在途 Promise 并各自拿到数组副本，不重复遍历全部根；`forceRefresh` 会等在途扫描结束后自己重扫一次，保证看到最新磁盘；扫描失败或结束后清空在途标记。不要把共享结果直接暴露给调用方原地修改。
+
 Series 初始化会验证数据文件和系列目录都在允许范围内，然后从所属根目录的 Data 实例找到或创建配置。新 series 默认使用目录名作为 name/title，date/types 为空、status 为 0、description 为空，并初始化 images/seasons 数组。
 
 图片统一放在 `<系列>/.img/`，配置只存引用名（`.img/cover.jpg`）与 sort，对外 `images` 按 sort 排列并拼成绝对路径。**扫描不再枚举 `.img` 新增引用**：只移除「不以 `.img/` 开头」或「文件已不存在」的失效引用并排序；`.img` 不存在视为无图，不报错。绑定必须是显式的——一旦自动登记，季图会混进系列图集，「未引用」状态也就不存在了。
@@ -221,7 +226,7 @@ Series 还负责 title、description、date、types、status 更新。`addTypes(
 
 ### Season 与 Episode 扫描
 
-`Season.getAllSeasons(series)` 扫描 series 的直接子目录和指向目录的符号链接，并跳过所有点开头的目录（`.img`、`.data` 不能变成季）。每个 season 从所属 series 的嵌套配置读取或创建：ID 来自 `series.makeId(季目录名)`，默认 sort 为现有最大值加 1，path 保存目录名，title 默认目录名，episodes 默认为空。结果按 sort 升序返回。
+`Season.getAllSeasons(series)` 扫描 series 的直接子目录和指向目录的符号链接，并跳过所有点开头的目录（`.img`、`.data` 不能变成季）。每个 season 从所属 series 的嵌套配置读取或创建：ID 来自 `series.makeId(季目录名)`，默认 sort 为现有最大值加 1，path 保存目录名，title 默认目录名，episodes 默认为空。结果按 sort 升序返回。初始化完成后只对 `Season.cache` 命中（复用已有实例）的季调用 `invalidate()`；新建实例的构造函数已启动季/集扫描，再无条件 `invalidate()` 会重置 `episodePromise` 触发第二次全量集扫描。
 
 **系列资料里的四项是「主季」的投影**：`Series.mainSeasonId` 只存指针，系列自己的简介/日期/类型/状态是**默认值**，读取时由主季逐字段覆盖（规则在 `data/main-season.ts`）。**标题不投影**：系列标题与季标题互相独立，页头、首页卡片、导航一律用系列自己的标题，`PUT /series/:id/title` 永远写系列自身、不转发主季（`profileTarget()` 只管其余四项）。四件事不要做错：① 不要在任何写入路径（同步、创建、切换）去改系列那四个字段——否则删掉主季后恢复不了原数据；② 季字段写完必须让父系列失效投影缓存（`Season.write()/mutate()` 已统一通知 `invalidateProfile()`，不要整块 `invalidate()`，那会重建季关系）；③ 没有主季时系列字段就是权威数据，编辑照常写系列自身（`SeriesController.profileTarget()` 分流），**不要**因为「没有主季」就拒绝写入；④ 不要给标题加任何「等于目录名/系列名就视为默认」的特判——那条规则已随标题退出投影一并删除，候选判据 `hasSeasonProfile()` 也只算四项。**主季可以指向合并成员系列的季**（合并只是展示聚合）：归属按 `mergedIds` 走一层（`ownsSeason()`），投影按同顺序解析（`resolveMainSeasonSource()`），写入落到成员季自己的文件；跨系列时 `Season.write()` 通知不到主系列，必须走 `data/main-season-hold.ts` 的登记表（`setMainSeason()` / `getMainSeason()` 登记，「写季」时通知），否则合并页页头会停在旧值。`FieldReaders` 允许返回 Promise（`entity.ts`），跨系列解析就是靠这个接进 `field()` 的。
 
@@ -231,7 +236,7 @@ Series 还负责 title、description、date、types、status 更新。`addTypes(
 
 扫描完成后，Season 会从配置数组删除磁盘上已不存在的季，并级联回收属于当前 series 的失效 Season/Episode cache，然后等待所属 Data 保存。
 
-`Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内，并跳过点开头的临时文件（`.upload-*.part`、`.replace-*.part`）；其他文件、目录和链接文件不会登记。新 episode 的 ID 来自 `season.makeId(文件名)`，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename，`sourceId` 缺省为空串（来源未知，本地上传落位后补写 `upload`）。结果按 sort 升序返回。
+`Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内，并跳过点开头的临时文件（`.upload-*.part`、`.replace-*.part`）；其他文件、目录和链接文件不会登记。构造/失效自动触发的集扫描改走 `Episode.queueAutomaticScan()`，全局最多 4 个并发，避免数百个季同时占满 libuv 线程池；显式 `getAllEpisodes()`（刷新、上传落位、测试）仍立即执行、不限流。新 episode 的 ID 来自 `season.makeId(文件名)`，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename，`sourceId` 缺省为空串（来源未知，本地上传落位后补写 `upload`）。结果按 sort 升序返回。
 
 扫描完成后，Episode 会删除配置中已不存在的剧集、回收当前 season 下失效的 Episode cache，并等待所属 Series Data 保存。文件系统新增、删除或重命名不会由普通缓存读取自动完整发现，必须通过刷新流程对账。
 

@@ -54,6 +54,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	protected static cache: Map<string, Series> = new Map();
 	// 首次扫描完成后，普通读取复用索引；文件系统变化由刷新接口主动对账。
 	private static isIndexed = false;
+	// 正在进行的全量扫描：并发首次请求（含同秒多端请求）共享同一次扫描，不能各自重扫全部根。
+	private static scanning: Promise<Series[]> | null = null;
 
 	/** 对外 DTO 字段，顺序与 `getValue()` 的键顺序一致 */
 	private static readonly VALUE_FIELDS = [
@@ -118,6 +120,26 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		if (this.isIndexed && !forceRefresh) {
 			return [...this.cache.values()];
 		}
+		if (this.scanning) {
+			// 普通读取共享进行中的扫描；强制刷新等它结束后自己重扫一次，保证看到最新磁盘。
+			// 共享 Promise 但每次调用返回数组副本，调用方修改结果不会影响其它等待者。
+			if (!forceRefresh) {
+				return [...(await this.scanning)];
+			}
+			await this.scanning.catch(() => void 0);
+		}
+		const task = this.scanAll();
+		this.scanning = task;
+		try {
+			return await task;
+		} finally {
+			if (this.scanning === task) {
+				this.scanning = null;
+			}
+		}
+	}
+
+	private static async scanAll() {
 		const directories = await this.getDirectories();
 		// 扫描路径只读已加载的库实例（`LibraryRoot.get` 未加载会直接抛错）：
 		// 加载成功的根由启动流程与 `dir` 命令负责，这里不重复 loadAll——

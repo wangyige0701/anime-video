@@ -285,8 +285,14 @@ export class LibraryRoot {
 	 *
 	 * @param knownPrefixes 本次要一起加载的所有库前缀，用于新库生成前缀时排重；
 	 *                      不传时只与已加载实例比较（单库场景下不存在跨库冲突）
+	 * @param knownInspection 调用方刚做过的诊断结果（`loadAll` 统一预检时复用），
+	 *                        避免对同一份大库文件重复读取与逐条校验
 	 */
-	static async load(root: string, knownPrefixes?: ReadonlySet<string>): Promise<LibraryRoot> {
+	static async load(
+		root: string,
+		knownPrefixes?: ReadonlySet<string>,
+		knownInspection?: LibraryInspection,
+	): Promise<LibraryRoot> {
 		const resolvedRoot = path.resolve(root);
 		const cached = LibraryRoot.roots.get(resolvedRoot);
 		if (cached) {
@@ -302,7 +308,7 @@ export class LibraryRoot {
 			}
 		}
 
-		const inspection = await inspectLibrary(resolvedRoot);
+		const inspection = knownInspection ?? (await inspectLibrary(resolvedRoot));
 		if (inspection.state === 'missing') {
 			throw new LibraryError(`库根目录 ${resolvedRoot} 不存在`, 'missing');
 		}
@@ -376,20 +382,22 @@ export class LibraryRoot {
 			}
 		}
 		const knownPrefixes = new Set<string>();
+		const inspections = new Map<string, LibraryInspection>();
 		for (const root of resolvedRoots) {
 			const inspection = await inspectLibrary(root);
+			inspections.set(root, inspection);
 			if (inspection.idPrefix) {
 				knownPrefixes.add(inspection.idPrefix);
 			}
 		}
 
 		for (const root of resolvedRoots) {
-			const inspection = await inspectLibrary(root);
+			const inspection = inspections.get(root)!;
 			// 配置里残留的已删除根目录不算错误：扫描会跳过它，与改造前一致。
 			if (inspection.state === 'missing') {
 				continue;
 			}
-			await LibraryRoot.load(root, knownPrefixes);
+			await LibraryRoot.load(root, knownPrefixes, inspection);
 		}
 
 		const groups = new Map<string, LibraryRoot[]>();

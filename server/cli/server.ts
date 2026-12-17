@@ -116,9 +116,8 @@ export default function getInstance() {
 			const directories = await Common.getDirectories();
 			await LibraryRoot.loadAll(directories);
 			// 隐藏属性跨盘/同步工具会丢，启动无条件重设一次；失败只告警，不阻断启动。
-			for (const directory of directories) {
-				await markHidden(dataDirOf(directory));
-			}
+			// 各根互不依赖，并行设置避免 5 次 attrib 子进程串行把启动拖慢。
+			await Promise.all(directories.map((directory) => markHidden(dataDirOf(directory))));
 		} catch (error) {
 			logger.error({ component: 'app', source: 'startup', error }, 'Library load failed');
 			throw error;

@@ -113,10 +113,15 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 			if (!entry.isDirectory() && !(entry.isSymbolicLink() && (await isDirectory(entryPath)))) {
 				continue;
 			}
+			const id = series.makeId(entry.name);
+			// 命中已有实例才需要重新派生字段；新建实例的构造函数已经按同一时机启动季扫描，
+			// 这里再 invalidate() 会把 episodePromise 重置成第二次全量集扫描（readdir 与逐集检查翻倍）。
+			const cached = Season.cache.has(id);
 			const season = new Season(entry.name, series);
 			await season.getPromise();
-			// 缓存的实例可能已持有派生值，初始化后统一重新派生一次。
-			season.invalidate();
+			if (cached) {
+				season.invalidate();
+			}
 			result.push({ season, sort: await season.sort });
 		}
 
@@ -192,7 +197,7 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		this.store = promise;
 		// 集关系在构造时即开始派生（与原 registerEpisodes 的时机一致），
 		// 缓存回收等清理路径读取的是已完成或进行中的扫描结果。
-		this.episodePromise = promise.then(() => Episode.getAllEpisodes(this));
+		this.episodePromise = promise.then(() => Episode.queueAutomaticScan(this));
 		const fail: PromiseReject = (error) => {
 			// 避免构造失败的季占据同一 ID 的缓存位置。
 			Season.cache.delete(id);
@@ -331,7 +336,7 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	}
 
 	public get episodes() {
-		return (this.episodePromise ??= this.store.then(() => Episode.getAllEpisodes(this)));
+		return (this.episodePromise ??= this.store.then(() => Episode.queueAutomaticScan(this)));
 	}
 
 	/** 空集占位（DTO 字段，按集号升序） */
@@ -343,7 +348,7 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	/** 配置被原地改写后，季字段与集关系都需要重新派生 */
 	protected invalidate() {
 		// 关系 Promise 与字段缓存一起失效，并按构造时的时机重新开始扫描。
-		this.episodePromise = this.store.then(() => Episode.getAllEpisodes(this));
+		this.episodePromise = this.store.then(() => Episode.queueAutomaticScan(this));
 		// 字段缓存由基类按 key 管理。
 		super.invalidate();
 	}

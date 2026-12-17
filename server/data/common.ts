@@ -7,9 +7,25 @@ import { isInternalDirPath } from '~server/src/library/paths';
 
 const SERVER = __APP_CONFIG__.server;
 
+/** 已确保存在的应用数据目录；`Data.read()`、权限检查都会走 `getDirectories()`，不能每次都重新 mkdir */
+const ensuredDataDirectories = new Map<string, Promise<void>>();
+
 /** 目录白名单与用户设置共用同一个应用数据目录，见 `src/utils/user-data-dir.ts` */
 async function ensureDataDirectory() {
-	await fs.mkdir(getDataDirectory(), { recursive: true });
+	const directory = path.resolve(getDataDirectory());
+	const existing = ensuredDataDirectories.get(directory);
+	if (existing) {
+		return await existing;
+	}
+	const task: Promise<void> = (async () => {
+		await fs.mkdir(directory, { recursive: true });
+	})().catch((error) => {
+		// 创建失败不缓存，后续调用还能重试
+		ensuredDataDirectories.delete(directory);
+		throw error;
+	});
+	ensuredDataDirectories.set(directory, task);
+	return await task;
 }
 
 type PickType<

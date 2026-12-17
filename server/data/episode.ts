@@ -11,6 +11,36 @@ import { Entity, type FieldReaders, type ServerToPromise } from './entity';
 
 const SERVER = __APP_CONFIG__.server;
 
+/**
+ * 季构造时会自动启动集扫描，但首次列表请求（`/data/series`）只需要季摘要，不等待集扫描。
+ *
+ * 不限制并发时数百个季同时把目录枚举与逐集文件检查压进 libuv 线程池（默认 4 线程），
+ * 后续季/集自身的初始化操作排在长队后面，磁盘随机读写也互相打断；限流后集扫描只占少量
+ * 队列位置，加载期间仍会继续完成，不影响刷新/详情读取时的最终对账。
+ */
+const EPISODE_SCAN_CONCURRENCY = 4;
+let activeEpisodeScans = 0;
+const waitingEpisodeScans: Array<() => void> = [];
+
+async function withEpisodeScanSlot<T>(task: () => Promise<T>): Promise<T> {
+	if (activeEpisodeScans >= EPISODE_SCAN_CONCURRENCY) {
+		await new Promise<void>((resolve) => waitingEpisodeScans.push(resolve));
+	} else {
+		activeEpisodeScans++;
+	}
+	try {
+		return await task();
+	} finally {
+		const next = waitingEpisodeScans.shift();
+		if (next) {
+			// 直接移交名额，避免唤醒间隙被新调用插队后超过上限
+			next();
+		} else {
+			activeEpisodeScans--;
+		}
+	}
+}
+
 export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromise<IEpisode> {
 	protected static cache: Map<string, Episode> = new Map();
 
@@ -49,6 +79,21 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 	}
 
 	public static async getAllEpisodes(season: Season) {
+		return await Episode.scanEpisodes(season);
+	}
+
+	/**
+	 * 季构造/失效时自动启动的集扫描。
+	 *
+	 * 只给自动派生入口限流：首次列表请求不等待集扫描，若数百个季同时把逐集检查压进
+	 * libuv 线程池，季本身初始化会排在长队后面；显式调用 `getAllEpisodes()` 的刷新、
+	 * 上传与单集查找保持原有立即扫描语义。
+	 */
+	public static async queueAutomaticScan(season: Season) {
+		return await withEpisodeScanSlot(() => Episode.scanEpisodes(season));
+	}
+
+	private static async scanEpisodes(season: Season) {
 		const result = [] as Array<{ episode: Episode; sort: number }>;
 		for (const entry of await fs.readdir(season.getDirectory(), { withFileTypes: true })) {
 			const extension = path.extname(entry.name).toLowerCase();

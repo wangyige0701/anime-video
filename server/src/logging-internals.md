@@ -102,7 +102,7 @@ API/Web 关闭失败时通过 stderr 报告并以非零状态退出。应用不�
 ```powershell
 pnpm build:log-transport
 pnpm exec vitest run server/test/log-transport.test.ts server/test/log-destination.test.ts
-pnpm exec tsc --noEmit -p server/tsconfig.json
+pnpm exec tsc --noEmit -p server/tsconfig.json --skipLibCheck
 ```
 
 transport 测试使用真实临时目录，覆盖分块和 UTF-8、分类、轮转、重启续写、末行及定时提交、无效日期、

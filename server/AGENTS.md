@@ -496,7 +496,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 服务端修改后至少执行：
 
 1. `git diff --check -- server`。
-2. `npx tsc -p server/tsconfig.json --noEmit`，确认服务端及共享类型通过检查。不要为既有 `node_modules` 声明冲突修改 `server/tsconfig.json`（保留项目文件的类型检查与编辑器提示）；Vitest 单测只转译不做类型检查。需要只检查项目源码时可仅在检查命令临时加 `--skipLibCheck`：`npx tsc -p server/tsconfig.json --noEmit --skipLibCheck`。
+2. `npx tsc -p server/tsconfig.json --noEmit --skipLibCheck`，确认服务端、共享源码与项目测试的类型通过；只查构建配置时用 `npx tsc -p server/tsconfig.build.json --noEmit --skipLibCheck`。类型检查只跑项目内部文件，不跑 `node_modules` 内的第三方声明：`--skipLibCheck` 跳过第三方 `.d.ts`（例如 `@types/express-serve-static-core`、`thread-stream` 与当前依赖版本不兼容的既有报错），仅该命令临时传入，**不要修改 `server/tsconfig.json` 或根 `tsconfig.json` 写入 `skipLibCheck`**，也不要降低严格选项或缩窄 `include`，项目文件必须保留完整检查与编辑器错误提示。Vitest 单测只转译不做类型检查，不能替代 `tsc`。
 3. 数据扫描、配置保存、控制器或公共工具变更时执行 `npx vitest run server/test`。
 4. 接口变更时验证成功、参数无效、资源不存在和内部异常路径，并确认日志包含 request ID、event 和必要业务字段。
 5. HLS 变更时至少请求 master/media/image playlist、image init、两个连续 TS 和两个图片分片，检查状态、响应头、缓存命中、失败重试及 GC 清理；涉及原生扩展时同时执行 `hls/AGENTS.md` 的构建与媒体验证。

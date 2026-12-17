@@ -159,7 +159,7 @@ pnpm --filter server dev:web
 
 ```powershell
 pnpm --filter web type-check
-pnpm exec tsc --noEmit -p server/tsconfig.json
+pnpm exec tsc --noEmit -p server/tsconfig.json --skipLibCheck
 # 只跑本次改动相关的用例（提交前默认）
 pnpm exec vitest run test/web/foo.test.ts server/test/bar.test.ts
 # 仅跨模块契约、共享模块、构建配置或发布前才跑全量
@@ -167,6 +167,17 @@ pnpm exec vitest run
 ```
 
 根 Vitest 配置发现 `**/test/**/*.test.ts`，排除 `dev/**`，并为数据层测试设置 `SERVER_VIDEO_CONFIG_PREFIX=test` 和 `SERVER_DATA_FILE_SAVE_DELAY=0`。`test/setup.ts` 在测试文件导入前把 `shared/config-parser` 的结果挂到全局 `__APP_CONFIG__`，因为服务端模块（如 `server/data/data.ts`、`server/data/common.ts`）在导入阶段就会读取它。`server/package.json` 当前没有可用的正式 `test` 脚本，不能把其中的占位失败脚本当作验证命令。
+
+### 类型检查范围（强制）
+
+- 类型检查只针对项目源码（`server/`、`web/`、`shared/`、`types/`、`scripts/` 等项目内文件），**不跑 `node_modules` 里的第三方声明文件**：第三方 `.d.ts` 与当前 TypeScript / 依赖版本不兼容产生的报错与项目改动无关，不能据此判定本轮类型验证失败，也没有必要去修它们。
+- 服务端命令行类型检查统一带 `--skipLibCheck`：
+  - 全量项目源码：`pnpm exec tsc --noEmit -p server/tsconfig.json --skipLibCheck`
+  - 仅构建源码：`pnpm exec tsc --noEmit -p server/tsconfig.build.json --skipLibCheck`
+  - 该参数只跳过 `node_modules` 中的声明文件检查，项目 `.ts` 仍按根 `tsconfig.json` 与 `server/tsconfig.json` 的完整严格配置检查。
+- **不要把 `skipLibCheck: true` 写进 `tsconfig.json`**（根配置与 `server/tsconfig.json` 都不写）：`--skipLibCheck` 只在检查命令上临时传入，否则会掩盖编辑器/后续类型检查对声明文件的反馈；也不得通过降低 `strict`、删减 `include` 或忽略项目文件来消除报错。
+- 单测与类型检查是两件事：`pnpm exec vitest run` 只经 Vite/esbuild 转译执行用例，**不执行 TypeScript 类型检查**；类型验证以 `tsc` / `vue-tsc` 输出为准（`pnpm --filter web type-check` 的 Vue 基础配置已自带 `skipLibCheck`）。
+- 报告验证结果时区分「项目源码错误」与「`node_modules` 既有声明错误」：检查命令输出中只剩后者时视为项目类型通过，并写明报错来自第三方声明。
 
 ### 验证范围（强制）
 

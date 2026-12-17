@@ -18,9 +18,10 @@
 			<el-main class="main">
 				<el-scrollbar ref="scrollbar" class="main-scroll" view-class="main-container" @scroll="onScroll">
 					<div class="scroll-container">
-						<router-view v-slot="{ Component }">
+						<router-view v-slot="{ Component, route: viewRoute }">
 							<keep-alive :include="[WebRoute.INDEX]">
-								<component :is="Component"></component>
+								<!-- 详情页/季页换资源 id 时重建实例，避免复用旧页面数据（见 viewKeyOf） -->
+								<component :is="Component" :key="viewKeyOf(viewRoute)"></component>
 							</keep-alive>
 						</router-view>
 					</div>
@@ -71,6 +72,7 @@ import { useThemeStore } from './stores/theme';
 import { useImageSettingsStore } from './stores/imageSettings';
 import { useSystemStore } from './stores/system';
 import { routeLoadFailed, routeLoading } from './router/loading';
+import { viewKeyOf } from './router/view-key';
 import { setScrollTarget } from './router/scroll';
 import { scrollHeightGap } from './utils/scroll';
 import { ensurePermission, usePairingGate } from './utils/permission';

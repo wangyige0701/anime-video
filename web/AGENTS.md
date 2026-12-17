@@ -602,6 +602,7 @@ tooltip 使用实现 `Measurable` 的 `virtualTrigger`，位置来源于鼠标�
 - 回到顶部并入了 `components/common/FloatingTools.vue`（不再有独立的 `BackToTop.vue`）：有「添加」时排在添加按钮下方，没有时自己就是主按钮。位置是 `bottom: max(88px, calc(var(--filter-sheet-h, 0px) + 28px))`——28px = 工具栏离底 12px + 16px 呼吸；首页那条工具条的高度是量出来的（桌面 87px、展开标签后 150px+），写死数字必然被它压住。**12px 必须与 `views/index.vue` 的 `--filter-float-gap` 一致**，这条变量挂在 `.filter` 上，浮动件读不到，只能各写一份。显示阈值 400px 在 `App.vue` 的 `BACK_TO_TOP_THRESHOLD`，滚动量由 `el-scrollbar` 的 `scroll` 事件提供。
 - 容器由 `App.vue` 挂载后经 `setScrollTarget()` 注入，直接写原生 `wrap.scrollTop`：同步生效并照常派发 `scroll` 事件；实例的 `setScrollTop` 是异步的，逐帧重试会读不到刚设进去的值。
 - **首页必须被缓存**：`<keep-alive :include="[WebRoute.INDEX]">` 按组件名严格比较，而 `<script setup>` 默认用文件名推断出 `index`，因此 `views/index.vue` 显式 `defineOptions({ name: WebRoute.INDEX })`。不匹配时后退会重建列表、分页回到第一页，翻到第 N 页的位置就再也恢复不了。
+- **详情页 / 季页按资源 id 重建**：`App.vue` 用 `router/view-key.ts` 的 `viewKeyOf()` 给视图绑定 `:key`（系列 `seriesId`、季 `seasonId`）。这两个页面各自只有一个路由记录，从搜索页 `replace` 进入另一部作品再物理返回时只有路径参数变化，不设 key 会复用旧组件实例、`setup`/`onMounted` 不重跑，页面停在刚离开那部作品的数据上。只改末段标题名时 id 不变，不重建也不重复请求；其他页面保持无 key。
 
 ## 图片渲染
 

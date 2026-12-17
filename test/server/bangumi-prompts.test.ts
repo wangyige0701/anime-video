@@ -44,6 +44,15 @@ describe('提示词契约', () => {
 		expect(ALIGN_SYSTEM).toContain('"titles"');
 		expect(ALIGN_SYSTEM).toContain('"reason"');
 	});
+
+	it('季映射把标题对应放在话数之前，缺集不单独否定匹配', () => {
+		expect(MATCH_SYSTEM).toContain('匹配优先级');
+		expect(MATCH_SYSTEM).toContain('不得仅因话数差大判不匹配');
+		expect(MATCH_SYSTEM).toContain('本地可能缺集');
+		expect(MATCH_SYSTEM).toContain('eps=0');
+		expect(MATCH_SYSTEM).toContain('存在明确标题对应必须给出id');
+		expect(MATCH_SYSTEM.indexOf('条目名')).toBeLessThan(MATCH_SYSTEM.indexOf('文件数仅辅助'));
+	});
 });
 
 describe('季映射提示词', () => {

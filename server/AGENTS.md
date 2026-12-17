@@ -178,12 +178,13 @@ Series 只扫描允许根目录的直接子目录；Season 只扫描 series 的�
 - 对象和数组通过递归 Proxy 包装，`push()`、属性赋值和删除等嵌套修改都会 `markDirty()`；`WeakMap` 确保同一原始对象只生成一个代理。
 - 新值与旧值相同时不增加 revision，避免无意义写盘：代理先做 `oldValue === value` 同引用短路，再调 `isEqual()` 深比较（原地改写后把同一数组/对象回写很常见）。
 - `server.dataFileSaveDelay` 控制防抖时间，默认 500ms；对应环境变量为 `SERVER_DATA_FILE_SAVE_DELAY`。连续修改重置 timer 并合并写盘。
+- `Data.save()` 等待已排期的防抖写盘；`Data.flush()` 取消防抖定时器立即写盘并等待调用时 revision 落盘。若 flush 时已有写盘在途：在途覆盖当前版本则共享等待；版本更新则置 `flushPending`，写盘完成后立刻续写下一轮，不再等防抖窗口。
 
 实际写盘始终先把当前 JSON 快照写入同目录 `<DATA_FILE>.tmp`，再用 `rename()` 替换正式文件，避免进程中断留下半截 JSON。启动读取时如果存在临时文件：有效 JSON 会被提升为正式文件；损坏临时文件会被删除，并保留已有正式配置；两者都没有时写入调用方提供的默认值。
 
 每个 Data 实例同时只执行一个写盘任务。`revision` 表示当前内存版本，`savedRevision` 表示已确认落盘版本；写入期间产生的新 revision 会安排下一轮保存。`save()` 返回的 Promise 只在调用时对应 revision 已落盘后完成，较新版本的 waiter 不能被旧快照提前 resolve。写入失败只 reject 本轮已覆盖的 waiter，后续显式 `save()` 再启动重试，不能增加无限后台重试。
 
-代理修改会自动安排延迟保存，但 controller 的成功响应必须在领域对象更新后调用 `waitDataSave()`。Season 和 Episode 的 `waitDataSave()` 逐级转发到所属 Series 的 Data 实例，保证接口返回成功时当前版本已经持久化。`save(false)` 是无等待强制标脏，仅在明确不需要等待结果的内部场景使用。
+代理修改会自动安排延迟保存，但 controller 的成功响应必须在领域对象更新后调用 `waitDataSave()`。Season 和 Episode 的 `waitDataSave()` 逐级转发到所属 Series 的 Data 实例，保证接口返回成功时当前版本已经持久化。`Series.waitDataSave()` 默认走 `library.flush()`（立即落盘，交互写响应不再固定等待防抖窗口）；扫描循环内部的 `Season.getAllSeasons()` / `Episode.scanEpisodes()` 末尾显式传 `{ flush: false }`，继续走 `library.save()` 防抖合并写盘，避免逐季触发整库重写。`Series.scanAll()` 每根对账、`Series.updateSeries()` 末次保存、`LibraryRoot.flushAll()`（退出前）、目录白名单写入与 settings/downloads store 也使用 `flush()`。`save(false)` 是无等待强制标脏，仅在明确不需要等待结果的内部场景使用。
 
 ### 实体缓存与异步属性
 
@@ -216,7 +217,7 @@ Series 初始化会验证数据文件和系列目录都在允许范围内，然�
 
 图片统一放在 `<系列>/.img/`，配置只存引用名（`.img/cover.jpg`）与 sort，对外 `images` 按 sort 排列并拼成绝对路径。**扫描不再枚举 `.img` 新增引用**：只移除「不以 `.img/` 开头」或「文件已不存在」的失效引用并排序；`.img` 不存在视为无图，不报错。绑定必须是显式的——一旦自动登记，季图会混进系列图集，「未引用」状态也就不存在了。
 
-`updateImages()` 用调用方给出的有效引用重建并从 1 排序（全无效时保持原配置）；`addImages()` 校验存在性与扩展名后追加到当前最大 sort 之后，已存在的引用与批次内重复项直接跳过；`removeImages()` 按引用删除并把剩余项重编号。**落库前不能 `path.basename()`**——那会把 `.img/cover.jpg` 截成 `cover.jpg`，表现为拖动后排好的图消失。`filterImageRefs()` 只接受 `.img/` 的直接子文件（绝对路径、`../`、子目录、系列根目录旧引用一律无效），季图集复用同一套校验。
+`updateImages()` 用调用方给出的有效引用重建并从 1 排序（全无效时保持原配置）；`addImages()` 校验存在性与扩展名后追加到当前最大 sort 之后，已存在的引用与批次内重复项直接跳过；`removeImages()` 按引用删除并把剩余项重编号。**落库前不能 `path.basename()`**——那会把 `.img/cover.jpg` 截成 `cover.jpg`，表现为拖动后排好的图消失。`filterImageRefs()` 只接受 `.img/` 的直接子文件（绝对路径、`../`、子目录、系列根目录旧引用一律无效），季图集复用同一套校验。校验先做纯字符串的格式、去重与扩展名过滤，再用一次 `readdir(.img, { withFileTypes: true })` 批量确认候选是否存在（`.img` 不存在或不是目录直接返回空）；普通项以目录列表为准，符号链接项仍走 `access` 保持「断链无效」；权限等列目录异常回落到逐条 `access`。输出仍按入参顺序去重保序。
 
 `getImageLibrary()` 枚举 `.img` 目录返回文件与引用情况（系列排序、哪些季引用），供图片选择器展示未引用文件；它和扫描一样跳过点开头的临时文件与非图片扩展名。图片只回收引用、不删文件。
 
@@ -236,7 +237,7 @@ Series 还负责 title、description、date、types、status 更新。`addTypes(
 
 扫描完成后，Season 会从配置数组删除磁盘上已不存在的季，并级联回收属于当前 series 的失效 Season/Episode cache，然后等待所属 Data 保存。回收只遍历 `Season.cacheIdsBySeries`（构造时按系列登记的 WeakMap）里本系列的 id，不遍历全局 `Season.cache`。
 
-`Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内，并跳过点开头的临时文件（`.upload-*.part`、`.replace-*.part`）；其他文件、目录和链接文件不会登记。构造/失效自动触发的集扫描改走 `Episode.queueAutomaticScan()`，全局最多 4 个并发，避免数百个季同时占满 libuv 线程池；显式 `getAllEpisodes()`（刷新、上传落位、测试）仍立即执行、不限流。新 episode 的 ID 来自 `season.makeId(文件名)`，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename，`sourceId` 缺省为空串（来源未知，本地上传落位后补写 `upload`）。结果按 sort 升序返回。
+`Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内，并跳过点开头的临时文件（`.upload-*.part`、`.replace-*.part`）；其他文件、目录和链接文件不会登记。构造/失效自动触发的集扫描改走 `Episode.queueAutomaticScan()`，全局最多 4 个并发，避免数百个季同时占满 libuv 线程池；显式 `getAllEpisodes()`（刷新、上传落位、测试）仍立即执行、不限流。自动扫描按 FIFO 排队；`Season.episodes` 在扫描尚未结束时调用 `Episode.prioritizeAutomaticScan(season)`：正在排队或尚未入队的本季任务被移到队首（下一个空出名额立即执行），正在执行属于本轮，已结束不重扫，不会产生重复扫描。列表摘要 `getValueForIndex()` 不读 `.episodes`，首屏只等系列/季配置，集扫描在后台按 4 并发补齐。新 episode 的 ID 来自 `season.makeId(文件名)`，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename，`sourceId` 缺省为空串（来源未知，本地上传落位后补写 `upload`）。结果按 sort 升序返回。
 
 扫描完成后，Episode 会删除配置中已不存在的剧集、回收当前 season 下失效的 Episode cache，并等待所属 Series Data 保存。回收只遍历 `Episode.cacheIdsBySeason`（构造时按季登记的 WeakMap）里本季的 id，不再为每一季扫一遍全局 `Episode.cache`。文件系统新增、删除或重命名不会由普通缓存读取自动完整发现，必须通过刷新流程对账。
 
@@ -495,7 +496,7 @@ Season 排序由所属 Series 的 `seasonSortQueue` 串行处理，Episode 排�
 服务端修改后至少执行：
 
 1. `git diff --check -- server`。
-2. `npx tsc -p server/tsconfig.json --noEmit`，确认服务端及共享类型通过检查。
+2. `npx tsc -p server/tsconfig.json --noEmit`，确认服务端及共享类型通过检查。不要为既有 `node_modules` 声明冲突修改 `server/tsconfig.json`（保留项目文件的类型检查与编辑器提示）；Vitest 单测只转译不做类型检查。需要只检查项目源码时可仅在检查命令临时加 `--skipLibCheck`：`npx tsc -p server/tsconfig.json --noEmit --skipLibCheck`。
 3. 数据扫描、配置保存、控制器或公共工具变更时执行 `npx vitest run server/test`。
 4. 接口变更时验证成功、参数无效、资源不存在和内部异常路径，并确认日志包含 request ID、event 和必要业务字段。
 5. HLS 变更时至少请求 master/media/image playlist、image init、两个连续 TS 和两个图片分片，检查状态、响应头、缓存命中、失败重试及 GC 清理；涉及原生扩展时同时执行 `hls/AGENTS.md` 的构建与媒体验证。

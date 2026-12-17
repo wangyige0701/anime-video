@@ -138,7 +138,8 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 				seasons.splice(i, 1);
 			}
 		}
-		await series.waitDataSave();
+		// 扫描循环内部保持防抖合并写盘：逐季 flush 会让同一库文件反复整份重写。
+		await series.waitDataSave({ flush: false });
 		// 刷新后回收已删除目录的季及其剧集缓存：只遍历本系列登记过的 id，
 		// 不再为每个系列都扫一遍全局 Season.cache。
 		const cachedIds = Season.cacheIdsBySeries.get(series);
@@ -158,6 +159,8 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	private hashId!: string;
 	private episodeSortQueue: Promise<void> = Promise.resolve();
 	private episodePromise?: Promise<Episode[]>;
+	// 自动集扫描是否已有结果（成功或失败）；详情读取只对未完成的扫描提权。
+	private episodeScanSettled = false;
 
 	/**
 	 * 配置中的 `path` 只是季目录名，对外必须是绝对路径。
@@ -209,7 +212,7 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		this.store = promise;
 		// 集关系在构造时即开始派生（与原 registerEpisodes 的时机一致），
 		// 缓存回收等清理路径读取的是已完成或进行中的扫描结果。
-		this.episodePromise = promise.then(() => Episode.queueAutomaticScan(this));
+		this.episodePromise = this.startEpisodeScan(promise);
 		const fail: PromiseReject = (error) => {
 			// 避免构造失败的季占据同一 ID 的缓存位置。
 			Season.cache.delete(id);
@@ -270,8 +273,8 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 		return this.series.makeId(this.seasonName, ...segments);
 	}
 
-	public async waitDataSave() {
-		return await this.getSeries().waitDataSave();
+	public async waitDataSave(options?: { flush?: boolean }) {
+		return await this.getSeries().waitDataSave(options);
 	}
 
 	/**
@@ -348,7 +351,34 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	}
 
 	public get episodes() {
-		return (this.episodePromise ??= this.store.then(() => Episode.queueAutomaticScan(this)));
+		if (!this.episodePromise) {
+			this.episodePromise = this.startEpisodeScan(this.store);
+		}
+		// 详情等读取方真正需要集结果时，把仍在排队/尚未入队的本季扫描提到最高优先级。
+		if (!this.episodeScanSettled) {
+			Episode.prioritizeAutomaticScan(this);
+		}
+		return this.episodePromise;
+	}
+
+	/**
+	 * 启动一轮自动集扫描并维护完成标记。
+	 *
+	 * 失败也要置为已结束：等待方会收到 rejection，之后不应再把本季当作「尚有扫描在排队」
+	 * 反复提权；需要重扫时由 `invalidate()` 重置标记并启动新一轮。
+	 */
+	private startEpisodeScan(store: Promise<SeasonStore>) {
+		this.episodeScanSettled = false;
+		return store.then(() => Episode.queueAutomaticScan(this)).then(
+			(episodes) => {
+				this.episodeScanSettled = true;
+				return episodes;
+			},
+			(error: unknown) => {
+				this.episodeScanSettled = true;
+				throw error;
+			},
+		);
 	}
 
 	/** 空集占位（DTO 字段，按集号升序） */
@@ -360,7 +390,7 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	/** 配置被原地改写后，季字段与集关系都需要重新派生 */
 	protected invalidate() {
 		// 关系 Promise 与字段缓存一起失效，并按构造时的时机重新开始扫描。
-		this.episodePromise = this.store.then(() => Episode.queueAutomaticScan(this));
+		this.episodePromise = this.startEpisodeScan(this.store);
 		// 字段缓存由基类按 key 管理。
 		super.invalidate();
 	}

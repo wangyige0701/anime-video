@@ -19,21 +19,47 @@ const SERVER = __APP_CONFIG__.server;
  */
 const EPISODE_SCAN_CONCURRENCY = 4;
 let activeEpisodeScans = 0;
-const waitingEpisodeScans: Array<() => void> = [];
+interface WaitingEpisodeScan {
+	season: Season;
+	resume: () => void;
+}
+const waitingEpisodeScans: WaitingEpisodeScan[] = [];
+// 正在执行的自动集扫描（按季计数，兼容同一季失效后重扫的并发情况）
+const activeEpisodeScanSeasons = new Map<Season, number>();
+// 读取方要求优先、但扫描尚未进入等待队列的季（季配置仍在解析中）
+const prioritizedEpisodeScans = new WeakSet<Season>();
 
-async function withEpisodeScanSlot<T>(task: () => Promise<T>): Promise<T> {
+async function withEpisodeScanSlot<T>(season: Season, task: () => Promise<T>): Promise<T> {
 	if (activeEpisodeScans >= EPISODE_SCAN_CONCURRENCY) {
-		await new Promise<void>((resolve) => waitingEpisodeScans.push(resolve));
+		const prioritized = prioritizedEpisodeScans.delete(season);
+		await new Promise<void>((resolve) => {
+			const entry: WaitingEpisodeScan = { season, resume: resolve };
+			// 详情页等待集结果时提过权的季放到队首：空出名额后下一轮立即执行它
+			if (prioritized) {
+				waitingEpisodeScans.unshift(entry);
+			} else {
+				waitingEpisodeScans.push(entry);
+			}
+		});
 	} else {
 		activeEpisodeScans++;
 	}
+	// 已开始执行即属于本轮，清掉排队期间残留的提权标记。
+	prioritizedEpisodeScans.delete(season);
+	activeEpisodeScanSeasons.set(season, (activeEpisodeScanSeasons.get(season) ?? 0) + 1);
 	try {
 		return await task();
 	} finally {
+		const remaining = (activeEpisodeScanSeasons.get(season) ?? 1) - 1;
+		if (remaining > 0) {
+			activeEpisodeScanSeasons.set(season, remaining);
+		} else {
+			activeEpisodeScanSeasons.delete(season);
+		}
 		const next = waitingEpisodeScans.shift();
 		if (next) {
 			// 直接移交名额，避免唤醒间隙被新调用插队后超过上限
-			next();
+			next.resume();
 		} else {
 			activeEpisodeScans--;
 		}
@@ -91,7 +117,30 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 	 * 上传与单集查找保持原有立即扫描语义。
 	 */
 	public static async queueAutomaticScan(season: Season) {
-		return await withEpisodeScanSlot(() => Episode.scanEpisodes(season));
+		return await withEpisodeScanSlot(season, () => Episode.scanEpisodes(season));
+	}
+
+	/**
+	 * 详情页等读取方在等待某季尚未完成的自动集扫描时，把这季提到最高优先级。
+	 *
+	 * - 正在执行：已经是本轮，无需处理；
+	 * - 正在排队：移到队首，下一个空出的并发名额就执行它；
+	 * - 尚未入队（季配置仍在解析）：记录标记，`queueAutomaticScan()` 入队时直接排最前。
+	 * 已完成的扫描不会被重新触发，不会造成重复扫描。
+	 */
+	public static prioritizeAutomaticScan(season: Season) {
+		const index = waitingEpisodeScans.findIndex((entry) => entry.season === season);
+		if (index !== -1) {
+			if (index > 0) {
+				const [entry] = waitingEpisodeScans.splice(index, 1);
+				waitingEpisodeScans.unshift(entry);
+			}
+			return;
+		}
+		if (activeEpisodeScanSeasons.has(season)) {
+			return;
+		}
+		prioritizedEpisodeScans.add(season);
 	}
 
 	private static async scanEpisodes(season: Season) {
@@ -137,7 +186,8 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 				episodes.splice(i, 1);
 			}
 		}
-		await season.getSeries().waitDataSave();
+		// 扫描循环内部保持防抖合并写盘：逐集扫描 flush 会让同一库文件反复整份重写。
+		await season.getSeries().waitDataSave({ flush: false });
 		// 删除文件后同步回收对应的内存实例，避免旧 ID 命中已失效缓存。
 		// 只遍历本季登记过的 id，不再为每一季都扫一遍全局 Episode.cache。
 		const cachedIds = Episode.cacheIdsBySeason.get(season);
@@ -221,8 +271,8 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		return this.season;
 	}
 
-	public async waitDataSave() {
-		return await this.getSeason().waitDataSave();
+	public async waitDataSave(options?: { flush?: boolean }) {
+		return await this.getSeason().waitDataSave(options);
 	}
 
 	public getDirectory() {

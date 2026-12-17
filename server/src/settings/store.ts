@@ -241,7 +241,7 @@ export async function updateSettings(patch: SettingsPatch): Promise<AppSettings>
 
 	// 整体替换子对象：老文件可能缺字段，逐键赋值会留下默认值以外的脏数据
 	Object.assign(raw, next);
-	await store.save();
+	await store.flush();
 	// 落盘是「写临时文件 → rename」，新文件的 ACL/mode 回到默认值，每次保存后都要再收紧一次
 	await restrictFileToOwner(getSettingsFile());
 

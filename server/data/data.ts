@@ -145,6 +145,10 @@ export class Data<T extends object> {
 	// revision 是内存版本，savedRevision 是最后确认落盘的版本。
 	private revision = 0;
 	private savedRevision = 0;
+	// 正在写盘任务捕获的版本；flush() 用它判断在途写盘结束后是否需要立刻补写一轮。
+	private activeSaveRevision = 0;
+	// 在途写盘期间收到 flush 请求且存在更新版本：完成后立即续写，不再等防抖窗口。
+	private flushPending = false;
 	private saveWaiters: Array<{
 		revision: number;
 		resolve: () => void;
@@ -194,6 +198,7 @@ export class Data<T extends object> {
 
 		this.isSaveWorking = true;
 		const revision = this.revision;
+		this.activeSaveRevision = revision;
 		let didSave = false;
 		try {
 			// 先写临时文件，再替换正式文件，保证正式文件始终是完整 JSON。
@@ -214,8 +219,21 @@ export class Data<T extends object> {
 		}
 
 		// 成功写入或写入期间出现了新版本时，继续处理尚未落盘的数据。
-		if ((didSave || this.revision > revision) && this.savedRevision < this.revision && !this.saveTimeout) {
-			this.scheduleSave();
+		if (this.savedRevision < this.revision) {
+			if (this.flushPending) {
+				// 交互写请求正在等更新版本落盘：在途写盘结束后立刻续写，跳过防抖窗口。
+				this.flushPending = false;
+				if (this.saveTimeout) {
+					clearTimeout(this.saveTimeout);
+					this.saveTimeout = void 0;
+				}
+				void this.doSave();
+			} else if ((didSave || this.revision > revision) && !this.saveTimeout) {
+				this.scheduleSave();
+			}
+		} else {
+			// 当前版本已全部落盘，清掉不再需要的 flush 标记。
+			this.flushPending = false;
 		}
 	}
 
@@ -240,6 +258,48 @@ export class Data<T extends object> {
 		// 写入失败后的重试由下一次显式 save 驱动，避免后台无限重试；此处保证队列会重新启动。
 		if (!this.isSaveWorking && !this.saveTimeout) {
 			this.scheduleSave();
+		}
+		return promise;
+	}
+
+	/**
+	 * 请求立即落盘当前版本并等待对应 revision 持久化完成。
+	 *
+	 * 与 `save()` 的区别：不等 `dataFileSaveDelay` 防抖窗口，取消当前防抖定时器并立刻
+	 * 开始写盘；若已有写盘在途，则等它结束后立即续写更新版本，不再等下一个防抖窗口。
+	 * 交互写接口在响应前调用本方法，避免每次成功响应都固定等待防抖延迟；
+	 * 扫描/规范化内部的批量等待继续用 `save()` 保持合并写盘，避免逐季触发整库重写。
+	 */
+	public flush() {
+		if (this.disposed) {
+			return Promise.resolve();
+		}
+		if (!this.isDirty && !this.isSaveWorking && !this.saveTimeout) {
+			return Promise.resolve();
+		}
+		if (!this.isSaveWorking && this.savedRevision >= this.revision) {
+			// 没有未落盘版本，只需清理多余的防抖定时器。
+			if (this.saveTimeout) {
+				clearTimeout(this.saveTimeout);
+				this.saveTimeout = void 0;
+			}
+			return Promise.resolve();
+		}
+		const revision = this.revision;
+		const promise = new Promise<void>((resolve, reject) => {
+			this.saveWaiters.push({ revision, resolve, reject });
+		});
+		if (this.saveTimeout) {
+			clearTimeout(this.saveTimeout);
+			this.saveTimeout = void 0;
+		}
+		if (this.isSaveWorking) {
+			// 在途写盘覆盖到当前版本时等它即可；版本更新时由 doSave 完成后立刻续写。
+			if (this.revision > this.activeSaveRevision) {
+				this.flushPending = true;
+			}
+		} else {
+			void this.doSave();
 		}
 		return promise;
 	}

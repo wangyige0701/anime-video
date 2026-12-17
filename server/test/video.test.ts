@@ -223,6 +223,24 @@ describe('Video Data Config', () => {
 		}
 	});
 
+	it('Should persist concurrent changes through flush', async () => {
+		const tempPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data-flush-concurrent.test.video.json');
+		try {
+			const data = new Data(tempPath, { value: 0 });
+			const content = await data.read();
+			content.value = 1;
+			const firstFlush = data.flush();
+			content.value = 2;
+			const secondFlush = data.flush();
+			await Promise.all([firstFlush, secondFlush]);
+			expect(JSON.parse(await fs.readFile(tempPath, 'utf-8'))).toEqual({ value: 2 });
+			// 已是干净状态时再次 flush 立即完成，不额外写盘。
+			await data.flush();
+		} finally {
+			await Promise.all([fs.rm(tempPath, { force: true }), fs.rm(`${tempPath}.tmp`, { force: true })]);
+		}
+	});
+
 	it('Should operate data file correctly', async () => {
 		// 针对 /data/data.ts 进行测试
 		const testFilePath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data.test.video.json');

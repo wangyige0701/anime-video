@@ -177,7 +177,7 @@ export async function addDownloadTask(
 		updatedAt: now,
 	};
 	data.tasks.push(created);
-	await file.save();
+	await file.flush();
 	return created;
 }
 
@@ -209,7 +209,7 @@ export async function patchDownloadTask(
 	}
 
 	Object.assign(task, patch, { progress: nextProgress, updatedAt: Date.now() });
-	await file.save();
+	await file.flush();
 	emitTask(task);
 	return task;
 }
@@ -242,7 +242,7 @@ export async function removeDownloadTask(taskId: string): Promise<boolean> {
 	if (!removed) {
 		return false;
 	}
-	await file.save();
+	await file.flush();
 	return true;
 }
 

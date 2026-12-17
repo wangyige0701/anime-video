@@ -456,7 +456,8 @@ export class LibraryRoot {
 	 */
 	static async flushAll(): Promise<void> {
 		const libraries = new Set(LibraryRoot.roots.values());
-		await Promise.all([...libraries].map((library) => library.save()));
+		// 退出前不能等防抖窗口：用 flush 取消定时器并立即写完挂起的修改。
+		await Promise.all([...libraries].map((library) => library.flush()));
 	}
 
 	/** 丢弃门面缓存（扫描刷新与目录变更后由调用方触发） */
@@ -567,6 +568,17 @@ export class LibraryRoot {
 	async save(): Promise<void> {
 		prepareWrite(await this.data.read());
 		await this.data.save();
+	}
+
+	/**
+	 * 立即落盘并等待当前版本持久化完成。
+	 *
+	 * 交互写接口走这里，不再被 `dataFileSaveDelay` 防抖窗口拖慢响应；
+	 * 扫描/规范化内部仍走 `save()`，让连续扫描产生的修改合并为一次写盘。
+	 */
+	async flush(): Promise<void> {
+		prepareWrite(await this.data.read());
+		await this.data.flush();
 	}
 
 	/** 库内某文件的相对路径（POSIX），用于图序键与诊断输出 */

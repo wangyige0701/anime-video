@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { Dirent } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createPromise, PromiseReject, PromiseResolve } from '@wang-yige/utils';
 import type {
@@ -200,7 +201,9 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 					currentSeries.splice(i, 1);
 				}
 			}
-			await library.save();
+			// 根级扫描完成需要立即对账落盘：首次列表/刷新不应再额外等待 500ms 防抖。
+			// 该根下的连续配置修改在本次扫描中已经合并，flush 只写一次。
+			await library.flush();
 			// 磁盘中已删除的目录不能继续由静态缓存返回。
 			for (const [id, cached] of this.cache) {
 				if (path.dirname(cached.getDirectory()) === path.resolve(directory) && !ids.has(id)) {
@@ -250,7 +253,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 				await season.episodes;
 			}
 		}
-		await Promise.all([...libraries].map((library) => library.save()));
+		// 刷新接口/上传等调用方要等持久化完成后才能返回成功，直接 flush 不走防抖窗口。
+		await Promise.all([...libraries].map((library) => library.flush()));
 	}
 
 	/**
@@ -571,10 +575,13 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	}
 
 	/**
-	 * 等待数据保存完成
+	 * 等待数据保存完成。
+	 *
+	 * 默认立即落盘（交互写接口响应前不等防抖窗口）；扫描循环内部显式传
+	 * `{ flush: false }`，保持防抖合并写盘，避免逐季扫描触发大量整库重写。
 	 */
-	public async waitDataSave() {
-		return await this.library.save();
+	public async waitDataSave(options: { flush?: boolean } = {}) {
+		return options.flush === false ? await this.library.save() : await this.library.flush();
 	}
 
 	/**
@@ -1362,17 +1369,53 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 	 * 一律无效。季图集也走这里，保证「一条引用规则、一处校验」。
 	 */
 	public async filterImageRefs(imageRefs: string[]) {
-		const filterImages = [] as string[];
+		// 先做纯字符串校验（格式、去重、扩展名）：不合法项永远无效，无需访问文件系统。
+		const candidates: string[] = [];
+		const seen = new Set<string>();
 		for (const reference of imageRefs) {
-			if (!isImageReference(reference) || filterImages.includes(reference)) {
+			if (!isImageReference(reference) || seen.has(reference)) {
 				continue;
 			}
-			const imagePath = path.join(this.directory, reference);
-			if (!(await isFileExist(imagePath))) {
+			if (!SERVER.allowedImageExtensions.includes(path.extname(reference).toLowerCase())) {
 				continue;
 			}
-			const extension = path.extname(imagePath).toLowerCase();
-			if (!SERVER.allowedImageExtensions.includes(extension)) {
+			seen.add(reference);
+			candidates.push(reference);
+		}
+		if (!candidates.length) {
+			return [];
+		}
+
+		// 一次 readdir 批量确认 `.img` 直接子项是否存在，替代逐条 access。
+		// 目录项以列表为准（与 access 成功一致）；符号链接仍走 access，
+		// 保持「链接目标存在才算存在、断链无效」的旧判定。
+		let entries: Map<string, Dirent> | null = null;
+		try {
+			const list = await fs.readdir(path.join(this.directory, IMAGE_DIR_NAME), { withFileTypes: true });
+			entries = new Map(list.map((entry) => [entry.name, entry]));
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === 'ENOENT' || code === 'ENOTDIR') {
+				return [];
+			}
+			// 权限等异常导致目录不可列：回落到逐条 access，保持与旧实现一致的判定。
+			entries = null;
+		}
+
+		const filterImages: string[] = [];
+		for (const reference of candidates) {
+			if (entries) {
+				const entry = entries.get(reference.slice(IMAGE_REFERENCE_PREFIX.length));
+				if (!entry) {
+					continue;
+				}
+				if (entry.isSymbolicLink() && !(await isFileExist(path.join(this.directory, reference)))) {
+					continue;
+				}
+				filterImages.push(reference);
+				continue;
+			}
+			if (!(await isFileExist(path.join(this.directory, reference)))) {
 				continue;
 			}
 			filterImages.push(reference);

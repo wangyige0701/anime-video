@@ -96,7 +96,7 @@ export abstract class Common {
 	public static async setDirectories(...directories: string[]) {
 		const data = await this.getDirectories();
 		data.splice(0, data.length, ...directories.map((item) => path.resolve(item)));
-		await Data.instance<string[]>(this.__path, []).save();
+		await Data.instance<string[]>(this.__path, []).flush();
 		Common.invalidateResolvedRoots();
 	}
 
@@ -108,7 +108,7 @@ export abstract class Common {
 	public static async addDirectories(...directories: string[]) {
 		const data = await this.getDirectories();
 		data.push(...directories.map((item) => path.resolve(item)));
-		await Data.instance<string[]>(this.__path, []).save();
+		await Data.instance<string[]>(this.__path, []).flush();
 		Common.invalidateResolvedRoots();
 	}
 
@@ -126,7 +126,7 @@ export abstract class Common {
 				data.splice(index, 1);
 			}
 		}
-		await Data.instance<string[]>(this.__path, []).save();
+		await Data.instance<string[]>(this.__path, []).flush();
 		Common.invalidateResolvedRoots();
 	}
 
@@ -142,7 +142,7 @@ export abstract class Common {
 			throw new Error('目录配置数据不完整');
 		}
 		data.sort((a, b) => target.indexOf(a) - target.indexOf(b));
-		await Data.instance<string[]>(this.__path, []).save();
+		await Data.instance<string[]>(this.__path, []).flush();
 		Common.invalidateResolvedRoots();
 	}
 

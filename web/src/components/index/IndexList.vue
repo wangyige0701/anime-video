@@ -82,6 +82,7 @@ type ListSegment =
 
 const props = withDefaults(
 	defineProps<{
+		/** 每页条数，调用方在进入页面时按设备形态给定一次；列表加载后不再随尺寸变化重载 */
 		pageSize?: number;
 		/** 关键词，首页为空；搜索页由路由参数传入 */
 		keyword?: string;
@@ -500,9 +501,10 @@ async function locateSeries(seriesId: string): Promise<boolean> {
 		entry.key === seriesId || entry.seriesId === seriesId || entry.mainSeriesId === seriesId;
 	const watcher = watchScrollTakeover();
 	try {
-		// 一页 40 条，30 页足够覆盖任何本地媒体库；上限只是防呆，避免接口异常时死循环
+		// 防呆上限按「约 1200 条」换算：移动端每页更小，不能再沿用固定 30 页的算法
+		const maxPages = Math.max(30, Math.ceil(1200 / Math.max(1, Math.floor(props.pageSize) || 1)));
 		let guard = 0;
-		while (!status.over && !datas.some(matches) && guard < 30) {
+		while (!status.over && !datas.some(matches) && guard < maxPages) {
 			if (watcher.takenOver) {
 				return true;
 			}

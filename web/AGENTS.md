@@ -111,6 +111,7 @@
 - 默认 `sortMode` 为 `date`：月份倒序、同月按名称升序、无上线时间的条目排在最后；`name` 模式下整体按拼音名称排序。
 - `Series.querySeries()` 返回过滤排序后的完整列表，`Series.getAllSeries()` 返回未过滤的全量列表（供时间轴构建刻度），二者同样先完成初始化。
 - `IndexList.vue` 的列表数据由 `utils/entries.ts` 的 `buildEntryPage()` 现算：**先取全量系列 → 展开条目 → 过滤排序 → 截取到已加载页数**，每次翻页整份替换而不是追加。关键词（`keyword` prop）、过滤条件或展示方式变化时页码归 1 重算，用请求版本号丢弃过期响应。`followDisplayMode` 只由首页开启，搜索页恒按系列（否则同一部作品会出现两张卡）。
+- **首页每页条数只按首次进入时的设备形态决定**：桌面 40、移动端 12（移动端两列每行 2 张，首次 12 条够首屏与触底前滚动）。`views/index.vue` 在 setup 时用 `deviceStore.isMobile` 取一次常量 `pageSize` 传给 `IndexList`，**不是响应式 computed**；`IndexList` 也必须在加载后保持已加载列表，**不要 watch `pageSize` 或监听尺寸变化重新加载**——用户明确要求已加载好就不再管，安卓壳页面也不会持续改变尺寸。搜索页固定传 40。`locateSeries()` 的防呆上限按「约 1200 条」换算为 `Math.max(30, ceil(1200 / pageSize))`，移动端每页更小，不能沿用固定 30 页算法。
 - 首页按季展示时卡片是 `components/index/SeasonCard.vue`（与 `SeriesCard` 共用 `EntryCard` 骨架，不画合并叠层、不参与拖拽），海报左下角显示所属系列；季卡片的 `mainSeriesId` 是合并组主系列，收藏与「上次看到」都按它落库。两种卡片的跳转目标统一由 `utils/entries.ts` 的 `entryTarget()` 决定：季条目进季详情页 `/season/:seasonId/:name`（末段带季标题，缺标题时兜「季」），系列条目进系列详情页。
 - `vite.config.ts` 的 `extendRoute` 给 `:seriesId` / `:seasonId` 加 32 位十六进制约束，**必须幂等**：路由文件热更新时插件会在「已加过约束」的路径上再调一次，直接 `replace` 会拼成 `:seasonId([...])([...])`，正常地址全部落空、页面静默空白。写法是把「已含 `:param(`」当已完成。
 - 搜索是独立路由 `/search/:keyword`（`views/search/[keyword].vue`），关键词走路径参数，刷新与分享都能还原结果；输入框的跳转方式由 `utils/search.ts` 的 `planSearchNavigation()` 决定（搜索页内 `replace`、其它页面 `push`、清空后回首页），搜索页卡片以 `replace` 打开详情，返回不会回到搜索页。

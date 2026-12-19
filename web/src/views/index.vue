@@ -1,7 +1,8 @@
 <template>
 	<div class="index">
 		<div class="list">
-			<IndexList ref="listRef" :page-size="40" mark-last-viewed follow-display-mode />
+			<!-- 移动端两列网格一次渲染 6 行就够一屏多，太多卡片会同时挂载海报与图片压缩任务 -->
+			<IndexList ref="listRef" :page-size="pageSize" mark-last-viewed follow-display-mode />
 		</div>
 		<div class="filter">
 			<IndexFilterBar />
@@ -12,6 +13,7 @@
 <script setup lang="ts">
 import { WebRoute } from '~shared/web-route-config';
 import { useLibraryStore } from '@/stores/library';
+import { useDeviceStore } from '@/stores/device';
 import { useVideoStore } from '@/stores/video';
 import { onBeforeRouteLeave } from 'vue-router';
 import { useEditable } from '@/utils/permission';
@@ -45,6 +47,16 @@ const library = useLibraryStore();
 const editable = useEditable();
 useCreateEntryAction(() => (editable.value ? { label: '添加动画', run: () => openCreateEntry('series') } : null));
 const listRef = useTemplateRef('listRef');
+
+/**
+ * 桌面一页 40 条；移动端两列每行 2 张，首次 12 条已够首屏与触底前滚动。
+ * 只在进入首页时按当时的设备形态取一次：列表加载后不随尺寸变化重载，
+ * 安卓壳页面也不会持续改变尺寸。
+ */
+const DESKTOP_PAGE_SIZE = 40;
+const MOBILE_PAGE_SIZE = 12;
+const deviceStore = useDeviceStore();
+const pageSize = deviceStore.isMobile ? MOBILE_PAGE_SIZE : DESKTOP_PAGE_SIZE;
 
 /**
  * 已经提示过的系列。

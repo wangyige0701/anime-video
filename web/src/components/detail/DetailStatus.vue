@@ -255,14 +255,14 @@ $unaired-color: #f0bb72;
 	}
 
 	.status-container {
-		// 手机端不套胶囊：一行里已经有「状态」二字说明含义，
-		// 再叠一个底色方块只会让这一行看起来像可点的按钮
+		// 手机端不套胶囊：与上线时间、类型标签统一成 13px/500 的值字号与字重
 		align-items: center;
 		padding: 0;
 		border: 0;
 		background: none;
+		font-size: 0.8125rem;
 		font-weight: 500;
-		line-height: 1;
+		line-height: 1.25;
 		// 删除按钮在手机与只读设备上不渲染（见模板的 editable），这里也不再需要为它留定位
 		cursor: default;
 	}

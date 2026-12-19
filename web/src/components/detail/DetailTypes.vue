@@ -177,8 +177,9 @@ function isTypesSame() {
 }
 
 /**
- * 窄屏：信息区只有 250px 宽，桌面那套 14px 字 + 10px 间距会把六个标签顶成三行。
- * 收一档字号与内边距，两行内放完；负位移在窄屏不需要，留着反而让首个标签贴边。
+ * 窄屏：信息卡只有 214px 宽，标签为全宽一行。
+ * 标签统一成与站内「待补」等标签一致的半透明胶囊：去描边、圆角 100px、
+ * 8px 横内边距与 6px 均匀间距，避免小方框的拥挤感。
  */
 @include device.mobile {
 	.detail-types {
@@ -193,9 +194,7 @@ function isTypesSame() {
 	.types-container {
 		// 手机上不弹选择器，鼠标指针与悬停底色会让人以为能点
 		cursor: default;
-		// 2px 内边距在 158px 宽的容器里白占 4px；连同间距与标签内边距一起收紧，
-		// 标签行末不再剩一截却放不下下一个标签
-		gap: 4px;
+		gap: 6px;
 		padding: 0;
 		transform: none;
 
@@ -205,8 +204,13 @@ function isTypesSame() {
 	}
 
 	.type-selected-item {
-		padding: 3px 5px;
+		padding: 5px 8px;
 		font-size: 0.75rem;
+		line-height: 1;
+		color: map.get(token.$theme, 'l-8');
+		background-color: rgba(#fff, 0.08);
+		border: 0;
+		border-radius: 100px;
 	}
 }
 </style>

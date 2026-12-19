@@ -211,7 +211,11 @@ async function removeDate() {
 	.date-container {
 		cursor: default;
 		gap: 6px;
+		// 与状态值同字号同字重；缩小标签后仍与上线时间标签同一行
 		font-size: 0.8125rem;
+		font-weight: 500;
+		line-height: 1.25;
+		color: map.get(token.$theme, 'l-8');
 	}
 }
 </style>

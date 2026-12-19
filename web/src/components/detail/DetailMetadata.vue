@@ -65,36 +65,36 @@ const series = inject<ComputedRef<EditableProfile>>(DETAIL_PROFILE)!;
 	}
 
 	/**
-	 * 窄屏：竖线三列在 247px 里每列只剩 82px、再去掉 40px 内边距，
-	 * 类型标签只能竖着一个个排，整块长到六行高。
+	 * 窄屏：采用成熟的番剧详情页「键值信息网格 + 胶囊标签」布局。
 	 *
-	 * 改成三块各占一整行（状态、上线时间、类型），标签与值并排；
-	 * 竖线在这么窄的格子之间只是噪音，一并去掉。
+	 * 状态与上线时间并排两列，各自的标签在上、值在下，列宽对齐；
+	 * 类型独占下一行，标题在上、标签在下，整块卡片宽度全部留给标签换行。
+	 * 统一使用 12px 标签 / 13px 值，间距只有三档：标签到内容 6px、同行列距 10px、
+	 * 行块之间 12px，不再出现各行字号与间距各不相同。
+	 *
+	 * 卡片左内边距保持 10px：390px 下标签可用宽 192px，首行能放下 4 个胶囊。
 	 */
 	@include device.mobile {
-		flex-wrap: wrap;
-		gap: 8px 10px;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 12px 10px;
 		min-height: 0;
-		// 窄屏每多 1px 横向空间，类型标签就可能多放一个：把左右内边距从 12 收到 10
-		padding: 10px;
+		padding: 12px 10px;
 
 		.item {
-			// 三块各占一整行：状态与上线时间的值有长有短，并排时总有一边被压窄
-			flex: 1 1 100%;
-			flex-direction: row;
-			align-items: center;
-			// 标签与值贴紧一点，省出的宽度留给类型标签换行判定
-			gap: 4px;
-			// 固定最小行高，标签（12px）与值（14px）才在同一条视平线上
-			min-height: 24px;
+			flex: none;
+			flex-direction: column;
+			align-items: stretch;
+			gap: 6px;
+			min-height: 0;
 			padding: 0;
 
-			// 标签是「状态」「上线时间」这类短词，任何情况下都不该折行。
-			// 颜色比桌面再退一档：值才是要读的信息，标签和值同色时整行糊成一片
+			// 标签是固定的短词，不折行；比值的颜色退一档形成层级
 			.title {
-				line-height: 1;
-				white-space: nowrap;
 				color: map.get(token.$theme, 'l-6');
+				font-size: 0.75rem;
+				line-height: 1.2;
+				white-space: nowrap;
 			}
 
 			// 必须带上 `:not(:last-child)`：竖线本身的规则就写在这个选择器下，
@@ -104,23 +104,15 @@ const series = inject<ComputedRef<EditableProfile>>(DETAIL_PROFILE)!;
 			}
 		}
 
-		.types {
-			order: 2;
-			flex-basis: 100%;
-			// 标签移到标签行上方，类型 chip 能用满整行宽度：390 宽下从每行 3 个变成 4 个，
-			// 行末不再剩一截却放不下下一个；标签与 chip 左对齐，读起来仍是一整块
-			flex-direction: column;
-			align-items: flex-start;
-			gap: 4px;
-
-			.title {
-				padding-top: 0;
-			}
-		}
-
 		.status,
 		.date {
 			order: 1;
+			min-width: 0;
+		}
+
+		.types {
+			order: 2;
+			grid-column: 1 / -1;
 		}
 	}
 }

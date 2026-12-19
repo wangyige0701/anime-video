@@ -301,7 +301,7 @@
 | `/setting/bangumi`（`SettingBangumi`）       | `views/setting/bangumi.vue`    | Bangumi                                                                   |
 | `/setting/download`（`SettingDownload`）     | `views/setting/download.vue`   | 下载源：蜜柑域名、独立代理、超时与并发                                    |
 
-- 分组菜单由 `setting.vue` 的 `groups` 定义：**「通用」放本机偏好（外观、播放器），「外部服务」放需要凭据的第三方接口**；新增分组往 `groups` 加一项即可，模板不变。窄屏（≤760px）菜单变横向标签行。
+- 分组菜单由 `setting.vue` 的 `groups` 定义：**「通用」放本机偏好（外观、播放器），「外部服务」放需要凭据的第三方接口**；新增分组往 `groups` 加一项即可，模板不变。窄屏（`device.mobile`）菜单变单行横向滚动标签（隐藏分组标题与滚动条、标签项不换行）；进入页面、切换分组、可见分组变化（权限/壳环境）与菜单尺寸变化后，把 `.router-link-active` 滚到可达范围中间（两侧到头自然贴边，桌面竖排 `max <= 0` 不处理）；初始化用 `auto`，切换用 `smooth` 且 `prefers-reduced-motion` 时降为 `auto`。
 - 分组内容拆到 `components/setting/`：`SettingSection`（面板外壳 + 说明 + 生效值摘要 + 操作条）、`SettingField`（字段行）、`SettingAdvanced`（进阶参数折叠）、`AppearanceCard`、`PlayerSettingsCard`、`AiSettingsCard`、`BangumiSettingsCard`、`DownloadSettingsCard`、`DownloadEngineCard`、`TrashSettingsCard`，探测文案规则在 `useProbe.ts`。页面只负责布局与路由，不要把表单写回页面模板。
 - **回收站只删不恢复**（`TrashSettingsCard`）：列出各库根 `.trash/episodes` 的文件，支持逐行勾选（组头 indeterminate 全选）后批量删、行内单个删、按根清空、全部清空；删除走 `DELETE /data/library/trash?root=&names=`（**参数走查询串**，`DELETE` 的 body 服务端默认不解析）。`names` 缺省 = 清空该根，**显式空数组 = 一个都不删**；`api/library.ts` 的 `deleteLibraryTrash()` 对空数组直接返回 `{ deleted: 0, freed: 0 }` 不发请求——空数组编码进查询串就是「缺省」，会让「勾选被筛空」变成一次整根清空。不做「恢复」——把旧片源搬回季目录会让集 id 再变一次、播放进度又要重映射一次；换源提示里的「旧文件已移入回收目录」指向这个页面，别让用户去资源管理器翻隐藏目录。
 - **设置页的文字按钮必须加 `el-button--panel`**：全局 `button.scss` 只给这个变体做了深色 hover，不套就走 Element 默认的 `--el-fill-color-light`（悬停变白砖）与 danger 实心块（橙红在紫色主题里很跳）。行内删除这类常驻按钮用 `opacity` 弱化，不要用 `display: none` / `opacity: 0` 藏起来——用户会以为没有单删入口。

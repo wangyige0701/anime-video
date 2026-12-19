@@ -4,7 +4,7 @@
 
 		<div class="setting-body">
 			<!-- 每个分组是独立子路由，刷新后仍停留在当前分组 -->
-			<nav class="setting-menu">
+			<nav ref="menuRef" class="setting-menu">
 				<div v-for="group in visibleGroups" :key="group.label" class="menu-group">
 					<span class="group-label">{{ group.label }}</span>
 					<router-link
@@ -28,6 +28,7 @@
 
 <script setup lang="ts">
 import type { Component } from 'vue';
+import { useResizeObserver } from '@vueuse/core';
 import {
 	Brush,
 	Cellphone,
@@ -130,6 +131,55 @@ const visibleGroups = computed(() =>
 		}))
 		.filter((group) => group.items.length > 0),
 );
+
+const menuRef = useTemplateRef('menuRef');
+const visibleMenuKey = computed(() =>
+	visibleGroups.value.map((group) => group.items.map((item) => item.name).join(',')).join('|'),
+);
+
+/** 窄屏顶部标签横向滚动：把当前激活项滚到可达范围的中间，两侧顶到头时自然贴边 */
+function scrollActiveIntoCenter(behavior: ScrollBehavior = 'auto') {
+	const menu = menuRef.value;
+	if (!menu) {
+		return;
+	}
+	const active = menu.querySelector<HTMLElement>('.menu-item.router-link-active');
+	if (!active) {
+		return;
+	}
+	const max = menu.scrollWidth - menu.clientWidth;
+	// 桌面是竖排菜单，没有横向溢出；不在这里动它的滚动位置
+	if (max <= 0) {
+		return;
+	}
+	const menuRect = menu.getBoundingClientRect();
+	const activeRect = active.getBoundingClientRect();
+	const activeCenter = activeRect.left - menuRect.left + menu.scrollLeft + activeRect.width / 2;
+	const target = Math.min(max, Math.max(0, activeCenter - menu.clientWidth / 2));
+	if (Math.abs(target - menu.scrollLeft) < 1) {
+		return;
+	}
+	const reduceMotion =
+		typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+	menu.scrollTo({ left: target, behavior: behavior === 'smooth' && !reduceMotion ? 'smooth' : 'auto' });
+}
+
+onMounted(async () => {
+	await nextTick();
+	scrollActiveIntoCenter('auto');
+});
+
+// 切换分组后选中项变化，重新居中；权限/壳环境让分组项显隐变化时也重新对齐
+watch(
+	[() => route.name, visibleMenuKey],
+	() => {
+		void nextTick(() => scrollActiveIntoCenter('smooth'));
+	},
+	{ flush: 'post' },
+);
+
+// 旋转屏幕/拖动窗口跨过断点时菜单宽度改变，按新的可达范围重新定位
+useResizeObserver(menuRef, () => scrollActiveIntoCenter('auto'));
 
 // 直接输入地址进到被收掉的分组时退回外观，否则会停在空白页
 watchEffect(() => {
@@ -278,15 +328,32 @@ watchEffect(() => {
 	.setting-menu {
 		position: static;
 		flex: none;
-		flex-flow: row wrap;
+		flex-flow: row nowrap;
+		align-items: center;
 		gap: 4px;
 		width: 100%;
+		// 单行横向滚动，不再换行；滚动条隐藏，触屏直接滑动
+		overflow-x: auto;
+		overflow-y: hidden;
+		overscroll-behavior-x: contain;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+
+		&::-webkit-scrollbar {
+			display: none;
+		}
 	}
 
 	.menu-group {
-		flex-flow: row wrap;
+		flex: 0 0 auto;
+		flex-flow: row nowrap;
 		align-items: center;
 		gap: 4px;
+	}
+
+	.menu-item {
+		flex: 0 0 auto;
+		white-space: nowrap;
 	}
 
 	.group-label {

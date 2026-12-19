@@ -73,18 +73,19 @@ const series = inject<ComputedRef<EditableProfile>>(DETAIL_PROFILE)!;
 	 */
 	@include device.mobile {
 		flex-wrap: wrap;
-		// 三行等距：8px 时类型行因为标签换行显得比上面两行紧凑一档
-		gap: 10px 14px;
+		gap: 8px 10px;
 		min-height: 0;
-		padding: 10px 12px;
+		// 窄屏每多 1px 横向空间，类型标签就可能多放一个：把左右内边距从 12 收到 10
+		padding: 10px;
 
 		.item {
 			// 三块各占一整行：状态与上线时间的值有长有短，并排时总有一边被压窄
 			flex: 1 1 100%;
 			flex-direction: row;
 			align-items: center;
-			gap: 6px;
-			// 固定行高，标签（12px）与值（14px）才在同一条视平线上
+			// 标签与值贴紧一点，省出的宽度留给类型标签换行判定
+			gap: 4px;
+			// 固定最小行高，标签（12px）与值（14px）才在同一条视平线上
 			min-height: 24px;
 			padding: 0;
 
@@ -106,12 +107,14 @@ const series = inject<ComputedRef<EditableProfile>>(DETAIL_PROFILE)!;
 		.types {
 			order: 2;
 			flex-basis: 100%;
-			// 标签要贴着第一行标签的顶端，居中会让「类型」两个字落在两行 chips 中间
+			// 标签移到标签行上方，类型 chip 能用满整行宽度：390 宽下从每行 3 个变成 4 个，
+			// 行末不再剩一截却放不下下一个；标签与 chip 左对齐，读起来仍是一整块
+			flex-direction: column;
 			align-items: flex-start;
+			gap: 4px;
 
 			.title {
-				// 与 chip 的首行文字对齐（chip 高 26、字号 12，差出的 14px 分半）
-				padding-top: 7px;
+				padding-top: 0;
 			}
 		}
 

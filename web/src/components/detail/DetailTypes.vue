@@ -193,8 +193,10 @@ function isTypesSame() {
 	.types-container {
 		// 手机上不弹选择器，鼠标指针与悬停底色会让人以为能点
 		cursor: default;
-		gap: 6px;
-		padding: 2px;
+		// 2px 内边距在 158px 宽的容器里白占 4px；连同间距与标签内边距一起收紧，
+		// 标签行末不再剩一截却放不下下一个标签
+		gap: 4px;
+		padding: 0;
 		transform: none;
 
 		&:hover {
@@ -203,7 +205,7 @@ function isTypesSame() {
 	}
 
 	.type-selected-item {
-		padding: 3px 6px;
+		padding: 3px 5px;
 		font-size: 0.75rem;
 	}
 }

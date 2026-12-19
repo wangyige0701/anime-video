@@ -239,7 +239,7 @@ Series 还负责 title、description、date、types、status 更新。`addTypes(
 
 `Episode.getAllEpisodes(season)` 只接受普通文件且扩展名在视频白名单内，并跳过点开头的临时文件（`.upload-*.part`、`.replace-*.part`）；其他文件、目录和链接文件不会登记。构造/失效自动触发的集扫描改走 `Episode.queueAutomaticScan()`，全局最多 4 个并发，避免数百个季同时占满 libuv 线程池；显式 `getAllEpisodes()`（刷新、上传落位、测试）仍立即执行、不限流。自动扫描按 FIFO 排队；`Season.episodes` 在扫描尚未结束时调用 `Episode.prioritizeAutomaticScan(season)`：正在排队或尚未入队的本季任务被移到队首（下一个空出名额立即执行），正在执行属于本轮，已结束不重扫，不会产生重复扫描。列表摘要 `getValueForIndex()` 不读 `.episodes`，首屏只等系列/季配置，集扫描在后台按 4 并发补齐。新 episode 的 ID 来自 `season.makeId(文件名)`，sort 为当前最大值加 1，path 保存含扩展名的 basename，extension 从文件名读取，title 默认不含扩展名的 basename，`sourceId` 缺省为空串（来源未知，本地上传落位后补写 `upload`）。结果按 sort 升序返回。
 
-扫描完成后，Episode 会删除配置中已不存在的剧集、回收当前 season 下失效的 Episode cache，并等待所属 Series Data 保存。回收只遍历 `Episode.cacheIdsBySeason`（构造时按季登记的 WeakMap）里本季的 id，不再为每一季扫一遍全局 `Episode.cache`。文件系统新增、删除或重命名不会由普通缓存读取自动完整发现，必须通过刷新流程对账。
+扫描完成后，Episode 会删除配置中已不存在的剧集、回收当前 season 下失效的 Episode cache，并等待所属 Series Data 保存；清理后剩余配置按原 `sort` 顺序重排并连续重编为 `1..N`（经缓存实例的 `rewriteSort()` 写回并失效字段缓存，同一轮扫描返回的 DTO 已带新序号，无实例的配置行直接改 `sort`），避免删文件或改名留下空洞后新集继续向上累加、没有集号的行从 13 这类中间值开始显示。`episodeNumber` 不在这里自动补写，仍只能来自官方同步或手动设置。回收只遍历 `Episode.cacheIdsBySeason`（构造时按季登记的 WeakMap）里本季的 id，不再为每一季扫一遍全局 `Episode.cache`。文件系统新增、删除或重命名不会由普通缓存读取自动完整发现，必须通过刷新流程对账。
 
 ### 查找与刷新
 

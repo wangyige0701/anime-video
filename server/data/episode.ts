@@ -178,7 +178,10 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 		}
 
 		// 移除不存在的视频实例
-		const ids = new Set(await Promise.all(result.map((item) => item.episode.id)));
+		const found = await Promise.all(
+			result.map(async (item) => ({ episode: item.episode, id: await item.episode.id })),
+		);
+		const ids = new Set(found.map((item) => item.id));
 		const episodes = config.episodes || [];
 		for (let i = episodes.length - 1; i >= 0; i--) {
 			const episode = episodes[i];
@@ -186,6 +189,33 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 				episodes.splice(i, 1);
 			}
 		}
+
+		/*
+		 * `sort` 是连续的季内显示位置，必须始终为 1..N。
+		 *
+		 * 新登记的集按「当前最大 sort + 1」追加；旧文件被删掉或改名后，剩下的配置
+		 * 仍带着后面的序号。不重编号的话，整季会从 13 这类中间值开始显示（没有集号
+		 * 的行按位置显示季内序号），新集也会继续往上累加。清理完不存在的条目后按
+		 * 原有顺序重排，并通过缓存实例的 `rewriteSort()` 写回，顺带失效字段缓存，
+		 * 保证同一轮扫描返回的 DTO 已经带上新序号。
+		 */
+		const episodeById = new Map(found.map((item) => [item.id, item.episode]));
+		const ordered = [...episodes].sort((a, b) => a.sort - b.sort);
+		for (let index = 0; index < ordered.length; index++) {
+			const entry = ordered[index]!;
+			const sort = index + 1;
+			if (entry.sort === sort) {
+				continue;
+			}
+			const episode = episodeById.get(entry.id);
+			if (episode) {
+				await episode.rewriteSort(sort);
+			} else {
+				entry.sort = sort;
+			}
+		}
+		episodes.splice(0, episodes.length, ...ordered);
+
 		// 扫描循环内部保持防抖合并写盘：逐集扫描 flush 会让同一库文件反复整份重写。
 		await season.getSeries().waitDataSave({ flush: false });
 		// 删除文件后同步回收对应的内存实例，避免旧 ID 命中已失效缓存。
@@ -199,7 +229,7 @@ export class Episode extends Entity<IEpisode, IEpisode> implements ServerToPromi
 			}
 		}
 
-		return result.map((item) => item.episode) as Episode[];
+		return ordered.map((entry) => episodeById.get(entry.id)).filter((episode): episode is Episode => !!episode);
 	}
 
 	private episodeName!: string;

@@ -224,7 +224,10 @@ describe('Video Data Config', () => {
 	});
 
 	it('Should persist concurrent changes through flush', async () => {
-		const tempPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data-flush-concurrent.test.video.json');
+		const tempPath = path.join(
+			path.dirname(fileURLToPath(import.meta.url)),
+			'data-flush-concurrent.test.video.json',
+		);
 		try {
 			const data = new Data(tempPath, { value: 0 });
 			const content = await data.read();
@@ -1461,5 +1464,64 @@ describe('Video Data Config', () => {
 		// 收尾：把图集恢复成夹具的原样，避免影响同文件里依赖图片的后续用例
 		await series.updateImages(['.img/1.webp', '.img/2.jpg']);
 		await series.waitDataSave();
+	});
+
+	it('Should renumber episode sort contiguously after stale gaps on scan', async () => {
+		await Series.clearCache();
+		await setDirectories(dir);
+		const series = (await Series.getAllSeries()).find((item) => item.getSeriesName() === '视频1')!;
+		const season = (await series.seasons).find((item) => item.getSeasonName() === '第一季')!;
+		const config = await season.getConfig();
+		const episodes = await season.episodes;
+		const expectedNames = episodes.map((episode) => episode.getEpisodeName());
+		expect(expectedNames).toEqual(['1.mp4', '2.mp4', '3.mp4']);
+
+		// 模拟历史遗留：旧文件被删/改名后剩下的集仍带着靠后的 sort（真实库里出现过 13..24），
+		// 新文件会按 max + 1 继续追加。扫描应在清理完不存在条目后把 sort 重排为 1..N。
+		for (const [index, name] of expectedNames.entries()) {
+			const entry = config.episodes.find((item) => item.path === name)!;
+			entry.sort = 13 + index;
+		}
+		const extraPath = path.join(dir, '视频1', '第一季', '4.mp4');
+		await fs.writeFile(extraPath, '');
+		try {
+			const rescanned = await Episode.getAllEpisodes(season);
+			expect(rescanned.map((episode) => episode.getEpisodeName())).toEqual([...expectedNames, '4.mp4']);
+			expect(await Promise.all(rescanned.map((episode) => episode.sort))).toEqual([1, 2, 3, 4]);
+			// 集号仍然是独立的「未设置」状态，排序规范化不会把位置序号写进集号
+			expect(await Promise.all(rescanned.map((episode) => episode.episodeNumber))).toEqual([
+				void 0,
+				void 0,
+				void 0,
+				void 0,
+			]);
+			expect(
+				config.episodes
+					.slice()
+					.sort((a, b) => a.sort - b.sort)
+					.map((entry) => entry.sort),
+			).toEqual([1, 2, 3, 4]);
+
+			await series.waitDataSave();
+			const seriesId = await series.id;
+			const persisted = (await getJsonFIle()).find((item: { id: string }) => item.id === seriesId);
+			const seasonId = await season.id;
+			const persistedSeason = persisted.seasons.find((item: { id: string }) => item.id === seasonId);
+			expect(
+				persistedSeason.episodes
+					.slice()
+					.sort((a: { sort: number }, b: { sort: number }) => a.sort - b.sort)
+					.map((entry: { path: string; sort: number }) => [entry.path, entry.sort]),
+			).toEqual([
+				['1.mp4', 1],
+				['2.mp4', 2],
+				['3.mp4', 3],
+				['4.mp4', 4],
+			]);
+		} finally {
+			await fs.rm(extraPath, { force: true });
+			await Episode.getAllEpisodes(season);
+			await series.waitDataSave();
+		}
 	});
 });

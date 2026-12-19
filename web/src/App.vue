@@ -5,7 +5,7 @@
 			直接给配对与下载入口，手机用户才走得通「先装客户端再配对」这条路
 		-->
 		<PairingGate v-if="pairingGate" />
-		<el-container v-else class="container" :class="useDeviceStore().className">
+		<el-container v-else class="container" :class="deviceStore.className">
 			<el-header class="header" :class="{ 'is-scrolled': headerScrolled }">
 				<div class="header-left">
 					<GlobalActions />
@@ -20,9 +20,17 @@
 					<div class="scroll-container">
 						<!-- 详情页/季页换资源 id 时重建实例，避免复用旧页面数据（见 viewKeyOf） -->
 						<router-view v-slot="{ Component, route: viewRoute }">
-							<keep-alive :include="[WebRoute.INDEX]">
-								<component :is="Component" :key="viewKeyOf(viewRoute)"></component>
-							</keep-alive>
+							<Transition
+								:name="routeTransitionName"
+								:css="!!routeTransitionName"
+								@before-leave="onRouteBeforeLeave"
+								@after-leave="onRouteAfterLeave"
+								@leave-cancelled="onRouteAfterLeave"
+							>
+								<keep-alive :include="[WebRoute.INDEX]">
+									<component :is="Component" :key="viewKeyOf(viewRoute)"></component>
+								</keep-alive>
+							</Transition>
 						</router-view>
 					</div>
 				</el-scrollbar>
@@ -62,7 +70,7 @@
 <script setup lang="ts">
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { onBeforeMount, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { WebRoute } from '~shared/web-route-config';
 import { useVideoStore } from './stores/video';
 import { useDeviceStore } from './stores/device';
@@ -74,6 +82,7 @@ import { useSystemStore } from './stores/system';
 import { routeLoadFailed, routeLoading } from './router/loading';
 import { viewKeyOf } from './router/view-key';
 import { setScrollTarget } from './router/scroll';
+import { resolveRouteTransitionName } from './router/transition';
 import { scrollHeightGap } from './utils/scroll';
 import { ensurePermission, usePairingGate } from './utils/permission';
 import FloatingTools from './components/common/FloatingTools.vue';
@@ -99,6 +108,75 @@ const HEADER_SCROLLED_THRESHOLD = 8;
 const scrollbarRef = useTemplateRef('scrollbar');
 const scrolled = ref(0);
 const route = useRoute();
+const router = useRouter();
+const deviceStore = useDeviceStore();
+
+/**
+ * 移动端路由切换的滑动方向。
+ *
+ * 空串表示这次切换不播放动画（桌面、底部标签之间、设置子路由、减少动效）。
+ * 方向由 `history.state.position` 的前后变化判断，纯规则在 `router/transition.ts`。
+ */
+const routeTransitionName = ref('');
+
+function readHistoryPosition(): number | null {
+	if (typeof window === 'undefined') {
+		return null;
+	}
+	const state = window.history.state as { position?: unknown } | null;
+	return typeof state?.position === 'number' ? state.position : null;
+}
+
+let lastHistoryPosition = readHistoryPosition();
+
+router.afterEach((to, from, failure) => {
+	if (failure) {
+		return;
+	}
+	const position = readHistoryPosition();
+	routeTransitionName.value = resolveRouteTransitionName({
+		from,
+		to,
+		position,
+		previousPosition: lastHistoryPosition,
+		isMobile: deviceStore.isMobile,
+		reducedMotion:
+			typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true,
+	});
+	lastHistoryPosition = position;
+});
+
+/**
+ * 离场页在过渡期间固定到切换瞬间的可视位置。
+ *
+ * 新页面会立即接管文档流，`scrollGuard` 随后把容器滚到新页的起始位置；旧页面若还留在流里
+ * 既会撑高容器也会跟着滚到顶部（从长列表点进详情时会看到列表闪回顶部）。固定定位后旧页面
+ * 停在原地滑出，视觉上才像原生推入/返回。
+ */
+const ROUTE_LEAVE_INLINE_PROPERTIES = ['position', 'top', 'left', 'width', 'height', 'margin', 'box-sizing'] as const;
+
+function onRouteBeforeLeave(el: Element) {
+	if (!routeTransitionName.value) {
+		return;
+	}
+	const target = el as HTMLElement;
+	const rect = target.getBoundingClientRect();
+	target.style.position = 'fixed';
+	target.style.top = `${rect.top}px`;
+	target.style.left = `${rect.left}px`;
+	target.style.width = `${rect.width}px`;
+	target.style.height = `${rect.height}px`;
+	target.style.margin = '0';
+	target.style.boxSizing = 'border-box';
+}
+
+/** keep-alive 缓存的页面离场后还会再挂回来，过渡加的固定定位样式必须清掉 */
+function onRouteAfterLeave(el: Element) {
+	const target = el as HTMLElement;
+	for (const property of ROUTE_LEAVE_INLINE_PROPERTIES) {
+		target.style.removeProperty(property);
+	}
+}
 
 /**
  * 当前页面的「添加」动作。
@@ -327,6 +405,10 @@ onBeforeUnmount(() => {
 	:deep(.el-scrollbar__bar) {
 		z-index: 999;
 	}
+	// 路由滑动时页面横向平移，不能让主容器跟着出现横向滚动条或可横向拖走
+	:deep(.main-scroll > .el-scrollbar__wrap) {
+		overflow-x: hidden;
+	}
 	:deep(.main-container) {
 		display: flex;
 		flex-direction: column;
@@ -351,6 +433,58 @@ onBeforeUnmount(() => {
  * 等于拿走三分之一的屏幕，所以这里归零，横向留白改用 `$mobile-padding`。
  * 底部还要垫出标签栏的高度，否则最后一行内容会被压在标签栏下面。
  */
+/**
+ * 移动端页面滑动过渡。
+ *
+ * 前进：新页从右侧盖上来，旧页往左让出一截；返回：旧页向右滑走，露出从左侧回位的新页。
+ * 覆盖在上的那一页（前进的新页、返回的旧页）需要不透明底色，否则下面的旧页/新页会从
+ * 卡片与文字之间透出来；底色复用页面同一份 `--theme-bg` 并固定在视口上，静止时与容器
+ * 背景无缝一致。离场页的固定定位由 `onRouteBeforeLeave` 负责，这里只管位移与层级。
+ */
+.route-forward-enter-active,
+.route-back-enter-active {
+	transition: transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1);
+	will-change: transform;
+}
+
+.route-forward-leave-active,
+.route-back-leave-active {
+	transition: transform 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+	will-change: transform;
+	pointer-events: none;
+}
+
+.route-forward-enter-active,
+.route-back-leave-active {
+	z-index: 2;
+	background: var(--theme-bg);
+	background-attachment: fixed;
+}
+
+.route-forward-leave-active,
+.route-back-enter-active {
+	z-index: 1;
+}
+
+.route-forward-enter-from,
+.route-back-leave-to {
+	transform: translate3d(100%, 0, 0);
+}
+
+.route-forward-leave-to,
+.route-back-enter-from {
+	transform: translate3d(-24%, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.route-forward-enter-active,
+	.route-back-enter-active,
+	.route-forward-leave-active,
+	.route-back-leave-active {
+		transition: none;
+	}
+}
+
 @include device.mobile {
 	.header {
 		--el-header-height: #{token.$mobile-header-height};

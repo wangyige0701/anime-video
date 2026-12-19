@@ -88,7 +88,10 @@
 			></DetailSeason>
 		</el-collapse>
 
-		<VideoBox ref="videoBoxRef" @hide="activeEpisodeId = ''"></VideoBox>
+		<!-- 路由滑动过渡会位移页面根元素：fixed 浮层 Teleport 到 body，才不会被 transform 包含块困住 -->
+		<Teleport to="body">
+			<VideoBox ref="videoBoxRef" @hide="activeEpisodeId = ''"></VideoBox>
+		</Teleport>
 	</div>
 </template>
 

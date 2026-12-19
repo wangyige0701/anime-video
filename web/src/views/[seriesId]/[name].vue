@@ -82,32 +82,45 @@
 				></DetailSeason>
 			</template>
 		</el-collapse>
+
+		<!--
+			全部关闭：与「回到顶部」同一套悬浮按钮样式，固定在右侧留白区。
+			面板是 accordion，一次只会打开一个，所以只提供关闭、不提供全部展开。
+
+			提示用原生 `title` 而不是 `el-tooltip`：`Transition` 要求子节点是元素，
+			而 `ElTooltip` 的根是 popper（内容 teleport 到 body），Vue 会报
+			「Component inside <Transition> renders non-element root node」并且进出场动画失效。
+			`BackToTop` 用的是同一个按钮形态，也走原生 title。
+
+			必须留在 `.detail` 根元素内部：App 的路由滑动 `Transition` 要求页面组件是单元素根，
+			把悬浮层摆在根元素外面会让整页过渡失效并持续告警。
+			同时要 `Teleport` 到 body：移动端路由过渡会位移整页根元素，根元素带 `transform` 时
+			会成为 `position: fixed` 后代的包含块，按钮会被钉在整页内容的底端而不是视口底部。
+		-->
+		<Teleport to="body">
+			<Transition name="collapse-all">
+				<button
+					v-if="activeSeasonId"
+					type="button"
+					class="collapse-all"
+					:class="{ 'is-leaving': leaving }"
+					title="全部关闭"
+					aria-label="全部关闭"
+					@click="activeSeasonId = ''"
+				>
+					<el-icon :size="18"><Fold /></el-icon>
+				</button>
+			</Transition>
+		</Teleport>
+
+		<!--
+			视频播放器同理：遮罩是 fixed 铺满视口的浮层，留在会被路由过渡位移的页面根里
+			会被困在 transform 包含块中；且松手前它必须盖在滑动中的两个页面之上。
+		-->
+		<Teleport to="body">
+			<VideoBox ref="videoBoxRef" @hide="activeEpisodeId = ''"></VideoBox>
+		</Teleport>
 	</div>
-
-	<!--
-		全部关闭：与「回到顶部」同一套悬浮按钮样式，固定在右侧留白区。
-		面板是 accordion，一次只会打开一个，所以只提供关闭、不提供全部展开。
-
-		提示用原生 `title` 而不是 `el-tooltip`：`Transition` 要求子节点是元素，
-		而 `ElTooltip` 的根是 popper（内容 teleport 到 body），Vue 会报
-		「Component inside <Transition> renders non-element root node」并且进出场动画失效。
-		`BackToTop` 用的是同一个按钮形态，也走原生 title。
-	-->
-	<Transition name="collapse-all">
-		<button
-			v-if="activeSeasonId"
-			type="button"
-			class="collapse-all"
-			title="全部关闭"
-			aria-label="全部关闭"
-			@click="activeSeasonId = ''"
-		>
-			<el-icon :size="18"><Fold /></el-icon>
-		</button>
-	</Transition>
-
-	<!-- 视频播放器 -->
-	<VideoBox ref="videoBoxRef" @hide="activeEpisodeId = ''"></VideoBox>
 </template>
 
 <script setup lang="ts">
@@ -183,6 +196,8 @@ const videoBoxRef = useTemplateRef('videoBoxRef');
 const series = shallowReactive<{ value: Series }>({ value: {} as Series });
 const activeSeasonId = ref<string>('');
 const activeEpisodeId = ref<string>('');
+/** 路由离场中：Teleport 到 body 的悬浮按钮不随整页位移，离场时淡出避免停在原地盖住新页 */
+const leaving = ref(false);
 /** 进入详情时从本系列存储恢复的最近观看集，播放开始后由播放器 store 的实时记录接管 */
 const storedLastEpisodeId = ref<string>('');
 
@@ -884,6 +899,7 @@ onMounted(async () => {
  */
 onBeforeRouteLeave(() => {
 	if (!videoBoxRef.value?.isVisible()) {
+		leaving.value = true;
 		return true;
 	}
 	void videoBoxRef.value.close();
@@ -998,7 +1014,12 @@ onBeforeUnmount(() => {
 	cursor: pointer;
 	transition:
 		background-color 0.2s ease,
-		box-shadow 0.2s ease;
+		box-shadow 0.2s ease,
+		opacity 0.12s ease;
+	&.is-leaving {
+		opacity: 0;
+		pointer-events: none;
+	}
 	&:hover {
 		background-color: map.get(token.$theme, 'd-3');
 	}

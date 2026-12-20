@@ -240,7 +240,7 @@ AI 只读一次输入、没有上下文，结果不对时能改的只有「把�
 ```bash
 pnpm exec vitest run test/web/bangumi-sync.test.ts   # 对比 / 勾选 / 入参 / 快照 / 页脚按钮
 pnpm --filter web type-check
-pnpm --filter web build-only
+pnpm --filter web build
 ```
 
 面板类改动还要用 CDP 实测（`.cache/sync-confirm-check.mjs` 用固定夹具拦截 `/data/*`，不需要真实后端）：

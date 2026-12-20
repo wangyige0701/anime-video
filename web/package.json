@@ -5,9 +5,8 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
-		"build": "pnpm run build-only && pnpm run type-check",
+		"build": "vite build",
 		"preview": "vite preview",
-		"build-only": "vite build",
 		"type-check": "vue-tsc --build",
 		"format": "prettier --write --experimental-cli src/"
 	},

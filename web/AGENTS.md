@@ -797,8 +797,8 @@ node scripts/check-vue-tags.mjs
 前端修改后至少执行：
 
 1. `git diff --check -- web`，检查补丁格式和空白问题。
-2. 在 `web/` 下执行 `npm run type-check`。
-3. 涉及构建配置、样式资源或生产行为时执行 `npm run build`。`build` 必须串行：先由 `build-only` 让 Vite 插件生成 `auto-imports.d.ts` / `components.d.ts` / `typed-router.d.ts`，再执行 `type-check`。不得改回并行（`vue-tsc` 与插件会同时读写这些被 `.gitignore` 忽略的声明文件，竞态表现为 `components.d.ts` 解析失败；全新检出缺声明时 `type-check` 也会直接报全局变量未定义）。单独执行 `type-check` 前需已由 `dev` 或 `build` 生成过声明文件。
+2. 在 `web/` 下执行 `npm run type-check`（仅用于开发排查，不参与构建；全新检出未生成声明文件时需先跑过 `dev` 或 `build`）。
+3. 涉及构建配置、样式资源或生产行为时执行 `npm run build`（直接 `vite build`，不执行类型检查）。
 4. 修改过模板时，在仓库根目录执行 `node scripts/check-vue-tags.mjs`，确认没有自闭合的 `<slot>`（见「标签闭合」）。
 5. 涉及交互时手动覆盖正常状态、加载状态、失败状态、快速连续操作、视频源切换和组件销毁。
 6. 涉及响应式布局或主题时检查主要桌面/移动尺寸及全部现有主题，确认没有重叠、溢出或主题失配。

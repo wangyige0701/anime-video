@@ -170,7 +170,7 @@ simple 模式的三个状态各自要能一眼分辨，且都不能出现「纯�
 改动这一层后至少跑一遍：
 
 ```bash
-pnpm --filter web build-only      # Sass 编译 + 产物
+pnpm --filter web build      # Sass 编译 + 产物
 pnpm --filter web type-check
 pnpm exec vitest run
 ```

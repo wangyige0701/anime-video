@@ -7,7 +7,7 @@
 
 ## 背景
 
-移除前端旧构建脚本后，模块文档已改为 `pnpm --filter web build`，但 `docs/changes/` 下仍有 20 余篇历史记录在「验证」段落引用旧脚本命令（`pnpm --filter web build-only`、`web build-only` 以及简写形式），按文档复制命令会直接失败；同时 `2026-12-20-web-build-sequential` 描述的串行构建方案已被同日后续约定取代，需要标注。
+移除前端旧构建脚本后，模块文档已改为 `pnpm --filter web build`，但 `docs/changes/` 下仍有 20 余篇历史记录在「验证」段落引用旧脚本命令（带 `pnpm --filter web` 前缀的形式、`web` 快捷形式以及裸脚本简写），按文档复制命令会直接失败；同时 `2026-12-20-web-build-sequential` 描述的串行构建方案已被同日后续约定取代，需要标注。
 
 ## 目标与取舍
 

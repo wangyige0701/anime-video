@@ -34,11 +34,6 @@ export function setStorageDatabase(database: StorageDatabase | null) {
 	overrideDatabase = database;
 }
 
-/** 应用挂载后可主动预热，提前暴露 IndexedDB 不可用并完成回退 */
-export async function initializeStorage() {
-	await getStorageDatabase();
-}
-
 /**
  * 冲刷待写数据。
  *

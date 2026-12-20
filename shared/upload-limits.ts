@@ -28,12 +28,3 @@ export const UPLOAD_ACTIVE_SESSION_MAX = 32;
 
 /** 单个视频上限 32GiB：够 4K 原盘一集，也不至于让一次误操作把磁盘写满 */
 export const UPLOAD_VIDEO_MAX_BYTES = 32 * 1024 * 1024 * 1024;
-
-/**
- * 单次分片请求的硬上限。
- *
- * 分片接口按 `index` 对位，理论上每片正好 `chunkSize`；留 64KiB 余量是为了容忍
- * 前端按字节流切片的边界误差，同时挡住「用分片接口一次传整个文件」（那等于绕过断点设计、
- * 也让内存与超时不可控）。
- */
-export const UPLOAD_CHUNK_MAX_BYTES = UPLOAD_CHUNK_SIZE_VIDEO + 64 * 1024;

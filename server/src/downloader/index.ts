@@ -5,7 +5,6 @@
  * 配了但地址不合法时也返回 `null` 并在此处记一条告警——不抛错，因为这只是「不能自动下载」，
  * 不影响搜索、复制磁力这些主路径。
  */
-import { engineHostOf } from '~shared/download-defaults';
 import { createAria2Engine } from './aria2';
 import { createQbittorrentEngine } from './qbittorrent';
 import type { AppSettings } from '~server/src/settings/store';
@@ -27,14 +26,4 @@ export function engineFromSettings(settings: AppSettings): DownloadEngine | null
 		});
 	}
 	return createAria2Engine({ url: engine.url, secret: engine.password });
-}
-
-/** 引擎配置摘要，只含 host：日志与错误提示里都不该出现凭据 */
-export function describeEngine(settings: AppSettings) {
-	const engine = settings.download.engine;
-	return {
-		kind: engine.kind,
-		host: engineHostOf(engine.url),
-		configured: engine.kind !== 'none' && Boolean(engine.url),
-	};
 }

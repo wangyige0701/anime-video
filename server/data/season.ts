@@ -76,12 +76,7 @@ export class Season extends Entity<SeasonStore, SeasonValue> implements ServerTo
 	] as const;
 
 	public static async clearCache() {
-		for (const [_key, season] of this.cache) {
-			const episodes = await season.episodes;
-			for (const episode of episodes) {
-				await Episode.clearCache();
-			}
-		}
+		await Episode.clearCache();
 		this.cache.clear();
 	}
 

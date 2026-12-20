@@ -219,12 +219,3 @@ export function getSeriesImages(seriesId: string) {
 export function setSeriesMainSeason(seriesId: string, seasonId: string) {
 	return API.put<any, SeriesSummary>(`${ServerRoot.DATA}/series/${seriesId}/main-season`, { seasonId });
 }
-
-/**
- * 覆盖系列详情页可见图片的顺序（系列图 + 各季图 + 合并成员图）。
- *
- * 入参与返回都是绝对路径；服务端同时回写系列与各季自己的子序。
- */
-export function updateSeriesImageOrder(seriesId: string, images: string[]) {
-	return API.put<any, string[]>(`${ServerRoot.DATA}/series/${seriesId}/images/order`, { images });
-}

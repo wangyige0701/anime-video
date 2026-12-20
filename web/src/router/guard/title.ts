@@ -1,7 +1,7 @@
 import type { Router } from 'vue-router';
 
 export function titleGuard(router: Router) {
-	router.beforeEach((to, from) => {
+	router.beforeEach((to) => {
 		to.meta.setTitle = (title: string) => {
 			to.meta.title = title;
 			writeTitle(title);

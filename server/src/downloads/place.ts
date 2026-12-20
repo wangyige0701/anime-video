@@ -228,8 +228,3 @@ export async function findDownloadedFile(task: DownloadTask): Promise<string> {
 	candidates.sort((a, b) => b.size - a.size);
 	return candidates[0]!.file;
 }
-
-/** 测试用：串行锁与任务表都回到初始状态 */
-export function resetPlaceLock() {
-	placeChain = Promise.resolve();
-}

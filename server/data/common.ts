@@ -56,7 +56,7 @@ export abstract class Common {
 	 *
 	 * @param id 缓存键
 	 */
-	public static async deleteCache(id: string) {
+	public static async deleteCache(_id: string) {
 		throw new Error('Method not implemented.');
 	}
 

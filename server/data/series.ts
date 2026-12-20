@@ -86,12 +86,8 @@ export class Series extends Entity<SeriesStore, SeriesValue> implements ServerTo
 		for (const [_key, series] of this.cache) {
 			// 主季登记表持有系列实例：实例被丢弃前撤销，避免登记表长期留住旧对象
 			releaseAllMainSeasons(series);
-			// 循环移除系列目录下的其它缓存
-			const seasons = await series.seasons;
-			for (const season of seasons) {
-				await Season.clearCache();
-			}
 		}
+		await Season.clearCache();
 		this.cache.clear();
 		this.isIndexed = false;
 	}

@@ -1,4 +1,3 @@
-import { networkInterfaces } from 'node:os';
 import packageJson from '~server/package.json';
 import { getServerCertificateFingerprint } from '~server/src/cert';
 import { DISCOVERY_SERVICE, type DiscoveryAnnouncement } from './protocol';
@@ -24,17 +23,4 @@ export async function buildAnnouncement(options: { pairRequired: boolean }): Pro
 		fingerprint: await getServerCertificateFingerprint(),
 		pairRequired: options.pairRequired,
 	};
-}
-
-/** 本机可用于访问的 IPv4 列表，仅用于日志与排障 */
-export function getLocalAddresses() {
-	const addresses: string[] = [];
-	for (const entries of Object.values(networkInterfaces())) {
-		for (const entry of entries ?? []) {
-			if (entry.family === 'IPv4' && !entry.internal) {
-				addresses.push(entry.address);
-			}
-		}
-	}
-	return addresses;
 }

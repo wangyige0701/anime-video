@@ -6,19 +6,6 @@ import { ServerRoot } from '~shared/server-route-config';
 import { API } from '@/api';
 
 /**
- * 获取季的所有集
- * @param seasonId 季ID
- */
-export function getEpisodes(seasonId: string) {
-	return API.get<any, Episode[]>(`${ServerRoot.DATA}/episodes/${seasonId}`, {
-		retry: {
-			count: 2,
-			delay: 500,
-		},
-	});
-}
-
-/**
  * 获取集详情
  * @param episodeId 集ID
  */

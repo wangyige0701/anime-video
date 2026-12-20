@@ -76,13 +76,5 @@ export async function detectVideoContainer(target: string): Promise<VideoContain
 	}
 }
 
-/** 容器名给人看的形式，错误文案里用 */
-export const CONTAINER_LABELS: Record<VideoContainer, string> = {
-	mp4: 'MP4',
-	matroska: 'Matroska（MKV/WebM）',
-	flv: 'FLV',
-	avi: 'AVI',
-};
-
 /** 允许的容器清单一句话，拼进拒绝文案 */
 export const CONTAINER_HINT = '支持 MP4/M4V/MOV、MKV/WebM、FLV、AVI';

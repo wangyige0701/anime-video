@@ -199,6 +199,9 @@ function onCardClickCapture(event: MouseEvent) {
 
 	.img-wrap {
 		@include image.image-wrap;
+		// 占位底色必须是不透明的：合并卡片的叠层在背后，主海报加载/失败时若透出
+		// 底下的子海报，会和主图占位的半透明流光叠成一块发黑的画面
+		background-color: map.get(token.$theme, 'd-8');
 		transition:
 			box-shadow 0.3s ease,
 			transform 0.3s ease;

@@ -47,11 +47,12 @@ export interface MikanItem {
 	/** 标题首段的字幕组名（`[NC-Raws]`）；列表阶段的近似值 */
 	groupName?: string;
 	/**
-	 * 站点「番剧-字幕组」id 与显示名（来自番剧页，见 `groups.ts`）。
+	 * 站点「番剧-字幕组」id 与显示名（`groups.ts` 的按组 RSS 给出）。
 	 *
 	 * 与 `groupName` 的区别：`groupName` 是发布者写在标题里的前缀，`subgroupName` 是
-	 * 站点字幕组列表里的名字，两者可能不同（发布者改名而站点关联没改）。
-	 * 前端分组与「上次来源」都以这两个字段为准，取不到时回退 `groupName`。
+	 * 站点字幕组列表里的名字，两者可能不同（发布者改名而站点关联没改）。归属来自
+	 * `/RSS/Bangumi?bangumiId=…&subgroupid=…` 的结构化分组，与标题怎么写无关；
+	 * 取不到时前端才退回用 `groupName` 展示。
 	 */
 	subgroupId?: string;
 	subgroupName?: string;
@@ -251,13 +252,39 @@ function publishedAtOf(entry: FeedItem) {
  * （实测：一部番的 55 条「无前缀」条目全落到「悠哈璃羽字幕社」，喵萌奶茶屋与
  * TSDM字幕组两个 tab 直接空了）。
  *
- * 兜底语义不变：空串是「生肉/不明字幕」这类不带前缀发布的桶，**不折叠成 undefined**，
- * 两处调用方（RSS 解析、番剧页组映射）要能区分「没有前缀」与「没取到标题」。
+ * 兜底语义不变：空串是「没有前缀」这类不带前缀发布的桶，**不折叠成 undefined**，
+ * 两处调用方（RSS 解析、未映射条目的前端兜底分组）要能区分「没有前缀」与「没取到」。
+ *
+ * 用逐字符状态机扫描标题首段，不再用正则跨段匹配：
+ * - 只从标题开头的 `[` 或 `【` 认起，只认与之同种的闭括号 `]` / `】`；
+ * - 组名片段里一旦出现任何括号就中止：`[35[恋爱的名侦探 ]` 这种缺右括号的集号不会被
+ *   一路匹配到后面的 `]`，把 `35[恋爱的名侦探` 当成组名；
+ * - **缺左括号的形态（`FSD粉羽社】…` 这种站点发布错误）不猜前缀**，返回空串；
+ *   那条第 43 集的归属由按组 RSS（`subgroupId` / `subgroupName`）给出，不靠标题。
  */
 export function groupPrefixOf(title: string): string {
-	const match = title.match(/^\s*(?:\[([^\]]{1,40})\]|【([^】]{1,40})】)/);
-	const inner = match?.[1] ?? match?.[2];
-	return inner ? plainText(inner, 40) : '';
+	let index = 0;
+	while (index < title.length && /\s/.test(title[index]!)) {
+		index++;
+	}
+	const open = title[index];
+	const close = open === '[' ? ']' : open === '【' ? '】' : '';
+	if (!close) {
+		return '';
+	}
+	const start = index + 1;
+	for (let cursor = start; cursor < title.length && cursor - start < 40; cursor++) {
+		const char = title[cursor]!;
+		if (char === close) {
+			const inner = title.slice(start, cursor);
+			return inner ? plainText(inner, 40) : '';
+		}
+		// 组名里不允许再出现括号：提前出现的括号说明这段不是完整前缀
+		if (char === '[' || char === ']' || char === '【' || char === '】') {
+			return '';
+		}
+	}
+	return '';
 }
 
 /** 标题首段的字幕组名；没有前缀时不返回该字段（收藏层面的近似值，UI 可缺省） */

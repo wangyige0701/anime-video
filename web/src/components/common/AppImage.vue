@@ -7,7 +7,10 @@
 		:initial-index="props.initialIndex"
 		:preview-teleported="true"
 		:hide-on-click-modal="true"
-		:class="{ 'is-shimmering': phase === 'loading' }"
+		:class="{
+			'is-shimmering': phase === 'loading',
+			'is-ready': phase === 'ready',
+		}"
 		:style="shimmerStyle"
 		@load="markLoaded"
 		@error="markFailed"

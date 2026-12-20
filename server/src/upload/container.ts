@@ -1,4 +1,6 @@
-import { fileTypeFromFile } from 'file-type';
+import fs from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
+import { fileTypeFromBuffer } from 'file-type';
 
 /**
  * 视频容器嗅探。
@@ -9,7 +11,13 @@ import { fileTypeFromFile } from 'file-type';
  *
  * 判定交给 `file-type`（维护中的成熟库，解析各容器的合法头部结构）而不是自己比几个
  * magic bytes：自己写的版本能认出「看起来像 EBML 的四字节」，认不出「是不是真的 Matroska」。
- * `fileTypeFromFile()` 只按需读取头部（实测 200MB 文件 1ms），不会把整个视频读进内存。
+ * 只按需读取文件头部，不会把整个视频读进内存。
+ *
+ * **不要改回 `fileTypeFromFile()`**：`file-type` v22 的 `fromFile` 用动态 `import("strtok3")`
+ * 取 Node 文件 tokenizer，打包后这行不会被内联——生产目录只有 bundle、没有 `node_modules`，
+ * 运行时会 `ERR_MODULE_NOT_FOUND`，异常又被本函数吞成 `null`，结果每个合法 MP4 都报
+ * 「不是可识别的视频容器」（实测 2026-12 的已安装版本）。这里自己读头部再交给
+ * `fileTypeFromBuffer()`，后者只依赖静态打包进来的 `strtok3/core`。
  *
  * 认得的容器严格对齐 `config.yaml` 的 `allowedVideoExtensions`：
  * `.mp4/.m4v/.mov` 都是 ftyp 家族、`.mkv/.webm` 都是 Matroska、`.flv`、`.avi`。
@@ -36,17 +44,35 @@ const CONTAINER_BY_MIME: ReadonlyMap<string, VideoContainer> = new Map([
 ]);
 
 /**
+ * 探测视频容器需要读取的字节数。
+ *
+ * 与 `file-type` 的 `reasonableDetectionSizeInBytes` 保持一致（4100）：四种允许的容器
+ * 的魔数都在文件最前面，读这一段足够，又不会把 GB 级视频读进内存。
+ */
+const HEADER_BYTES = 4100;
+
+/**
  * 从文件判容器；不认识的返回 `null`。
  *
- * 读取异常（文件不存在、中途被删）同样返回 `null`，交给调用方的错误文案统一处理：
- * 这里不需要区分「不是视频」和「读不到」，两者对用户都是「这份文件不能用」。
+ * 读取异常（文件不存在、被下载器独占、中途被删）同样返回 `null`：调用方统一按
+ * 「这份文件不能用」拒绝。读取失败与内容不认识分开记在注释里，是因为生产上曾出现
+ * 「所有合法 MP4 都走到这里」——原因在模块头部，不是文件本身。
  */
 export async function detectVideoContainer(target: string): Promise<VideoContainer | null> {
+	let handle: FileHandle | undefined;
 	try {
-		const type = await fileTypeFromFile(target);
+		handle = await fs.open(target, 'r');
+		const header = Buffer.alloc(HEADER_BYTES);
+		const { bytesRead } = await handle.read(header, 0, HEADER_BYTES, 0);
+		if (bytesRead < 2) {
+			return null;
+		}
+		const type = await fileTypeFromBuffer(header.subarray(0, bytesRead));
 		return type ? (CONTAINER_BY_MIME.get(type.mime) ?? null) : null;
 	} catch {
 		return null;
+	} finally {
+		await handle?.close().catch(() => void 0);
 	}
 }
 

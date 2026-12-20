@@ -82,6 +82,20 @@ box-shadow:
 
 描边必须取 `l-6` 而不是 `primary`：深蓝、深绿主题的 `primary` 与页面底色几乎同色，半透明后完全看不出边界。同时主图上浮 2px、标题 `l-8 → l-9`、叠层再退开 3px，**不使用任何白色发光**。拖拽落点的 `0 0 18px 2px l-5` 同样换成了中性深投影。
 
+## 4.2 合并卡片的叠层加载状态
+
+合并卡片的子系列叠层只在卡片左上露出 8~24px，不能照搬主图的流光占位与失败占位（会变成一块透出的黑底 / 破图）：
+
+- `AppImage` 在图片就绪时挂 `is-ready` 类（仅新增状态类，**原有 `is-shimmering` 流光动画与失败占位不变**）；
+  `EntryCard` 的 `.img-wrap` 设不透明主题底色 `d-8`，主图加载中/失败时不会透出背后的叠层；
+- `SeriesCard` 的 `.stack` 默认 `opacity: 0`，仅当主图 `.img-wrap .is-ready` 时淡入（`:has()`）；
+  叠层每层带 `is-loading / is-ready / is-error` 状态（按图片地址记录，图片列表变化时清理旧状态）；
+- 子图**加载中不显示 `<img>`**（`opacity: 0`），只露主题深色渐变背卡（`d-6 → d-8`、`l-2` 描边），
+  完成淡入；加载失败标记 `error` 后移除 `<img>` 只留背卡，不出现浏览器破图图标；
+- 叠层整体 `pointer-events: none` 与 `aria-hidden="true"` 保持不变，不拦截卡片悬停/点击/拖拽；
+- `test/web/series-merge.test.ts` 覆盖 `getMergeCovers()` 的封面/叠层集合；加载状态用真实浏览器验证
+  （主图延迟 1.5s、子图延迟 2.4s 与 404 三种场景）。
+
 ## 5. 详情页的季与图片拼接与跨系列排序
 
 `web/src/views/[seriesId]/[name].vue` 在拿到主系列后并行拉取各成员的季与图片：

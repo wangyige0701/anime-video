@@ -126,6 +126,30 @@ describe('蜜柑 RSS 解析', () => {
 		expect(groupPrefixOf('学生会也有洞 - 10 [1080p]')).toBe('');
 	});
 
+	it('缺左括号的前缀不猜：43 集仍解析集号，但组名留给按组 RSS', () => {
+		// 2026-12 名侦探光之美少女 第 43 集：站点发布时缺了左 `【`
+		expect(
+			groupPrefixOf(
+				'FSD粉羽社】名侦探光之美少女\\Star Detective Precure\\名探侦プリキュア [43][我的搭档][1080P]',
+			),
+		).toBe('');
+		// 缺右括号的集号 `[35[…` 不能被当成组名前缀跨到后面的 `]`
+		expect(groupPrefixOf('【FSD粉羽社】名侦探光之美少女 [35[恋爱的名侦探 ][1080P][中日双语]')).toBe('FSD粉羽社');
+		expect(groupPrefixOf('[35[恋爱的名侦探 ][1080P][中日双语]')).toBe('');
+		// 超长、空组名与未闭合的括号都不算前缀
+		expect(groupPrefixOf(`[${'组'.repeat(41)}] 标题`)).toBe('');
+		expect(groupPrefixOf('[] 标题')).toBe('');
+		expect(groupPrefixOf('[没有闭合 标题')).toBe('');
+	});
+
+	it('真实样本：缺左括号条目不伪造 groupName，集号照常解析', () => {
+		const crafted = `<rss version="2.0"><channel><item><title>FSD粉羽社】名侦探光之美少女 [43][我的搭档][1080P][中日双语]</title><link>https://mikanani.me/Home/Episode/${'a'.repeat(40)}</link></item></channel></rss>`;
+		const items = parseMikanRss(crafted);
+		expect(items).toHaveLength(1);
+		expect(items[0]!.episodeNumber).toBe(43);
+		expect(items[0]!.groupName).toBeUndefined();
+	});
+
 	it('plainText 去掉控制字符与双向覆写、折叠空白并按需截断', () => {
 		expect(plainText('a\u0000b\u202Ec  d')).toBe('a b c d');
 		expect(plainText('[组]', 2)).toBe('[组');

@@ -88,7 +88,9 @@
 
 ### 容器识别（`file-type`）
 
-判定交给 `file-type`，不再自己比 magic bytes：手写的版本能认出「看起来像 EBML 的四字节」，认不出「是不是真的 Matroska」。`fileTypeFromFile()` 只按需读取头部（实测 200MB 文件 1ms、4GB 同理），不会把整个视频读进内存，也不需要 ffprobe——这一步发生在请求里，跑 ffprobe 要几十秒。
+判定交给 `file-type`，不再自己比 magic bytes：手写的版本能认出「看起来像 EBML 的四字节」，认不出「是不是真的 Matroska」。`container.ts` 自己 `fs.open()` 读取文件头部 **4100 字节**（与 `file-type` 的探测上限一致）再调用 `fileTypeFromBuffer()`，不会把整个视频读进内存，也不需要 ffprobe——这一步发生在请求里，跑 ffprobe 要几十秒。
+
+**不要改回 `fileTypeFromFile()`**：`file-type` v22 的 `fromFile` 内部动态 `import("strtok3")`，打包产物不会内联这行动态导入；生产目录只有 bundle、没有 `node_modules` 时运行时报 `ERR_MODULE_NOT_FOUND`，异常又被 `detectVideoContainer` 的 `try/catch` 吞成 `null`，表现是**所有合法 MP4 都被判「不是可识别的视频容器」**（2026-12 真实故障）。`fileTypeFromBuffer()` 只依赖静态打包的 `strtok3/core`；`test/server/video-container.test.ts` 覆盖四种容器头部与非视频/短文件，生产包也应在无 `node_modules` 的目录复核。
 
 映射只收白名单内的四组，其它类型（MPEG-TS、ASF 等）即使被 `file-type` 认出也按「认不出」拒绝，因为扩展名白名单里没有它们：
 

@@ -3,7 +3,14 @@ import type { StorageDatabase } from '@/storage/database';
 import type { StorageRow } from '@/storage/types';
 import { STORAGE_TABLE } from '@/storage/schema';
 import { setStorageDatabase } from '@/storage';
-import { lastSourceKey, readLastSource, writeLastSource } from '@/utils/lastSource';
+import {
+	lastSourceKey,
+	readLastSource,
+	reconcileLastSource,
+	rememberableGroup,
+	writeLastSource,
+	type LastSourceRecord,
+} from '@/utils/lastSource';
 
 class FakeTable {
 	public readonly rows = new Map<string, StorageRow>();
@@ -80,5 +87,64 @@ describe('上次来源记录', () => {
 			value: 'not-an-object',
 		});
 		expect(await readLastSource('series-4')).toBeNull();
+	});
+});
+
+function record(partial: Partial<LastSourceRecord>): LastSourceRecord {
+	return {
+		subgroupId: '',
+		groupName: '',
+		providerId: 'mikan',
+		baseUrl: '',
+		updatedAt: 1,
+		...partial,
+	};
+}
+
+describe('上次来源校正与写入', () => {
+	it('有站点映射时只记 subgroup 字段；映射失败才退回标题前缀', () => {
+		expect(
+			rememberableGroup(
+				{ groupName: '黒ネズミたち', subgroupId: '615', subgroupName: 'Kirara Fantasia' },
+				'黒ネズミたち',
+				true,
+			),
+		).toEqual({ subgroupId: '615', groupName: 'Kirara Fantasia' });
+		// 站点组列表可用但条目没映射：不把发布者前缀写成站点组名
+		expect(rememberableGroup({ groupName: '未知组' }, '未知组', true)).toBeNull();
+		// 番剧页取不到、整组降级：先记前缀，等下次成功搜索再纠正
+		expect(rememberableGroup({ groupName: '黒ネズミたち' }, '黒ネズミたち', false)).toEqual({
+			subgroupId: '',
+			groupName: '黒ネズミたち',
+		});
+		expect(rememberableGroup({}, void 0, false)).toBeNull();
+	});
+
+	it('旧记录把发布者前缀写成组名时，用本次条目的站点映射纠正为站点组', () => {
+		const stale = record({ groupName: '黒ネズミたち' });
+		const items = [
+			{ groupName: '黒ネズミたち', subgroupId: '615', subgroupName: 'Kirara Fantasia' },
+			{ groupName: '其他组', subgroupId: '370', subgroupName: 'LoliHouse' },
+		];
+		expect(reconcileLastSource(stale, items)).toEqual({
+			subgroupId: '615',
+			groupName: 'Kirara Fantasia',
+		});
+		// 已经正确时不再写回
+		expect(reconcileLastSource(record({ subgroupId: '615', groupName: 'Kirara Fantasia' }), items)).toBeNull();
+	});
+
+	it('站点改组名或记录缺 id 时按 id / 名字补齐，不认识的名字保持原样', () => {
+		const items = [{ groupName: '黒ネズミたち', subgroupId: '615', subgroupName: 'Kirara Fantasia' }];
+		expect(reconcileLastSource(record({ subgroupId: '615', groupName: '旧站名' }), items)).toEqual({
+			subgroupId: '615',
+			groupName: 'Kirara Fantasia',
+		});
+		expect(reconcileLastSource(record({ groupName: 'Kirara Fantasia' }), items)).toEqual({
+			subgroupId: '615',
+			groupName: 'Kirara Fantasia',
+		});
+		expect(reconcileLastSource(record({ groupName: '已经下线的组' }), items)).toBeNull();
+		expect(reconcileLastSource(null, items)).toBeNull();
 	});
 });

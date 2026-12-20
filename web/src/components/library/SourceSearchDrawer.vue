@@ -184,7 +184,13 @@ import {
 	groupSourceItems,
 	orderGroupsByPreferred,
 } from '@/utils/sourceList';
-import { readLastSource, writeLastSource, type LastSourceRecord } from '@/utils/lastSource';
+import {
+	readLastSource,
+	reconcileLastSource,
+	rememberableGroup,
+	writeLastSource,
+	type LastSourceRecord,
+} from '@/utils/lastSource';
 
 const props = defineProps<{
 	dialog: DialogManager<void>;
@@ -309,12 +315,37 @@ onBeforeUnmount(() => {
 
 async function loadLastSource() {
 	lastSource.value = await readLastSource(props.seriesId).catch(() => null);
+	await reconcileRememberedSource();
 	// 首屏搜索可能先回来、选中了第一个组；记忆到得晚一点时把它让回默认选中（用户没手动点过才让）
-	if (!pickedByUser && rememberedKey.value) {
-		if (searchGroups.value.some((group) => group.key === rememberedKey.value)) {
-			activeKey.value = rememberedKey.value;
-		}
+	preferRememberedGroup();
+}
+
+/** 用户没手动点过 tab 时，把默认选中让给「上次来源」对应的组（若本次结果里有它） */
+function preferRememberedGroup() {
+	if (pickedByUser) {
+		return;
 	}
+	const key = rememberedKey.value;
+	if (key && searchGroups.value.some((group) => group.key === key)) {
+		activeKey.value = key;
+	}
+}
+
+/**
+ * 用本次搜索结果校正「上次来源」。
+ *
+ * 上次可能是在番剧页抓取失败、只能按标题前缀分组的那次点击里写下的发布者前缀
+ * （`黒ネズミたち`）；这次拿到站点组映射后，如果不主动改记录，提示会一直停在旧错名字上。
+ * 校正成功后写回本机，并让 tab 选中跟着切到正确的站点组。
+ */
+async function reconcileRememberedSource() {
+	const record = lastSource.value;
+	const correction = reconcileLastSource(record, items.value);
+	if (!record || !correction) {
+		return;
+	}
+	await writeLastSource(props.seriesId, { ...record, ...correction }).catch(() => void 0);
+	lastSource.value = { ...record, ...correction, updatedAt: Date.now() };
 }
 
 /** 拉任务时顺带拿到「下载器是否可用」，省掉一次设置请求 */
@@ -399,6 +430,8 @@ async function search() {
 		host.value = result.host || 'mikanime.tv';
 		scopes.value = result.scopes ?? [];
 		status.onSearched();
+		await reconcileRememberedSource();
+		preferRememberedGroup();
 	} catch (caught) {
 		items.value = [];
 		error.value = describeError(caught, '搜索失败，请稍后重试');
@@ -496,15 +529,13 @@ async function resolveItem(item: SourceItem, action: 'copy' | 'open' | 'download
 
 async function rememberSource(resolved: SourceResolved, item: SourceItem) {
 	// 优先记站点的字幕组（番剧页锚点 id + 显示名）：它才是用户在站点上看到的那个组，
-	// 发布者写在标题里的前缀可能已经改名（`[黒ネズミたち]` 在站点上叫「Kirara Fantasia」）
-	const subgroupId = item.subgroupId?.trim() || '';
-	const groupName = item.subgroupName?.trim() || item.groupName?.trim() || resolved.publishGroup?.name || '';
-	if (!subgroupId && !groupName) {
+	// 发布者写在标题里的前缀可能已经改名（`[黒ネズミたち]` 在站点上叫「Kirara Fantasia」）。
+	// 站点组列表可用却不属于任何组时宁可不记，也不把发布者前缀写成站点组名。
+	const group = rememberableGroup(item, resolved.publishGroup?.name, groupOrder.value.length > 0);
+	if (!group) {
 		return;
 	}
-	await writeLastSource(props.seriesId, { subgroupId, groupName, providerId: 'mikan', baseUrl: '' }).catch(
-		() => void 0,
-	);
+	await writeLastSource(props.seriesId, { ...group, providerId: 'mikan', baseUrl: '' }).catch(() => void 0);
 	await loadLastSource();
 }
 

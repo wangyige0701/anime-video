@@ -25,9 +25,24 @@
 	>
 		<!-- 叠层在卡片背后，只显示被合并系列的首图；指针事件全部穿透，命中检测始终落在卡片上 -->
 		<template #overlay>
-			<div v-if="stackImages.length || props.dropTarget" class="stack">
-				<div v-for="(image, index) in stackImages" :key="index" class="stack-layer" :style="layerStyle(index)">
-					<img v-if="image" :src="image" alt="" draggable="false" />
+			<div v-if="stackLayers.length || props.dropTarget" class="stack" aria-hidden="true">
+				<div
+					v-for="(layer, index) in stackLayers"
+					:key="layer.src || index"
+					class="stack-layer"
+					:class="`is-${layer.state}`"
+					:style="layerStyle(index)"
+				>
+					<!-- 子图加载中不挂图片（只露主题色背卡），失败后移除 img：不把流光/破图搬进这一层 -->
+					<img
+						v-if="layer.src && layer.state !== 'error'"
+						:src="layer.src"
+						alt=""
+						draggable="false"
+						:class="{ 'is-loaded': layer.state === 'ready' }"
+						@load="markStackLayer(layer.src, 'ready')"
+						@error="markStackLayer(layer.src, 'error')"
+					/>
 				</div>
 				<!-- 拖入反馈：目标卡片上滑出一层，暗示松手后会叠进这里 -->
 				<div v-if="props.dropTarget" class="stack-layer incoming"></div>
@@ -207,6 +222,34 @@ function setPanelVisible(value: boolean) {
  */
 const stackImages = computed(() => mergeCovers.value.stack.slice(0, MERGE_STACK_LIMIT).map((image) => coverUrl(image)));
 
+type StackLayerState = 'loading' | 'ready' | 'error';
+/**
+ * 叠层子图的加载状态（按图片地址记）。
+ *
+ * 叠层只在卡片左上露出 8~24px，不适合照搬主图的流光占位与失败占位：
+ * - 加载中：不显示图片，只露主题色背卡色块，避免黑色底板与下一层的破图感；
+ * - 加载完成：图片淡入；
+ * - 加载失败：标记 error 后移除 `<img>`，背卡色块保留，不会出现浏览器破图图标。
+ */
+const stackStates = reactive<Record<string, StackLayerState>>({});
+const stackLayers = computed(() =>
+	stackImages.value.map((src) => ({ src, state: src ? (stackStates[src] ?? 'loading') : 'error' })),
+);
+
+function markStackLayer(src: string, state: StackLayerState) {
+	stackStates[src] = state;
+}
+
+// 合并关系或图片顺序变化后清掉旧地址的状态，避免长期缓存页面积累无用的加载结果
+watch(stackImages, (next) => {
+	const alive = new Set(next.filter(Boolean));
+	for (const src of Object.keys(stackStates)) {
+		if (!alive.has(src)) {
+			delete stackStates[src];
+		}
+	}
+});
+
 function coverUrl(image: string | undefined) {
 	return image ? getSeriesCoverUrl({ images: [image] }) : '';
 }
@@ -269,6 +312,16 @@ function detach(memberId: string) {
 	}
 }
 
+// 主海报（AppImage）就绪前不露背后叠层：懒加载/加载中时主图区是半透明流光，
+// 透出下层子封面与背卡会显得脏。就绪后叠层淡入，子图自己再按加载状态淡入。
+.series-card .stack {
+	opacity: 0;
+}
+
+.series-card:has(.img-wrap .is-ready) .stack {
+	opacity: 1;
+}
+
 // 与 .img-wrap 使用同一个宽高比，偏移后的叠层才能和海报严格对齐
 .stack {
 	position: absolute;
@@ -278,7 +331,9 @@ function detach(memberId: string) {
 	padding-top: token.$image-radio;
 	z-index: 0;
 	pointer-events: none;
-	transition: transform 0.3s ease;
+	transition:
+		transform 0.3s ease,
+		opacity 0.25s ease;
 }
 
 .stack-layer {
@@ -286,15 +341,25 @@ function detach(memberId: string) {
 	inset: 0;
 	overflow: hidden;
 	border-radius: 10px;
-	background: map.get(token.$theme, 'd-9');
+	// 背卡用主题深色渐变而不是近黑的 d-9：子图未加载/失败时只露这一条边，
+	// 要和页面底色同一色相，不能像一块突兀的黑板
+	background: linear-gradient(155deg, map.get(token.$theme, 'd-6'), map.get(token.$theme, 'd-8'));
 	// 亮描边让每一层的边界清晰，否则多张暗色海报叠在一起看不出层数
-	box-shadow: 0 0 0 1px map.get(token.$theme, 'l-3');
+	box-shadow: 0 0 0 1px map.get(token.$theme, 'l-2');
+
 	img {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
 		// 叠层是背景信息，压暗后才不会和主卡片抢视觉
-		filter: brightness(0.62) saturate(0.85);
+		filter: brightness(0.7) saturate(0.85);
+		// 加载完成前不显示图片：露出的就是上面的主题背卡，失败后组件会把 img 移除
+		opacity: 0;
+		transition: opacity 0.25s ease;
+
+		&.is-loaded {
+			opacity: 1;
+		}
 	}
 }
 

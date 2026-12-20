@@ -37,3 +37,8 @@
 
 - `docs/modules/web/series-merge.md`
 - `web/AGENTS.md`
+
+## 后续修正（2026-12-20）
+
+- `EntryCard` 的 `.img-wrap` 铺不透明深色底 `d-8` 会把主图的半透明白玻璃流光压成近黑块，违背「流光靠页面主题底色透出、不发黑」的配色规则，已移除该背景色。
+- 防止叠层透出仍由 `SeriesCard` 的 `.stack` 在主图 `is-ready` 前保持 `opacity: 0` 承担，不需要也不应该在 `.img-wrap` 铺深色遮挡。详见 [2026-12-20-card-shimmer-theme-bg](2026-12-20-card-shimmer-theme-bg.md)。

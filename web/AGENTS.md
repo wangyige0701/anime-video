@@ -185,7 +185,7 @@
 - **首图不能在成员加载过程中重算**：主系列与成员是两次请求，`displayImages` 走的是 `orderDisplayImages()`——`pending` 期间（有成员但未就位）直接用主系列记录的 `mergedImageOrder` 占位，没有显式顺序则用主系列图片。若只按已加载的部分合成，首帧是主系列第一张、成员到达后跳成真正的首图。
 - **合并组的季与图片可以跨系列拖拽排序**：季标题手柄不再因合并而隐藏。`commitSeasonSort()` 按是否合并分流——单系列仍提交「移动到第 N 位」，合并组提交**完整顺序**给 `PUT /data/series/:id/merge/seasons`；写入成功后 `syncGroupSeasons()` / `syncGroupImages()` 把全局顺序拆回主系列与每个成员（`syncSort()` + `setSeasons()` / `syncImages()`），保证脱离后各系列自己的顺序等于合并时看到的子序。
 - 图片排序入口在海报右上角（多图才出现），打开 `DetailImageManage.vue` 面板；面板只做拖拽与保存，写入通过 `commit` 回调交给详情页，合并组走 `PUT /data/series/:id/merge/images`（绝对路径数组），单系列走既有的 `images/set`。
-- 浮层与叠层动画细节、命中检测前提、已知限制见 `docs/modules/web/series-merge.md`。**合并卡片叠层加载态**：`AppImage` 就绪挂 `is-ready`（不改原流光/失败占位），`EntryCard` 的 `.img-wrap` 不透明底色 `d-8` 防止主图加载/失败透出叠层；`SeriesCard` 叠层默认 `opacity: 0` 只在主图 `.is-ready` 时淡入，子图加载中只露主题渐变背卡（图片 `opacity: 0`）、失败移除 `<img>` 只留背卡，不把流光/破图搬给叠层。
+- 浮层与叠层动画细节、命中检测前提、已知限制见 `docs/modules/web/series-merge.md`。**合并卡片叠层加载态**：`AppImage` 就绪挂 `is-ready`（不改原流光/失败占位），`SeriesCard` 叠层默认 `opacity: 0` 只在主图 `.is-ready` 时淡入；**不要**给 `EntryCard` 的 `.img-wrap` 铺不透明深色底，半透明流光占位要靠后面的页面主题渐变透出主题色，铺深色底会变近黑块；子图加载中只露主题渐变背卡（图片 `opacity: 0`）、失败移除 `<img>` 只留背卡，不把流光/破图搬给叠层。
 
 ## 收藏与浏览历史
 

@@ -87,8 +87,9 @@ box-shadow:
 合并卡片的子系列叠层只在卡片左上露出 8~24px，不能照搬主图的流光占位与失败占位（会变成一块透出的黑底 / 破图）：
 
 - `AppImage` 在图片就绪时挂 `is-ready` 类（仅新增状态类，**原有 `is-shimmering` 流光动画与失败占位不变**）；
-  `EntryCard` 的 `.img-wrap` 设不透明主题底色 `d-8`，主图加载中/失败时不会透出背后的叠层；
-- `SeriesCard` 的 `.stack` 默认 `opacity: 0`，仅当主图 `.img-wrap .is-ready` 时淡入（`:has()`）；
+- `SeriesCard` 的 `.stack` 默认 `opacity: 0`，仅当主图 `.img-wrap .is-ready` 时淡入（`:has()`），
+  主图加载中/失败时叠层不可见，**不要**给 `EntryCard` 的 `.img-wrap` 铺深色底遮挡——主图占位是
+  半透明白玻璃流光，需要后面的页面主题渐变透出来才呈主题色，铺 `d-8` 等深色底会把流光压成近黑块（见 `docs/changes/web/2026-12-20-card-shimmer-theme-bg.md`）；
   叠层每层带 `is-loading / is-ready / is-error` 状态（按图片地址记录，图片列表变化时清理旧状态）；
 - 子图**加载中不显示 `<img>`**（`opacity: 0`），只露主题深色渐变背卡（`d-6 → d-8`、`l-2` 描边），
   完成淡入；加载失败标记 `error` 后移除 `<img>` 只留背卡，不出现浏览器破图图标；

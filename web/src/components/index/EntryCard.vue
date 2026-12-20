@@ -199,9 +199,9 @@ function onCardClickCapture(event: MouseEvent) {
 
 	.img-wrap {
 		@include image.image-wrap;
-		// 占位底色必须是不透明的：合并卡片的叠层在背后，主海报加载/失败时若透出
-		// 底下的子海报，会和主图占位的半透明流光叠成一块发黑的画面
-		background-color: map.get(token.$theme, 'd-8');
+		// 不能给容器铺不透明深色底：主图占位是半透明白玻璃流光，要靠后面的页面主题渐变
+		// 透出来才呈主题色；铺 `d-8` 会把流光压成一块近黑块。合并叠层由 SeriesCard 在
+		// 主图 is-ready 前整体 opacity: 0，不靠这里的底色遮挡
 		transition:
 			box-shadow 0.3s ease,
 			transform 0.3s ease;

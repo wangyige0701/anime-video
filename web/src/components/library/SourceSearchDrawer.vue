@@ -228,8 +228,10 @@ const lastSource = ref<LastSourceRecord | null>(null);
 const tasks = ref<DownloadTaskView[]>([]);
 const busyTask = ref('');
 
+/** 站点字幕组列表（含 id）：分组按名字排，校正「上次来源」需要 id 与名字 */
+const siteGroups = ref<Array<{ id: string; name: string }>>([]);
 /** 站点字幕组列表的顺序（服务端从番剧页读来）；取不到时为空，分组退回按条目数排 */
-const groupOrder = ref<string[]>([]);
+const groupOrder = computed(() => siteGroups.value.map((group) => group.name));
 const groups = computed(() => groupSourceItems(items.value, groupOrder.value));
 /** 绑占位时写明补到哪一集：用户点的是「第 5 集」的添加，落位后必须还是第 5 集 */
 const slotTargetText = computed(() => (props.slotTitle ? `「${props.slotTitle}」` : ''));
@@ -340,7 +342,7 @@ function preferRememberedGroup() {
  */
 async function reconcileRememberedSource() {
 	const record = lastSource.value;
-	const correction = reconcileLastSource(record, items.value);
+	const correction = reconcileLastSource(record, items.value, siteGroups.value);
 	if (!record || !correction) {
 		return;
 	}
@@ -426,7 +428,7 @@ async function search() {
 	try {
 		const result = await searchSeasonSource(props.seasonId, keyword.value.trim() || void 0);
 		items.value = result.items;
-		groupOrder.value = (result.groups ?? []).map((group) => group.name);
+		siteGroups.value = result.groups ?? [];
 		host.value = result.host || 'mikanime.tv';
 		scopes.value = result.scopes ?? [];
 		status.onSearched();
@@ -434,6 +436,7 @@ async function search() {
 		preferRememberedGroup();
 	} catch (caught) {
 		items.value = [];
+		siteGroups.value = [];
 		error.value = describeError(caught, '搜索失败，请稍后重试');
 	} finally {
 		status.offLoading();

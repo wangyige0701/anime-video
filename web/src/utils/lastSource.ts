@@ -116,9 +116,9 @@ export function reconcileLastSource(
 	// 名字已是站点组名：缺 id 时从条目补齐，方便下次按 id 命中
 	if (currentName) {
 		const sameName = items.find((item) => item.subgroupName?.trim() === currentName);
-		if (sameName) {
-			const id = sameName.subgroupId?.trim() ?? '';
-			return id && id !== currentId ? { subgroupId: id, groupName: currentName } : null;
+		const sameNameId = sameName?.subgroupId?.trim() ?? '';
+		if (sameNameId) {
+			return sameNameId !== currentId ? { subgroupId: sameNameId, groupName: currentName } : null;
 		}
 		// 站点列表里有同名字段但条目里暂时没有（例如全部条目都映射失败）：补 id
 		for (const [id, name] of siteNames) {

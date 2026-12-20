@@ -147,4 +147,27 @@ describe('上次来源校正与写入', () => {
 		expect(reconcileLastSource(record({ groupName: '已经下线的组' }), items)).toBeNull();
 		expect(reconcileLastSource(null, items)).toBeNull();
 	});
+
+	it('站点组列表可用时，即使本次没有该组条目也能校正记录', () => {
+		const groups = [{ id: '615', name: 'Kirara Fantasia' }];
+		expect(reconcileLastSource(record({ subgroupId: '615', groupName: '旧站名' }), [], groups)).toEqual({
+			subgroupId: '615',
+			groupName: 'Kirara Fantasia',
+		});
+		expect(reconcileLastSource(record({ groupName: 'Kirara Fantasia' }), [], groups)).toEqual({
+			subgroupId: '615',
+			groupName: 'Kirara Fantasia',
+		});
+		// 条目只有组名、缺 id 时不提前返回，继续从站点组列表补 id
+		expect(
+			reconcileLastSource(
+				record({ groupName: 'Kirara Fantasia' }),
+				[{ subgroupName: 'Kirara Fantasia' }],
+				groups,
+			),
+		).toEqual({
+			subgroupId: '615',
+			groupName: 'Kirara Fantasia',
+		});
+	});
 });

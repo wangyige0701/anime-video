@@ -36,9 +36,11 @@
   站点组列表可用但条目没映射时宁可不记；只有整组降级（番剧页取不到、按前缀分组）才退回前缀
   作临时记忆。id 对不上时退回按组名匹配。旧记录里的 `publishGroupId` 是发布组 id（另一套体系），
   读取时忽略。
-- **旧记录自愈**：打开抽屉与每次搜索成功后调用 `reconcileLastSource(record, items)`（`reconcileRememberedSource()`）：
+- **旧记录自愈**：打开抽屉与每次搜索成功后调用 `reconcileLastSource(record, items, groups)`（`reconcileRememberedSource()`）：
   旧版把发布者前缀写成 `groupName` 的记录（如 `黒ネズミたち`）按本次条目的前缀 → 站点组映射改成
   `{ subgroupId: '615', groupName: 'Kirara Fantasia' }` 并写回；站点改组名或记录缺 id 时按 id / 名字补齐。
+  `groups` 传本次搜索返回的站点字幕组列表（`{ id, name }`），这样该组当前没有条目（按组 RSS 失败或
+  没有新条目）时仍能按站点组名校正旧记录；条目只有组名、缺 id 时不会被提前返回挡住，继续从站点组列表补 id。
   校正后用户没手动点过 tab 时把默认选中让给记忆的组（`preferRememberedGroup()`）。
 - 重搜后选中项跟随结果集：选中的组还在就留着（用户正看它），不在了回到第一个；
   记忆到得比首屏结果晚时，只要用户还没手动点过 tab，就把它让回默认选中（`pickedByUser`）。

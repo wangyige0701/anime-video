@@ -48,6 +48,7 @@
 
 ## 4. 关键约束
 
+- **拖拽命中依赖卡片根节点的 `data-series-id`**：`IndexList` 的 `@pointerdown` 用 `closest('[data-series-id]')` 找拖拽源，`useSeriesDrag` 的逐帧命中检测用同一属性找落点、用 `[data-drag-visual]` 找海报锚点。`data-series-id` 必须由 `SeriesCard` 显式传给 `EntryCard` 根节点（骨架不知道系列 id）；缺了它 `onPointerDown` 直接返回，卡片只能点击、完全拖不动。`test/web/series-drag-contract.test.ts` 守护这组 DOM 契约。
 - **阈值与点击共存**：卡片主体仍是 `router-link`，移动不足 6px 视为点击；拖拽一旦激活，松手时补发的 `click` 会在捕获阶段被拦掉，否则会误跳详情页。
 - **原生图片拖拽必须拦掉**：海报是原生 `<img>`，按下后移动会先触发浏览器图片拖拽，之后 `pointermove` 全部丢失（表现为「拿起来就不动」）。CSS 关掉 `-webkit-user-drag` 并在按下期间捕获阶段拦截 `dragstart`，两道都需要——前者防止起拖，后者兜底其它入口。
 - **翻转类名要延后一帧**：浮层挂载即终态时浏览器没有起始值可插值，动画不会执行。

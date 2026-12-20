@@ -62,3 +62,8 @@
     按季视图只会出系列条目）。
 - 未覆盖：收藏页/历史页的移除按钮实测（本地收藏为空）；其 DOM 与收藏按钮同一套代码，
   仅图标与提示文案不同。
+
+## 后续修正（2026-12-20）
+
+- 上文「`data-series-id` / `data-entry-id` / `data-no-drag` 通过属性透传落在 `EntryCard` 根节点」不准确：`data-entry-id`、`data-no-drag` 是由使用方传在卡片标签上的，而 `data-series-id` 原来在 `SeriesCard` 根节点，抽取 `EntryCard` 时被一并删掉，`IndexList` 也没有补传，导致首页拖拽合并完全没反应（按下找不到 `[data-series-id]`）。
+- 已在 `SeriesCard.vue` 的 `<EntryCard>` 上恢复 `:data-series-id="props.series.id"`，并加 `test/web/series-drag-contract.test.ts` 守护。详见 [2026-12-20-series-drag-attr-restore](2026-12-20-series-drag-attr-restore.md)。

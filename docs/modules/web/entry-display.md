@@ -69,7 +69,7 @@
 | 文件             | 负责                                                                                                       | 不负责                                         |
 | ---------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | `EntryCard.vue`  | 海报 + 标题、悬停反馈、`last-viewed` 胶囊与海报白圈、右下角收藏/移除按钮、手机标题字号、`data-drag-visual` | 角标、叠层、多选、拖拽 —— 一律留给两个使用方   |
-| `SeriesCard.vue` | 合并叠层、合并角标与成员面板、多选标记与选中遮罩、`dragging` / `drop-target` 状态                          | 卡片本体样式（改海报内部用 `:deep()`，不重抄） |
+| `SeriesCard.vue` | 合并叠层、合并角标与成员面板、多选标记与选中遮罩、`dragging` / `drop-target` 状态；把 `data-series-id` 传给 `EntryCard` 根节点 | 卡片本体样式（改海报内部用 `:deep()`，不重抄） |
 | `SeasonCard.vue` | 所属系列角标（`.host-badge`）位于海报左下方，右侧为收藏按钮留位；溢出的长标题悬停时连续循环滚动；把 `data-no-drag` 传给卡片根节点 | 其余全部复用 `EntryCard` |
 
 收藏/移除事件在 `EntryCard` 里**不带载荷**：卡片不知道收藏主键是「系列 id」还是「合并组主系列 id」，
@@ -77,5 +77,5 @@
 （链接与标注之后）两个插槽，角标与弹层的定位仍写在各自组件的 scoped 块里。
 
 两种卡片的跳转目标都由 `utils/entries.ts` 的 `entryTarget()` 决定（季条目缺季 id 时退化为系列详情），
-`IndexList` 不再自己拼路由。定位靠 `data-entry-id`（两种卡片都有，经组件属性透传落在 `EntryCard` 根节点），
+`IndexList` 不再自己拼路由。定位靠 `data-entry-id`（两种卡片都有，经组件属性透传落在 `EntryCard` 根节点）；拖拽命中靠 `data-series-id`，**由 `SeriesCard` 显式传给 `EntryCard` 根节点**（`EntryCard` 不知道系列 id，漏传会让首页拖拽合并整体失效），
 首页「继续上次观看」的定位按 `mainSeriesId / seriesId / key` 三种匹配找第一张卡。

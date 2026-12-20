@@ -7,6 +7,7 @@
 			'is-selecting': props.selectable,
 			'is-selected': props.selected,
 		}"
+		:data-series-id="props.series.id"
 		:title="props.series.name"
 		:cover="cover"
 		:target="{ name: WebRoute.DETAIL, params: { seriesId: props.series.id, name: props.series.name } }"
@@ -319,6 +320,12 @@ function detach(memberId: string) {
 }
 
 .series-card:has(.img-wrap .is-ready) .stack {
+	opacity: 1;
+}
+
+// 拖入反馈必须始终可见：目标主图还没加载好时 stack 仍要以 opacity: 1 露出 incoming 层，
+// 不能等 is-ready 才出现合并落点提示
+.series-card.drop-target .stack {
 	opacity: 1;
 }
 

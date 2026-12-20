@@ -111,7 +111,8 @@
 
 1. 会话存在且 `kind=image`，且会话里记的 `seriesId` 与路径一致——**会话才是目标**，路径上的 seriesId 只用于确认；
 2. `.part` 必须是普通文件（`lstat`）且大小等于声明值，否则记 `failed`「还没传完」并**保留会话**（可续传）；
-3. 读头部（最多 256KiB）做 `inspectImage()`：magic bytes 认类型 + `image-size` 读宽高 + 像素上限。不认则删临时文件、丢会话（同一份坏文件重试没有意义）；
+3. 用 `read-chunk` 读头部（最多 256KiB）做 `inspectImage()`：`file-type` 的 `fileTypeFromBuffer()` 嗅探类型（只收 jpg/png/webp/gif，APNG 按 png 接收）+ `image-size` 读宽高 + 像素上限。不认则删临时文件、丢会话（同一份坏文件重试没有意义）；
+   - 嗅探与视频容器共用 `file-type`，头部读取与容器共用 `read-chunk`，不再手写 magic bytes 或 `fs.open()`/`read()`；`file-type` 是异步 API，`sniffImageType()` / `inspectImage()` 调用时必须 `await`；
 4. 按**内容 sha256 前 16 位**命名成 `.img/<hash>.<ext>`（与 Bangumi 下载图同一套命名），同内容已存在时直接复用（幂等，不是 409）；
 5. 落位前复核 `.img` 与目标路径（`assertWritableDirectory` + 目录一致性），不通过就记 `failed` 并保留会话；
 6. `rename` 落位，`drop` 会话，把引用塞进结果；

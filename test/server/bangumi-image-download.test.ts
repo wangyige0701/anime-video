@@ -49,42 +49,44 @@ describe('图片域名白名单', () => {
 });
 
 describe('图片类型嗅探', () => {
-	it('识别 png', () => {
-		expect(sniffImageType(PNG_1X1)).toBe('png');
+	it('识别 png', async () => {
+		expect(await sniffImageType(PNG_1X1)).toBe('png');
 	});
 
-	it('识别 jpeg / webp / gif', () => {
-		expect(sniffImageType(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(16)]))).toBe('jpg');
+	it('识别 jpeg / webp / gif', async () => {
+		expect(await sniffImageType(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(16)]))).toBe(
+			'jpg',
+		);
 		const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(8)]);
-		expect(sniffImageType(webp)).toBe('webp');
-		expect(sniffImageType(Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(10)]))).toBe('gif');
+		expect(await sniffImageType(webp)).toBe('webp');
+		expect(await sniffImageType(Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(10)]))).toBe('gif');
 	});
 
-	it('HTML 错误页与过短内容都判为不可识别', () => {
-		expect(sniffImageType(Buffer.from('<!DOCTYPE html><html></html>'))).toBe(null);
-		expect(sniffImageType(Buffer.from([0xff, 0xd8]))).toBe(null);
+	it('HTML 错误页与过短内容都判为不可识别', async () => {
+		expect(await sniffImageType(Buffer.from('<!DOCTYPE html><html></html>'))).toBe(null);
+		expect(await sniffImageType(Buffer.from([0xff, 0xd8]))).toBe(null);
 	});
 });
 
 describe('图片校验', () => {
-	it('合法 png 返回扩展名与尺寸', () => {
-		expect(inspectImage(PNG_1X1, 'image/png')).toEqual({ extension: '.png', width: 1, height: 1 });
+	it('合法 png 返回扩展名与尺寸', async () => {
+		await expect(inspectImage(PNG_1X1, 'image/png')).resolves.toEqual({ extension: '.png', width: 1, height: 1 });
 	});
 
-	it('Content-Type 与实际内容不一致时拒绝', () => {
+	it('Content-Type 与实际内容不一致时拒绝', async () => {
 		// 上游把错误页标成图片的情况真实存在，扩展名写错只会让前端静默裂图
-		expect(() => inspectImage(PNG_1X1, 'image/jpeg')).toThrowError(/类型不一致/);
+		await expect(inspectImage(PNG_1X1, 'image/jpeg')).rejects.toThrowError(/类型不一致/);
 	});
 
-	it('像素超过上限时拒绝', () => {
+	it('像素超过上限时拒绝', async () => {
 		const huge = pngHeader(9000, 9000);
-		expect(() => inspectImage(huge, 'image/png')).toThrowError(/像素过多/);
+		await expect(inspectImage(huge, 'image/png')).rejects.toThrowError(/像素过多/);
 	});
 
-	it('尺寸无法解析时拒绝', () => {
-		expect(() =>
+	it('尺寸无法解析时拒绝', async () => {
+		await expect(
 			inspectImage(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(20)]), 'image/jpeg'),
-		).toThrowError(/无法解析图片尺寸/);
+		).rejects.toThrowError(/无法解析图片尺寸/);
 	});
 });
 

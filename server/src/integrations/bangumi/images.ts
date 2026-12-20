@@ -9,6 +9,7 @@
  * 一组扩展名。哈希命名让同一张图在任意系列、任意次同步下落到同一个名字，
  * 写入前存在同名文件即可直接复用（不再产生多份内容相同的副本）。
  */
+import { fileTypeFromBuffer } from 'file-type';
 import { imageSize } from 'image-size';
 import { Status } from '~shared/http-status';
 import { IMAGE_REFERENCE_PREFIX } from '~shared/library-dirs';
@@ -37,6 +38,15 @@ const MAX_REDIRECTS = 3;
 const EXTENSION_BY_TYPE = { jpg: '.jpg', png: '.png', webp: '.webp', gif: '.gif' } as const;
 type ImageType = keyof typeof EXTENSION_BY_TYPE;
 
+/** `file-type` 给出的图片 MIME → 允许的扩展名分组；APNG 仍是合法 PNG，沿用旧行为按 png 接收 */
+const IMAGE_TYPE_BY_MIME: Readonly<Record<string, ImageType>> = {
+	'image/jpeg': 'jpg',
+	'image/png': 'png',
+	'image/apng': 'png',
+	'image/webp': 'webp',
+	'image/gif': 'gif',
+};
+
 /**
  * 域名白名单。
  *
@@ -58,40 +68,30 @@ export function isAllowedImageUrl(value: string) {
 }
 
 /**
- * magic bytes 嗅探。
+ * 内容嗅探，返回允许的图片扩展名分组。
  *
  * 不信任 `Content-Type`：上游把 HTML 错误页标成 `image/jpeg` 的情况真实存在，
- * 而扩展名一旦写错，前端 `<img>` 只会静默裂图。
+ * 而扩展名一旦写错，前端 `<img>` 只会静默裂图。识别交给 `file-type`（与视频容器识别
+ * 同一套成熟库），只映射白名单内的 jpg / png / webp / gif，其它类型一律拒绝。
  */
-export function sniffImageType(buffer: Buffer): ImageType | null {
-	if (buffer.length < 12) {
+export async function sniffImageType(buffer: Uint8Array): Promise<ImageType | null> {
+	try {
+		const type = await fileTypeFromBuffer(buffer);
+		return type ? (IMAGE_TYPE_BY_MIME[type.mime] ?? null) : null;
+	} catch {
 		return null;
 	}
-	if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-		return 'jpg';
-	}
-	if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
-		return 'png';
-	}
-	if (buffer.subarray(0, 4).toString('latin1') === 'RIFF' && buffer.subarray(8, 12).toString('latin1') === 'WEBP') {
-		return 'webp';
-	}
-	const head = buffer.subarray(0, 6).toString('latin1');
-	if (head === 'GIF87a' || head === 'GIF89a') {
-		return 'gif';
-	}
-	return null;
 }
 
 /**
  * 校验一张图片，返回扩展名与尺寸。
  *
- * 一次读两件事：`Content-Type` 给出的类型必须与 magic bytes 一致，
+ * 一次读两件事：`Content-Type` 给出的类型必须与内容嗅探一致，
  * 图片头给出的宽高必须在像素上限内（防解压炸弹）。
  * `contentType` 传空串表示只做本地校验（复用已存在的文件时用）。
  */
-export function inspectImage(buffer: Buffer, contentType: string) {
-	const type = sniffImageType(buffer);
+export async function inspectImage(buffer: Uint8Array, contentType: string) {
+	const type = await sniffImageType(buffer);
 	if (!type) {
 		throw new Error('返回内容不是可识别的图片');
 	}
@@ -153,7 +153,7 @@ async function isReusable(series: Series, reference: string) {
 		return false;
 	}
 	try {
-		inspectImage(data, '');
+		await inspectImage(data, '');
 		return true;
 	} catch {
 		return false;
@@ -214,7 +214,7 @@ export async function downloadSubjectImages(
 					proxy: config.proxy,
 					timeout: config.timeout,
 				});
-				const { extension } = inspectImage(buffer, contentType);
+				const { extension } = await inspectImage(buffer, contentType);
 				// 同名 = 同内容：已经入库就不再写第二份，直接复用现有文件
 				// 哈希在图片 worker 里算，几十张连续下载不会阻塞主线程的请求处理
 				const hash = await hashImageBuffer(buffer);

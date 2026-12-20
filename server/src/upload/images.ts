@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { readChunk } from 'read-chunk';
 import { IMAGE_REFERENCE_PREFIX } from '~shared/library-dirs';
 import { Series } from '~server/data/series';
 import { inspectImage } from '~server/src/integrations/bangumi/images';
@@ -39,18 +40,6 @@ export interface FinalizeImagesResult {
 	failed: ImageUploadFailure[];
 }
 
-async function readHeader(target: string, size: number) {
-	const handle = await fs.open(target, 'r');
-	try {
-		const length = Math.min(size, HEADER_BYTES);
-		const buffer = Buffer.alloc(length);
-		const { bytesRead } = await handle.read(buffer, 0, length, 0);
-		return buffer.subarray(0, bytesRead);
-	} finally {
-		await handle.close();
-	}
-}
-
 async function exists(target: string) {
 	try {
 		await fs.lstat(target);
@@ -63,7 +52,7 @@ async function exists(target: string) {
 /**
  * 把一批上传会话落位成图片引用。
  *
- * 每张图的处理顺序：会话有效性（过期/不属于本系列）→ 体积 → magic bytes 与像素上限
+ * 每张图的处理顺序：会话有效性（过期/不属于本系列）→ 体积 → 内容嗅探与像素上限
  * → 内容哈希命名 → rename → 追加引用。
  *
  * 会话被 `drop` 掉的有两种：成功落位的，以及**内容不可能变图片**的（删掉临时文件，
@@ -110,10 +99,10 @@ export async function finalizeImageUploads(seriesId: string, uploadIds: string[]
 			continue;
 		}
 
-		const header = await readHeader(session.partPath, session.size);
+		const header = await readChunk(session.partPath, { length: Math.min(actual, HEADER_BYTES) });
 		let extension: string;
 		try {
-			({ extension } = inspectImage(header, ''));
+			({ extension } = await inspectImage(header, ''));
 		} catch (error) {
 			await fs.rm(session.partPath, { force: true }).catch(() => void 0);
 			dropUploadSession(uploadId);

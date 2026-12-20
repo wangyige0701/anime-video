@@ -252,7 +252,7 @@ Bangumi 与 AI 是两个独立模块，互不引用；只共用 `http.ts`，配�
 
 - **地址由服务端解析**：前端只给条目 id 与尺寸，图片 URL 取自 `/v0/subjects/:id`。接受前端传 URL 等于把域名白名单交给调用方。
 - **白名单**：https 且主机名是 `bgm.tv` 或其子域；重定向最多 3 跳，**每一跳都复检**（首跳合法不代表终点合法）。代理与 UA 复用 Bangumi 设置。
-- **校验**：`Content-Type` 必须与 magic bytes 一致（jpg/png/webp/gif），`image-size` 读头部得到宽高并比对 `server.imageMaxPixels`；下载体积上限 `server.imageMaxDownloadBytes`，在收流过程中超限即中止。
+- **校验**：`Content-Type` 必须与内容嗅探一致（`sniffImageType()` 走 `file-type` 的 `fileTypeFromBuffer()`，只收 jpg/png/webp/gif、APNG 按 png），`image-size` 读头部得到宽高并比对 `server.imageMaxPixels`；下载体积上限 `server.imageMaxDownloadBytes`，在收流过程中超限即中止。
 - **文件名**：**内容哈希** `<sha256 前 16 位>.<ext>`，扩展名只由嗅探结果决定。同一张图在任意系列、任意次同步下都落到同一个名字：下载后先算哈希，`readImageFile()` 到同名文件且能通过校验 → `skipped`（不再写第二份）；同名文件损坏 → 重新下载覆盖。写入先落 `.img/.download-*.part` 再 `rename`。**不再按 `bgm-<条目>-<尺寸>` 前缀找旧文件**——那个命名无法在不下载的情况下得知内容，也没有跨系列去重能力。
 - **`refs` 映射**：响应附带「条目 + 尺寸 → 引用」，文件名不再是可反推的格式，前端选择面板必须按它回填。
 - **串行**：一次同步最多几十张，并发只会打满带宽且让失败顺序不可复现；单张失败不阻断其余。

@@ -13,8 +13,9 @@ import { sourceResolveSchema, sourceSearchSchema } from '~server/src/schema/sour
 /**
  * 新增视频的「从网络获取」数据来源。
  *
- * 只有搜索：磁力要等用户点「复制磁力 / 迅雷下载」时才解析（`/sources/resolve`，下一批）。
- * 这样打开抽屉只发一次 RSS 请求，点某一条才发一次条目页请求。
+ * 搜索只返回条目列表（不含磁力）；补全同一番剧其它字幕组时，服务端会访问关键词 RSS、
+ * 首条条目页、番剧 RSS、番剧页与各字幕组 RSS（有 10 分钟缓存）。磁力等用户点
+ * 「复制磁力 / 迅雷下载」时才解析（`/sources/resolve`）。
  *
  * 挂在 `/data` 下，自动继承 `localOnly` 与 CSRF：手机配了管理码可用，只读设备不可用。
  * 搜索是外部请求，单独计数——抽屉首屏就会发一次，上限比创建动作宽，但脚本连刷仍会停。
@@ -26,7 +27,8 @@ export class SourceController {
 	 * 按季搜索资源；关键词留空时用季标题兜底。
 	 *
 	 * 目标季必须存在：搜索结果要落到某一季上，脱离季就没有「该搜哪个名字」的依据。
-	 * 返回 `{ items, limited }`——站点只给最近 100 条，前端据 `limited` 提示。
+	 * 返回完整搜索结果（条目、覆盖范围、站点字幕组列表）；站点单次 RSS 最多 100 条，
+	 * 前端据 `limited` 提示。
 	 */
 	@HttpMethod.Post('/season/:seasonId/source/search')
 	@Validate(() => sourceSearchSchema)

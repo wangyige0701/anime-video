@@ -73,6 +73,39 @@ describe('条目页解析', () => {
 		expect(isValidMagnet('magnet:?xt=urn:btih:short')).toBe(false);
 		expect(isValidMagnet('magnet:?dn=name')).toBe(false);
 		expect(isValidMagnet('https://mikanime.tv/Home/Episode/x')).toBe(false);
+		// 控制字符、空白、非 ASCII 与超长参数一律拒绝
+		expect(isValidMagnet(`magnet:?xt=urn:btih:${hash}\u0000`)).toBe(false);
+		expect(isValidMagnet(`magnet:?xt=urn:btih:${hash}&tr=bad space`)).toBe(false);
+		expect(isValidMagnet(`magnet:?xt=urn:btih:${hash}&tr=中文`)).toBe(false);
+		expect(isValidMagnet(`magnet:?xt=urn:btih:${hash}&tr=${'a'.repeat(4096)}`)).toBe(false);
+	});
+
+	it('只认 DOM 锚点：注释、data-href 与脚本里的磁力不参与', () => {
+		const page = `<!-- <a href="magnet:?xt=urn:btih:${hash}&tr=comment">注释</a> -->
+			<div data-href="magnet:?xt=urn:btih:${hash}&tr=attr"></div>
+			<script>document.write('<a href="magnet:?xt=urn:btih:${hash}&tr=script">x</a>')</script>
+			<A HREF="magnet:?xt=urn:btih:${hash}&amp;tr=http%3a%2f%2freal">真实</A>`;
+		expect(parseMikanEpisodePage(page, hash).magnet).toBe(`magnet:?xt=urn:btih:${hash}&tr=http%3a%2f%2freal`);
+	});
+
+	it('新版字幕组文本只认 p.bangumi-info，正文里的「字幕组：」不算', () => {
+		const page = `<p>字幕组：假信息</p>
+			<p class="bangumi-info">字幕组：生肉/不明字幕</p>`;
+		expect(parseMikanEpisodePage(page, hash).publishGroup).toEqual({ name: '生肉/不明字幕' });
+	});
+
+	it('番剧 id 优先取标题区链接，不被侧栏推荐或注释抢走', () => {
+		const page = `<div class="related"><a href="/Home/Bangumi/9999">推荐</a></div>
+			<!-- <a href="/Home/Bangumi/7777">注释</a> -->
+			<p class="bangumi-title">
+				<a href="/RSS/Bangumi?bangumiId=4058&subgroupid=202">RSS</a>
+				<a href="/Home/Bangumi/4058#202">标题</a>
+			</p>`;
+		expect(parseMikanEpisodePage(page, hash).bangumiId).toBe(4058);
+		expect(
+			parseMikanEpisodePage('<p class="bangumi-title"><a href="/RSS/Bangumi?bangumiId=4059">RSS</a></p>', hash)
+				.bangumiId,
+		).toBe(4059);
 	});
 
 	it('真实页面：字幕组只有纯文本时取名字，取不到 id 也不丢组名', () => {

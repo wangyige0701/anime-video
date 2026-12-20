@@ -15,11 +15,13 @@
  *
  * 解析器只用 `fast-xml-parser`（纯 JS）而不是正则拆 XML：`<torrent xmlns=…>`、CDATA、`&amp;`
  * 这三种情况正则都会出错。必须关闭实体展开（`processEntities: false`）：这份 XML 来自
- * 外部，不展开就没有 XXE 与实体炸弹的入口；代价是 `&amp;` 之类会原样留下，由本模块的
- * `decodeXmlEntities()` 处理——只认 XML 预定义的五种与数字引用，不做递归展开。
+ * 外部，不展开就没有 XXE 与实体炸弹的入口；代价是 `&amp;` 之类会原样留下，由 `text.ts`
+ * 的 `decodeXmlEntities()` 处理（`plainText()` 默认调用）——只认 XML 预定义的五种与数字引用，
+ * 不做递归展开。
  *
- * **不用 `unknown` 鸭子类型**：XML 解析结果先交给 zod 校验（`feedSchema`），之后每一处取
- * 字段都是已声明的形状；形状不对（不是 RSS、镜像改版）直接返回空列表，不靠 `as` 硬转。
+ * **不用 `unknown` 鸭子类型**：XML 结构先交给 zod 校验（`feedEnvelopeSchema` 校验到
+ * `rss > channel`，再由 `itemSchema` 逐条校验）。单条坏数据只丢那一条，不连累整份列表；
+ * 不是 RSS、镜像改版则返回空列表，不靠 `as` 硬转。
  *
  * 列表阶段**不解析磁力**：RSS 里根本没有磁力，只有条目页链接（见 `resolve.ts`）。
  */
@@ -28,6 +30,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { z } from 'zod';
 import { isAllowedMikanHost } from '~shared/download-defaults';
 import { parseEpisodeNumber } from '~shared/episode-number';
+import { groupPrefixOf, plainText } from './text';
 
 /** 搜索 RSS 的体积上限；`RSS/Classic` 实测约 83 KB，2MB 已经很宽松 */
 export const MIKAN_RSS_MAX_BYTES = 2 * 1024 * 1024;
@@ -100,12 +103,17 @@ const itemSchema = z
 	})
 	.loose();
 
-/** 整份 feed：只关心 `rss.channel.item`，其余字段（title/description/link）用不上 */
-const feedSchema = z
+/**
+ * 整份 feed：只校验到 `rss.channel` 这一层，`item` 留到逐条 `itemSchema.safeParse`。
+ *
+ * 一条坏条目（缺 `title`/`link`、镜像塞了异常节点）不能连累整份列表全空——单条失败只丢弃
+ * 那一条；`item` 只有一条时不是数组，保持与 fast-xml-parser 的输出形态一致。
+ */
+const feedEnvelopeSchema = z
 	.object({
 		rss: z
 			.object({
-				channel: z.object({ item: z.union([itemSchema, z.array(itemSchema)]).optional() }).loose(),
+				channel: z.object({ item: z.unknown() }).loose(),
 			})
 			.loose(),
 	})
@@ -120,15 +128,18 @@ type FeedItem = z.infer<typeof itemSchema>;
  * 镜像被投毒或页面里塞了外站链接时，不能让它们混进结果里。
  */
 export function parseMikanRss(xml: string): MikanItem[] {
-	const feed = feedSchema.safeParse(readXml(xml));
+	const feed = feedEnvelopeSchema.safeParse(readXml(xml));
 	if (!feed.success) {
 		return [];
 	}
-	const entries = asArray(feed.data.rss.channel.item);
 	const items: MikanItem[] = [];
 	const seen = new Set<string>();
-	for (const entry of entries) {
-		const item = toItem(entry);
+	for (const raw of asArray(feed.data.rss.channel.item)) {
+		const parsed = itemSchema.safeParse(raw);
+		if (!parsed.success) {
+			continue;
+		}
+		const item = toItem(parsed.data);
 		if (!item || seen.has(item.hash)) {
 			continue;
 		}
@@ -242,103 +253,15 @@ function publishedAtOf(entry: FeedItem) {
 	return Number.isNaN(date.getTime()) ? void 0 : date.toISOString();
 }
 
-/**
- * 标题首段的字幕组前缀；没有前缀时返回空串。
- *
- * 蜜柑的发布者习惯把组名写在标题最前面，但**标记不止一种**：ASCII 方括号
- * （`[NC-Raws] …`）之外，中文组常用【】——`【喵萌奶茶屋】★10月新番★…`、
- * `【TSDM字幕组】[…]`。只认 `[]` 时这些条目会被当成「没有前缀」，
- * 而「无前缀」是所有组共用的兜底桶，最后全被算到第一个无前缀组头上
- * （实测：一部番的 55 条「无前缀」条目全落到「悠哈璃羽字幕社」，喵萌奶茶屋与
- * TSDM字幕组两个 tab 直接空了）。
- *
- * 兜底语义不变：空串是「没有前缀」这类不带前缀发布的桶，**不折叠成 undefined**，
- * 两处调用方（RSS 解析、未映射条目的前端兜底分组）要能区分「没有前缀」与「没取到」。
- *
- * 用逐字符状态机扫描标题首段，不再用正则跨段匹配：
- * - 只从标题开头的 `[` 或 `【` 认起，只认与之同种的闭括号 `]` / `】`；
- * - 组名片段里一旦出现任何括号就中止：`[35[恋爱的名侦探 ]` 这种缺右括号的集号不会被
- *   一路匹配到后面的 `]`，把 `35[恋爱的名侦探` 当成组名；
- * - **缺左括号的形态（`FSD粉羽社】…` 这种站点发布错误）不猜前缀**，返回空串；
- *   那条第 43 集的归属由按组 RSS（`subgroupId` / `subgroupName`）给出，不靠标题。
- */
-export function groupPrefixOf(title: string): string {
-	let index = 0;
-	while (index < title.length && /\s/.test(title[index]!)) {
-		index++;
-	}
-	const open = title[index];
-	const close = open === '[' ? ']' : open === '【' ? '】' : '';
-	if (!close) {
-		return '';
-	}
-	const start = index + 1;
-	for (let cursor = start; cursor < title.length && cursor - start < 40; cursor++) {
-		const char = title[cursor]!;
-		if (char === close) {
-			const inner = title.slice(start, cursor);
-			return inner ? plainText(inner, 40) : '';
-		}
-		// 组名里不允许再出现括号：提前出现的括号说明这段不是完整前缀
-		if (char === '[' || char === ']' || char === '【' || char === '】') {
-			return '';
-		}
-	}
-	return '';
-}
-
 /** 标题首段的字幕组名；没有前缀时不返回该字段（收藏层面的近似值，UI 可缺省） */
 function groupNameOf(title: string) {
 	return groupPrefixOf(title) || void 0;
 }
 
-/** `item` 只有一条时是对象，多条时是数组 */
-function asArray(value: FeedItem | FeedItem[] | undefined): FeedItem[] {
+/** `item` 只有一条时是对象，多条时是数组；字段形状由逐条 `itemSchema` 校验 */
+function asArray(value: unknown): unknown[] {
 	if (Array.isArray(value)) {
 		return value;
 	}
-	return value ? [value] : [];
+	return isUndefined(value) ? [] : [value];
 }
-
-/**
- * 外部文本的净化。
- *
- * 解码 XML 实体 → 去掉控制字符与双向文本覆写（`U+202A~202E`、`U+2066~2069`，后者能把
- * 文件名/标题显示顺序翻转，属于欺骗性展示）→ 折叠空白 → 截断。
- * 只做「文本层」的净化：它不是 HTML 转义，也不会阻止渲染层之外的用途；
- * 本项目把这些字符串**只当纯文本渲染**（模板插值），从不拼进 HTML。
- */
-export function plainText(value: string, maxLength = 300): string {
-	const cleaned = decodeXmlEntities(value)
-		// eslint-disable-next-line no-control-regex -- 要的就是把控制字符挑出来
-		.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
-		.replace(/\s+/g, ' ')
-		.trim();
-	return cleaned.length > maxLength ? [...cleaned].slice(0, maxLength).join('') : cleaned;
-}
-
-/**
- * XML 预定义实体与数字引用的解码。
- *
- * `processEntities: false` 之后 `&amp;` 会原样留在字符串里（标题与磁力链接都会中招），
- * 这里只处理 `&amp; &lt; &gt; &quot; &apos;` 与 `&#nn;` / `&#xhh;`，**不递归展开**：
- * 外部 XML 里自定义实体一律当普通文本，不做任何替换。
- */
-export function decodeXmlEntities(value: string): string {
-	return value.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi, (entity) => {
-		const body = entity.slice(1, -1);
-		if (body[0] === '#') {
-			const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : Number(body.slice(1));
-			return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
-		}
-		return NAMED_ENTITIES[body.toLowerCase()] ?? entity;
-	});
-}
-
-const NAMED_ENTITIES: Record<string, string> = {
-	amp: '&',
-	lt: '<',
-	gt: '>',
-	quot: '"',
-	apos: "'",
-};

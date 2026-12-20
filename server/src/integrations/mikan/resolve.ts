@@ -1,17 +1,20 @@
 /**
- * 条目页 → 磁力与字幕组。
+ * 条目页 → 磁力、字幕组与番剧 id。
  *
  * 为什么不在列表阶段就拼磁力：RSS 里根本没有磁力，条目页才有**含 tracker 的完整磁力**。
  * 用户点「复制磁力 / 迅雷下载」时才抓一次页面（限 1MB），结果按 hash 缓存 10 分钟；
  * 抓不到时回落成只含 `xt` 的磁力（依赖 DHT），仍可复制，但要告诉用户「未取到 tracker」。
  *
- * 页面只取两处：`a[href^="magnet:"]` 与 `/Home/PublishGroup/<id>`。不解析其它结构，
- * 站点改版时改动面最小；也**不把页面 HTML 返回给前端**。
+ * 页面用 `parse5` 建 DOM 后只取三处：`a[href^="magnet:"]`、`a[href="/Home/PublishGroup/<id>"]`
+ * （或新版 `p.bangumi-info` 的「字幕组：…」文本）与番剧链接。不解析其它结构，站点改版时
+ * 改动面最小；也**不把页面 HTML 返回给前端**。用 DOM 而不是正则扫 HTML：注释、`<script>`、
+ * 推荐位里的同名属性/链接都不会被误当成正文，属性顺序、单双/无引号与实体编码由解析器处理。
  */
 import { isUndefined } from '@wang-yige/utils';
 import { requestTextWithRetry } from '~server/src/integrations/http';
 import { ensureAllowedBaseUrl, getMikanConfig } from './config';
-import { decodeXmlEntities, plainText } from './rss';
+import { attributeOf, classTokensOf, parseHtmlDocument, textContentOf, walkElements, type HtmlNode } from './html';
+import { isWhitespaceCodePoint, plainText } from './text';
 
 /** 条目页体积上限：实测 26 KB，1MB 已经很宽松 */
 export const MIKAN_PAGE_MAX_BYTES = 1024 * 1024;
@@ -20,6 +23,20 @@ const MAGNET_MAX_LENGTH = 4096;
 /** 解析缓存：同一集重复点击不该重复抓页 */
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX = 200;
+
+/** 磁力协议前缀；大小写不敏感比较，后面的 hash 位置固定 */
+const MAGNET_PREFIX = 'magnet:?xt=urn:btih:';
+const HASH_LENGTH = 40;
+const GROUP_LABEL = '字幕组';
+/** 特殊字符按码位判断：全角/半角冒号、引号、尖括号、控制字符 */
+const CODE_AMPERSAND = 0x26;
+const CODE_DOUBLE_QUOTE = 0x22;
+const CODE_LESS_THAN = 0x3c;
+const CODE_GREATER_THAN = 0x3e;
+const CODE_SPACE = 0x20;
+const CODE_DEL = 0x7f;
+const CODE_ASCII_COLON = 0x3a;
+const CODE_FULLWIDTH_COLON = 0xff1a;
 
 /**
  * 字幕组。
@@ -107,11 +124,54 @@ export async function resolveMikanSource(hash: string): Promise<MikanResolvedSou
  *
  * `expectedHash` 用来挑「属于这一集」的那条磁力：页面里可能有推荐条目或广告，
  * 取到别的资源的磁力比取不到更糟。btih 不匹配就继续找下一条。
+ *
+ * - 磁力：`href` 已由 parse5 解码 HTML 实体（`&amp;tr=` → `&tr=`），再按协议前缀、
+ *   40 位 hash、可打印 ASCII 参数与长度上限校验，btih 必须等于 `expectedHash`；
+ * - 字幕组：优先老版 `/Home/PublishGroup/<id>` 锚点（有 id 与名字）；没有时退回新版
+ *   `p.bangumi-info` 的「字幕组：…」文本（只有名字）。限定 `bangumi-info` 这个信息行，
+ *   避免把正文其它位置出现「字幕组：」当成字幕组；文本跳过空白后紧跟半角/全角冒号
+ *   （按码位判断）；
+ * - 番剧 id：优先 `p.bangumi-title` 里的 `/Home/Bangumi/<id>`，避免侧栏推荐链接抢走；
+ *   没有时再退回全页任一 `/Home/Bangumi/<id>` 或 `/RSS/Bangumi?bangumiId=<id>`。
  */
 export function parseMikanEpisodePage(html: string, expectedHash: string): Partial<MikanResolvedSource> {
-	const magnet = findMagnet(html, expectedHash);
-	const publishGroup = findPublishGroup(html);
-	const bangumiId = findBangumiId(html);
+	const document = parseHtmlDocument(html);
+	if (!document) {
+		return {};
+	}
+	const expected = expectedHash.toLowerCase();
+	let magnet: string | undefined;
+	let linkedGroup: MikanPublishGroup | undefined;
+	let textGroupName: string | undefined;
+
+	walkElements(document, (element) => {
+		if (element.tagName === 'a') {
+			const href = attributeOf(element, 'href');
+			if (!href) {
+				return;
+			}
+			if (!magnet && isValidMagnet(href) && magnetHashOf(href) === expected) {
+				magnet = href;
+			}
+			if (!linkedGroup) {
+				const id = publishGroupIdOfHref(href);
+				if (id !== void 0) {
+					const name = plainText(textContentOf(element), 60, { decodeEntities: false });
+					if (name) {
+						linkedGroup = { id, name };
+					}
+				}
+			}
+			return;
+		}
+		if (!textGroupName && element.tagName === 'p' && classTokensOf(element).includes('bangumi-info')) {
+			const info = plainText(textContentOf(element), 200, { decodeEntities: false });
+			textGroupName = publishGroupNameOfInfoText(info);
+		}
+	});
+
+	const publishGroup = linkedGroup ?? (textGroupName ? { name: textGroupName } : void 0);
+	const bangumiId = findBangumiId(document);
 	return {
 		...(magnet ? { magnet } : {}),
 		...(publishGroup ? { publishGroup } : {}),
@@ -120,65 +180,150 @@ export function parseMikanEpisodePage(html: string, expectedHash: string): Parti
 }
 
 /**
- * 磁力链接的提取。
+ * 磁力链接校验。
  *
- * 页面里是 `href="magnet:?xt=…&amp;tr=…"`，**必须先做实体解码**再校验：
- * 不解码时第一个 tracker 之后的所有参数都会被视为非法（表现为「能打开但没有 tracker」）。
+ * 只认 `magnet:?xt=urn:btih:<40 位 hex>` 开头，后面只能是 `&` 加可打印 ASCII 参数
+ * （tracker 里的中文/空格等本来就该 percent-encode）；控制字符、空白、引号、尖括号与
+ * 非 ASCII 一律拒绝。避免把带控制/双向字符的串原样交给前端复制或当链接。
  */
-function findMagnet(html: string, expectedHash: string) {
-	for (const match of html.matchAll(/href\s*=\s*(["'])(magnet:[^"']+)\1/gi)) {
-		const decoded = decodeXmlEntities(match[2]!);
-		if (!isValidMagnet(decoded) || decoded.length > MAGNET_MAX_LENGTH) {
-			continue;
-		}
-		const btih = decoded.match(/^magnet:\?xt=urn:btih:([a-f0-9]{40})/i)?.[1];
-		if (btih && btih.toLowerCase() === expectedHash.toLowerCase()) {
-			return decoded;
-		}
-	}
-	return void 0;
-}
-
-/** 只认 `magnet:?xt=urn:btih:<40 hex>` 开头，后面可以带 `&tr=` 等参数 */
 export function isValidMagnet(value: string): boolean {
-	return /^magnet:\?xt=urn:btih:[a-f0-9]{40}(&[^\s"'<>]*)?$/i.test(value);
-}
-
-/**
- * 字幕组。
- *
- * 两种页面结构都要认：
- * - 老版：`<a href="/Home/PublishGroup/338">NC-Raws</a>`，能同时拿到 id 与名字；
- * - 新版（2026 起，见夹具 `mikan-episode-real.html`）：`<p class="bangumi-info">字幕组：生肉/不明字幕</p>`，
- *   只是一段纯文本，且中文被写成数字实体（`&#x751F;…`），必须先解码再净化。
- *
- * id 比标题里的 `[组名]` 稳定，是「上次来源」记录要存的值；名称只用于显示，截到 60 字。
- */
-function findPublishGroup(html: string): MikanPublishGroup | undefined {
-	const linked = html.match(/href\s*=\s*(["'])\/Home\/PublishGroup\/(\d+)\1[^>]*>([^<]*)</i);
-	if (linked) {
-		const id = Number(linked[2]);
-		const name = plainText(linked[3]!, 60);
-		if (name && Number.isInteger(id) && id > 0) {
-			return { id, name };
+	if (value.length > MAGNET_MAX_LENGTH) {
+		return false;
+	}
+	if (value.slice(0, MAGNET_PREFIX.length).toLowerCase() !== MAGNET_PREFIX) {
+		return false;
+	}
+	const hash = value.slice(MAGNET_PREFIX.length, MAGNET_PREFIX.length + HASH_LENGTH);
+	if (!/^[a-f0-9]{40}$/i.test(hash)) {
+		return false;
+	}
+	const rest = value.slice(MAGNET_PREFIX.length + HASH_LENGTH);
+	if (!rest) {
+		return true;
+	}
+	if (rest.charCodeAt(0) !== CODE_AMPERSAND) {
+		return false;
+	}
+	for (let index = 1; index < rest.length; index++) {
+		const code = rest.charCodeAt(index);
+		if (
+			code <= CODE_SPACE ||
+			code >= CODE_DEL ||
+			code === CODE_DOUBLE_QUOTE ||
+			code === CODE_LESS_THAN ||
+			code === CODE_GREATER_THAN
+		) {
+			return false;
 		}
 	}
-	// 新版页面：字幕组只出现在 bangumi-info 行里，取到 `<` 之前的一段
-	const plain = html.match(/字幕组\s*[：:]\s*([^<]{1,80})/);
-	const name = plain ? plainText(plain[1]!, 60) : '';
-	return name ? { name } : void 0;
+	return true;
+}
+
+/** 从已校验的磁力里取 btih（小写）；调用前已确认前缀与 40 位 hash */
+function magnetHashOf(value: string): string {
+	return value.slice(MAGNET_PREFIX.length, MAGNET_PREFIX.length + HASH_LENGTH).toLowerCase();
+}
+
+/** `/Home/PublishGroup/<id>` 相对锚点 → id；外站或其它路径不接受 */
+function publishGroupIdOfHref(href: string): number | undefined {
+	const match = /^\/Home\/PublishGroup\/(\d+)\/?$/.exec(href);
+	return match ? positiveId(match[1]) : void 0;
+}
+
+/** 新版页面字幕组行：`字幕组：<名字>`；标签与冒号之间允许空白，冒号按码位判断 */
+function publishGroupNameOfInfoText(text: string): string | undefined {
+	if (!text.startsWith(GROUP_LABEL)) {
+		return void 0;
+	}
+	let index = GROUP_LABEL.length;
+	while (index < text.length) {
+		const codePoint = text.codePointAt(index)!;
+		if (!isWhitespaceCodePoint(codePoint)) {
+			break;
+		}
+		index += codePoint > 0xffff ? 2 : 1;
+	}
+	const colon = text.codePointAt(index);
+	if (colon !== CODE_FULLWIDTH_COLON && colon !== CODE_ASCII_COLON) {
+		return void 0;
+	}
+	const name = plainText(text.slice(index + 1), 60, { decodeEntities: false });
+	return name || void 0;
 }
 
 /**
- * 番剧 id。
- *
- * 页面上有两处：`<a href="/Home/Bangumi/4058#202">` 与 `<a href="/RSS/Bangumi?bangumiId=4058&…">`。
- * 任一处能取到即可——搜索靠它去拉该番剧的全部字幕组条目。
+ * 番剧 id：优先 `p.bangumi-title` 的标题锚点，避免推荐位/侧栏的外链抢走；
+ * 没有再退回全页第一个 `/Home/Bangumi/<id>`，最后退回 `/RSS/Bangumi?bangumiId=<id>`。
  */
-function findBangumiId(html: string): number | undefined {
-	const match = html.match(/\/Home\/Bangumi\/(\d+)/) ?? html.match(/bangumiId=(\d+)/i);
-	const id = match ? Number(match[1]) : 0;
-	return Number.isInteger(id) && id > 0 ? id : void 0;
+function findBangumiId(document: HtmlNode): number | undefined {
+	let fromTitle: number | undefined;
+	walkElements(document, (element) => {
+		if (fromTitle !== void 0 || element.tagName !== 'p') {
+			return;
+		}
+		if (!classTokensOf(element).includes('bangumi-title')) {
+			return;
+		}
+		fromTitle = firstBangumiIdIn(element);
+	});
+	if (fromTitle !== void 0) {
+		return fromTitle;
+	}
+	return firstBangumiIdIn(document);
+}
+
+function firstBangumiIdIn(root: HtmlNode): number | undefined {
+	let fromHome: number | undefined;
+	let fromRss: number | undefined;
+	walkElements(root, (element) => {
+		if (fromHome !== void 0 || element.tagName !== 'a') {
+			return;
+		}
+		const href = attributeOf(element, 'href');
+		if (!href) {
+			return;
+		}
+		const home = bangumiIdFromHomeHref(href);
+		if (home !== void 0) {
+			fromHome = home;
+			return;
+		}
+		if (fromRss === void 0) {
+			fromRss = bangumiIdFromRssHref(href);
+		}
+	});
+	return fromHome ?? fromRss;
+}
+
+function bangumiIdFromHomeHref(href: string): number | undefined {
+	const match = /^\/Home\/Bangumi\/(\d+)\/?(?:[?#].*)?$/.exec(href);
+	return match ? positiveId(match[1]) : void 0;
+}
+
+function bangumiIdFromRssHref(href: string): number | undefined {
+	// 只解析站内绝对路径；`//host/...` 是协议相对外链，不能当本站链接
+	if (!href.startsWith('/') || href.startsWith('//')) {
+		return void 0;
+	}
+	let url: URL;
+	try {
+		url = new URL(href, 'https://mikan.invalid');
+	} catch {
+		return void 0;
+	}
+	if (url.pathname !== '/RSS/Bangumi' && url.pathname !== '/RSS/Bangumi/') {
+		return void 0;
+	}
+	const raw = url.searchParams.get('bangumiId');
+	return raw ? positiveId(raw) : void 0;
+}
+
+function positiveId(raw: string | undefined): number | undefined {
+	if (!raw || !/^\d+$/.test(raw)) {
+		return void 0;
+	}
+	const value = Number(raw);
+	return Number.isSafeInteger(value) && value > 0 ? value : void 0;
 }
 
 /** 只用 hash 拼的磁力：没有 tracker，依赖 DHT；UI 要提示「可能影响速度」 */

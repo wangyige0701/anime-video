@@ -46,6 +46,8 @@
 - `pnpm exec tsc --noEmit -p server/tsconfig.json --skipLibCheck`、`pnpm --filter web type-check` 通过；
 - `pnpm --filter server build` 打包成功（含 `parse5`）。
 
+- 后续全面复查（条目页 parse5 DOM、码位状态机、逐条容错、实体只解一次等）见 `docs/changes/server/2026-12-20-mikan-parse-audit.md`。
+
 ## 关联文档
 
 - `docs/modules/server/download-source.md`

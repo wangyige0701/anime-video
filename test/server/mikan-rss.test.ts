@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { decodeXmlEntities, groupPrefixOf, parseMikanRss, plainText } from '~server/src/integrations/mikan/rss';
+import { parseMikanRss } from '~server/src/integrations/mikan/rss';
+import { decodeXmlEntities, groupPrefixOf, plainText } from '~server/src/integrations/mikan/text';
 
 /**
  * 蜜柑 RSS 解析。
@@ -83,11 +84,26 @@ describe('蜜柑 RSS 解析', () => {
 		expect(parseMikanRss('')).toEqual([]);
 	});
 
-	it('实体解码只认预定义与数字引用', () => {
+	it('实体解码只认预定义与数字引用，拒绝非法码位', () => {
 		expect(decodeXmlEntities('a &amp; b')).toBe('a & b');
 		expect(decodeXmlEntities('&#39;')).toBe("'");
 		expect(decodeXmlEntities('&#x4e2d;')).toBe('中');
 		expect(decodeXmlEntities('&unknown;')).toBe('&unknown;');
+		expect(decodeXmlEntities('&#0;')).toBe('&#0;');
+		expect(decodeXmlEntities('&#xD800;')).toBe('&#xD800;');
+		expect(decodeXmlEntities('&#x110000;')).toBe('&#x110000;');
+	});
+
+	it('单条坏数据只丢那一条，不连累整份 feed', () => {
+		const hash = 'e'.repeat(40);
+		const crafted = `<rss><channel>
+			<item><title>缺链接的坏条目</title></item>
+			<item><title>[组] 正常条目 - 01</title><link>https://mikanime.tv/Home/Episode/${hash}</link></item>
+			<item><title>链接末段不是 hash</title><link>https://mikanime.tv/Home/Episode/not-a-hash</link></item>
+		</channel></rss>`;
+		const items = parseMikanRss(crafted);
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({ hash, groupName: '组', episodeNumber: 1 });
 	});
 
 	it('真实响应：结构逐一映射到领域字段', () => {
@@ -136,10 +152,26 @@ describe('蜜柑 RSS 解析', () => {
 		// 缺右括号的集号 `[35[…` 不能被当成组名前缀跨到后面的 `]`
 		expect(groupPrefixOf('【FSD粉羽社】名侦探光之美少女 [35[恋爱的名侦探 ][1080P][中日双语]')).toBe('FSD粉羽社');
 		expect(groupPrefixOf('[35[恋爱的名侦探 ][1080P][中日双语]')).toBe('');
-		// 超长、空组名与未闭合的括号都不算前缀
+		// 上限 40 按码位算（含 40，不含 41；代理对也只算一个码位）
+		expect(groupPrefixOf(`[${'组'.repeat(40)}] 标题`)).toBe('组'.repeat(40));
 		expect(groupPrefixOf(`[${'组'.repeat(41)}] 标题`)).toBe('');
+		expect(groupPrefixOf(`[${'😀'.repeat(40)}] 标题`)).toBe('😀'.repeat(40));
+		expect(groupPrefixOf(`[${'😀'.repeat(41)}] 标题`)).toBe('');
+		// 空组名、未闭合与左右括号不同种都不算前缀
 		expect(groupPrefixOf('[] 标题')).toBe('');
 		expect(groupPrefixOf('[没有闭合 标题')).toBe('');
+		expect(groupPrefixOf('【组] 标题')).toBe('');
+		expect(groupPrefixOf('[组】 标题')).toBe('');
+		expect(groupPrefixOf('[组[名]] 标题')).toBe('');
+	});
+
+	it('状态机按码位跳过空白、净化组名，且不对已解码文本二次解码实体', () => {
+		expect(groupPrefixOf('\u00a0\u3000[组] 标题')).toBe('组');
+		expect(groupPrefixOf('\t[组\t名] 标题')).toBe('组 名');
+		expect(groupPrefixOf('[组\u202e名] 标题')).toBe('组 名');
+		// 输入是已解码的标题文本：组名里的字面量 `&amp;` 不再被解成 `&`
+		expect(groupPrefixOf('[A&amp;B] 标题')).toBe('A&amp;B');
+		expect(groupPrefixOf('[  ] 标题')).toBe('');
 	});
 
 	it('真实样本：缺左括号条目不伪造 groupName，集号照常解析', () => {
@@ -150,8 +182,15 @@ describe('蜜柑 RSS 解析', () => {
 		expect(items[0]!.groupName).toBeUndefined();
 	});
 
-	it('plainText 去掉控制字符与双向覆写、折叠空白并按需截断', () => {
+	it('plainText 去掉控制字符与双向覆写、折叠空白并按码位截断', () => {
 		expect(plainText('a\u0000b\u202Ec  d')).toBe('a b c d');
+		expect(plainText('a\u00a0\u3000\tb')).toBe('a b');
+		expect(plainText('a\u200bb')).toBe('a b');
 		expect(plainText('[组]', 2)).toBe('[组');
+		// 截断按 Unicode 码位，不把代理对切成孤立代理项
+		expect(plainText('😀😀😀', 2)).toBe('😀😀');
+		// HTML 已由 parse5 解码时传 false：字面量 `&amp;` 保持原样
+		expect(plainText('字幕组：A&amp;B', 100, { decodeEntities: false })).toBe('字幕组：A&amp;B');
+		expect(plainText('字幕组：A&amp;B', 100)).toBe('字幕组：A&B');
 	});
 });

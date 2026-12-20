@@ -18,13 +18,14 @@
  * 任何一步失败都**降级**（少了按组归属就只保留全局番剧条目，不回退标题前缀猜组），
  * 不会让抽屉打不开。磁力仍然只在用户点「复制磁力 / 迅雷下载」时才解析。
  */
+import { isUndefined } from '@wang-yige/utils';
 import { Status } from '~shared/http-status';
 import { mikanHostOf } from '~shared/download-defaults';
 import { ApiError } from '~server/src/error';
 import { requestTextWithRetry } from '~server/src/integrations/http';
 import { mapWithConcurrency } from '~server/src/utils/concurrency';
 import { ensureAllowedBaseUrl, getMikanConfig, type MikanConfig } from './config';
-import { MIKAN_SUBGROUP_FEED_LIMIT, fetchMikanGroups, fetchMikanSubgroupFeed, type MikanGroupRef } from './groups';
+import { MIKAN_SUBGROUP_FEED_LIMIT, fetchMikanGroups, fetchMikanSubgroupFeed, type MikanSubgroup } from './groups';
 import { MIKAN_RSS_MAX_BYTES, parseMikanRss, type MikanItem } from './rss';
 import { resolveMikanSource } from './resolve';
 
@@ -46,7 +47,7 @@ export interface MikanSearchResult {
 	/** 补全用的番剧 id；取不到时不返回，UI 就不要声称「已覆盖全部字幕组」 */
 	bangumiId?: number;
 	/** 站点字幕组列表（id + 显示名），顺序与番剧页一致；取不到时缺省 */
-	groups?: MikanGroupRef[];
+	groups?: MikanSubgroup[];
 	scopes: MikanScope[];
 }
 
@@ -103,7 +104,7 @@ async function expandByBangumi(
 	keywordItems: MikanItem[],
 	baseUrl: string,
 	config: MikanConfig,
-): Promise<{ items: MikanItem[]; bangumiId?: number; groups?: MikanGroupRef[] }> {
+): Promise<{ items: MikanItem[]; bangumiId?: number; groups?: MikanSubgroup[] }> {
 	const first = keywordItems[0];
 	if (!first) {
 		return { items: keywordItems };
@@ -166,7 +167,7 @@ interface SubgroupTag {
 async function fetchSubgroupFeeds(
 	baseUrl: string,
 	bangumiId: number,
-	subgroups: MikanGroupRef[],
+	subgroups: MikanSubgroup[],
 	config: MikanConfig,
 ): Promise<{ items: MikanItem[]; tags: Map<string, SubgroupTag | null> }> {
 	const perGroup = await mapWithConcurrency(subgroups, config.concurrency, async (group) => ({
@@ -180,7 +181,7 @@ async function fetchSubgroupFeeds(
 		for (const item of groupItems) {
 			items.push(item);
 			const existing = tags.get(item.hash);
-			if (existing === void 0) {
+			if (isUndefined(existing)) {
 				tags.set(item.hash, tag);
 			} else if (existing && existing.subgroupId !== tag.subgroupId) {
 				tags.set(item.hash, null);

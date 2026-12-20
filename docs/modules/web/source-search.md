@@ -79,8 +79,12 @@
 - **按系列**存，不按季：同一部动画的不同季通常追同一个字幕组，按季存会让提示在换季时消失。
 - `subgroupId` 是站点「番剧-字幕组」id（番剧页锚点，如 `615`），`groupName` 是站点的显示名。
   **不是**条目页的 `PublishGroup` id（那是发布组，另一套体系，如 `392`）。
-- 取值顺序：条目的 `subgroupName` / `subgroupId`（服务端已按番剧页映射）→ 条目的 `groupName`
-  → 解析接口返回的 `publishGroup.name`（旧兜底）。id 取不到时留空串，只靠组名匹配。
+- 取值走 `rememberableGroup()`：条目有站点组映射（`subgroupId` / `subgroupName`）时**只认这两个
+  字段**；站点组列表可用但条目没映射时不记（不把发布者前缀或解析接口的 `publishGroup.name`
+  写成站点组名）；只有整组降级到按标题前缀分组（`siteMapped === false`）时才临时记前缀，等下次
+  成功搜索由 `reconcileLastSource()` 按条目的前缀 → 站点组纠正。
+- 旧脏记录自愈：打开抽屉与搜索成功后调用 `reconcileLastSource()`，按 id 对齐站点当前组名、补缺的
+  id，或把旧的前缀记录（如 `黒ネズミたち`）纠正为 `{ subgroupId: '615', groupName: 'Kirara Fantasia' }`。
 - 只记录「最近一次用过哪个组」；它只影响 tab 的排序与默认选中，**不做过滤、不自动选中别名**——
   选择权始终在用户。
 - 存储实现在 `utils/lastSource.ts`，脏记录逐字段兜底（读不到就当没有）。

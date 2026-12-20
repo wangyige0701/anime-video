@@ -22,10 +22,11 @@
  * 番剧页约 293 KB；解析失败（劫持页、站点改版）返回空数组，调用方降级成按标题前缀展示。
  */
 import { isUndefined } from '@wang-yige/utils';
-import { parse, type DefaultTreeAdapterMap } from 'parse5';
 import { requestTextWithRetry } from '~server/src/integrations/http';
 import type { MikanConfig } from './config';
-import { MIKAN_RSS_MAX_BYTES, parseMikanRss, plainText, type MikanItem } from './rss';
+import { classTokensOf, parseHtmlDocument, textContentOf, walkElements } from './html';
+import { MIKAN_RSS_MAX_BYTES, parseMikanRss, type MikanItem } from './rss';
+import { plainText } from './text';
 
 /** 番剧页体积上限：实测 293 KB，1MB 留足余量 */
 export const MIKAN_BANGUMI_PAGE_MAX_BYTES = 1024 * 1024;
@@ -48,12 +49,6 @@ export interface MikanSubgroup {
 	/** 站点内部的「番剧-字幕组」id（页面锚点），与条目页的 `PublishGroup` id 不是一套 */
 	id: string;
 	/** 站点显示名（左侧字幕组列表里的文字），UI 直接用这个 */
-	name: string;
-}
-
-/** 供前端展示的轻量组引用，顺序与站点页面一致 */
-export interface MikanGroupRef {
-	id: string;
 	name: string;
 }
 
@@ -119,7 +114,7 @@ export async function fetchMikanGroups(
 export async function fetchMikanSubgroupFeed(
 	baseUrl: string,
 	bangumiId: number,
-	group: MikanGroupRef,
+	group: MikanSubgroup,
 	config: MikanConfig,
 ): Promise<MikanItem[]> {
 	const key = `${baseUrl}|${bangumiId}|${group.id}`;
@@ -178,45 +173,39 @@ function writeCache<T>(cache: Map<string, T>, key: string, value: T, max: number
  * 从番剧页 HTML 里解析字幕组列表。
  *
  * 只认锚点的 class 里同时有 `subgroup-name` 与 `subgroup-<id>`：侧栏推荐位里也会出现
- * `/Home/Bangumi/<id>` 之类的链接，不能拿它们当组。顺序按 DOM 出现顺序（即左侧列表）。
- * 文本节点已由 parse5 解码 HTML 实体，`plainText` 只做控制字符/双向覆写净化与截断。
+ * `/Home/Bangumi/<id>` 之类的链接，不能拿它们当组。顺序按 DOM 出现顺序（即左侧列表，
+ * 按该组最近更新日期倒序）。
+ *
+ * HTML 交给 `parse5` 建 DOM：属性顺序、大小写、单双/无引号与实体编码（页面里的中文常
+ * 写成 `&#x…;`）都由解析器处理，且标签文字里出现的 `[...]` 不会被误认成标签。`parse5`
+ * 已解码一层实体，这里传 `decodeEntities: false`，避免把组名里字面量的 `&amp;` 再解一次。
  */
 export function parseMikanBangumiPage(html: string): MikanSubgroup[] {
-	if (!html) {
+	const document = parseHtmlDocument(html);
+	if (!document) {
 		return [];
 	}
-	let document: DefaultTreeAdapterMap['document'];
-	try {
-		document = parse(html);
-	} catch {
-		return [];
-	}
-
 	const groups: MikanSubgroup[] = [];
 	const seen = new Set<string>();
-	const visit = (node: DefaultTreeAdapterMap['node']) => {
-		if (node.nodeName === 'a') {
-			const element = node as DefaultTreeAdapterMap['element'];
-			const attrs = new Map(element.attrs.map((attr) => [attr.name, attr.value]));
-			const tokens = (attrs.get('class') ?? '').split(/\s+/);
-			if (tokens.includes('subgroup-name')) {
-				const id = tokens.map(subgroupClassId).find((value): value is string => Boolean(value));
-				if (id && !seen.has(id)) {
-					const name = plainText(textContent(element), 60);
-					if (name) {
-						seen.add(id);
-						groups.push({ id, name });
-					}
-				}
-			}
+	walkElements(document, (element) => {
+		if (element.tagName !== 'a') {
+			return;
 		}
-		if ('childNodes' in node && Array.isArray(node.childNodes)) {
-			for (const child of node.childNodes) {
-				visit(child);
-			}
+		const tokens = classTokensOf(element);
+		if (!tokens.includes('subgroup-name')) {
+			return;
 		}
-	};
-	visit(document);
+		const id = tokens.map(subgroupClassId).find((value): value is string => Boolean(value));
+		if (!id || seen.has(id)) {
+			return;
+		}
+		const name = plainText(textContentOf(element), 60, { decodeEntities: false });
+		if (!name) {
+			return;
+		}
+		seen.add(id);
+		groups.push({ id, name });
+	});
 	return groups;
 }
 
@@ -224,16 +213,6 @@ export function parseMikanBangumiPage(html: string): MikanSubgroup[] {
 function subgroupClassId(token: string): string | undefined {
 	const match = /^subgroup-(\d+)$/.exec(token);
 	return match?.[1];
-}
-
-function textContent(node: DefaultTreeAdapterMap['node']): string {
-	if (node.nodeName === '#text') {
-		return (node as DefaultTreeAdapterMap['textNode']).value;
-	}
-	if ('childNodes' in node && Array.isArray(node.childNodes)) {
-		return node.childNodes.map(textContent).join('');
-	}
-	return '';
 }
 
 /** 测试用：清空缓存。同进程里的用例共享模块状态，不清会让上一个用例的结果漏进下一个 */

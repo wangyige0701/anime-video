@@ -48,6 +48,16 @@ describe('番剧页字幕组列表', () => {
 		expect(parseMikanBangumiPage(page)).toEqual([{ id: '7', name: '先出现的组' }]);
 	});
 
+	it('组名里的字面实体不再二次解码（parse5 已解一层，plainText 传 decodeEntities: false）', () => {
+		const page = `<a class="subgroup-name subgroup-8" data-anchor="#8">A&amp;amp;B</a>
+			<a class="subgroup-name subgroup-9" data-anchor="#9">&#x4E09;&#x660E;&#x6CBB;&amp;LoliHouse</a>`;
+
+		expect(parseMikanBangumiPage(page)).toEqual([
+			{ id: '8', name: 'A&amp;B' },
+			{ id: '9', name: '三明治&LoliHouse' },
+		]);
+	});
+
 	it('不是番剧页（劫持页、登录页、改版）时返回空数组', () => {
 		expect(parseMikanBangumiPage('<html><body>请先登录</body></html>')).toEqual([]);
 		expect(parseMikanBangumiPage('')).toEqual([]);

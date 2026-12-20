@@ -88,9 +88,9 @@
 
 ### 容器识别（`file-type`）
 
-判定交给 `file-type`，不再自己比 magic bytes：手写的版本能认出「看起来像 EBML 的四字节」，认不出「是不是真的 Matroska」。`container.ts` 自己 `fs.open()` 读取文件头部 **4100 字节**（与 `file-type` 的探测上限一致）再调用 `fileTypeFromBuffer()`，不会把整个视频读进内存，也不需要 ffprobe——这一步发生在请求里，跑 ffprobe 要几十秒。
+判定交给 `file-type`，不再自己比 magic bytes：手写的版本能认出「看起来像 EBML 的四字节」，认不出「是不是真的 Matroska」。`container.ts` 用 `read-chunk` 读取文件头部 **4100 字节**（与 `file-type` 的探测上限一致，也是上游 README 对「只取文件开头一段判类型」给出的 `read-chunk` + `fileTypeFromBuffer()` 用法）再交给 `fileTypeFromBuffer()`，不会把整个视频读进内存，也不需要 ffprobe——这一步发生在请求里，跑 ffprobe 要几十秒。**不要退回手写 `fs.open()`/`read()`**：读取交给成熟依赖，项目只保留 `file-type` 的容器判定与白名单映射。
 
-**不要改回 `fileTypeFromFile()`**：`file-type` v22 的 `fromFile` 内部动态 `import("strtok3")`，打包产物不会内联这行动态导入；生产目录只有 bundle、没有 `node_modules` 时运行时报 `ERR_MODULE_NOT_FOUND`，异常又被 `detectVideoContainer` 的 `try/catch` 吞成 `null`，表现是**所有合法 MP4 都被判「不是可识别的视频容器」**（2026-12 真实故障）。`fileTypeFromBuffer()` 只依赖静态打包的 `strtok3/core`；`test/server/video-container.test.ts` 覆盖四种容器头部与非视频/短文件，生产包也应在无 `node_modules` 的目录复核。
+**不要改回 `fileTypeFromFile()`**：`file-type` v22 的 `fromFile` 内部通过 `importAtRuntime('strtok3')` 取 Node 文件 tokenizer，并带 `@vite-ignore` / `webpackIgnore` 专门让打包器跳过（Node 专用分支的浏览器兼容设计），所以打包产物不会内联这行动态导入；生产目录只有 bundle、没有 `node_modules` 时运行时报 `ERR_MODULE_NOT_FOUND`，异常又被 `detectVideoContainer` 的 `try/catch` 吞成 `null`，表现是**所有合法 MP4 都被判「不是可识别的视频容器」**（2026-12 真实故障）。`fileTypeFromBuffer()` 只依赖静态打包的 `strtok3/core`；`test/server/video-container.test.ts` 覆盖四种容器头部、只读头部、非视频/短文件与不存在文件，生产包也应在无 `node_modules` 的目录复核。`read-chunk` 与 `file-type` 均通过 pnpm 命令添加/维护，不手改依赖文件。
 
 映射只收白名单内的四组，其它类型（MPEG-TS、ASF 等）即使被 `file-type` 认出也按「认不出」拒绝，因为扩展名白名单里没有它们：
 

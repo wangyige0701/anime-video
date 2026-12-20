@@ -1,6 +1,5 @@
-import fs from 'node:fs/promises';
-import type { FileHandle } from 'node:fs/promises';
 import { fileTypeFromBuffer } from 'file-type';
+import { readChunk } from 'read-chunk';
 
 /**
  * 视频容器嗅探。
@@ -13,11 +12,17 @@ import { fileTypeFromBuffer } from 'file-type';
  * magic bytes：自己写的版本能认出「看起来像 EBML 的四字节」，认不出「是不是真的 Matroska」。
  * 只按需读取文件头部，不会把整个视频读进内存。
  *
- * **不要改回 `fileTypeFromFile()`**：`file-type` v22 的 `fromFile` 用动态 `import("strtok3")`
- * 取 Node 文件 tokenizer，打包后这行不会被内联——生产目录只有 bundle、没有 `node_modules`，
- * 运行时会 `ERR_MODULE_NOT_FOUND`，异常又被本函数吞成 `null`，结果每个合法 MP4 都报
- * 「不是可识别的视频容器」（实测 2026-12 的已安装版本）。这里自己读头部再交给
- * `fileTypeFromBuffer()`，后者只依赖静态打包进来的 `strtok3/core`。
+ * **不要改回 `fileTypeFromFile()`**：`file-type` v22 的 `fromFile` 内部用
+ * `importAtRuntime('strtok3')`（带 `@vite-ignore` / `webpackIgnore`，专门阻止打包器内联
+ * Node 专用分支）取 Node 文件 tokenizer。打包产物里这行动态导入无法内联——生产目录只有
+ * bundle、没有 `node_modules`，运行时会 `ERR_MODULE_NOT_FOUND`，异常又被本函数吞成
+ * `null`，结果每个合法 MP4 都报「不是可识别的视频容器」（实测 2026-12 的已安装版本）。
+ *
+ * 社区/上游文档给出的打包环境方案就是「只读文件头部一块 + `fileTypeFromBuffer()`」
+ * （`file-type` README 的 Node.js 示例用 `read-chunk`），这里按该用法用 `read-chunk`
+ * 读取头部，不再手写 `fs.open()`/`read()`；`fileTypeFromBuffer()` 只依赖静态打包进来的
+ * `strtok3/core`。若将来要直接 `strtok3.fromFile()`，那等于绕开 `file-type` 的浏览器兼容
+ * 设计，维护成本更高，不作为首选。
  *
  * 认得的容器严格对齐 `config.yaml` 的 `allowedVideoExtensions`：
  * `.mp4/.m4v/.mov` 都是 ftyp 家族、`.mkv/.webm` 都是 Matroska、`.flv`、`.avi`。
@@ -59,20 +64,15 @@ const HEADER_BYTES = 4100;
  * 「所有合法 MP4 都走到这里」——原因在模块头部，不是文件本身。
  */
 export async function detectVideoContainer(target: string): Promise<VideoContainer | null> {
-	let handle: FileHandle | undefined;
 	try {
-		handle = await fs.open(target, 'r');
-		const header = Buffer.alloc(HEADER_BYTES);
-		const { bytesRead } = await handle.read(header, 0, HEADER_BYTES, 0);
-		if (bytesRead < 2) {
+		const header = await readChunk(target, { length: HEADER_BYTES });
+		if (header.length < 2) {
 			return null;
 		}
-		const type = await fileTypeFromBuffer(header.subarray(0, bytesRead));
+		const type = await fileTypeFromBuffer(header);
 		return type ? (CONTAINER_BY_MIME.get(type.mime) ?? null) : null;
 	} catch {
 		return null;
-	} finally {
-		await handle?.close().catch(() => void 0);
 	}
 }
 

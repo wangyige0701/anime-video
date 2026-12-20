@@ -30,7 +30,7 @@
 ## 验证
 
 - `pnpm --filter web type-check`：通过。
-- `pnpm --filter web build-only`：通过。
+- `pnpm --filter web build`：通过。
 - 发布前全量测试 `pnpm exec vitest run --maxWorkers=2`：153 个文件、1477 个用例通过；本次只调整弹窗样式，未新增逻辑分支。
 - 未在浏览器中手工检查弹窗布局。
 

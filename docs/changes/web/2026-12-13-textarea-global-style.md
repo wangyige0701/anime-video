@@ -39,7 +39,7 @@ insideElInput: false
 | 正常 | `bg rgb(86,68,179)` / `color rgb(215,208,255)` / 无描边 | `bg rgba(0,0,0,.24)` / `color #fff` / `0 0 0 1px rgba(255,255,255,.12) inset`   |
 | 禁用 | 同上（禁用变量也不在 `.el-textarea` 上，同样不生效）    | `bg rgba(0,0,0,.18)` / `color 45% 白` / `0 0 0 1px rgba(255,255,255,.08) inset` |
 
-- 全仓只有一处 `type="textarea"`（`bangumi-sync/SyncHint.vue`），影响面即此处；`web build-only` 通过，0 console error。
+- 全仓只有一处 `type="textarea"`（`bangumi-sync/SyncHint.vue`），影响面即此处；`web build` 通过，0 console error。
 - 禁用态用「给根加 `is-disabled` 等一帧再读」的方式验证（第一帧读到的仍是旧值，属测量时序，不是样式问题）。
 
 ## 约定

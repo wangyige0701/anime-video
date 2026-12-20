@@ -52,7 +52,7 @@
 ## 验证
 
 - `pnpm --filter web type-check` 通过。
-- `pnpm --filter web build-only` 通过。
+- `pnpm --filter web build` 通过。
 - 仓库根 `pnpm exec vitest run` 全部通过。
 - **未做视觉验证**：375×812 竖屏下控制栏是否真的不换行、按钮触控面积是否够，需要在真机或 DevTools 设备模式确认；横屏 812×375 也应复核一次，确认完整控件没有溢出。
 

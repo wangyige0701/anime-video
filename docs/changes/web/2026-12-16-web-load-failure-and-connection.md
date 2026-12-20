@@ -44,6 +44,6 @@
 ## 验证
 
 - `pnpm --filter web type-check` 通过。
-- `pnpm --filter web build-only` 通过。
+- `pnpm --filter web build` 通过。
 - 相关单测 `pnpm exec vitest run test/web/route-loading.test.ts test/web/permission.test.ts test/web/native-bridge.test.ts test/web/api-error.test.ts`：4 个文件 / 54 条用例通过（新增 `loadingGuard` 失败状态、401 切配对页与壳桥 `updateToken/openConnect/serverInfo` 用例）。
 - 未做浏览器端视觉走查（错误层与连接页样式仅在构建期校验）。

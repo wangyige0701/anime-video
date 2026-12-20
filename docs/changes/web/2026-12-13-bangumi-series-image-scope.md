@@ -33,7 +33,7 @@
 
 - `pnpm --filter web type-check`：通过。
 - `pnpm exec vitest run test/web/bangumi-image-pick.test.ts`：28 个用例通过，覆盖多系列、多季与缺失归属。
-- `pnpm --filter web build-only`：通过，仅构建前端资源，未生成安装包。
+- `pnpm --filter web build`：通过，仅构建前端资源，未生成安装包。
 - 未连接实际 Bangumi 数据在浏览器中手工检查弹窗布局。
 
 ## 关联文档

@@ -54,7 +54,7 @@ Element Plus 的默认变量按亮色主题取值，项目此前只对 `el-input
 
 ## 验证
 
-- `pnpm --filter web build-only`：构建通过（Sass 编译无警告）。
+- `pnpm --filter web build`：构建通过（Sass 编译无警告）。
 - `pnpm --filter web type-check`：通过。
 - `pnpm exec vitest run`：35 文件 / 350 用例通过。
 - CDP 取计算样式（`.cache/ui-theme-check.mjs`、`ui-theme-check2.mjs`）：

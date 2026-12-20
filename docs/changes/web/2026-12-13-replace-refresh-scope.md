@@ -45,7 +45,7 @@
 
 ## 验证
 
-- `pnpm --filter web type-check`、`pnpm --filter web build-only` 通过。
+- `pnpm --filter web type-check`、`pnpm --filter web build` 通过。
 - `pnpm exec vitest run test/server/library-trash.test.ts test/server/replace-local.test.ts` 通过。
 - `node scripts/check-undefined.mjs`、`node scripts/check-vue-tags.mjs` 通过。
 - **没有在真实库上跑换源**：会移动视频并把集 id 改掉；刷新路径靠代码核对（成员缓存

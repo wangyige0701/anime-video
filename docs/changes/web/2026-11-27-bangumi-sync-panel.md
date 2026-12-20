@@ -51,7 +51,7 @@
 
 ## 验证
 
-- `pnpm --filter web build-only`：通过；`pnpm --filter web type-check`：通过。
+- `pnpm --filter web build`：通过；`pnpm --filter web type-check`：通过。
 - `pnpm exec vitest run`：35 文件 / **355 用例**通过（新增 5 个 `diffPreview` 用例）。
 - CDP 实测（`.cache/sync-preview-check.mjs`，目标系列「关于我转生变成史莱姆这档事」，本地数据全空）：
     - 步骤条 `is-process` 的 `border-color` / `color` 均为主色 `rgb(123, 97, 255)`，`background` 透明；

@@ -58,7 +58,7 @@
 ## 验证
 
 - `pnpm --filter web type-check` 通过。
-- `pnpm --filter web build-only` 通过（SCSS 媒体查询插值编译正常）。
+- `pnpm --filter web build` 通过（SCSS 媒体查询插值编译正常）。
 - 仓库根 `pnpm exec vitest run`：75 文件 / 692 用例全部通过（新增 2 条）。
 - `git diff --check` 无输出。
 - **未做视觉验证**：本轮没有启动浏览器，375×812 与横屏 812×375 下的实际观感（标签栏高度、安全区、过滤栏位置）需要在真实设备或 DevTools 设备模式下确认。

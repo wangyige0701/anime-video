@@ -69,7 +69,7 @@
 ## 验证
 
 - `pnpm --filter web type-check` 通过。
-- `pnpm --filter web build-only` 通过。
+- `pnpm --filter web build` 通过。
 - `pnpm exec vitest run test/web/route-loading.test.ts test/web/permission.test.ts test/web/native-bridge.test.ts test/web/api-error.test.ts`：4 个文件 / 54 条用例通过。
 - `./gradlew :app:assembleDebug --offline -q`（JDK 21 + Gradle 8.9）编译通过，产出 `android/app/build/outputs/apk/debug/本地动画-debug.apk`。
 - **未在真机/模拟器上验证交互**：连接页排序与自动选择、网页配对回写 token 后重启、设置页「连接」切换与重载仍需装机确认。

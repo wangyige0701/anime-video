@@ -36,10 +36,10 @@
 
 ## 验证
 
-- **CSS 产物逐条对比**：改动前后各跑一次 `pnpm --filter web build-only`，从 `dist/assets/*.css`
+- **CSS 产物逐条对比**：改动前后各跑一次 `pnpm --filter web build`，从 `dist/assets/*.css`
   取出两个页面的规则（去掉 `[data-v-*]`）、规范化空白后按集合比较，**两边各 5 / 2 条、差异 0**
   （含媒体查询块内的 `.mobile-title` / `.top` / `.info` / `.collapse-all`）。
-- `pnpm --filter web type-check`、`build-only` 通过；`vitest run test/web/video-play.test.ts` 2 例通过。
+- `pnpm --filter web type-check`、`build` 通过；`vitest run test/web/video-play.test.ts` 2 例通过。
 - `check-undefined`（588 文件）、`check-vue-tags`、`git diff --check` 通过。
 - 没有在浏览器里点播放：字段映射由单测钉住，`play()` 的签名与调用点（`@play`）未变。
 

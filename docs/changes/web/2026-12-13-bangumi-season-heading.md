@@ -29,7 +29,7 @@
 
 - `pnpm --filter web type-check`：通过。
 - `pnpm exec vitest run test/web/bangumi-sync.test.ts`：57 项通过。
-- `pnpm --filter web build-only`：通过。
+- `pnpm --filter web build`：通过。
 - `node scripts/check-vue-tags.mjs`、`node scripts/check-undefined.mjs`、`git diff --check`：通过。
 - 未手动重走依赖 Bangumi 与 AI 服务的同步对话框。
 

@@ -50,7 +50,7 @@
 
 - `pnpm exec vitest run test/web/bangumi-request-cache.test.ts test/web/bangumi-sync.test.ts test/server/bangumi-request-cache.test.ts`：3 个文件 87 个用例通过。
 - 全量 `pnpm exec vitest run`（本次跨前后端接口契约变更触发）：164 个文件通过，1 个历史遗留失败 `server/test/video.test.ts`（旧断言未随此前 `episodeNumberEnd` 加入 DTO 与「不补未编号集数字」的改动更新，与本次无关，未在本次顺带修改）。
-- `pnpm --filter web type-check`、`pnpm --filter web build-only`、`pnpm --filter server exec tsc -p tsconfig.build.json --noEmit --skipLibCheck`：通过。
+- `pnpm --filter web type-check`、`pnpm --filter web build`、`pnpm --filter server exec tsc -p tsconfig.build.json --noEmit --skipLibCheck`：通过。
 - `pnpm exec oxfmt`（改动源码与测试）、`node scripts/check-undefined.mjs`、`node scripts/check-vue-tags.mjs`、`git diff --check`：通过。
 - 未做真实浏览器手工检查（当前环境未启动带 Bangumi 凭据的完整后端，面板显隐由 `countSearchCacheHits()` / `countSubjectCacheHits()` 纯函数与响应式 `revision` 驱动，已有单测覆盖判定逻辑）。
 

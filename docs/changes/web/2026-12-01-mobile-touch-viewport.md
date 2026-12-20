@@ -56,7 +56,7 @@
 ## 验证
 
 - `pnpm --filter web type-check` 通过。
-- `pnpm --filter web build-only` 通过。
+- `pnpm --filter web build` 通过。
 - 仓库根 `pnpm exec vitest run`：75 文件 / 695 用例全部通过（新增 3 条触屏判定用例）。
 - **未做真机验证**：`env(safe-area-inset-*)` 的真实取值、软键盘弹出后的布局、`(hover: none)` 在安卓 WebView 中的取值，都需要在有刘海的设备或 DevTools 设备模式下确认。DevTools 的「模拟触屏」会改变 `(hover: none)` 结果，可以用来初步验证弹层触发方式。
 

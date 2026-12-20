@@ -38,7 +38,7 @@
 
 - `pnpm exec vitest run test/web/last-source.test.ts`：7 项通过；
 - `pnpm exec vitest run`：全量 169 个测试文件、1624 项通过；
-- `pnpm --filter web type-check`、`pnpm --filter web build-only`、`node scripts/check-undefined.mjs`、`node scripts/check-vue-tags.mjs` 通过。
+- `pnpm --filter web type-check`、`pnpm --filter web build`、`node scripts/check-undefined.mjs`、`node scripts/check-vue-tags.mjs` 通过。
 
 ## 关联文档
 

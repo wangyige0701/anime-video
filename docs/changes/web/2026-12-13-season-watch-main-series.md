@@ -49,7 +49,7 @@
 
 - `test/web/series-main.test.ts` 5 例：成员映射、主系列/独立系列原样、自引用忽略、悬空 id 回退。
 - `entries.test.ts` 16 例（改为共用 `buildMemberToMain` 后行为不变）、`video-play` 2 例、
-  `last-watched` 4 例通过；`vue-tsc`、`build-only`、`check-undefined`（590 文件）、
+  `last-watched` 4 例通过；`vue-tsc`、`build`、`check-undefined`（590 文件）、
   `check-vue-tags`、`git diff --check` 通过。
 - 运行时（Edge headless，临时 profile，不碰用户数据；成员季「乡下大叔成为剑圣 第二季」）：
     1. 成员键造旧记录 → 刷新：主系列键仍为空（不迁移），`.last-episode` 标注 0（旧数据不显示）；

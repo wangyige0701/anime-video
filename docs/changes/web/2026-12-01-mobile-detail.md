@@ -44,7 +44,7 @@
 
 ## 验证
 
-- `pnpm --filter web build-only` 通过（SCSS 媒体查询与对话框样式编译正常）。
+- `pnpm --filter web build` 通过（SCSS 媒体查询与对话框样式编译正常）。
 - `pnpm --filter web type-check` 通过。
 - 仓库根 `pnpm exec vitest run` 全部通过（本批无新增用例）。
 - **未做视觉验证**：375×812 下的详情页排版、对话框内步骤条与网格的实际折行需要在 DevTools 设备模式或真机确认。

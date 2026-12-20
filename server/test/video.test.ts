@@ -53,13 +53,13 @@ describe('Video Data Config', () => {
 	 * 控制器的假 Koa 上下文：只喂 `params` / `request.body`，并截住 `ctx.Success()` 的返回值。
 	 */
 	function controllerContext(body: unknown, params: Record<string, string>) {
-		let value: unknown;
+		let value: Record<string, unknown> = {};
 		const ctx = {
 			params,
 			request: { body },
 			log: { info: () => {} },
 			Success: (input: unknown) => {
-				value = input;
+				value = input as Record<string, unknown>;
 				return input;
 			},
 		} as unknown as Koa.Context;

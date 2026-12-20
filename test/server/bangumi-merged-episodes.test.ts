@@ -42,6 +42,10 @@ const official = collectOfficialEpisodes([
 function season(fileNames: string[]): LocalSeasonInput {
 	return {
 		seasonId: 's1',
+		seriesId: 'series-1',
+		seriesTitle: '某番',
+		seriesPath: 'E:////库////某番',
+		seriesMainSeasonId: '',
 		path: '某番/第1季',
 		title: '',
 		episodes: fileNames.map((fileName, index) => ({ id: `e${index + 1}`, fileName })),

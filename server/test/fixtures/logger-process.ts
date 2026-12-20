@@ -1,6 +1,6 @@
 import config from '../../../shared/config-parser';
 
-globalThis.__APP_CONFIG__ = config;
+Object.assign(globalThis, { __APP_CONFIG__: config });
 const { logger, closeLogger } = await import('../../middlewares/logger');
 
 for (let index = 0; index < 10; index++) {

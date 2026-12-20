@@ -48,6 +48,10 @@ const official = collectOfficialEpisodes([
 function localSeason(files: string[]): LocalSeasonInput {
 	return {
 		seasonId: 'season-1',
+		seriesId: 'series-1',
+		seriesTitle: '某动画',
+		seriesPath: 'E:////库////某动画',
+		seriesMainSeasonId: '',
 		path: '第2季',
 		title: '第二季',
 		episodes: files.map((fileName, index) => ({ id: `ep-${index + 1}`, fileName })),
@@ -143,6 +147,10 @@ describe('单季预览', () => {
 		// EXTRA 没有编号也没有特别篇标记，规则无法归属；它的旧集号 1.5 不该再把它插在正片中间
 		const input: LocalSeasonInput = {
 			seasonId: 'season-1',
+			seriesId: 'series-1',
+			seriesTitle: '某动画',
+			seriesPath: 'E:////库////某动画',
+			seriesMainSeasonId: '',
 			path: '第2季',
 			title: '第二季',
 			episodes: [

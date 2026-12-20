@@ -33,7 +33,7 @@ import {
 
 function snapshot(): BangumiCurrentSnapshot {
 	return {
-		series: { title: '', description: '', status: 0, types: [], images: ['.img/a.jpg'] },
+		series: { images: ['.img/a.jpg'] },
 		seasons: [
 			{
 				seasonId: 's1',
@@ -55,13 +55,13 @@ function snapshot(): BangumiCurrentSnapshot {
 function preview(): BangumiPreviewResult {
 	return {
 		seriesId: 'series-1',
-		series: { title: '', description: '', date: null, status: 0, types: [], typesMatched: [], typesUnmatched: [] },
 		seasons: [
 			{
 				seasonId: 's1',
 				seriesId: 'series-1',
 				seriesTitle: '某动画',
 				seriesPath: 'E:////库////某动画',
+				seriesMainSeasonId: '',
 				path: '第 1 季',
 				fromTitle: '',
 				title: '',
@@ -86,6 +86,7 @@ function preview(): BangumiPreviewResult {
 			{ subjectId: 123, name: '某动画', nameCn: '', images: { large: 'l.jpg', common: 'c.jpg' } },
 			{ subjectId: 456, name: '另一部', nameCn: '', images: {} },
 		],
+		subjectRequests: [],
 		warnings: [],
 	};
 }

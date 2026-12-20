@@ -40,7 +40,7 @@ function createContext(options: { method?: string; path?: string; headers?: Reco
 async function run(options: { method?: string; path?: string; headers?: Record<string, string> }) {
 	const { ctx, written } = createContext(options);
 	let reached = false;
-	await csrf()(ctx, async () => {
+	await csrf()(ctx as unknown as Context, async () => {
 		reached = true;
 	});
 	return { written, reached };

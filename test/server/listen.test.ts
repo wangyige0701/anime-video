@@ -54,17 +54,18 @@ function close(server: Awaited<ReturnType<typeof createAppServer>>) {
 	return new Promise<void>((resolve) => server.close(() => resolve()));
 }
 
-function request(url: string, options: http.RequestOptions) {
+function request(url: string, options: http.RequestOptions | https.RequestOptions) {
 	return new Promise<string>((resolve, reject) => {
-		const client = url.startsWith('https') ? https : http;
-		client
-			.get(url, options, (response) => {
-				let body = '';
-				response.setEncoding('utf8');
-				response.on('data', (chunk: string) => (body += chunk));
-				response.on('end', () => resolve(body));
-			})
-			.once('error', reject);
+		const onResponse = (response: http.IncomingMessage) => {
+			let body = '';
+			response.setEncoding('utf8');
+			response.on('data', (chunk: string) => (body += chunk));
+			response.on('end', () => resolve(body));
+		};
+		const clientRequest = url.startsWith('https')
+			? https.get(url, options as https.RequestOptions, onResponse)
+			: http.get(url, options as http.RequestOptions, onResponse);
+		clientRequest.once('error', reject);
 	});
 }
 

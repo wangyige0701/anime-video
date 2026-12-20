@@ -34,6 +34,7 @@ function series(id: string, overrides: Partial<SeriesIndexItem> = {}): SeriesInd
 		description: '',
 		date: [],
 		types: [],
+		mainSeasonId: '',
 		mergedIds: [],
 		mergedSeasonOrder: [],
 		mergedImageOrder: [],

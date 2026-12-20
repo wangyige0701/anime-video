@@ -53,6 +53,7 @@ describe('selectedMainSeasonId', () => {
 function season(seasonId: string, order?: number, subjectIds: number[] = []): BangumiMatchSeason {
 	return {
 		seasonId,
+		title: '',
 		path: `无职转生/${seasonId}`,
 		fileCount: 12,
 		specialCount: 0,
@@ -66,9 +67,14 @@ function previewSeason(
 	seasonId: string,
 	episodes: Array<[string, string] | [string, string, 'main' | 'special' | 'unmatched']>,
 	extra?: Partial<BangumiPreviewSeason>,
-) {
+): BangumiPreviewSeason {
 	return {
 		seasonId,
+		seriesId: 'series-1',
+		seriesTitle: '某动画',
+		seriesPath: 'E:////库////某动画',
+		seriesMainSeasonId: '',
+		subjectIds: [],
 		path: `无职转生/${seasonId}`,
 		fromTitle: '旧标题',
 		title: '新标题',
@@ -81,6 +87,9 @@ function previewSeason(
 			kind: kind ?? ('main' as const),
 			title,
 			officialTitle: title,
+			coveredCount: 0,
+			coveredTitles: [],
+			episodeNumberEnd: null,
 		})),
 		missing: [],
 		notes: [],
@@ -103,6 +112,8 @@ function preview(seasons: BangumiPreviewSeason[]): BangumiPreviewResult {
 	return {
 		seriesId: 'series-1',
 		seasons,
+		subjects: [],
+		subjectRequests: [],
 		warnings: [],
 	};
 }
@@ -113,7 +124,9 @@ function preview(seasons: BangumiPreviewSeason[]): BangumiPreviewResult {
  * 资料字段默认空值，让各用例只关心自己那一条；`asEntry: true` 表示已独立，
  * 避免每个 buildApplyInput 用例都被默认的归属变更干扰。
  */
-function snapshotSeason(overrides?: Partial<BangumiCurrentSnapshot['seasons'][number]>) {
+function snapshotSeason(
+	overrides?: Partial<BangumiCurrentSnapshot['seasons'][number]>,
+): BangumiCurrentSnapshot['seasons'][number] {
 	return {
 		seasonId: 'a',
 		title: '新标题',
@@ -127,6 +140,7 @@ function snapshotSeason(overrides?: Partial<BangumiCurrentSnapshot['seasons'][nu
 		episodeTitles: { e1: '第一话', e2: '第二话' },
 		episodeKinds: { e1: 'main' as const, e2: 'main' as const },
 		episodeNumbers: { e1: 1, e2: 2 },
+		images: [],
 		...overrides,
 	};
 }

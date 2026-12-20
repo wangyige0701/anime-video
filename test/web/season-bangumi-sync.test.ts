@@ -18,6 +18,11 @@ import { createSelection, buildApplyInput, diffPreview } from '@/utils/bangumiSy
 
 const seasonPreview = {
 	seasonId: 'season-2',
+	seriesId: 'series-1',
+	seriesTitle: '某动画',
+	seriesPath: 'E:////库////某动画',
+	seriesMainSeasonId: '',
+	subjectIds: [],
 	path: '第 2 季',
 	fromTitle: '第 2 季',
 	title: '第二季',
@@ -33,6 +38,7 @@ const seasonPreview = {
 			officialTitle: '第一集',
 			coveredCount: 0,
 			coveredTitles: [],
+			episodeNumberEnd: null,
 		},
 	],
 	missing: [],
@@ -143,6 +149,7 @@ describe('匹配与预览的取值', () => {
 		seasons: [
 			{
 				seasonId: 'season-2',
+				title: '',
 				path: '第 2 季',
 				fileCount: 1,
 				specialCount: 0,
@@ -151,6 +158,7 @@ describe('匹配与预览的取值', () => {
 			},
 		],
 		candidates: [],
+		searchRequests: [],
 		notes: '',
 		warnings: [],
 	};

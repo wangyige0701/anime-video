@@ -58,6 +58,8 @@ function createEngine(options: { rows?: Record<string, unknown>[]; ok?: boolean 
 	const stub = createBridgeStub(options);
 	// 引擎每次调用都会重新取桥，所以只需在调用前把 window 挂上
 	stubWindow({
+		platform: () => 'android',
+		appVersion: () => '1.0.0',
 		keepScreenOn: () => '{"ok":true}',
 		saveImage: () => '{"ok":true}',
 		dbExec: stub.bridge.dbExec,
@@ -80,6 +82,8 @@ describe('原生桥判定', () => {
 
 	it('桥存在时能读到数据库能力', () => {
 		stubWindow({
+			platform: () => 'android',
+			appVersion: () => '1.0.0',
 			keepScreenOn: () => '{"ok":true}',
 			saveImage: () => '{"ok":true}',
 			dbExec: createBridgeStub().bridge.dbExec,
@@ -91,6 +95,8 @@ describe('原生桥判定', () => {
 
 	it('桥返回非 JSON 时按不可用处理', () => {
 		stubWindow({
+			platform: () => 'android',
+			appVersion: () => '1.0.0',
 			keepScreenOn: () => 'not-json',
 			saveImage: () => '',
 			dbExec: createBridgeStub().bridge.dbExec,
@@ -101,6 +107,8 @@ describe('原生桥判定', () => {
 
 	it('桥方法抛异常时不向外抛', () => {
 		stubWindow({
+			platform: () => 'android',
+			appVersion: () => '1.0.0',
 			keepScreenOn: () => {
 				throw new Error('boom');
 			},
@@ -118,6 +126,8 @@ describe('原生桥判定', () => {
 			() => '{"ok":true,"host":"192.168.1.20","webPort":47823,"apiPort":47824,"secure":true}',
 		);
 		stubWindow({
+			platform: () => 'android',
+			appVersion: () => '1.0.0',
 			keepScreenOn: () => '{"ok":true}',
 			saveImage: () => '{"ok":true}',
 			updateToken,
@@ -139,6 +149,8 @@ describe('原生桥判定', () => {
 
 	it('配对回写失败时保留壳返回的原因', () => {
 		stubWindow({
+			platform: () => 'android',
+			appVersion: () => '1.0.0',
 			keepScreenOn: () => '{"ok":true}',
 			saveImage: () => '{"ok":true}',
 			updateToken: () => '{"ok":false,"message":"无法保存配对凭据"}',
@@ -182,6 +194,8 @@ describe('原生 SQLite 引擎', () => {
 			},
 		});
 		stubWindow({
+			platform: () => 'android',
+			appVersion: () => '1.0.0',
 			keepScreenOn: () => '{"ok":true}',
 			saveImage: () => '{"ok":true}',
 			dbExec: stub.bridge.dbExec,
@@ -287,6 +301,8 @@ describe('剪贴板走原生桥', () => {
 	it('壳存在时把 base64 交给原生并成功返回', async () => {
 		const saveImage = vi.fn(() => '{"ok":true}');
 		stubWindow({
+			platform: () => 'android',
+			appVersion: () => '1.0.0',
 			saveImage,
 			keepScreenOn: () => '{"ok":true}',
 			dbExec: createBridgeStub().bridge.dbExec,
@@ -304,6 +320,8 @@ describe('剪贴板走原生桥', () => {
 	it('原生写入失败时退回浏览器 API', async () => {
 		const write = vi.fn().mockResolvedValue(void 0);
 		stubWindow({
+			platform: () => 'android',
+			appVersion: () => '1.0.0',
 			saveImage: () => '{"ok":false,"message":"no permission"}',
 			keepScreenOn: () => '{"ok":true}',
 			dbExec: createBridgeStub().bridge.dbExec,
@@ -329,6 +347,8 @@ describe('屏幕常亮走原生桥', () => {
 		const keepScreenOn = vi.fn(() => '{"ok":true}');
 		const request = vi.fn();
 		stubWindow({
+			platform: () => 'android',
+			appVersion: () => '1.0.0',
 			saveImage: () => '{"ok":true}',
 			keepScreenOn,
 			dbExec: createBridgeStub().bridge.dbExec,
@@ -356,6 +376,8 @@ describe('屏幕常亮走原生桥', () => {
 			addEventListener: vi.fn(),
 		});
 		stubWindow({
+			platform: () => 'android',
+			appVersion: () => '1.0.0',
 			saveImage: () => '{"ok":true}',
 			keepScreenOn: () => '{"ok":false}',
 			dbExec: createBridgeStub().bridge.dbExec,

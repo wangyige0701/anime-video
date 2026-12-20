@@ -27,6 +27,22 @@ const view: SettingsView = {
 		concurrency: 3,
 		configured: true,
 	},
+	download: {
+		mikan: {
+			baseUrl: 'https://mikanani.me',
+			proxy: '',
+			timeout: 10000,
+			concurrency: 3,
+		},
+		engine: {
+			kind: 'qbittorrent',
+			url: 'http://127.0.0.1:8080',
+			username: 'admin',
+			hasPassword: true,
+			passwordMasked: '****abcd',
+			configured: true,
+		},
+	},
 	syncAvailable: true,
 };
 

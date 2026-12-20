@@ -55,13 +55,43 @@ const detail = {
 };
 
 const episodes = [
-	{ id: 1, subject_id: 111, type: 0, sort: 1, ep: 1, name: '', name_cn: '第1话', airdate: '2024-01-01' },
-	{ id: 2, subject_id: 111, type: 0, sort: 2, ep: 2, name: '', name_cn: '第2话', airdate: '2024-01-08' },
+	{
+		id: 1,
+		subject_id: 111,
+		type: 0,
+		sort: 1,
+		ep: 1,
+		name: '',
+		name_cn: '第1话',
+		airdate: '2024-01-01',
+		duration: '',
+	},
+	{
+		id: 2,
+		subject_id: 111,
+		type: 0,
+		sort: 2,
+		ep: 2,
+		name: '',
+		name_cn: '第2话',
+		airdate: '2024-01-08',
+		duration: '',
+	},
 ];
 
 const otherDetail = { ...detail, id: 222, name: '某动画 第二季', name_cn: '某动画 第二季', date: '2025-01-01' };
 const otherEpisodes = [
-	{ id: 11, subject_id: 222, type: 0, sort: 1, ep: 1, name: '', name_cn: '第二季 第1话', airdate: '2025-01-01' },
+	{
+		id: 11,
+		subject_id: 222,
+		type: 0,
+		sort: 1,
+		ep: 1,
+		name: '',
+		name_cn: '第二季 第1话',
+		airdate: '2025-01-01',
+		duration: '',
+	},
 ];
 
 function searchRow(id: number, name = `条目${id}`) {

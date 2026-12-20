@@ -111,6 +111,10 @@ describe('季级同步的本地输入', () => {
 describe('季级预览的返回形状', () => {
 	const season = {
 		seasonId: 'season-2',
+		seriesId: 'series-1',
+		seriesTitle: '某动画',
+		seriesPath: 'E:////库////某动画',
+		seriesMainSeasonId: '',
 		path: '第 2 季',
 		fromTitle: '',
 		title: '第二季',
@@ -130,17 +134,18 @@ describe('季级预览的返回形状', () => {
 			typesUnmatched: [],
 		},
 	};
+	const subject = {
+		platform: 'TV',
+		date: '2026-01-01',
+		eps: 1,
+		totalEpisodes: 1,
+		tags: [],
+		metaTags: [],
+		summary: '',
+		episodes: [],
+	};
 	const result: PreviewResult = {
 		seriesId: 'series-1',
-		series: {
-			title: '不该被季级接口返回',
-			description: '',
-			date: null,
-			status: 0,
-			types: [],
-			typesMatched: [],
-			typesUnmatched: [],
-		},
 		seasons: [season],
 		subjects: [
 			{
@@ -148,8 +153,9 @@ describe('季级预览的返回形状', () => {
 				name: '某动画 2',
 				nameCn: '某动画 第二季',
 				images: { large: 'https://lain.bgm.tv/a.jpg' },
+				...subject,
 			},
-			{ subjectId: 999, name: '别的季', nameCn: '', images: {} },
+			{ subjectId: 999, name: '别的季', nameCn: '', images: {}, ...subject },
 		],
 		subjectRequests: [
 			{
@@ -157,7 +163,17 @@ describe('季级预览的返回形状', () => {
 				ok: true,
 				detail: { id: 12345, name: '某动画 2', name_cn: '某动画 第二季' },
 				episodes: [
-					{ id: 1, subject_id: 12345, type: 0, sort: 1, ep: 1, name: '', name_cn: '第1话', airdate: '' },
+					{
+						id: 1,
+						subject_id: 12345,
+						type: 0,
+						sort: 1,
+						ep: 1,
+						name: '',
+						name_cn: '第1话',
+						airdate: '',
+						duration: '',
+					},
 				],
 			},
 		],

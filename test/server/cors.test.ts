@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Context } from 'koa';
 import config from '~shared/config-parser';
 import { cors } from '~server/middlewares/cors';
 
@@ -29,7 +30,7 @@ function createContext(options: { method?: string; headers?: Record<string, stri
 async function run(options: { method?: string; headers?: Record<string, string> }) {
 	const { ctx, written, varied } = createContext(options);
 	const next = vi.fn(async () => void 0);
-	await cors()(ctx, next);
+	await cors()(ctx as unknown as Context, next);
 	return { written, varied, next, status: ctx.status };
 }
 

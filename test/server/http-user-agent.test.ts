@@ -1,4 +1,5 @@
-import { createServer, type AddressInfo, type Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { APP_USER_AGENT } from '~shared/user-agent';
 import { requestBinary, requestJson, requestJsonWithRetry, requestText } from '~server/src/integrations/http';

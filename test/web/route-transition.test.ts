@@ -71,7 +71,7 @@ describe('resolveRouteTransitionName', () => {
 			resolveRouteTransitionName({
 				...base,
 				from: { name: WebRoute.DETAIL, path: '/series/abc', matched },
-				to: { name: WebRoute.SETTING, path: '/setting', matched },
+				to: { name: WebRoute.Setting, path: '/setting', matched },
 				position: 2,
 				previousPosition: 2,
 			}),
